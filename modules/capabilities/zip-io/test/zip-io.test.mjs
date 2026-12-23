@@ -1,0 +1,45 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp, mkdir, writeFile, readFile, rm, utimes, readdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, dirname, basename} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {unzipSync} from 'fflate';
+import {createProjectZip} from 'laoban-zip';
+import {gitProjectRoot, localFiles, zipWriter, memberParts,nextArchiveName} from '../dist/index.js';
+const fixed = new Date('2026-01-01T00:00:00Z');
+test('real ZIP from nested directory: exact selected bytes, numbered naming, timestamp, and next day',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-zip-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    execFileSync('git',['init','-q',root]);
+    const files={'tracked.hs':'working tree version','modules/a/new source.hs':'nested source','fixtures/input.zip':'selected archive fixture','unselected.txt':'not selected'};
+    for(const [p,v] of Object.entries(files)){const f=join(root,p);await mkdir(dirname(f),{recursive:true});await writeFile(f,v);await utimes(f,fixed,fixed);}
+    const selected=['tracked.hs','modules/a/new source.hs','fixtures/input.zip'];
+    const source=localFiles(async rootArg=>{assert.equal(await gitProjectRoot(root),rootArg);return selected;});
+    const prefix='review-'+basename(root)+'-2026-01-01-';
+    const first=await createProjectZip(gitProjectRoot,source,zipWriter(()=>fixed),join(root,'modules/a'));
+    const second=await createProjectZip(gitProjectRoot,source,zipWriter(()=>fixed),root);
+    assert.equal(basename(first),prefix+'001.zip');assert.equal(basename(second),prefix+'002.zip');
+    const raw=await readFile(second), archive=unzipSync(raw);
+    assert.deepEqual(Object.keys(archive).sort(),[...selected].sort());
+    for(const file of selected)assert.equal(Buffer.from(archive[file]).toString(),files[file]);
+    // First local file header stores DOS time/date; compare in the host's local time.
+    const expected=(fixed.getFullYear()-1980)<<9 | (fixed.getMonth()+1)<<5 | fixed.getDate();
+    assert.equal(raw.readUInt16LE(12),expected);
+    await rm(first);await writeFile(join(root,prefix+'manual.zip'),'not numbered');await writeFile(join(root,'review-'+basename(root)+'-2025-12-31-999.zip'),'older');
+    assert.equal(basename(await createProjectZip(gitProjectRoot,source,zipWriter(()=>fixed),root)),prefix+'003.zip');
+    assert.equal(basename(await createProjectZip(gitProjectRoot,source,zipWriter(()=>new Date('2026-01-02T00:00:00Z')),root)),'review-'+basename(root)+'-2026-01-02-001.zip');
+});
+test('portable archive paths reject Windows, traversal, alternate stream and ambiguous members',()=>{
+    for(const p of ['../secret','/root','C:/root','C:relative','a\\b','a/../b','a//b','a/./b','a:stream',''])assert.throws(()=>memberParts(p),/Unsafe/);
+    assert.deepEqual(memberParts('modules/a/new source.hs'),['modules','a','new source.hs']);
+    assert.equal(nextArchiveName('review-', ['review-009.zip','review-manual.zip','review-010.zip']), 'review-011.zip');
+});
+test('duplicate names and missing selected files do not publish; empty archive is valid',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-zip-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const writer=zipWriter(()=>fixed), member={path:'x',bytes:new Uint8Array([1]),modifiedAt:fixed};
+    await assert.rejects(writer(root,[member,member]),/Duplicate/);
+    await assert.rejects(localFiles(async()=>[]).readFileContent(root,'missing'),/ENOENT/);
+    assert.deepEqual(await readdir(root),[]);
+    const path=await writer(root,[]);
+    assert.deepEqual(Object.keys(unzipSync(await readFile(path))),[]);
+});

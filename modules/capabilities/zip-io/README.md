@@ -1,3 +1,11 @@
 # laoban-zip-io
 
-Bootstrap only; implementation pending. See the corresponding Haskell package for the existing design and tests.
+Node adapters for [laoban-zip](../zip/README.md), using fflate for ZIP compression. `localFiles(enumerate)` injects selection; `zipWriter(clock?)` publishes ZIP files with an injectable UTC clock. `gitProjectRoot` resolves the enclosing working tree via Git.
+
+ZIPs contain only the supplied regular members, with root-relative forward-slash names and source modification times (DOS timestamps have two-second resolution; dates outside fflate's supported years are clamped). Unsafe paths and duplicates fail. The local reader checks file and ancestor types without claiming protection from concurrent filesystem changes.
+
+Archives are named review-PROJECT-YYYY-MM-DD-NNN.zip, using the maximum existing sequence for the UTC day plus one. The writer prepares complete bytes in a temporary sibling directory, then publishes through a hard link, retrying only an existing-name conflict. This requires a filesystem supporting same-volume hard links (e.g. NTFS). The temporary directory is cleaned after publication or failure. Both the selected file contents and encoded ZIP are held in memory; ZIP64 is not supported.
+
+The CLI composes this adapter with the project walker. The writer does not introduce ZIP-specific selection rules. Ignore previous ZIPs, temporary review directories, and sensitive or local configuration in the project's rules; inspect selection before sharing.
+
+Tests: `npm test -w laoban-zip-io`.

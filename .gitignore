@@ -11,3 +11,5 @@ dist/
 **/.laoban/quality/
 **/.laoban/.history.lock
 .log
+
+.review-*/

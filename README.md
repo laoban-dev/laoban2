@@ -23,6 +23,14 @@ The root test command builds all workspace packages and runs their Node test sui
 - [Topological sort](modules/utils/topological-sort/README.md): dependency generations and cycle diagnostics.
 - [Planned graph](modules/utils/planned-graph/README.md): validated numbered downstream adjacency.
 
-These replace the empty outcome and DAG packages from the bootstrap. Other packages remain scaffolding; neither script execution nor scheduling has been implemented. The planned graph and topological sort are preparation capabilities, not generation-based execution.
+These replace the empty outcome and DAG packages from the bootstrap. Script execution and scheduling remain scaffolding. The planned graph and topological sort are preparation capabilities, not generation-based execution.
 
 The original TypeScript and standard demos remain fixtures. The TypeScript demo uses pnpm independently of this npm workspace.
+
+## Archive the current workspace
+
+```sh
+npm run laoban -- zip
+```
+
+Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).

@@ -1,0 +1,10 @@
+# Authored configuration, not local execution evidence.
+/.laoban/laoban.yaml
+/.laoban/components.yaml
+/.laoban/bundles/
+/demos/standard/.laoban/laoban.yaml
+/demos/standard/.laoban/components.yaml
+/demos/standard/.laoban/bundles/
+/demos/typescript/.laoban/laoban.yaml
+/demos/typescript/.laoban/components.yaml
+/demos/typescript/.laoban/bundles/

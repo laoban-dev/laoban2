@@ -36,7 +36,8 @@
     "laoban": "node modules/cli/dist/index.js"
   },
   "devDependencies": {
-    "typescript": "5.8.3",
-    "expect": "30.2.0"
+    "@types/node": "^22.20.8",
+    "expect": "30.2.0",
+    "typescript": "5.8.3"
   }
 }
