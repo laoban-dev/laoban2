@@ -5,3 +5,5 @@ export type ReadDirectoryEntries = (directory: string) => Promise<readonly Direc
 export type ReadTextFile = (file: string) => Promise<string>;
 export type ReadBinaryFile = (file: string) => Promise<Uint8Array>;
 export type InspectPath = (path: string) => Promise<EntryKind | undefined>;
+
+export type CanonicalPath = (path: string) => Promise<string>;

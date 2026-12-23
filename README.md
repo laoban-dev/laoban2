@@ -46,3 +46,14 @@ pnpm run laoban admin systems
 ```
 
 See [CLI composition](modules/cli/README.md) and the [Commander adapter](modules/utils/cli-commander/README.md).
+
+## Project inspection
+
+```sh
+pnpm run laoban admin modules
+pnpm run laoban admin components
+pnpm run laoban admin modules -c '^foundation$' --json
+pnpm run laoban admin modules --directory demos/typescript
+```
+
+Laoban discovers its own authored modules, groups them by component and supports regex selection. See [configuration acquisition](modules/config/contributions/README.md) and [module discovery](modules/config/modules/README.md). Child workspace composition, dependency graph construction and effective configuration remain subsequent phases.

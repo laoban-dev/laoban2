@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "default": "./dist/local.js"
     }
   },
   "scripts": {
@@ -14,10 +18,11 @@
     "test": "node --test"
   },
   "dependencies": {
+    "laoban-errors": "workspace:*",
     "laoban-filesystem": "workspace:*",
     "laoban-graph": "workspace:*",
-    "laoban-errors": "workspace:*",
     "laoban-script-config": "workspace:*",
-    "laoban-template": "workspace:*"
+    "laoban-template": "workspace:*",
+    "yaml": "2.8.2"
   }
 }

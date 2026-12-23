@@ -1,0 +1,67 @@
+import {join, posix} from 'node:path';
+import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors';
+import type {ErrorsOr} from 'laoban-errors';
+import {isDocumentObject} from 'laoban-config-discovery';
+import type {DocumentObject, DocumentValue} from 'laoban-config-discovery';
+import {nonBlank, parseModuleDependencies} from './dependencies.js';
+import type {ModuleDependencies, ModuleName} from './dependencies.js';
+
+export const moduleDetailsName = 'module.laoban.yaml';
+export interface ModuleSource {
+    readonly findModuleFiles: (root: string) => Promise<ErrorsOr<readonly string[]>>;
+    readonly readModuleDocument: (file: string) => Promise<ErrorsOr<DocumentValue>>;
+}
+export interface ModuleInfo {
+    readonly file: string;
+    readonly directory: string;
+    readonly name: ModuleName;
+    readonly language: string | null;
+    readonly component: string | null;
+    readonly description: string | null;
+    readonly dependencies: ModuleDependencies;
+    readonly authored: DocumentObject;
+}
+export const compareText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
+export const compareModules = (a: ModuleInfo, b: ModuleInfo): number =>
+    compareText(a.name, b.name) || compareText(a.directory, b.directory);
+
+export function parseModule(file: string, document: DocumentValue): ErrorsOr<ModuleInfo> {
+    if (!isDocumentObject(document)) return errors(file + ': expected module knowledge object');
+    const {name, language, component, description} = document;
+    if (!nonBlank(name)) return errors(file + ': $.name: expected a non-empty module name');
+    if (Object.hasOwn(document, 'language') && !nonBlank(language)) return errors(file + ': $.language: expected a non-empty string');
+    if (Object.hasOwn(document, 'component') && !nonBlank(component)) return errors(file + ': $.component: expected a non-empty string');
+    if (Object.hasOwn(document, 'description') && typeof description !== 'string') return errors(file + ': $.description: expected a string');
+    return mapErrorsOr(parseModuleDependencies(file, document), dependencies => ({
+        file, directory: posix.dirname(file), name,
+        language: typeof language === 'string' ? language : null,
+        component: typeof component === 'string' ? component : null,
+        description: typeof description === 'string' ? description : null,
+        dependencies, authored: document
+    }));
+}
+
+/** Stable ordering and independent success/failure accumulation via ErrorsOr. */
+export async function discoverModules(source: ModuleSource, root: string): Promise<ErrorsOr<ModuleInfo[]>> {
+    return flatMapErrorsOrK(await source.findModuleFiles(root), async files => {
+        const results: ErrorsOr<ModuleInfo>[] = [];
+        for (const file of [...files].sort(compareText))
+            results.push(flatMapErrorsOr(await source.readModuleDocument(join(root, ...file.split('/'))),
+                document => parseModule(file, document)));
+        return flattenArrayOfErrorsOr(results);
+    });
+}
+
+/** Validate names before any display filter. Endpoints belong to graph construction (4b). */
+export function validateModuleNames(root: string, modules: readonly ModuleInfo[]): ErrorsOr<readonly ModuleInfo[]> {
+    const names = new Map<string, string[]>();
+    for (const module of modules) {
+        const files = names.get(module.name) ?? [];
+        files.push(join(root, ...module.file.split('/')));
+        names.set(module.name, files);
+    }
+    const duplicates = [...names].sort(([a], [b]) => compareText(a, b))
+        .filter(([, files]) => files.length > 1)
+        .map(([name, files]) => 'Duplicate module name ' + JSON.stringify(name) + ': ' + files.sort(compareText).join(', '));
+    return duplicates.length ? errors(...duplicates) : value(modules);
+}

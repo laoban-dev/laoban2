@@ -3,11 +3,16 @@ import type {CliTypeclass} from 'laoban-cli-transport';
 import type {Output, ExecutionContext} from 'laoban-observability';
 import {observationSystems, runWithObservability} from './observability.js';
 import type {GlobalOptions} from './observability.js';
+import {discoverLocalProject} from 'laoban-module-discovery/local';
+import {listModules} from './module-listing.js';
+import type {ListingOptions, LoadProject} from './module-listing.js';
 import {zipCommand} from './zip-command.js';
 
 export interface CommandServices {
     readonly cwd: () => string;
     readonly output: Output;
+    readonly error: Output;
+    readonly loadProject: LoadProject;
     readonly zip: (context: ExecutionContext, directory: string) => Promise<void>;
 }
 export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: CommandServices): void {
@@ -15,7 +20,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         {flags: '--metrics', description: 'Display metrics'},
         {flags: '--profile', description: 'Display profiling summary'},
         {flags: '--debug', description: 'Display debugging'},
-        {flags: '--focus <systems>', description: 'Comma-separated observation systems (files, zip; default: all)'}
+        {flags: '--focus <systems>', description: 'Comma-separated observation systems (' + Object.keys(observationSystems).join(', ') + '; default: all)'}
     ]) cli.option(root, option.flags, option.description);
 
     registerCommand(cli, root, {
@@ -27,6 +32,21 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
     });
     const admin = cli.command(root, 'admin');
     cli.description(admin, 'Inspect Laoban configuration and capabilities');
+    const listingOptions = [
+        {flags: '--directory <directory>', description: 'Start discovery in this directory (default: current directory)'},
+        {flags: '-m, --module <pattern>', description: 'Select by logical module name (case-sensitive regex)'},
+        {flags: '-c, --component <pattern>', description: 'Select by component name (case-sensitive regex)'},
+        {flags: '--project <pattern>', description: 'Select by logical project name (case-sensitive regex)'},
+        {flags: '--folder <pattern>', description: 'Select by workspace-relative module directory (case-sensitive regex, forward slashes)'},
+        {flags: '--json', description: 'Emit JSON instead of a table'}
+    ];
+    for (const name of ['modules', 'components'] as const) registerCommand(cli, admin, {
+        name, description: name === 'modules' ? "List the project's modules by component" : "List the project's components and module counts",
+        options: listingOptions,
+        action: async (_args: [], options: ListingOptions) =>
+            runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
+                listModules(context, services.error, services.loadProject, services.cwd, name, options))
+    });
     registerCommand(cli, admin, {
         name: 'systems', description: 'List available observation systems',
         action: async () => {
@@ -38,4 +58,4 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         }
     });
 }
-export const nativeCommandServices = (output: Output): CommandServices => ({cwd: () => process.cwd(), output, zip: zipCommand});
+export const nativeCommandServices = (output: Output, error: Output): CommandServices => ({cwd: () => process.cwd(), output, error, zip: zipCommand, loadProject: discoverLocalProject});

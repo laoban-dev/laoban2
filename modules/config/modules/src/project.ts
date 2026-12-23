@@ -1,0 +1,56 @@
+import {basename, join} from 'node:path';
+import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr, makeErrorFromException} from 'laoban-errors';
+import type {ErrorsOr} from 'laoban-errors';
+import {findWorkspaceRoot, workspaceMarker, readLocalDocument, isDocumentObject} from 'laoban-config-discovery';
+import type {LocalFileAccess, DocumentValue} from 'laoban-config-discovery';
+import {nonBlank} from './dependencies.js';
+import {parseComponentDefinitions} from './components.js';
+import type {ComponentDefinitions} from './components.js';
+import {discoverModules, validateModuleNames} from './discovery.js';
+import type {ModuleSource, ModuleInfo} from './discovery.js';
+
+export interface ProjectIdentity {readonly name: string; readonly description: string | null; readonly directory: string}
+export interface ProjectDefinition {readonly identity: ProjectIdentity; readonly references: readonly string[]}
+export interface ProjectFragment {
+    readonly definition: ProjectDefinition;
+    readonly componentDefinitions: ComponentDefinitions;
+    readonly modules: readonly ModuleInfo[];
+}
+export function parseProject(directory: string, document: DocumentValue): ErrorsOr<ProjectDefinition> {
+    const file = join(workspaceMarker(directory), 'laoban.yaml');
+    if (!isDocumentObject(document)) return errors(file + ': expected project configuration object');
+    const {name, description, projects} = document;
+    if (Object.hasOwn(document, 'name') && !nonBlank(name)) return errors(file + ': $.name: expected a non-empty string');
+    if (Object.hasOwn(document, 'description') && typeof description !== 'string') return errors(file + ': $.description: expected a string');
+    if (Object.hasOwn(document, 'projects') && (!Array.isArray(projects) || !projects.every(nonBlank)))
+        return errors(file + ': $.projects: expected an array of non-empty paths');
+    return value({identity: {name: typeof name === 'string' ? name : basename(directory) || directory,
+        description: typeof description === 'string' ? description : null, directory},
+        references: Array.isArray(projects) ? projects.filter(nonBlank) : []});
+}
+async function optionalDocument(files: LocalFileAccess, file: string, warnIfMissing: boolean): Promise<ErrorsOr<DocumentValue>> {
+    try {
+        const kind = await files.inspect(file);
+        if (kind === undefined) return warnIfMissing ? {value: {}, warnings: ['Missing workspace configuration: ' + file]} : value({});
+        if (kind !== 'file') return errors(file + ': expected a regular file');
+        return readLocalDocument(files.readBytes, file);
+    } catch (error) { return makeErrorFromException('Check configuration ' + file, error); }
+}
+/** Acquire only the nearest workspace's own modules. Recursive composition is deliberately deferred. */
+export async function discoverProject(files: LocalFileAccess, modules: ModuleSource, start: string): Promise<ErrorsOr<ProjectFragment>> {
+    return flatMapErrorsOrK(await findWorkspaceRoot(files, start), async root => {
+        const marker = workspaceMarker(root);
+        const definition = flatMapErrorsOr(await optionalDocument(files, join(marker, 'laoban.yaml'), true),
+            doc => parseProject(root, doc));
+        return flatMapErrorsOrK(definition, async def => {
+            const declared = def.references.length ? {value: def, warnings: ['Child projects are declared but recursive project composition is not yet supported; listing only ' + root]} : value(def);
+            return flatMapErrorsOrK(declared, async definition => {
+                const components = flatMapErrorsOr(await optionalDocument(files, join(marker, 'components.yaml'), false),
+                    doc => parseComponentDefinitions(join(marker, 'components.yaml'), doc));
+                return flatMapErrorsOrK(components, async componentDefinitions =>
+                    mapErrorsOr(flatMapErrorsOr(await discoverModules(modules, root), members => validateModuleNames(root, members)),
+                        members => ({definition, componentDefinitions, modules: members})));
+            });
+        });
+    });
+}

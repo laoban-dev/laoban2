@@ -1,0 +1,28 @@
+import {join} from 'node:path';
+import {matchingFileName} from 'laoban-directory-walker';
+import {walkProjectFilesWith} from 'laoban-directory-walker/local';
+import {makeErrorFromException, value} from 'laoban-errors';
+import {readLocalDocument, workspaceMarker} from 'laoban-config-discovery';
+import type {LocalFileAccess} from 'laoban-config-discovery';
+import {localFileAccess} from 'laoban-config-discovery/local';
+import {moduleDetailsName} from './discovery.js';
+import type {ModuleSource} from './discovery.js';
+import {discoverProject} from './project.js';
+
+export function localModuleSource(files: LocalFileAccess = localFileAccess): ModuleSource {
+    return {
+        async findModuleFiles(root) {
+            try {
+                return value(await walkProjectFilesWith(strategy => async (rules, directory, contents) => {
+                    // The walker's paths are relative POSIX paths. Root is the empty string.
+                    if (directory && await files.inspect(workspaceMarker(join(root, ...directory.split('/')))) === 'directory')
+                        return {keepFiles: [], descendInto: [], childRules: rules};
+                    return strategy(rules,directory,contents);
+                }, matchingFileName(moduleDetailsName), root));
+            } catch (error) { return makeErrorFromException('Discover modules in ' + root, error); }
+        },
+        readModuleDocument: file => readLocalDocument(files.readBytes,file)
+    };
+}
+export const discoverLocalProject = (directory: string) =>
+    discoverProject(localFileAccess, localModuleSource(), directory);
