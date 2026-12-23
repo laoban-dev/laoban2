@@ -1,0 +1,8 @@
+name: laoban-session
+description: Session lifecycle and operational evidence
+language: typescript
+component: execution
+links:
+- laoban-execution
+- laoban-filesystem
+- laoban-outcome

@@ -1,0 +1,8 @@
+name: laoban-execution
+description: Command execution and executor registration
+language: typescript
+component: execution
+links:
+- laoban-filesystem
+- laoban-outcome
+- laoban-script-config

@@ -1,0 +1,6 @@
+name: domain
+language: typescript
+component: shared
+description: Greeting domain logic
+demo: true
+links: [utilities]

@@ -1,0 +1,15 @@
+inheritedBy:
+  value: '${language}'
+  equals: typescript
+properties:
+  packageManager: npm
+scripts:
+  compile:
+    status: true
+    script: npm run build
+  test:
+    status: true
+    script: npm run test
+
+  removeArtifacts:
+    script: file:rmDir(dist)

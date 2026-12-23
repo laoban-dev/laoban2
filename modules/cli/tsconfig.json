@@ -1,0 +1,67 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../config/contributions"
+    },
+    {
+      "path": "../utils/dag"
+    },
+    {
+      "path": "../capabilities/directory-walker"
+    },
+    {
+      "path": "../capabilities/execution"
+    },
+    {
+      "path": "../utils/filesystem"
+    },
+    {
+      "path": "../utils/graph"
+    },
+    {
+      "path": "../capabilities/init"
+    },
+    {
+      "path": "../config/modules"
+    },
+    {
+      "path": "../utils/observability"
+    },
+    {
+      "path": "../utils/outcome"
+    },
+    {
+      "path": "../config/runtime"
+    },
+    {
+      "path": "../utils/scheduler"
+    },
+    {
+      "path": "../config/scripts"
+    },
+    {
+      "path": "../capabilities/script-runner"
+    },
+    {
+      "path": "../capabilities/session"
+    },
+    {
+      "path": "../utils/template"
+    },
+    {
+      "path": "../capabilities/zip"
+    },
+    {
+      "path": "../capabilities/zip-io"
+    }
+  ]
+}

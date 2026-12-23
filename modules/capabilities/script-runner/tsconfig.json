@@ -1,0 +1,43 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../../config/contributions"
+    },
+    {
+      "path": "../../utils/dag"
+    },
+    {
+      "path": "../execution"
+    },
+    {
+      "path": "../../utils/graph"
+    },
+    {
+      "path": "../../config/modules"
+    },
+    {
+      "path": "../../utils/outcome"
+    },
+    {
+      "path": "../../utils/scheduler"
+    },
+    {
+      "path": "../../config/scripts"
+    },
+    {
+      "path": "../session"
+    },
+    {
+      "path": "../../utils/template"
+    }
+  ]
+}

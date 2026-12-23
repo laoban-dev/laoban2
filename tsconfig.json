@@ -1,0 +1,62 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "modules/capabilities/directory-walker"
+    },
+    {
+      "path": "modules/capabilities/execution"
+    },
+    {
+      "path": "modules/capabilities/init"
+    },
+    {
+      "path": "modules/capabilities/script-runner"
+    },
+    {
+      "path": "modules/capabilities/session"
+    },
+    {
+      "path": "modules/capabilities/zip-io"
+    },
+    {
+      "path": "modules/capabilities/zip"
+    },
+    {
+      "path": "modules/cli"
+    },
+    {
+      "path": "modules/config/contributions"
+    },
+    {
+      "path": "modules/config/modules"
+    },
+    {
+      "path": "modules/config/runtime"
+    },
+    {
+      "path": "modules/config/scripts"
+    },
+    {
+      "path": "modules/utils/dag"
+    },
+    {
+      "path": "modules/utils/filesystem"
+    },
+    {
+      "path": "modules/utils/graph"
+    },
+    {
+      "path": "modules/utils/observability"
+    },
+    {
+      "path": "modules/utils/outcome"
+    },
+    {
+      "path": "modules/utils/scheduler"
+    },
+    {
+      "path": "modules/utils/template"
+    }
+  ]
+}

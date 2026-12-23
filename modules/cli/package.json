@@ -1,0 +1,39 @@
+{
+  "name": "laoban-cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "laoban-config-discovery": "0.0.0",
+    "laoban-dag": "0.0.0",
+    "laoban-directory-walker": "0.0.0",
+    "laoban-execution": "0.0.0",
+    "laoban-filesystem": "0.0.0",
+    "laoban-graph": "0.0.0",
+    "laoban-init": "0.0.0",
+    "laoban-module-discovery": "0.0.0",
+    "laoban-observability": "0.0.0",
+    "laoban-outcome": "0.0.0",
+    "laoban-runtime-config": "0.0.0",
+    "laoban-scheduler": "0.0.0",
+    "laoban-script-config": "0.0.0",
+    "laoban-script-runner": "0.0.0",
+    "laoban-session": "0.0.0",
+    "laoban-template": "0.0.0",
+    "laoban-zip": "0.0.0",
+    "laoban-zip-io": "0.0.0"
+  },
+  "bin": {
+    "laoban": "./dist/index.js"
+  }
+}

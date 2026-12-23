@@ -1,0 +1,39 @@
+{
+  "name": "laoban2",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "modules/capabilities/directory-walker",
+    "modules/capabilities/execution",
+    "modules/capabilities/init",
+    "modules/capabilities/script-runner",
+    "modules/capabilities/session",
+    "modules/capabilities/zip-io",
+    "modules/capabilities/zip",
+    "modules/cli",
+    "modules/config/contributions",
+    "modules/config/modules",
+    "modules/config/runtime",
+    "modules/config/scripts",
+    "modules/utils/dag",
+    "modules/utils/filesystem",
+    "modules/utils/graph",
+    "modules/utils/observability",
+    "modules/utils/outcome",
+    "modules/utils/scheduler",
+    "modules/utils/template"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "npm run build && node --test modules/cli/test/cli.test.mjs",
+    "check": "npm test",
+    "laoban": "node modules/cli/dist/index.js"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3"
+  }
+}

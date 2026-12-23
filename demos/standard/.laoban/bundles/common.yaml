@@ -1,0 +1,12 @@
+# Common script vocabulary. Guarded language parents supply implementations
+# of compile and test; check composes those same names.
+scripts:
+  compile:
+    description: Compile the software
+  test:
+    description: Test the software
+  check:
+    description: Check the software
+    script:
+      - script:compile
+      - script:test

@@ -1,0 +1,5 @@
+name: utilities
+language: typescript
+component: shared
+description: Reusable text utilities
+demo: true

@@ -1,0 +1,23 @@
+foundation:
+  description: Reusable technology-independent libraries
+  dependsOn: []
+configuration:
+  description: Acquisition and interpretation of project knowledge
+  dependsOn:
+  - foundation
+execution:
+  description: Planning, scheduling, execution and observation of scripts
+  dependsOn:
+  - configuration
+  - foundation
+workspace:
+  description: Workspace initialisation and archiving
+  dependsOn:
+  - foundation
+cli:
+  description: Command-line interface and application composition
+  dependsOn:
+  - configuration
+  - execution
+  - foundation
+  - workspace

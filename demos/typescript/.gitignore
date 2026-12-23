@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.laoban/sessions/
+.laoban/workers/
+*.log
+*.zip
+
+.laoban/config.yaml
+
+.laoban/status/
+.laoban/profile/
+.laoban/.history.lock

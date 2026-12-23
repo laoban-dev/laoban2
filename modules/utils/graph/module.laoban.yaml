@@ -1,0 +1,6 @@
+name: laoban-graph
+description: Immutable dependency graphs
+language: typescript
+component: foundation
+links:
+- laoban-outcome

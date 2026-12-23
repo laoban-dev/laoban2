@@ -1,0 +1,10 @@
+name: laoban-config-discovery
+description: Configuration discovery and composition
+language: typescript
+component: configuration
+links:
+- laoban-filesystem
+- laoban-graph
+- laoban-outcome
+- laoban-script-config
+- laoban-template

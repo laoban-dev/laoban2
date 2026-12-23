@@ -1,0 +1,5 @@
+name: laoban
+description: Multi-language modular software development and maintenance
+parents:
+  - bundles/common
+  - bundles/typescript

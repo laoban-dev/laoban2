@@ -1,0 +1,7 @@
+name: laoban-dag
+description: Directed acyclic graphs and topological ordering
+language: typescript
+component: foundation
+links:
+- laoban-graph
+- laoban-outcome

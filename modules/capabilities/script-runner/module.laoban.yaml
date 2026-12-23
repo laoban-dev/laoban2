@@ -1,0 +1,15 @@
+name: laoban-script-runner
+description: Composition, planning and execution of scripts
+language: typescript
+component: execution
+links:
+- laoban-config-discovery
+- laoban-dag
+- laoban-execution
+- laoban-graph
+- laoban-module-discovery
+- laoban-outcome
+- laoban-scheduler
+- laoban-script-config
+- laoban-session
+- laoban-template

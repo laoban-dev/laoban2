@@ -1,0 +1,9 @@
+name: laoban-runtime-config
+description: Runtime execution settings
+language: typescript
+component: execution
+links:
+- laoban-config-discovery
+- laoban-outcome
+- laoban-scheduler
+- laoban-session

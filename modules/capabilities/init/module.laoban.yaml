@@ -1,0 +1,10 @@
+name: laoban-init
+description: Workspace initialisation
+language: typescript
+component: workspace
+links:
+- laoban-directory-walker
+- laoban-filesystem
+- laoban-outcome
+- laoban-zip
+- laoban-zip-io

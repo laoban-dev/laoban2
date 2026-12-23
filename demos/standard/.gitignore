@@ -1,0 +1,5 @@
+.laoban/config.yaml
+.laoban/sessions/
+.laoban/status/
+.laoban/profile/
+.laoban/.history.lock

@@ -1,0 +1,4 @@
+name: laoban-observability
+description: Logging, metrics and profiling capabilities
+language: typescript
+component: foundation

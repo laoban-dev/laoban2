@@ -1,0 +1,4 @@
+# Project-owned configuration. Add local parents here; leave bundles unchanged.
+description: A new Laoban project
+parents:
+  - bundles/common

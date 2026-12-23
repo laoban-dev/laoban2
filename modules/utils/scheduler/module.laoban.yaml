@@ -1,0 +1,7 @@
+name: laoban-scheduler
+description: Dependency-ready concurrent scheduling
+language: typescript
+component: execution
+links:
+- laoban-dag
+- laoban-graph

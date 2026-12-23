@@ -1,0 +1,25 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../contributions"
+    },
+    {
+      "path": "../../utils/outcome"
+    },
+    {
+      "path": "../../utils/scheduler"
+    },
+    {
+      "path": "../../capabilities/session"
+    }
+  ]
+}

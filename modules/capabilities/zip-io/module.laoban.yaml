@@ -1,0 +1,6 @@
+name: laoban-zip-io
+description: Local filesystem archive adapter
+language: typescript
+component: workspace
+links:
+- laoban-zip

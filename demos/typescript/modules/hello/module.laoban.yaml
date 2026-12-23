@@ -1,0 +1,6 @@
+name: hello
+language: typescript
+component: example
+description: Greeting application using the shared libraries
+demo: true
+links: [domain, utilities]

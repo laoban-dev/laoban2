@@ -1,0 +1,22 @@
+{
+  "name": "laoban-runtime-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "laoban-config-discovery": "0.0.0",
+    "laoban-outcome": "0.0.0",
+    "laoban-scheduler": "0.0.0",
+    "laoban-session": "0.0.0"
+  }
+}

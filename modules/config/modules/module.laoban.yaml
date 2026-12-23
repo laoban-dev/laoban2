@@ -1,0 +1,11 @@
+name: laoban-module-discovery
+description: Project and module discovery and dependency knowledge
+language: typescript
+component: configuration
+links:
+- laoban-config-discovery
+- laoban-directory-walker
+- laoban-graph
+- laoban-outcome
+- laoban-script-config
+- laoban-template

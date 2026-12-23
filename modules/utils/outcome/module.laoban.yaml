@@ -1,0 +1,4 @@
+name: laoban-outcome
+description: Composable outcomes, errors and warnings
+language: typescript
+component: foundation

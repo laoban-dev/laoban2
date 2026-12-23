@@ -1,0 +1,4 @@
+name: laoban-zip
+description: Archive creation contracts
+language: typescript
+component: workspace

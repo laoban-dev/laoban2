@@ -1,0 +1,23 @@
+name: laoban-cli
+description: Command-line interface and application composition
+language: typescript
+component: cli
+links:
+- laoban-config-discovery
+- laoban-dag
+- laoban-directory-walker
+- laoban-execution
+- laoban-filesystem
+- laoban-graph
+- laoban-init
+- laoban-module-discovery
+- laoban-observability
+- laoban-outcome
+- laoban-runtime-config
+- laoban-scheduler
+- laoban-script-config
+- laoban-script-runner
+- laoban-session
+- laoban-template
+- laoban-zip
+- laoban-zip-io

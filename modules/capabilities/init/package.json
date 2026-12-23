@@ -1,0 +1,23 @@
+{
+  "name": "laoban-init",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "laoban-directory-walker": "0.0.0",
+    "laoban-filesystem": "0.0.0",
+    "laoban-outcome": "0.0.0",
+    "laoban-zip": "0.0.0",
+    "laoban-zip-io": "0.0.0"
+  }
+}
