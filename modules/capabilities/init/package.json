@@ -16,7 +16,7 @@
   "dependencies": {
     "laoban-directory-walker": "0.0.0",
     "laoban-filesystem": "0.0.0",
-    "laoban-outcome": "0.0.0",
+    "laoban-errors": "0.0.0",
     "laoban-zip": "0.0.0",
     "laoban-zip-io": "0.0.0"
   }

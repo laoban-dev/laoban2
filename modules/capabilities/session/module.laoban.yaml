@@ -5,4 +5,4 @@ component: execution
 links:
 - laoban-execution
 - laoban-filesystem
-- laoban-outcome
+- laoban-errors

@@ -3,5 +3,5 @@ description: Script configuration and canonicalisation
 language: typescript
 component: configuration
 links:
-- laoban-outcome
+- laoban-errors
 - laoban-template

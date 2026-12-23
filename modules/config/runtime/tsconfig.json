@@ -13,7 +13,7 @@
       "path": "../contributions"
     },
     {
-      "path": "../../utils/outcome"
+      "path": "../../utils/errors"
     },
     {
       "path": "../../utils/scheduler"

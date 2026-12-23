@@ -5,6 +5,6 @@ component: workspace
 links:
 - laoban-directory-walker
 - laoban-filesystem
-- laoban-outcome
+- laoban-errors
 - laoban-zip
 - laoban-zip-io

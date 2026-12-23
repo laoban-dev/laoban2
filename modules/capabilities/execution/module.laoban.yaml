@@ -4,5 +4,5 @@ language: typescript
 component: execution
 links:
 - laoban-filesystem
-- laoban-outcome
+- laoban-errors
 - laoban-script-config

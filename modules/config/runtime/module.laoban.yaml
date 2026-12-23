@@ -4,6 +4,6 @@ language: typescript
 component: execution
 links:
 - laoban-config-discovery
-- laoban-outcome
+- laoban-errors
 - laoban-scheduler
 - laoban-session

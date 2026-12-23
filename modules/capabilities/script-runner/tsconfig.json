@@ -13,7 +13,7 @@
       "path": "../../config/contributions"
     },
     {
-      "path": "../../utils/dag"
+      "path": "../../utils/topological-sort"
     },
     {
       "path": "../execution"
@@ -25,7 +25,7 @@
       "path": "../../config/modules"
     },
     {
-      "path": "../../utils/outcome"
+      "path": "../../utils/errors"
     },
     {
       "path": "../../utils/scheduler"
@@ -38,6 +38,9 @@
     },
     {
       "path": "../../utils/template"
+    },
+    {
+      "path": "../../utils/planned-graph"
     }
   ]
 }

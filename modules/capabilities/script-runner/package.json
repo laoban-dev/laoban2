@@ -15,14 +15,15 @@
   },
   "dependencies": {
     "laoban-config-discovery": "0.0.0",
-    "laoban-dag": "0.0.0",
+    "laoban-topological-sort": "0.0.0",
     "laoban-execution": "0.0.0",
     "laoban-graph": "0.0.0",
     "laoban-module-discovery": "0.0.0",
-    "laoban-outcome": "0.0.0",
+    "laoban-errors": "0.0.0",
     "laoban-scheduler": "0.0.0",
     "laoban-script-config": "0.0.0",
     "laoban-session": "0.0.0",
-    "laoban-template": "0.0.0"
+    "laoban-template": "0.0.0",
+    "laoban-planned-graph": "0.0.0"
   }
 }

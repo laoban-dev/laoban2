@@ -17,10 +17,10 @@
       "path": "modules/capabilities/session"
     },
     {
-      "path": "modules/capabilities/zip-io"
+      "path": "modules/capabilities/zip"
     },
     {
-      "path": "modules/capabilities/zip"
+      "path": "modules/capabilities/zip-io"
     },
     {
       "path": "modules/cli"
@@ -38,7 +38,7 @@
       "path": "modules/config/scripts"
     },
     {
-      "path": "modules/utils/dag"
+      "path": "modules/utils/errors"
     },
     {
       "path": "modules/utils/filesystem"
@@ -50,13 +50,19 @@
       "path": "modules/utils/observability"
     },
     {
-      "path": "modules/utils/outcome"
+      "path": "modules/utils/planned-graph"
+    },
+    {
+      "path": "modules/utils/records"
     },
     {
       "path": "modules/utils/scheduler"
     },
     {
       "path": "modules/utils/template"
+    },
+    {
+      "path": "modules/utils/topological-sort"
     }
   ]
 }

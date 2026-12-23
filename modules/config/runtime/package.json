@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "laoban-config-discovery": "0.0.0",
-    "laoban-outcome": "0.0.0",
+    "laoban-errors": "0.0.0",
     "laoban-scheduler": "0.0.0",
     "laoban-session": "0.0.0"
   }

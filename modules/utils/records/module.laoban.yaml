@@ -1,0 +1,4 @@
+name: laoban-records
+description: Structured record utilities
+language: typescript
+component: foundation

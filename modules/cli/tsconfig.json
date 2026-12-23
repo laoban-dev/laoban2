@@ -13,7 +13,7 @@
       "path": "../config/contributions"
     },
     {
-      "path": "../utils/dag"
+      "path": "../utils/topological-sort"
     },
     {
       "path": "../capabilities/directory-walker"
@@ -37,7 +37,7 @@
       "path": "../utils/observability"
     },
     {
-      "path": "../utils/outcome"
+      "path": "../utils/errors"
     },
     {
       "path": "../config/runtime"
@@ -62,6 +62,9 @@
     },
     {
       "path": "../capabilities/zip-io"
+    },
+    {
+      "path": "../utils/planned-graph"
     }
   ]
 }

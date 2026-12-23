@@ -12,8 +12,5 @@
   "scripts": {
     "build": "tsc -b",
     "test": "node --test"
-  },
-  "dependencies": {
-    "laoban-outcome": "0.0.0"
   }
 }

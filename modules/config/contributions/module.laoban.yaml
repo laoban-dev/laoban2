@@ -5,6 +5,6 @@ component: configuration
 links:
 - laoban-filesystem
 - laoban-graph
-- laoban-outcome
+- laoban-errors
 - laoban-script-config
 - laoban-template

@@ -16,7 +16,7 @@
       "path": "../../utils/filesystem"
     },
     {
-      "path": "../../utils/outcome"
+      "path": "../../utils/errors"
     }
   ]
 }

@@ -14,7 +14,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "laoban-dag": "0.0.0",
-    "laoban-graph": "0.0.0"
+    "laoban-topological-sort": "0.0.0",
+    "laoban-graph": "0.0.0",
+    "laoban-planned-graph": "0.0.0"
   }
 }

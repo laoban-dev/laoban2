@@ -6,6 +6,6 @@ links:
 - laoban-config-discovery
 - laoban-directory-walker
 - laoban-graph
-- laoban-outcome
+- laoban-errors
 - laoban-script-config
 - laoban-template

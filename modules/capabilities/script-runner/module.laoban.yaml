@@ -4,12 +4,13 @@ language: typescript
 component: execution
 links:
 - laoban-config-discovery
-- laoban-dag
+- laoban-topological-sort
 - laoban-execution
 - laoban-graph
 - laoban-module-discovery
-- laoban-outcome
+- laoban-errors
 - laoban-scheduler
 - laoban-script-config
 - laoban-session
 - laoban-template
+- laoban-planned-graph

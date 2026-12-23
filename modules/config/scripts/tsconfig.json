@@ -10,7 +10,7 @@
   ],
   "references": [
     {
-      "path": "../../utils/outcome"
+      "path": "../../utils/errors"
     },
     {
       "path": "../../utils/template"

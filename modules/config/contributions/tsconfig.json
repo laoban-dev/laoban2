@@ -16,7 +16,7 @@
       "path": "../../utils/graph"
     },
     {
-      "path": "../../utils/outcome"
+      "path": "../../utils/errors"
     },
     {
       "path": "../scripts"

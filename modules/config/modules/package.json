@@ -17,7 +17,7 @@
     "laoban-config-discovery": "0.0.0",
     "laoban-directory-walker": "0.0.0",
     "laoban-graph": "0.0.0",
-    "laoban-outcome": "0.0.0",
+    "laoban-errors": "0.0.0",
     "laoban-script-config": "0.0.0",
     "laoban-template": "0.0.0"
   }

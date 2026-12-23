@@ -3,5 +3,6 @@ description: Dependency-ready concurrent scheduling
 language: typescript
 component: execution
 links:
-- laoban-dag
+- laoban-topological-sort
 - laoban-graph
+- laoban-planned-graph
