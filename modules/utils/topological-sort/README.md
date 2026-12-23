@@ -152,3 +152,11 @@ The package uses `laoban-errors` for result handling and no external graph-proce
 ## Using the sorted result
 
 Generations describe dependency order, not a guarantee of independent external side effects. Parallel execution also requires callers to establish resource independence. If sorting reports a cycle or missing dependency, do not execute a partial order as though preparation succeeded.
+
+## Labelled graph diagnostics and transitive reduction
+
+`cyclicComponents(graph)` returns all cyclic strongly connected components, including singleton self-links, sorted by key. Each group is a set of mutually reachable vertices, not a claimed traversal path. Vertices merely blocked by a cycle are not themselves cyclic. Unlike bounded sort-error text, this inspection API returns every group.
+
+`reduceAcyclicGraph(graph)` reuses the existing generation sorter. On a DAG it returns the unique minimal edge relation with the same reachability; all original vertices and payloads survive, retained edges keep their exact labels, and removed labels are not transferred. The original graph is unchanged. If any cycle is present, reduction returns the original graph with a warning; requiring a DAG for execution is a separate policy.
+
+The reduction algorithm follows the Haskell design: visit prerequisites before dependants, rank them, and consider each source's latest direct prerequisites first, using previously computed inclusive prerequisite coverage. This can retain quadratic space for closures in the worst case, unlike the linear-space traversal/sort APIs. The exhaustive small-DAG tests verify reachability, minimality, idempotence, label preservation and ordering independence.

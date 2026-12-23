@@ -22,7 +22,7 @@ Global options can precede or follow a command:
 - `--metrics`: attempts, failure counts, visited/ignored directories, ignored files, zipped files.
 - `--profile`: elapsed stage durations, summarized in milliseconds.
 - `--debug`: diagnostic messages.
-- `--focus <systems>`: restrict enabled observers to comma-separated systems. Does not enable them. Currently `files`, `modules` and `zip` (also the corresponding `laoban:` prefixes); unknown names fail before running the command. List available systems with `admin systems`.
+- `--focus <systems>`: restrict enabled observers to comma-separated systems. Does not enable them. Currently `files`, `module-graph`, `modules` and `zip` (also the corresponding `laoban:` prefixes); unknown names fail before running the command. List available systems with `admin systems`.
 
 Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visited`, `files.directories.ignored`, `files.ignored`. The failure counter appears only if incremented. Directory counts describe walker decisions, not files inside pruned subtrees. Profile stages: `zip.total`, `zip.write`, `files.walk`, `files.read`, `files.read.file`. Timings are cumulative and nested; do not add them to calculate wall-clock time.
 
@@ -48,4 +48,21 @@ Modules display project, component and member rows with descriptions, language a
 
 Warnings and expected failures go to stderr; malformed modules and duplicate names are validated before filtering. No partial listing is produced for invalid configuration. Without optional observability output, JSON is machine-readable. The `files` system observes `modules.load` (including failures); the `modules` system observes `modules.select` and reports selected counts in debug mode.
 
-Configuration inheritance, graph construction and script execution remain future phases.
+Configuration inheritance and script execution remain future phases.
+
+## Module dependency graph
+
+```sh
+pnpm run laoban admin module-graph
+pnpm run laoban admin module-graph --no-reduction
+pnpm run laoban admin module-graph --json -m '^laoban-cli$'
+pnpm run laoban admin module-graph --metrics --profile --focus module-graph
+```
+
+The graph supports the same directory and module/component/project/folder selectors as module listing. Default output is transitively reduced; `--no-reduction` retains redundant direct edges. An arrow goes from the dependant to its prerequisite. Labels `links`, `devLinks`, and `peerLinks` are retained on a single edge per target. Validation sees the entire acquired workspace before selection; isolated modules are included. A selector narrows displayed source modules, not graph topology; their targets can remain unselected. Reduction uses all dependency categories together and does not modify authored module knowledge.
+
+Cycles are reported as sorted strongly connected components with actual internal labelled edges, even if a filter hides every cyclic vertex. Self-links appear as singleton components; blocked but noncyclic nodes do not. Inspection succeeds if cycles exist, skipping reduction with a warning unless `--no-reduction` was explicitly selected. Unknown endpoints and duplicate names fail with no partial graph output.
+
+JSON: `root`, `moduleCount`, `selectedModuleCount`, `modules`, and `cycles`. Module records contain the name, owning project, project directory, module directory/file, component/language/description and dependencies (target and kinds). Cycle records contain member names and actual internal edges (source, target, kinds). Paths are workspace-relative with forward slashes (root absolute). Diagnostics go to stderr; omit optional metrics/debug/profile for machine-readable JSON alone.
+
+`--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery, configuration inheritance/canonicalisation and planning remain deferred.

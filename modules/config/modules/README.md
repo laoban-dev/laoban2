@@ -8,7 +8,7 @@ Port of the Haskell authored module discovery, project identity, component defin
 
 `discoverModules` processes all discovered files in stable path order and uses ErrorsOr to accumulate independent errors and warnings. `parseModule` requires a nonblank, exact case-sensitive module name. Optional language/component must be nonblank strings when present; description must be a string when present. Missing metadata is represented by null. The untouched authored object is retained for later evaluation.
 
-`links`, `devLinks`, and `peerLinks` are three independent typed sets of nonblank module names. Missing arrays mean empty sets; null, scalars and invalid elements are errors. Repeated names collapse in the typed sets but not the authored object. `dependencyLabels` combines these as one target with all its edge kinds. Duplicate module names are rejected before selection; unknown dependency endpoints are validated in the next phase (module graph).
+`links`, `devLinks`, and `peerLinks` are three independent typed sets of nonblank module names. Missing arrays mean empty sets; null, scalars and invalid elements are errors. Repeated names collapse in the typed sets but not the authored object. `dependencyLabels` combines these as one target with all its edge kinds. Duplicate module names are rejected before selection; unknown dependency endpoints are validated when constructing a module graph.
 
 ## Project and components
 
@@ -31,8 +31,16 @@ const project = valueOrThrow(await discoverLocalProject(process.cwd()));
 const view = projectView(project, valueOrThrow(compileSelection({component: '^foundation$'})));
 ```
 
-The CLI owns presentation, and the discovery library has no Commander or observability dependency. Test suites port Haskell metadata, dependencies, root lookup, independent failure, grouping and single-project acquisition/selection scenarios. Recursive composition, graph and inherited knowledge tests will accompany those phases.
+The CLI owns presentation, and the discovery library has no Commander or observability dependency. Test suites port Haskell metadata, dependencies, root lookup, independent failure, grouping and single-project acquisition/selection scenarios. Phase 4b also ports the owned-module graph tests; recursive composition and inherited knowledge tests will accompany those later phases.
 
 ```sh
 pnpm --filter laoban-module-discovery test
 ```
+
+## Module dependency graph (phase 4b)
+
+`OwnedModule` retains the project key, project identity and original module payload, without changing the module's logical identity. `ownedModules` and `workspaceModuleGraph` adapt the acquired project; `buildModuleGraph` validates all owned modules, accumulating duplicate names and distinct missing targets with declaration locations and link categories. It then uses the reusable labelled graph constructor. A dependency declared in more than one category is one edge with a set of labels.
+
+`modulesForProject` is a membership view of the graph (using identity keys, not display names). Unknown endpoints are rejected before any display selection. Cycles, including self-links, remain valid diagnostic data. A read-only graph command may show them; an execution plan will require separate DAG validation.
+
+The domain graph constructor can accept already-acquired owned modules from different projects; recursive discovery/composition is still deferred. The CLI builds the graph only from the nearest project's own authored module metadata, not effective/inherited configuration.

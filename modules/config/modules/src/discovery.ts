@@ -52,16 +52,21 @@ export async function discoverModules(source: ModuleSource, root: string): Promi
     });
 }
 
-/** Validate names before any display filter. Endpoints belong to graph construction (4b). */
-export function validateModuleNames(root: string, modules: readonly ModuleInfo[]): ErrorsOr<readonly ModuleInfo[]> {
+/** Shared name diagnostic for listing and dependency graph construction. */
+export function duplicateModuleNameErrors(declarations: readonly {name: string; file: string}[]): string[] {
     const names = new Map<string, string[]>();
-    for (const module of modules) {
-        const files = names.get(module.name) ?? [];
-        files.push(join(root, ...module.file.split('/')));
-        names.set(module.name, files);
+    for (const declaration of declarations) {
+        const files = names.get(declaration.name) ?? [];
+        files.push(declaration.file);
+        names.set(declaration.name, files);
     }
-    const duplicates = [...names].sort(([a], [b]) => compareText(a, b))
+    return [...names].sort(([a], [b]) => compareText(a, b))
         .filter(([, files]) => files.length > 1)
         .map(([name, files]) => 'Duplicate module name ' + JSON.stringify(name) + ': ' + files.sort(compareText).join(', '));
+}
+
+/** Validate names before any display filter. */
+export function validateModuleNames(root: string, modules: readonly ModuleInfo[]): ErrorsOr<readonly ModuleInfo[]> {
+    const duplicates = duplicateModuleNameErrors(modules.map(module=>({name:module.name,file:join(root,...module.file.split('/'))})));
     return duplicates.length ? errors(...duplicates) : value(modules);
 }

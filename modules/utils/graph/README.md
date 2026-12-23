@@ -46,3 +46,23 @@ console.log(required) // ['balance', 'opening', 'transactions']
 ## Choosing a graph capability
 
 This package is the vocabulary (typeclasses and dependency queries), not a scheduler. Use [topological-sort](../topological-sort/README.md) to establish execution order, [planned-graph](../planned-graph/README.md) to assign numeric node positions; Laoban’s scheduler is a separate capability (not implemented yet). Consumers supply the meaning of node names, edges and material change.
+
+## Labelled graphs
+
+For finite authored graphs (for example dependency metadata), the Haskell graph contract is available alongside the existing typeclasses. `LabelledGraph<K,N,E>` indexes string keys, original node payloads and labelled dependencies; both outgoing and incoming indexes contain every node, including isolated vertices. Treat the returned maps, labels and payloads as read-only.
+
+```typescript
+import {buildGraph, dependenciesOf, dependantClosure} from 'laoban-graph';
+import {valueOrThrow} from 'laoban-errors';
+
+const graph = valueOrThrow(buildGraph(
+    [['app', {name: 'App'}], ['lib', {name: 'Library'}]],
+    [['app', 'lib', 'links']]
+));
+console.log(dependenciesOf(graph, 'app'));
+console.log(dependantClosure(graph, ['lib']));
+```
+
+Edges point from dependant to prerequisite. `buildGraph` accumulates duplicate keys, repeated edges and missing endpoints as ErrorsOr failures. `buildGraphWith` accepts an explicit label combiner (old label, new label, in declaration order). `graphFromDependencies` interprets domain payloads via `HasDependencies`. `graphEdges` returns sorted source/target triples. `dependenciesOf` and `dependantsOf` distinguish an empty map on a known vertex from undefined for an unknown key. `reverseGraph` swaps direction and retains labels; `dependencyClosure` and `dependantClosure` reuse the existing iterative traversal and include the seeds. Unknown seeds return undefined. `graphKeyTypeclass` adapts the indexed graph to the existing named graph contract.
+
+Cycles and self-edges are ordinary graph data. Use [topological-sort](../topological-sort/README.md) for cycle diagnostics and transitive reduction; neither facility is coupled to a domain or scheduler.

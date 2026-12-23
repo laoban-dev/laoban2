@@ -4,3 +4,5 @@ export * from './dependency.closure.js'
 export * from './graph.neighbourhood.js'
 
 export * from './graph.state.js'
+
+export * from './labelled.graph.js'

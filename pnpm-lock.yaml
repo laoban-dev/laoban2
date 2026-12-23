@@ -268,7 +268,11 @@ importers:
 
   modules/utils/filesystem: {}
 
-  modules/utils/graph: {}
+  modules/utils/graph:
+    dependencies:
+      laoban-errors:
+        specifier: workspace:*
+        version: link:../errors
 
   modules/utils/observability: {}
 

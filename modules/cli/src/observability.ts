@@ -2,7 +2,7 @@ import {defaultExecutionContext, formatMetrics, formatProfileSummary, isFocused,
 import type {ExecutionContext, Output, Clock} from 'laoban-observability';
 
 export interface GlobalOptions {readonly metrics?: boolean; readonly profile?: boolean; readonly debug?: boolean; readonly focus?: string}
-export const observationSystems = {files: 'Directory walking, file selection and reading', modules: 'Module and component selection', zip: 'ZIP archive creation and writing'} as const;
+export const observationSystems = {files: 'Directory walking, file selection and reading', 'module-graph': 'Module dependency graph construction', modules: 'Module and component selection', zip: 'ZIP archive creation and writing'} as const;
 export function parseSystemFocus(input: string) {
     const names = parseFocus(input);
     const normalized = new Set([...names].map(name => name.startsWith('laoban:') ? name.slice(7) : name));

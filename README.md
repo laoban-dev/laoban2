@@ -56,4 +56,14 @@ pnpm run laoban admin modules -c '^foundation$' --json
 pnpm run laoban admin modules --directory demos/typescript
 ```
 
-Laoban discovers its own authored modules, groups them by component and supports regex selection. See [configuration acquisition](modules/config/contributions/README.md) and [module discovery](modules/config/modules/README.md). Child workspace composition, dependency graph construction and effective configuration remain subsequent phases.
+Laoban discovers its own authored modules, groups them by component and supports regex selection. See [configuration acquisition](modules/config/contributions/README.md) and [module discovery](modules/config/modules/README.md). Child workspace composition and effective configuration remain subsequent phases.
+
+## Module dependency graph
+
+```sh
+pnpm run laoban admin module-graph
+pnpm run laoban admin module-graph --no-reduction
+pnpm run laoban admin module-graph --json -m '^laoban-cli$'
+```
+
+The graph validates the entire acquired workspace before filtering. It retains labelled dependencies and reports cycles rather than refusing inspection. Reduction is a view, never a change to authored knowledge. See [CLI documentation](modules/cli/README.md).

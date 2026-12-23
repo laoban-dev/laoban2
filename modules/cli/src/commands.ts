@@ -4,6 +4,8 @@ import type {Output, ExecutionContext} from 'laoban-observability';
 import {observationSystems, runWithObservability} from './observability.js';
 import type {GlobalOptions} from './observability.js';
 import {discoverLocalProject} from 'laoban-module-discovery/local';
+import {inspectModuleGraph} from './module-graph.js';
+import type {ModuleGraphOptions} from './module-graph.js';
 import {listModules} from './module-listing.js';
 import type {ListingOptions, LoadProject} from './module-listing.js';
 import {zipCommand} from './zip-command.js';
@@ -46,6 +48,13 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         action: async (_args: [], options: ListingOptions) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 listModules(context, services.error, services.loadProject, services.cwd, name, options))
+    });
+    registerCommand(cli, admin, {
+        name: 'module-graph', description: 'Inspect module dependencies and cycles across the workspace',
+        options: [...listingOptions, {flags: '--no-reduction', description: 'Keep redundant dependency edges for diagnostics (default: transitive reduction)'}],
+        action: async (_args: [], options: ModuleGraphOptions) =>
+            runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
+                inspectModuleGraph(context, services.error, services.loadProject, services.cwd, options))
     });
     registerCommand(cli, admin, {
         name: 'systems', description: 'List available observation systems',

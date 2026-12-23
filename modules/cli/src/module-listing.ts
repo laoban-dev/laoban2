@@ -2,7 +2,8 @@ import {componentLanguages, compileSelection, projectView} from 'laoban-module-d
 import type {Component, ModuleInfo, ProjectFragment, ProjectView, SelectionOptions} from 'laoban-module-discovery';
 import {debugMessage, withMetrics, withProfiling} from 'laoban-observability';
 import type {ExecutionContext, Output} from 'laoban-observability';
-import {isValue, valueOrThrow} from 'laoban-errors';
+import {isValue} from 'laoban-errors';
+import {reportOutcome} from './diagnostics.js';
 import type {ErrorsOr} from 'laoban-errors';
 
 export type ListingDetail = 'modules' | 'components';
@@ -43,19 +44,14 @@ export function renderListingTable(detail: ListingDetail, view: ProjectView): st
         ...rows.map(row => row.map((cell,index) => cell.padEnd(widths[index]!)).join('  ').trimEnd())].join('\n') + '\n';
 }
 
-/** Expected domain diagnostics stay structured until this presentation boundary. */
-function report<T>(result: ErrorsOr<T>, errorOutput: Output): T {
-    for (const warning of result.warnings ?? []) errorOutput('Warning: ' + warning + '\n');
-    return valueOrThrow(result);
-}
 export async function listModules(context: ExecutionContext, errorOutput: Output, load: LoadProject, cwd: () => string,
                                   detail: ListingDetail, options: ListingOptions): Promise<void> {
-    const selection = report(compileSelection(options), errorOutput);
+    const selection = reportOutcome(compileSelection(options), errorOutput);
     const directory = options.directory ?? cwd();
     debugMessage(context, 'files', () => 'Loading workspace from ' + directory);
     const loaded = await withProfiling(context.clock,context.profiling('files'),'modules.load',
         withMetrics(context.metrics('files'),'modules.load',isValue,load))(directory);
-    const project = report(loaded,errorOutput);
+    const project = reportOutcome(loaded,errorOutput);
     const view = await withProfiling(context.clock,context.profiling('modules'),'modules.select',
         withMetrics(context.metrics('modules'),'modules.select',()=>true,async()=>projectView(project,selection)))();
     debugMessage(context,'modules',()=> 'Selected ' + view.components.reduce((n,c)=>n+c.modules.length,0) + '/' + project.modules.length + ' modules');
