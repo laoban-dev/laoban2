@@ -29,7 +29,7 @@ Whether you’re familiar with functional “monad” patterns or new to them, t
 ## Installation
 
 ```bash
-npm install # from the Laoban workspace root
+pnpm install --frozen-lockfile # from the Laoban workspace root
 ```
 
 ---

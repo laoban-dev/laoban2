@@ -14,16 +14,16 @@
     "test": "node --test"
   },
   "dependencies": {
-    "laoban-config-discovery": "0.0.0",
-    "laoban-topological-sort": "0.0.0",
-    "laoban-execution": "0.0.0",
-    "laoban-graph": "0.0.0",
-    "laoban-module-discovery": "0.0.0",
-    "laoban-errors": "0.0.0",
-    "laoban-scheduler": "0.0.0",
-    "laoban-script-config": "0.0.0",
-    "laoban-session": "0.0.0",
-    "laoban-template": "0.0.0",
-    "laoban-planned-graph": "0.0.0"
+    "laoban-config-discovery": "workspace:*",
+    "laoban-topological-sort": "workspace:*",
+    "laoban-execution": "workspace:*",
+    "laoban-graph": "workspace:*",
+    "laoban-module-discovery": "workspace:*",
+    "laoban-errors": "workspace:*",
+    "laoban-scheduler": "workspace:*",
+    "laoban-script-config": "workspace:*",
+    "laoban-session": "workspace:*",
+    "laoban-template": "workspace:*",
+    "laoban-planned-graph": "workspace:*"
   }
 }

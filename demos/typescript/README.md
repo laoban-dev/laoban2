@@ -17,7 +17,7 @@ both libraries using their workspace package names; the domain library
 imports the utilities library. The `links` in each `module.laoban.yaml`
 match its internal pnpm dependencies. All three modules declare `demo: true`.
 
-## Inspect the workspace
+## Inspect the workspace (planned Laoban commands)
 
 ```powershell
 laoban admin modules
@@ -41,10 +41,10 @@ TypeScript bundle supplies the compile and test steps under those same
 names. Without a matching language context, the merged view is still
 inspectable but effective resolution rejects the incomplete scripts.
 
-## Install, build and test
+## Install, build and test with pnpm
 
 ```powershell
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run build
 pnpm run test
 ```
@@ -55,8 +55,7 @@ only compiles that module, and each module's tests exercise its compiled
 output. No package is fetched from a registry for these internal links;
 `workspace:*` requires the local package.
 
-Alternatively, after `pnpm install`, run the configured Laoban scripts
-directly. No separate pnpm workspace build is needed before `check`:
+Once script execution is implemented, after `pnpm install --frozen-lockfile` the configured Laoban scripts will run directly. No separate pnpm workspace build will be needed before `check`:
 
 ```powershell
 laoban check --plan normalised
@@ -87,8 +86,11 @@ laoban clean --dry-run
 `clean` removes operational sessions, logs, status and profile instead.
 Review the clean preview before running it without `--dry-run`.
 
-If developing Laoban on Windows without an installed executable, replace
-`laoban` in these examples with the absolute path to the repository's
-`scripts/laoban.ps1` launcher. From the Laoban repository root, use
-`.\scripts\laoban.ps1 check --directory examples/typescript -w 4 -s`
-after installing the demo into that directory.
+The TypeScript CLI currently supports ZIP only; the inspection and script commands above document the intended demo journeys. To exercise the current CLI from the repository root:
+
+```powershell
+pnpm run build
+pnpm run laoban zip --directory demos/typescript
+```
+
+This archives the enclosing Git working tree. No PowerShell launcher or global Laoban install is required.

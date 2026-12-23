@@ -12,4 +12,4 @@ Directory entries are sorted immediate children (including hidden names): regula
 
 Injected reader functions allow behaviour tests without physical filesystems. The native adapter converts paths at the boundary; consumers need not know Node's filesystem API.
 
-Tests: `npm test -w laoban-filesystem`. Link tests explicitly skip if the host cannot create links.
+Tests: `pnpm --filter laoban-filesystem test`. Link tests explicitly skip if the host cannot create links.

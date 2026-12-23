@@ -8,4 +8,4 @@ Archives are named review-PROJECT-YYYY-MM-DD-NNN.zip, using the maximum existing
 
 The CLI composes this adapter with the project walker. The writer does not introduce ZIP-specific selection rules. Ignore previous ZIPs, temporary review directories, and sensitive or local configuration in the project's rules; inspect selection before sharing.
 
-Tests: `npm test -w laoban-zip-io`.
+Tests: `pnpm --filter laoban-zip-io test`.

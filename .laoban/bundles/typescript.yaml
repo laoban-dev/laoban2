@@ -2,14 +2,14 @@ inheritedBy:
   value: '${language}'
   equals: typescript
 properties:
-  packageManager: npm
+  packageManager: pnpm
 scripts:
   compile:
     status: true
-    script: npm run build
+    script: pnpm run build
   test:
     status: true
-    script: npm run test
+    script: pnpm run test
 
   removeArtifacts:
     script: file:rmDir(dist)

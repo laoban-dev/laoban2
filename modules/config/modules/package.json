@@ -14,11 +14,11 @@
     "test": "node --test"
   },
   "dependencies": {
-    "laoban-config-discovery": "0.0.0",
-    "laoban-directory-walker": "0.0.0",
-    "laoban-graph": "0.0.0",
-    "laoban-errors": "0.0.0",
-    "laoban-script-config": "0.0.0",
-    "laoban-template": "0.0.0"
+    "laoban-config-discovery": "workspace:*",
+    "laoban-directory-walker": "workspace:*",
+    "laoban-graph": "workspace:*",
+    "laoban-errors": "workspace:*",
+    "laoban-script-config": "workspace:*",
+    "laoban-template": "workspace:*"
   }
 }

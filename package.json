@@ -3,41 +3,19 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "workspaces": [
-    "modules/capabilities/directory-walker",
-    "modules/capabilities/execution",
-    "modules/capabilities/init",
-    "modules/capabilities/script-runner",
-    "modules/capabilities/session",
-    "modules/capabilities/zip",
-    "modules/capabilities/zip-io",
-    "modules/cli",
-    "modules/config/contributions",
-    "modules/config/modules",
-    "modules/config/runtime",
-    "modules/config/scripts",
-    "modules/utils/errors",
-    "modules/utils/filesystem",
-    "modules/utils/graph",
-    "modules/utils/observability",
-    "modules/utils/planned-graph",
-    "modules/utils/records",
-    "modules/utils/scheduler",
-    "modules/utils/template",
-    "modules/utils/topological-sort"
-  ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "build": "tsc -b",
-    "test": "npm run build && npm run test --workspaces --if-present",
-    "check": "npm test",
+    "test": "pnpm run build && pnpm -r --if-present run test",
+    "check": "pnpm test",
     "laoban": "node modules/cli/dist/index.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "expect": "30.2.0",
     "typescript": "5.8.3"
-  }
+  },
+  "packageManager": "pnpm@11.25.0"
 }

@@ -1,0 +1,5 @@
+packages:
+  - modules/capabilities/*
+  - modules/config/*
+  - modules/utils/*
+  - modules/cli

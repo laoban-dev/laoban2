@@ -14,8 +14,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "laoban-execution": "0.0.0",
-    "laoban-filesystem": "0.0.0",
-    "laoban-errors": "0.0.0"
+    "laoban-execution": "workspace:*",
+    "laoban-filesystem": "workspace:*",
+    "laoban-errors": "workspace:*"
   }
 }

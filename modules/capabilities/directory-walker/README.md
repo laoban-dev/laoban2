@@ -39,4 +39,4 @@ The pure entry point exports `walkDirectory(read, strategy, selector, initialRul
 
 Local wrappers provide canonical-root Node readers and the standard policies. A read failure rejects rather than silently skipping a subtree. Selection is not an atomic snapshot.
 
-Tests: `npm test -w laoban-directory-walker`.
+Tests: `pnpm --filter laoban-directory-walker test`.

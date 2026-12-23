@@ -4,13 +4,13 @@ Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries
 
 ## Development
 
-Requires Node.js 22+ and npm.
+Requires Node.js 22.13+ and pnpm (version pinned in package.json).
 
 ```sh
-npm ci
-npm run build
-npm test
-npm run laoban
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm test
+pnpm run laoban
 ```
 
 The root test command builds all workspace packages and runs their Node test suites. Imported COBOL-TS tests use the standalone Jest `expect` assertions and native Node test/mocking infrastructure. The lockfile fixes the toolchain.
@@ -25,12 +25,12 @@ The root test command builds all workspace packages and runs their Node test sui
 
 These replace the empty outcome and DAG packages from the bootstrap. Script execution and scheduling remain scaffolding. The planned graph and topological sort are preparation capabilities, not generation-based execution.
 
-The original TypeScript and standard demos remain fixtures. The TypeScript demo uses pnpm independently of this npm workspace.
+The original TypeScript and standard demos remain fixtures. The TypeScript demo uses pnpm independently of the root pnpm workspace.
 
 ## Archive the current workspace
 
 ```sh
-npm run laoban -- zip
+pnpm run laoban zip
 ```
 
 Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).

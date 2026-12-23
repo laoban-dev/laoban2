@@ -20,7 +20,7 @@ The library discovers reachable dependencies, handles shared nodes, detects circ
 ## Installation
 
 ```bash
-npm install # from the Laoban workspace root
+pnpm install --frozen-lockfile # from the Laoban workspace root
 ```
 
 ## Usage
