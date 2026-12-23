@@ -36,21 +36,26 @@ async function optionalDocument(files: LocalFileAccess, file: string, warnIfMiss
         return readLocalDocument(files.readBytes, file);
     } catch (error) { return makeErrorFromException('Check configuration ' + file, error); }
 }
+/** Shared acquisition of a project's own components and modules. The caller
+ * supplies the already decoded project definition (metadata-only or strict). */
+export async function acquireProjectFragment(files: LocalFileAccess, modules: ModuleSource, definition: ProjectDefinition): Promise<ErrorsOr<ProjectFragment>> {
+    const root = definition.identity.directory;
+    const declared = definition.references.length
+        ? {value: definition, warnings: ['Child projects are declared but recursive project composition is not yet supported; using only ' + root]}
+        : value(definition);
+    return flatMapErrorsOrK(declared, async definition => {
+        const components = flatMapErrorsOr(await optionalDocument(files, join(workspaceMarker(root), 'components.yaml'), false),
+            doc => parseComponentDefinitions(join(workspaceMarker(root), 'components.yaml'), doc));
+        return flatMapErrorsOrK(components, async componentDefinitions =>
+            mapErrorsOr(flatMapErrorsOr(await discoverModules(modules, root), members => validateModuleNames(root, members)),
+                members => ({definition, componentDefinitions, modules: members})));
+    });
+}
 /** Acquire only the nearest workspace's own modules. Recursive composition is deliberately deferred. */
 export async function discoverProject(files: LocalFileAccess, modules: ModuleSource, start: string): Promise<ErrorsOr<ProjectFragment>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, start), async root => {
-        const marker = workspaceMarker(root);
-        const definition = flatMapErrorsOr(await optionalDocument(files, join(marker, 'laoban.yaml'), true),
+        const definition = flatMapErrorsOr(await optionalDocument(files, join(workspaceMarker(root), 'laoban.yaml'), true),
             doc => parseProject(root, doc));
-        return flatMapErrorsOrK(definition, async def => {
-            const declared = def.references.length ? {value: def, warnings: ['Child projects are declared but recursive project composition is not yet supported; listing only ' + root]} : value(def);
-            return flatMapErrorsOrK(declared, async definition => {
-                const components = flatMapErrorsOr(await optionalDocument(files, join(marker, 'components.yaml'), false),
-                    doc => parseComponentDefinitions(join(marker, 'components.yaml'), doc));
-                return flatMapErrorsOrK(components, async componentDefinitions =>
-                    mapErrorsOr(flatMapErrorsOr(await discoverModules(modules, root), members => validateModuleNames(root, members)),
-                        members => ({definition, componentDefinitions, modules: members})));
-            });
-        });
+        return flatMapErrorsOrK(definition, def => acquireProjectFragment(files, modules, def));
     });
 }

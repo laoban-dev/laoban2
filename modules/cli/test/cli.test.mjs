@@ -39,7 +39,7 @@ test('global help and nested command help describe observations; bad syntax exit
     for(const args of [['unknown'],['zip','--directory'],['zip','extra'],['zip','--typo'],['zip','--focus'],['zip','--focus','laoban:unknown']]){
         const result=run(...args);assert.notEqual(result.status,0,args.join(' '));assert.ok(result.stderr);
     }
-    assert.match(run('admin','systems').stdout,/files:.*\nmodule-graph:.*\nmodules:.*\nzip:/);
+    assert.match(run('admin','systems').stdout,/files:.*\nmodule-graph:.*\nmodules:.*\nscripts:.*\nvariables:.*\nzip:/);
 });
 
 test('actual ZIP reports metrics and profile; focus independent of enablement and position', async t => {

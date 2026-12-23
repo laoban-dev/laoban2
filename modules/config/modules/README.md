@@ -1,6 +1,6 @@
 # laoban-module-discovery
 
-Port of the Haskell authored module discovery, project identity, component definitions and selection contracts. No effective/inherited module knowledge is calculated yet.
+Port of the Haskell authored module discovery, project identity, component definitions and selection contracts. Effective module contexts are constructed independently of metadata listing and dependency graph inspection.
 
 ## Discovery
 
@@ -31,7 +31,7 @@ const project = valueOrThrow(await discoverLocalProject(process.cwd()));
 const view = projectView(project, valueOrThrow(compileSelection({component: '^foundation$'})));
 ```
 
-The CLI owns presentation, and the discovery library has no Commander or observability dependency. Test suites port Haskell metadata, dependencies, root lookup, independent failure, grouping and single-project acquisition/selection scenarios. Phase 4b also ports the owned-module graph tests; recursive composition and inherited knowledge tests will accompany those later phases.
+The CLI owns presentation, and the discovery library has no Commander or observability dependency. Test suites port Haskell metadata, dependencies, root lookup, independent failure, grouping and single-project acquisition/selection scenarios. Phase 4b also ports the owned-module graph tests; Phase 4d ports single-project inherited knowledge; recursive composition remains deferred.
 
 ```sh
 pnpm --filter laoban-module-discovery test
@@ -44,3 +44,39 @@ pnpm --filter laoban-module-discovery test
 `modulesForProject` is a membership view of the graph (using identity keys, not display names). Unknown endpoints are rejected before any display selection. Cycles, including self-links, remain valid diagnostic data. A read-only graph command may show them; an execution plan will require separate DAG validation.
 
 The domain graph constructor can accept already-acquired owned modules from different projects; recursive discovery/composition is still deferred. The CLI builds the graph only from the nearest project's own authored module metadata, not effective/inherited configuration.
+
+## Module knowledge
+
+`loadWorkspace(files, modules, start, syntax?, functions?)` strictly acquires the nearest workspace's configuration graph, canonicalises it, then loads the owning project's modules and component definitions through the already established ports. Unlike metadata-only inspection, a missing root configuration is an error. The root authored document is read once: project identity and canonical contributions come from the same acquisition. Duplicate module names and invalid configuration fragments (even excluded ones) fail before selection. Child composition is still intentionally deferred with a warning.
+
+`prepareWorkspace` constructs a prepared, read-only project context containing the ordered contributions, complete local module set and component membership. It does not evaluate inheritance or resolve scripts. `moduleContexts(selection, workspace)` interprets selected modules only; `moduleContextsMatching(predicate, workspace)` accepts a consumer-supplied predicate. `projectModuleContexts` is the corresponding per-project operation. Independent module guard errors and warnings accumulate. `currentModuleDirectory(absoluteDirectory, workspace)` chooses the innermost containing module without evaluating any module dictionary.
+
+### Variables
+
+`mergeVariables` is an associative right-biased shallow merge with identity `{}`. Explicit null, false, arrays and objects replace earlier values atomically at their property key. It does not deep merge.
+
+For every module, all inheritance guards see **one seed dictionary**: the merged unguarded contributions plus authoritative module and path knowledge. Guarded contributions cannot bootstrap one another. After selection, the included configuration fields are merged in their original precedence order and the derived fields applied again.
+
+The resulting dictionary contains:
+
+- Nonstructural configuration fields and flattened `properties` (properties override other fields in the same contribution). Identity, parent/project declarations and script definitions are not inherited variables.
+- `module`: full authored metadata, including custom flags.
+- `component`: full local authored definition, authoritative assigned name, and sorted distinct authored languages of all its members, not just selected members.
+- `project`: owning project's name and optional description.
+- `language` (only if authored), `moduleName`, `laobanDirectory`, `moduleDirectory`, `moduleOffset` (relative to owning project, `.` for root).
+
+The derived keys are reserved, even when absent: configuration cannot supply an inferred language. Absolute paths use forward slashes. Language is authored, not inferred from templates. Environment, positional arguments and selected group names will be added by invocation planning.
+
+`importantVariables(context)` projects the same dictionary: retains declared properties, module-specific flags, names/descriptions and derived path fields, omits bulky linkage/template metadata and ancillary configuration. `contextProgramVariables(context)` uses selected configuration plus owning project identity and directory, without module-specific derived values. Neither evaluates guards again.
+
+`resolveModuleScripts(context)` uses the stored contribution selection and same executor syntax to resolve complete script definitions with the existing script-config library. Missing required script fields can fail here while variables inspection succeeds. Step guards, reference expansion, invocation arguments, executors and scheduling remain separate.
+
+### Inspection
+
+```sh
+pnpm run laoban admin variables --directory demos/typescript -m '^hello$'
+pnpm run laoban admin variables --directory demos/typescript -m '^hello$' --full --json
+pnpm run laoban admin scripts --directory demos/typescript -m '^hello$' --json
+```
+
+These use the prepared workspace and existing intersecting selection options. Config acquisition happens before filtering; filtering does not affect inherited knowledge or component language summaries. See [CLI](../../cli/README.md#effective-module-knowledge).

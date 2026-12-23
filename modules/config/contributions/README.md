@@ -60,6 +60,6 @@ The CLI provides `config tree` and `config view --stage fragments|canonical|merg
 pnpm run laoban config view --stage effective --context context.yaml --json
 ```
 
-Explicit context is an object, not the automatically constructed module dictionary. Merged and effective views expose ordered decisions and the scripts map. Canonical/raw views expose reference topology, authored/canonical values, and (canonical only) precedence order. Tree reduction is a projection, never a modification of the acquired graph. Module discovery does not yet consume effective contributions.
+Explicit context is an object, not the automatically constructed module dictionary. Merged and effective views expose ordered decisions and the scripts map. Canonical/raw views expose reference topology, authored/canonical values, and (canonical only) precedence order. Tree reduction is a projection, never a modification of the acquired graph. The separate [module knowledge](../modules/README.md#module-knowledge) pipeline consumes ordered contributions with actual module dictionaries; metadata-only discovery stays independent.
 
 See [script configuration](../scripts/README.md) for authoring, merge laws, and resolution; see [CLI](../../cli/README.md) for flags.

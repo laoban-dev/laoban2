@@ -1,3 +1,6 @@
+import {loadWorkspace} from './load-workspace.js';
+import {standardExecutorSyntax} from 'laoban-script-config';
+import type {ExecutorSyntax} from 'laoban-script-config';
 import {join} from 'node:path';
 import {matchingFileName} from 'laoban-directory-walker';
 import {walkProjectFilesWith} from 'laoban-directory-walker/local';
@@ -26,3 +29,6 @@ export function localModuleSource(files: LocalFileAccess = localFileAccess): Mod
 }
 export const discoverLocalProject = (directory: string) =>
     discoverProject(localFileAccess, localModuleSource(), directory);
+
+export const loadLocalWorkspace = (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax) =>
+    loadWorkspace(localFileAccess, localModuleSource(), directory, syntax);

@@ -22,7 +22,7 @@ Global options can precede or follow a command:
 - `--metrics`: attempts, failure counts, visited/ignored directories, ignored files, zipped files.
 - `--profile`: elapsed stage durations, summarized in milliseconds.
 - `--debug`: diagnostic messages.
-- `--focus <systems>`: restrict enabled observers to comma-separated systems. Does not enable them. Currently `config`, `files`, `module-graph`, `modules` and `zip` (also the corresponding `laoban:` prefixes); unknown names fail before running the command. List available systems with `admin systems`.
+- `--focus <systems>`: restrict enabled observers to comma-separated systems. Does not enable them. Currently `config`, `files`, `module-graph`, `modules`, `scripts`, `variables` and `zip` (also the corresponding `laoban:` prefixes); unknown names fail before running the command. List available systems with `admin systems`.
 
 Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visited`, `files.directories.ignored`, `files.ignored`. The failure counter appears only if incremented. Directory counts describe walker decisions, not files inside pruned subtrees. Profile stages: `zip.total`, `zip.write`, `files.walk`, `files.read`, `files.read.file`. Timings are cumulative and nested; do not add them to calculate wall-clock time.
 
@@ -48,7 +48,7 @@ Modules display project, component and member rows with descriptions, language a
 
 Warnings and expected failures go to stderr; malformed modules and duplicate names are validated before filtering. No partial listing is produced for invalid configuration. Without optional observability output, JSON is machine-readable. The `files` system observes `modules.load` (including failures); the `modules` system observes `modules.select` and reports selected counts in debug mode.
 
-Effective module knowledge and script execution remain future phases.
+Effective module knowledge is available through separate strict inspection commands. Script execution remains a future phase.
 
 ## Module dependency graph
 
@@ -65,7 +65,7 @@ Cycles are reported as sorted strongly connected components with actual internal
 
 JSON: `root`, `moduleCount`, `selectedModuleCount`, `modules`, and `cycles`. Module records contain the name, owning project, project directory, module directory/file, component/language/description and dependencies (target and kinds). Cycle records contain member names and actual internal edges (source, target, kinds). Paths are workspace-relative with forward slashes (root absolute). Diagnostics go to stderr; omit optional metrics/debug/profile for machine-readable JSON alone.
 
-`--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery, integration with effective module knowledge and planning remain deferred.
+`--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery and invocation planning remain deferred. Graph construction does not depend on effective module knowledge.
 
 ## Configuration inspection
 
@@ -83,3 +83,19 @@ The tree defaults to transitive reduction, preserving the original parent-list o
 Both commands accept `--directory` (existing start directory), `--file` (explicit root file relative to start), and `--json`. Context paths are relative to the start directory, not the declaring fragment. Names are relative to the root configuration's workspace when possible; external names are absolute. Non-JSON structured views are YAML. Warnings and errors go to stderr. The `config` observation system measures `config.acquire` and `config.canonical`; omit metrics, debug and profile when consuming JSON.
 
 See [configuration discovery](../config/contributions/README.md) for the stage contracts.
+
+## Effective module knowledge
+
+```sh
+pnpm run laoban admin variables
+pnpm run laoban admin variables --directory demos/typescript -m '^hello$' --full
+pnpm run laoban admin variables -c '^foundation$' --json
+pnpm run laoban admin scripts --directory demos/typescript -m '^hello$'
+pnpm run laoban admin scripts --directory demos/typescript --json
+```
+
+`admin variables` ports the Haskell variable inspector. It uses actual per-module dictionaries rather than a context file. The default view omits bulky module links/templates, but preserves declared properties and arbitrary module flags; `--full` shows the entire dictionary. `admin scripts` is an additional development inspector for complete effective definitions per selected module. It does not evaluate step guards, expand script references or execute scripts. Both commands use the same prepared workspace and module context construction.
+
+Both support the existing `--directory`, `--module/-m`, `--component/-c`, `--project`, `--folder`, and `--json` options. Unlike metadata-only listing, they require the nearest workspace's complete root configuration. Validation precedes selection; guard evaluation is limited to selected modules and cannot change component membership summaries. A script resolution error can fail scripts inspection without affecting variables inspection. JSON has `root` and `modules`; entries contain `name`, `directory` and either `variables` or `scripts`. No partial output is emitted on error. Human output uses indented YAML per module.
+
+Use `--focus files` for `variables.load` or `scripts.load`, `--focus variables` for `variables.construct`, and `--focus scripts` for `scripts.resolve`. Diagnostics go to stderr; omit optional observations for machine-readable JSON. See [module knowledge](../config/modules/README.md#module-knowledge).

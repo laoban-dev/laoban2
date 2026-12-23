@@ -7,7 +7,7 @@ import {increment,newMemoryOutput,withProfiling} from 'laoban-observability';
 
 test('actual application command description and handler tested without Commander or filesystem',async()=>{
     const root=memoryCommand('laoban',{metrics:true,focus:'zip'}), calls=[], output=newMemoryOutput();
-    registerCommands(memoryCli,root,{cwd:()=>'/cwd',output:output.write,error:()=>{},configFiles:{},loadProject:async()=>{throw Error('must not load')},zip:async(ctx,directory)=>{
+    registerCommands(memoryCli,root,{cwd:()=>'/cwd',output:output.write,error:()=>{},loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async()=>{throw Error('must not load')},zip:async(ctx,directory)=>{
         calls.push(directory);assert.equal(ctx.metrics('files').enabled,false);increment(ctx.metrics('zip'),'demo');
     }});
     assert.deepEqual(root.children.map(c=>c.name),['zip','config','admin']);

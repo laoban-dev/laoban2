@@ -56,7 +56,7 @@ pnpm run laoban admin modules -c '^foundation$' --json
 pnpm run laoban admin modules --directory demos/typescript
 ```
 
-Laoban discovers its own authored modules, groups them by component and supports regex selection. See [configuration acquisition](modules/config/contributions/README.md) and [module discovery](modules/config/modules/README.md). Child workspace composition and effective module knowledge remain subsequent phases.
+Laoban discovers its own authored modules, groups them by component and supports regex selection. See [configuration acquisition](modules/config/contributions/README.md) and [module discovery](modules/config/modules/README.md). Child workspace composition remains deferred. Effective module knowledge is available through the strict inspection commands below.
 
 ## Module dependency graph
 
@@ -80,3 +80,13 @@ pnpm run laoban config view --stage effective --context context.yaml
 ```
 
 For this repository, the context file can contain `language: typescript`. This selects the TypeScript bundle. Configuration inspection now acquires parent fragments by canonical file identity, validates them independently, evaluates inheritance guards, merges partial scripts and resolves complete script definitions. No steps execute. See [configuration](modules/config/contributions/README.md), [script configuration](modules/config/scripts/README.md), and [typed templates](modules/utils/template/README.md).
+
+## Effective module knowledge
+
+```sh
+pnpm run laoban admin variables -m '^laoban-cli$'
+pnpm run laoban admin variables -m '^laoban-cli$' --full --json
+pnpm run laoban admin scripts --directory demos/typescript -m '^hello$'
+```
+
+These commands build the actual evaluation dictionary for each selected module from authored metadata and inherited configuration. There is no manually supplied context file. Variables inspection never resolves final scripts; scripts inspection resolves definitions without expanding references, evaluating step guards or executing anything. See [module knowledge](modules/config/modules/README.md#module-knowledge).

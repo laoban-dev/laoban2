@@ -7,11 +7,13 @@ import type {CliTypeclass} from 'laoban-cli-transport';
 import type {Output, ExecutionContext} from 'laoban-observability';
 import {observationSystems, runWithObservability} from './observability.js';
 import type {GlobalOptions} from './observability.js';
-import {discoverLocalProject} from 'laoban-module-discovery/local';
+import {discoverLocalProject, loadLocalWorkspace} from 'laoban-module-discovery/local';
 import {inspectModuleGraph} from './module-graph.js';
 import type {ModuleGraphOptions} from './module-graph.js';
 import {listModules} from './module-listing.js';
 import type {ListingOptions, LoadProject} from './module-listing.js';
+import {inspectModuleKnowledge} from './module-knowledge.js';
+import type {LoadWorkspace, VariablesOptions} from './module-knowledge.js';
 import {zipCommand} from './zip-command.js';
 
 export interface CommandServices {
@@ -19,6 +21,7 @@ export interface CommandServices {
     readonly output: Output;
     readonly error: Output;
     readonly loadProject: LoadProject;
+    readonly loadWorkspace: LoadWorkspace;
     readonly configFiles: LocalFileAccess;
     readonly zip: (context: ExecutionContext, directory: string) => Promise<void>;
 }
@@ -79,6 +82,15 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 inspectModuleGraph(context, services.error, services.loadProject, services.cwd, options))
     });
+    for (const name of ['variables', 'scripts'] as const) registerCommand(cli, admin, {
+        name, description: name === 'variables' ? 'Show each selected module’s evaluation variables' : 'Inspect resolved script definitions for each selected module',
+        options: [...listingOptions.map(option => option.flags === '--json'
+            ? {...option, description: 'Emit JSON rather than indented YAML'} : option),
+            ...(name === 'variables' ? [{flags: '--full', description: 'Show the complete evaluation dictionary'}] : [])],
+        action: async (_args: [], options: VariablesOptions) =>
+            runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
+                inspectModuleKnowledge(context, services.error, services.loadWorkspace, services.cwd, name, options))
+    });
     registerCommand(cli, admin, {
         name: 'systems', description: 'List available observation systems',
         action: async () => {
@@ -90,4 +102,4 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         }
     });
 }
-export const nativeCommandServices = (output: Output, error: Output): CommandServices => ({cwd: () => process.cwd(), output, error, zip: zipCommand, loadProject: discoverLocalProject, configFiles: localFileAccess});
+export const nativeCommandServices = (output: Output, error: Output): CommandServices => ({cwd: () => process.cwd(), output, error, zip: zipCommand, loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: loadLocalWorkspace});
