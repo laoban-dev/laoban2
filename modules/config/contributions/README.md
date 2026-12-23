@@ -1,6 +1,6 @@
 # laoban-config-discovery
 
-Workspace-root identification and authored document acquisition. This first phase ports the Haskell local discovery/decoding contract. Configuration parent traversal and canonical/merged/effective views are intentionally deferred.
+Workspace-root identification and authored document acquisition. Ports the Haskell local discovery, decoding, recursive configuration contribution and inspection contracts.
 
 ## Ports and acquisition
 
@@ -24,3 +24,42 @@ Run tests after building:
 ```sh
 pnpm --filter laoban-config-discovery test
 ```
+
+## Recursive acquisition and composition
+
+The pipeline uses the generic [graph discovery](../../utils/graph/README.md) port:
+
+1. `discoverConfiguration(files, root)` reads each canonical path once, preserves authored data and ordered references, permits cycles for raw inspection, and warns only on repeated references within a parent list (not ordinary diamonds).
+2. `canonicaliseConfiguration(graph, syntax, functions)` independently validates all acquired fragments and checks the DAG invariant. Ancestors precede descendants in depth-first authored order. Shared ancestors appear once. Canonical scripts remain partial; `properties` must be an object. Other fields are retained, not blindly merged.
+3. `selectContributions(dictionary, canonical)` evaluates each compiled `inheritedBy` against the same dictionary, including the root. Exclusion never prunes ancestors or mutates the dictionary. Runtime failures accumulate; false is an intentional exclusion.
+4. `mergeContributions(selection)` folds typed scripts in dependency order. `resolveSelectedScripts(syntax, selection)` validates complete scripts, assigns numeric step IDs and checks step prerequisites. Script references are not expanded yet.
+
+Parents are relative to the **declaring** source; extensionless references receive `.yaml`. Explicit extensions are preserved. Local identity uses canonical paths with symlinks resolved; on Windows identities are lowercased (normal case-insensitive filesystem policy). Hard links are not compared by inode. URL acquisition is not supported. A missing nearest root never falls through to an ancestor.
+
+```yaml
+# .laoban/laoban.yaml
+parents:
+  - common
+  - languages/typescript
+```
+
+```yaml
+# .laoban/languages/typescript.yaml
+parents: [../common]
+inheritedBy:
+  value: '${language}'
+  equals: typescript
+scripts:
+  compile:
+    script: pnpm run build
+```
+
+The CLI provides `config tree` and `config view --stage fragments|canonical|merged|effective`. For example, create a `context.yaml` with `language: typescript` and run:
+
+```sh
+pnpm run laoban config view --stage effective --context context.yaml --json
+```
+
+Explicit context is an object, not the automatically constructed module dictionary. Merged and effective views expose ordered decisions and the scripts map. Canonical/raw views expose reference topology, authored/canonical values, and (canonical only) precedence order. Tree reduction is a projection, never a modification of the acquired graph. Module discovery does not yet consume effective contributions.
+
+See [script configuration](../scripts/README.md) for authoring, merge laws, and resolution; see [CLI](../../cli/README.md) for flags.

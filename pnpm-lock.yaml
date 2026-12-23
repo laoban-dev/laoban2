@@ -178,6 +178,9 @@ importers:
       laoban-zip-io:
         specifier: workspace:*
         version: link:../capabilities/zip-io
+      yaml:
+        specifier: 2.8.2
+        version: 2.8.2
     devDependencies:
       fflate:
         specifier: 0.8.2
@@ -200,6 +203,9 @@ importers:
       laoban-template:
         specifier: workspace:*
         version: link:../../utils/template
+      laoban-topological-sort:
+        specifier: workspace:*
+        version: link:../../utils/topological-sort
       yaml:
         specifier: 2.8.2
         version: 2.8.2
@@ -245,9 +251,15 @@ importers:
       laoban-errors:
         specifier: workspace:*
         version: link:../../utils/errors
+      laoban-graph:
+        specifier: workspace:*
+        version: link:../../utils/graph
       laoban-template:
         specifier: workspace:*
         version: link:../../utils/template
+      laoban-topological-sort:
+        specifier: workspace:*
+        version: link:../../utils/topological-sort
 
   modules/utils/cli-commander:
     dependencies:
@@ -299,7 +311,11 @@ importers:
         specifier: workspace:*
         version: link:../topological-sort
 
-  modules/utils/template: {}
+  modules/utils/template:
+    dependencies:
+      laoban-errors:
+        specifier: workspace:*
+        version: link:../errors
 
   modules/utils/topological-sort:
     dependencies:

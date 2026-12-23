@@ -34,7 +34,8 @@
     "laoban-zip": "workspace:*",
     "laoban-zip-io": "workspace:*",
     "laoban-cli-transport": "workspace:*",
-    "laoban-cli-commander": "workspace:*"
+    "laoban-cli-commander": "workspace:*",
+    "yaml": "2.8.2"
   },
   "bin": {
     "laoban": "./dist/index.js"

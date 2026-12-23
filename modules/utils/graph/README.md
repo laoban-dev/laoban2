@@ -66,3 +66,9 @@ console.log(dependantClosure(graph, ['lib']));
 Edges point from dependant to prerequisite. `buildGraph` accumulates duplicate keys, repeated edges and missing endpoints as ErrorsOr failures. `buildGraphWith` accepts an explicit label combiner (old label, new label, in declaration order). `graphFromDependencies` interprets domain payloads via `HasDependencies`. `graphEdges` returns sorted source/target triples. `dependenciesOf` and `dependantsOf` distinguish an empty map on a known vertex from undefined for an unknown key. `reverseGraph` swaps direction and retains labels; `dependencyClosure` and `dependantClosure` reuse the existing iterative traversal and include the seeds. Unknown seeds return undefined. `graphKeyTypeclass` adapts the indexed graph to the existing named graph contract.
 
 Cycles and self-edges are ordinary graph data. Use [topological-sort](../topological-sort/README.md) for cycle diagnostics and transitive reduction; neither facility is coupled to a domain or scheduler.
+
+## Recursive graph acquisition
+
+Port of Haskell's generic graph discovery. `discoverAll(source, root)` receives an already canonical root and a `FragmentSource<T>` with asynchronous fetch, reference extraction and declaring-name-relative resolution. It retains authored reference strings and their resolved identities in order, reads every reachable identity at most once, warns on duplicate references in one list, and permits cycles. The source owns name identity and all IO.
+
+`dependencyOrder` is separate DAG validation: depth-first postorder preserves authored precedence and visits shared ancestors once. `traverseFragments` maps independent validations across acquired fragments and accumulates diagnostics. `renderTree` marks shared/cyclic references, optionally projecting a supplied edge filter. The topology is never mutated to display a reduced graph.

@@ -5,3 +5,5 @@ component: configuration
 links:
 - laoban-errors
 - laoban-template
+- laoban-graph
+- laoban-topological-sort

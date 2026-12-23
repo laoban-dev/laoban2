@@ -2,3 +2,5 @@ name: laoban-template
 description: Pure template expression evaluation
 language: typescript
 component: foundation
+links:
+- laoban-errors

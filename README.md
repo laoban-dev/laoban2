@@ -56,7 +56,7 @@ pnpm run laoban admin modules -c '^foundation$' --json
 pnpm run laoban admin modules --directory demos/typescript
 ```
 
-Laoban discovers its own authored modules, groups them by component and supports regex selection. See [configuration acquisition](modules/config/contributions/README.md) and [module discovery](modules/config/modules/README.md). Child workspace composition and effective configuration remain subsequent phases.
+Laoban discovers its own authored modules, groups them by component and supports regex selection. See [configuration acquisition](modules/config/contributions/README.md) and [module discovery](modules/config/modules/README.md). Child workspace composition and effective module knowledge remain subsequent phases.
 
 ## Module dependency graph
 
@@ -67,3 +67,16 @@ pnpm run laoban admin module-graph --json -m '^laoban-cli$'
 ```
 
 The graph validates the entire acquired workspace before filtering. It retains labelled dependencies and reports cycles rather than refusing inspection. Reduction is a view, never a change to authored knowledge. See [CLI documentation](modules/cli/README.md).
+
+## Configuration inheritance
+
+```sh
+pnpm run laoban config tree
+pnpm run laoban config tree --no-reduction
+pnpm run laoban config view --stage fragments
+pnpm run laoban config view --stage canonical --json
+pnpm run laoban config view --stage merged --context context.yaml
+pnpm run laoban config view --stage effective --context context.yaml
+```
+
+For this repository, the context file can contain `language: typescript`. This selects the TypeScript bundle. Configuration inspection now acquires parent fragments by canonical file identity, validates them independently, evaluates inheritance guards, merges partial scripts and resolves complete script definitions. No steps execute. See [configuration](modules/config/contributions/README.md), [script configuration](modules/config/scripts/README.md), and [typed templates](modules/utils/template/README.md).

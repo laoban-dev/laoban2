@@ -1,3 +1,7 @@
+import {localFileAccess} from 'laoban-config-discovery/local';
+import type {LocalFileAccess} from 'laoban-config-discovery';
+import {inspectConfig} from './config-command.js';
+import type {ConfigOptions} from './config-command.js';
 import {registerCommand} from 'laoban-cli-transport';
 import type {CliTypeclass} from 'laoban-cli-transport';
 import type {Output, ExecutionContext} from 'laoban-observability';
@@ -15,6 +19,7 @@ export interface CommandServices {
     readonly output: Output;
     readonly error: Output;
     readonly loadProject: LoadProject;
+    readonly configFiles: LocalFileAccess;
     readonly zip: (context: ExecutionContext, directory: string) => Promise<void>;
 }
 export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: CommandServices): void {
@@ -31,6 +36,24 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         action: async (_args: [], options: {directory?: string}) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 services.zip(context, options.directory ?? services.cwd()))
+    });
+    const config = cli.command(root, 'config');
+    cli.description(config, 'Inspect recursive configuration contributions');
+    const configOptions = [
+        {flags:'--directory <directory>', description:'Start discovery in this directory'},
+        {flags:'--file <file>', description:'Root file relative to start (default: nearest .laoban/laoban.yaml)'},
+        {flags:'--json', description:'Emit JSON instead of human-readable output'}
+    ];
+    for (const name of ['tree','view'] as const) registerCommand(cli,config,{
+        name,description:name==='tree'?'Show source reference tree':'Show authored, canonical, merged or effective configuration',
+        options:[...configOptions,...(name==='tree'?[
+            {flags:'--no-reduction',description:'Keep redundant parent edges'}
+        ]:[
+            {flags:'--stage <stage>',description:'fragments, canonical (default), merged or effective'},
+            {flags:'--context <file>',description:'YAML or JSON dictionary for merged or effective views'}
+        ])],
+        action:async (_args:[],options:ConfigOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>inspectConfig(context,services.error,services.configFiles,services.cwd,name,options))
     });
     const admin = cli.command(root, 'admin');
     cli.description(admin, 'Inspect Laoban configuration and capabilities');
@@ -67,4 +90,4 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         }
     });
 }
-export const nativeCommandServices = (output: Output, error: Output): CommandServices => ({cwd: () => process.cwd(), output, error, zip: zipCommand, loadProject: discoverLocalProject});
+export const nativeCommandServices = (output: Output, error: Output): CommandServices => ({cwd: () => process.cwd(), output, error, zip: zipCommand, loadProject: discoverLocalProject, configFiles: localFileAccess});

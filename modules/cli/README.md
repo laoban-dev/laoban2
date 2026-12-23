@@ -22,7 +22,7 @@ Global options can precede or follow a command:
 - `--metrics`: attempts, failure counts, visited/ignored directories, ignored files, zipped files.
 - `--profile`: elapsed stage durations, summarized in milliseconds.
 - `--debug`: diagnostic messages.
-- `--focus <systems>`: restrict enabled observers to comma-separated systems. Does not enable them. Currently `files`, `module-graph`, `modules` and `zip` (also the corresponding `laoban:` prefixes); unknown names fail before running the command. List available systems with `admin systems`.
+- `--focus <systems>`: restrict enabled observers to comma-separated systems. Does not enable them. Currently `config`, `files`, `module-graph`, `modules` and `zip` (also the corresponding `laoban:` prefixes); unknown names fail before running the command. List available systems with `admin systems`.
 
 Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visited`, `files.directories.ignored`, `files.ignored`. The failure counter appears only if incremented. Directory counts describe walker decisions, not files inside pruned subtrees. Profile stages: `zip.total`, `zip.write`, `files.walk`, `files.read`, `files.read.file`. Timings are cumulative and nested; do not add them to calculate wall-clock time.
 
@@ -48,7 +48,7 @@ Modules display project, component and member rows with descriptions, language a
 
 Warnings and expected failures go to stderr; malformed modules and duplicate names are validated before filtering. No partial listing is produced for invalid configuration. Without optional observability output, JSON is machine-readable. The `files` system observes `modules.load` (including failures); the `modules` system observes `modules.select` and reports selected counts in debug mode.
 
-Configuration inheritance and script execution remain future phases.
+Effective module knowledge and script execution remain future phases.
 
 ## Module dependency graph
 
@@ -65,4 +65,21 @@ Cycles are reported as sorted strongly connected components with actual internal
 
 JSON: `root`, `moduleCount`, `selectedModuleCount`, `modules`, and `cycles`. Module records contain the name, owning project, project directory, module directory/file, component/language/description and dependencies (target and kinds). Cycle records contain member names and actual internal edges (source, target, kinds). Paths are workspace-relative with forward slashes (root absolute). Diagnostics go to stderr; omit optional metrics/debug/profile for machine-readable JSON alone.
 
-`--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery, configuration inheritance/canonicalisation and planning remain deferred.
+`--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery, integration with effective module knowledge and planning remain deferred.
+
+## Configuration inspection
+
+```sh
+pnpm run laoban config tree
+pnpm run laoban config tree --json --no-reduction
+pnpm run laoban config view --stage fragments
+pnpm run laoban config view --stage canonical
+pnpm run laoban config view --stage merged --context context.yaml
+pnpm run laoban config view --stage effective --context context.yaml --json
+```
+
+The tree defaults to transitive reduction, preserving the original parent-list order; use `--no-reduction` for every authored edge. Cycles are visible and cause reduction to be skipped with a warning. Neither tree nor fragments validates scripts. The canonical stage (default) validates every acquired fragment and rejects cycles, even in excluded parents. Merged and effective views require an explicit evaluation dictionary for language-dependent contributions; without `--context` the dictionary is empty. Merged shows incomplete definitions; effective checks their final description, nonempty steps, dependency names and cycles. Neither expands script references nor runs a command.
+
+Both commands accept `--directory` (existing start directory), `--file` (explicit root file relative to start), and `--json`. Context paths are relative to the start directory, not the declaring fragment. Names are relative to the root configuration's workspace when possible; external names are absolute. Non-JSON structured views are YAML. Warnings and errors go to stderr. The `config` observation system measures `config.acquire` and `config.canonical`; omit metrics, debug and profile when consuming JSON.
+
+See [configuration discovery](../config/contributions/README.md) for the stage contracts.

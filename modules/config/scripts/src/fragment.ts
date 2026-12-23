@@ -1,0 +1,64 @@
+import type {JsonValue} from 'laoban-template'
+import {errors,value} from 'laoban-errors'
+import type {ErrorsOr} from 'laoban-errors'
+
+export type Scope='module'|'workspace'
+export interface Guard {readonly value:JsonValue;readonly default?:JsonValue;readonly equals?:JsonValue}
+export interface StepOptions {
+    readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
+    readonly linksOrder?:boolean;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
+}
+export interface StepFragment {readonly command:string;readonly name?:string;readonly dependsOn?:readonly string[];readonly options:StepOptions}
+export interface ScriptFragment {readonly description?:string;readonly defaults:StepOptions;readonly steps:readonly StepFragment[]}
+export type ScriptFragments=Readonly<Record<string,ScriptFragment>>
+export const mergeScriptFragments=(a:ScriptFragments,b:ScriptFragments):ScriptFragments=>
+    Object.fromEntries([...new Set([...Object.keys(a),...Object.keys(b)])].map(name=>{
+        const left=Object.hasOwn(a,name)?a[name]:undefined,right=Object.hasOwn(b,name)?b[name]:undefined
+        return [name,!left?right!:!right?left:{...left,...right,defaults:{...left.defaults,...right.defaults},steps:[...left.steps,...right.steps]}]
+    }))
+type Obj={readonly [key:string]:JsonValue}
+const isObject=(v:unknown):v is Obj=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+class ParseFailure extends Error {}
+const fail=(path:string,message:string):never=>{throw new ParseFailure(path+': '+message)}
+const object=(v:unknown,path:string):Obj=>isObject(v)?v:fail(path,'expected object')
+const nonempty=(v:unknown,path:string):string=>typeof v==='string'&&v.trim()?v:fail(path,'expected non-empty string')
+function rejectUnknown(o:Obj,known:readonly string[],path:string){
+    for(const key of Object.keys(o))if(!known.includes(key))fail(path+'.'+key,'unknown or unsupported field')
+}
+function optional<T>(o:Obj,key:string,path:string,parse:(v:JsonValue,p:string)=>T):T|undefined {
+    return Object.hasOwn(o,key)?parse(o[key]!,path+'.'+key):undefined
+}
+function guard(v:JsonValue,path:string):Guard {
+    if(!isObject(v))return {value:v}
+    rejectUnknown(v,['value','default','equals'],path)
+    if(!Object.hasOwn(v,'value'))return fail(path+'.value','required field missing')
+    return {value:v.value!,...(Object.hasOwn(v,'default')?{default:v.default!}:{}),...(Object.hasOwn(v,'equals')?{equals:v.equals!}:{})}
+}
+function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(e instanceof ParseFailure)return errors(e.message);throw e}}
+export const parseGuard=(v:JsonValue,path='guard'):ErrorsOr<Guard>=>parsed(()=>guard(v,path))
+const boolKeys=['linksOrder','make','stopOnError','singleton','status'] as const
+const optionKeys=['guard','osGuard','scope','directory',...boolKeys]
+function options(o:Obj,path:string):StepOptions {
+    const g=optional(o,'guard',path,guard),osGuard=optional(o,'osGuard',path,nonempty),directory=optional(o,'directory',path,nonempty)
+    const scope=optional(o,'scope',path,(v,p):Scope=>v==='module'||v==='workspace'?v:fail(p,'expected module or workspace'))
+    const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
+    return {...bools,...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
+}
+function step(v:JsonValue,path:string):StepFragment {
+    if(typeof v==='string')return {command:nonempty(v,path),options:{}}
+    const o=object(v,path);rejectUnknown(o,['command','name','dependsOn',...optionKeys],path)
+    const command=nonempty(o.command,path+'.command'),name=optional(o,'name',path,nonempty)
+    const dependsOn=optional(o,'dependsOn',path,(v,p)=>Array.isArray(v)?v.map((x,i)=>nonempty(x,p+'['+i+']')):fail(p,'expected list of step names'))
+    return {command,options:options(o,path),...(name===undefined?{}:{name}),...(dependsOn===undefined?{}:{dependsOn})}
+}
+function steps(v:JsonValue,path:string):StepFragment[]{return (Array.isArray(v)?v:[v]).map((s,i)=>step(s,path+'['+i+']'))}
+function script(v:JsonValue,path:string):ScriptFragment {
+    if(typeof v==='string'||Array.isArray(v))return {steps:steps(v,path),defaults:{}}
+    const o=object(v,path);rejectUnknown(o,['description','script',...optionKeys],path)
+    const description=optional(o,'description',path,nonempty)
+    return {defaults:options(o,path),steps:optional(o,'script',path,steps)??[],...(description===undefined?{}:{description})}
+}
+export function parseScriptFragments(source:string,v:JsonValue):ErrorsOr<ScriptFragments>{
+    return parsed(()=>Object.fromEntries(Object.entries(object(v,source+'.scripts')).map(([name,entry])=>
+        [nonempty(name,source+'.scripts name'),script(entry,source+'.scripts.'+name)])))
+}
