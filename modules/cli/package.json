@@ -32,7 +32,9 @@
     "laoban-template": "workspace:*",
     "laoban-topological-sort": "workspace:*",
     "laoban-zip": "workspace:*",
-    "laoban-zip-io": "workspace:*"
+    "laoban-zip-io": "workspace:*",
+    "laoban-cli-transport": "workspace:*",
+    "laoban-cli-commander": "workspace:*"
   },
   "bin": {
     "laoban": "./dist/index.js"

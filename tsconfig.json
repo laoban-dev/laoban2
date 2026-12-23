@@ -63,6 +63,12 @@
     },
     {
       "path": "modules/utils/topological-sort"
+    },
+    {
+      "path": "modules/utils/cli-transport"
+    },
+    {
+      "path": "modules/utils/cli-commander"
     }
   ]
 }

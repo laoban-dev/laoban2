@@ -21,6 +21,8 @@ The root test command builds all workspace packages and runs their Node test sui
 - [Records](modules/utils/records/README.md): object combination and paths.
 - [Graph](modules/utils/graph/README.md): graph contracts and dependency closures.
 - [Topological sort](modules/utils/topological-sort/README.md): dependency generations and cycle diagnostics.
+- [Observability](modules/utils/observability/README.md): injected output, focus, metrics and monotonic profiling.
+- [CLI transport](modules/utils/cli-transport/README.md): portable declarative command registration and memory adapter.
 - [Planned graph](modules/utils/planned-graph/README.md): validated numbered downstream adjacency.
 
 These replace the empty outcome and DAG packages from the bootstrap. Script execution and scheduling remain scaffolding. The planned graph and topological sort are preparation capabilities, not generation-based execution.
@@ -34,3 +36,13 @@ pnpm run laoban zip
 ```
 
 Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).
+
+## CLI and observations
+
+```sh
+pnpm run laoban --help
+pnpm run laoban zip --metrics --profile --focus files,zip
+pnpm run laoban admin systems
+```
+
+See [CLI composition](modules/cli/README.md) and the [Commander adapter](modules/utils/cli-commander/README.md).

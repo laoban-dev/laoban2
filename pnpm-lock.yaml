@@ -115,6 +115,12 @@ importers:
 
   modules/cli:
     dependencies:
+      laoban-cli-commander:
+        specifier: workspace:*
+        version: link:../utils/cli-commander
+      laoban-cli-transport:
+        specifier: workspace:*
+        version: link:../utils/cli-transport
       laoban-config-discovery:
         specifier: workspace:*
         version: link:../config/contributions
@@ -239,6 +245,17 @@ importers:
       laoban-template:
         specifier: workspace:*
         version: link:../../utils/template
+
+  modules/utils/cli-commander:
+    dependencies:
+      commander:
+        specifier: 14.0.3
+        version: 14.0.3
+      laoban-cli-transport:
+        specifier: workspace:*
+        version: link:../cli-transport
+
+  modules/utils/cli-transport: {}
 
   modules/utils/errors:
     dependencies:
@@ -370,6 +387,10 @@ packages:
 
   color-name@1.1.4:
     resolution: {integrity: sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==}
+
+  commander@14.0.3:
+    resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
+    engines: {node: '>=20'}
 
   escape-string-regexp@2.0.0:
     resolution: {integrity: sha512-UpzcLCXolUWcNu5HtVMHYdXJjArjsF9C0aNnquZYY4uW/Vu0miy5YoWvbV345HauVvcAUnpRuhMMcqTcGOY2+w==}
@@ -553,6 +574,8 @@ snapshots:
       color-name: 1.1.4
 
   color-name@1.1.4: {}
+
+  commander@14.0.3: {}
 
   escape-string-regexp@2.0.0: {}
 

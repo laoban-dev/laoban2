@@ -65,6 +65,12 @@
     },
     {
       "path": "../utils/planned-graph"
+    },
+    {
+      "path": "../utils/cli-transport"
+    },
+    {
+      "path": "../utils/cli-commander"
     }
   ]
 }
