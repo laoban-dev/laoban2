@@ -11,6 +11,7 @@ export interface ReportTarget {
     readonly definition:Extract<ResultDefinition,{file:string}>;
     readonly directory:string;
     readonly archiveRoot?:string;
+    readonly ownerDirectory?:string;
     readonly identity:ObservationIdentity;
 }
 const object=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
@@ -77,8 +78,8 @@ export async function collectReports(access:CleanupAccess,store:ObservationStore
                 evidence.push(describe(r)+': invalid result observation fields');continue;
             }
             if(status!==undefined)await store.appendStatus({...common,succeeded:status as boolean,exitCode:null,
-                errors:(problems??[]) as string[],warnings:(warnings??[]) as string[],...(metrics===undefined?{}:{metrics:metrics as Record<string,number>})});
-            if(duration!==undefined)await store.appendProfile({...common,durationNs:duration});
+                errors:(problems??[]) as string[],warnings:(warnings??[]) as string[],...(metrics===undefined?{}:{metrics:metrics as Record<string,number>})},r.ownerDirectory);
+            if(duration!==undefined)await store.appendProfile({...common,durationNs:duration},r.ownerDirectory);
             await send(sink,describe(r)+': '+(status===undefined?'':status?'passed ':'failed ')+(duration===undefined?'':(duration/1e6)+'ms ')+
                 (metrics===undefined?'':JSON.stringify(metrics))+'\n'+(Array.isArray(problems)&&problems.length?problems.join('\n')+'\n':''));
             if(status===false&&commandSucceeded)evidence.push(describe(r)+': report indicates failure despite successful command');

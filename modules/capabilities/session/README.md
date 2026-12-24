@@ -18,7 +18,7 @@ session:
   result: true
 ```
 
-Defaults are shown. Every real invocation allocates a session; logs are mandatory regardless of options. Disabled publishers are no-ops. Optional `events.jsonl` contains start/completion evidence per executed instance (not durable status/profile history). Session metadata, plan and result are UTF-8 JSON, created exclusively. Concurrent native event appends are serialised in each store. Normalised JSON plans include expected relative `logPath` fields; skipped and blocked instances have no logs. Dry runs and inspection never allocate sessions.
+Defaults are shown. Every real invocation allocates a session named `YYYY-MM-DD-NNN-command` (UTC date, sequence shared by all commands for that day); logs are mandatory regardless of options. Disabled publishers are no-ops. Optional `events.jsonl` contains start/completion evidence per executed instance (not durable status/profile history). Session metadata, plan and result are UTF-8 JSON, created exclusively. Concurrent native event appends are serialised in each store. Normalised JSON plans include expected relative `logPath` fields; skipped and blocked instances have no logs. Dry runs and inspection never allocate sessions.
 
 ## Output and projection
 
@@ -83,39 +83,45 @@ nonnegative safe-integer range instead of silently losing precision.
 ### Local publication
 
 The local adapter receives the workspace's absolute `.laoban` directory and
-creates history paths lazily. Unlike Haskell's shared per-directory append
-files protected by an OS lock, each invocation owns its own session shard:
+creates history paths lazily. Each module/project owns one append-only JSONL stream. New history is
+namespaced so it cannot collide with legacy session shards:
 
 ```text
 .laoban/
-  status/<session-id>/modules__utilities.jsonl
-  profile/<session-id>/modules__utilities.jsonl
+  status/__workspace.jsonl
+  status/by-module/modules/utilities.jsonl
+  profile/__workspace.jsonl
+  profile/by-module/modules/utilities.jsonl
+  profile/by-project/child-project.jsonl
 ```
 
-Both contain one UTF-8 JSON object per line. Workspace root uses
-`__root.jsonl`, outside paths use `__external.jsonl`, and unsafe/long bucket
-names use `__other.jsonl`. Filename flattening collisions are intentional;
-the record retains its actual directory. Paths are never derived directly
-from untrusted external working directories.
+The file is chosen using the owning module's workspace-relative directory,
+not the command's working directory. Workspace records belong to the project
+root; the root workspace uses `__workspace.jsonl`, child projects use
+`by-project`. Unsafe path components are encoded, external ownership falls
+back to an escaped identity. Records retain full session, instance, script,
+working directory and attribution fields unchanged.
 
-The store serialises appends and reads within an invocation. Independent
-local CLI processes allocate different session IDs, so they never append to
-the same shard, even for the same module, without an additional dependency
-or persistent lock file. One local invocation owns a shard; multiple processes
-writing the *same* session (future remote workers) are not supported by this
-adapter. Histories are not a two-file transaction. An interrupted append can
-leave an invalid line; a reader racing another process's append may report
-a partial line and should retry after the writer finishes. There is no
-cross-process consistent snapshot guarantee.
+Session allocation uses the same sequence-numbering utility as ZIP and a
+short exclusive `.allocate.lock` within the sessions directory. Profile and
+status files use independent short-lived per-file locks. All cooperating
+processes serialise appends (including large rows) and readers lock each new
+history file while taking its snapshot. No persistent lock or database is
+required. There is no transaction across status and profile or across files.
+An abrupt process exit may leave an incomplete row or a lock file. Lock
+acquisition times out with the offending path rather than stealing a
+possibly live lock. Only remove a stale lock after confirming no process is
+using it; run `laoban clean` only when no scripts are active.
 
-Readers accept existing flat Haskell schema-1 JSONL files as imports, as well
-as session shards. Missing history is empty and reads do not create files or
-directories. Unsupported schemas, malformed records, duplicate
-(session, instance) observations and IO errors are reported explicitly with
+Readers accept previous flat Haskell schema-1 JSONL and TS session-sharded
+files without rewriting them. Missing history is empty, reads leave no
+persistent files or directories. Unsupported schemas, malformed records,
+duplicate (session, instance) observations and IO errors are explicit with
 file/line context where applicable. Legacy observations may omit attribution.
 Status and profile reads are separate. Histories are machine-local and
 excluded from Git. CLI internal `--profile` and optional session events are
-independent of durable history.
+independent of durable history. `laoban clean` removes both status and profile
+trees, including older layouts, and sessions and results.
 
 Tests port the Haskell observation/reader contracts plus real independent
 process publication, clock faults and CLI dispatch integration. Pure historical

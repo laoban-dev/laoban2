@@ -106,7 +106,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                     attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
                 const reports:ReportTarget[]=(candidate.action.reports??[]).map(({definition,index,module,directory})=>{
                     const m=members.find(m=>m.module.name===module);
-                    return {definition,directory,archiveRoot:workspace.root,identity:{...identity,
+                    return {definition,directory,ownerDirectory:displayDirectory(m?moduleDirectoryAbsolute(m.project,m.module):project.directory),archiveRoot:workspace.root,identity:{...identity,
                         instance:JSON.stringify([candidate.id,'report',index,module]),
                         directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
                         reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file,
@@ -118,7 +118,8 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                         const prepared=await prepareReports(services.cleanup,reports);
                         if(isErrors(prepared))return prepared;
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),identity,
-                            ()=>dispatch(services.executors,candidate.action.executor,candidate.action,sink));
+                            ()=>dispatch(services.executors,candidate.action.executor,candidate.action,sink),
+                            displayDirectory(owner?moduleDirectoryAbsolute(owner.project,owner.module):project.directory));
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink));
                         return observed.command;
                     });
@@ -127,7 +128,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
             },workers);
             if(!services.scriptOutput)context.output(decoder.end());
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
-        }),outcome=>isValue(outcome)&&outcome.value.succeeded));
+        },undefined,'name' in request?request.name:'run'),outcome=>isValue(outcome)&&outcome.value.succeeded));
     const result=report(recorded.commands);
     const recordingErrors=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     if(!result.succeeded){

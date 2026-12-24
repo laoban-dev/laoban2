@@ -305,3 +305,14 @@ after collection. Only selected reports and their previous archives are
 cleaned. A direct `pnpm build` retains its exit code, but compiler
 diagnostics remain in the module's temporary report file rather than on
 the terminal until Laoban runs its next managed compilation.
+
+
+### Navigating local history
+
+Sessions use `YYYY-MM-DD-NNN-command` names, e.g.
+`2026-12-24-001-compile`. Status and profile each contain a single
+append-only JSONL file per owning module under `by-module/` (mirroring its
+workspace-relative directory), with a separate `__workspace.jsonl` and
+`by-project/` for child workspaces. Older session-sharded and flat histories
+remain readable. `pnpm laoban clean` removes sessions, status, profile,
+results and local logs; do not clean while a script is still running.

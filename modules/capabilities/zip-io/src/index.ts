@@ -2,6 +2,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {basename, join, win32} from 'node:path';
 import {lstat, readFile, readdir, realpath, mkdtemp, writeFile, link, rm} from 'node:fs/promises';
+import {nextSequenceNumber} from '@laoban/filesystem';
 import {Zip, ZipDeflate, unzipSync} from 'fflate';
 import type {ArchiveFile, ArchiveWriter, FileSource} from '@laoban/zip';
 
@@ -39,16 +40,7 @@ export function archiveNamePrefix(root: string, now: Date): string {
     return 'review-' + basename(root) + '-' + now.toISOString().slice(0, 10) + '-';
 }
 export function nextArchiveName(prefix: string, names: readonly string[]): string {
-    let max = 0n;
-    for (const name of names) {
-        if (!name.startsWith(prefix) || !name.endsWith('.zip')) continue;
-        const digits = name.slice(prefix.length, -4);
-        if (/^[0-9]+$/.test(digits)) {
-            const n = BigInt(digits);
-            if (n > max) max = n;
-        }
-    }
-    return prefix + String(max + 1n).padStart(3, '0') + '.zip';
+    return prefix + nextSequenceNumber(prefix,names,/^\.zip$/) + '.zip';
 }
 function zipTime(date: Date): Date {
     if (!Number.isFinite(date.getTime())) throw new Error('Invalid archive member modification time');

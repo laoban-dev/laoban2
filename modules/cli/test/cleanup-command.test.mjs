@@ -43,6 +43,7 @@ test('clean preflights, previews, removes only reserved state, ignores .log file
     const {at,dir,write,run}=await setup(t);
     await write('.laoban/laoban.yaml','broken YAML: [');
     for(const n of ['sessions','status','profile','results','quality','workers'])await write('.laoban/'+n+'/retained-or-removed',n);
+    await write('.laoban/status/by-module/modules/alpha.jsonl');await write('.laoban/profile/by-module/modules/alpha.jsonl');
     for(const n of ['config.yaml','metrics.yaml','.history.lock'])await write('.laoban/'+n,n);
     for(const n of ['.log','modules/alpha/.log','modules/beta/.log','ignored/.log','.git/.log','child/.log','checkout/.log'])await write(n);
     await write('child/.laoban/laoban.yaml');await write('checkout/.git','gitdir: somewhere');
@@ -50,7 +51,7 @@ test('clean preflights, previews, removes only reserved state, ignores .log file
     await write('modules/alpha/dist/index.js');await dir('modules/alpha/.log-dir');
     const preview=await run('clean','--directory',at('modules/alpha'),'--dry-run');ok(preview);
     assert.deepEqual(preview.stdout.trim().split('\n'),['.log','modules/alpha/.log','modules/beta/.log',
-        '.laoban/sessions/retained-or-removed','.laoban/sessions','.laoban/profile/retained-or-removed','.laoban/profile','.laoban/status/retained-or-removed','.laoban/status','.laoban/results/retained-or-removed','.laoban/results']);
+        '.laoban/sessions/retained-or-removed','.laoban/sessions','.laoban/profile/by-module/modules/alpha.jsonl','.laoban/profile/by-module/modules','.laoban/profile/by-module','.laoban/profile/retained-or-removed','.laoban/profile','.laoban/status/by-module/modules/alpha.jsonl','.laoban/status/by-module/modules','.laoban/status/by-module','.laoban/status/retained-or-removed','.laoban/status','.laoban/results/retained-or-removed','.laoban/results']);
     for(const flag of ['-d','--dryRun']){const r=await run('clean',flag);ok(r);assert.equal(r.stdout,preview.stdout);}
     assert.equal(await exists(at('modules/alpha/.log')),true);
     const cleaned=await run('clean');ok(cleaned);assert.equal(cleaned.stdout,'');

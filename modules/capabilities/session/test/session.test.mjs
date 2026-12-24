@@ -142,3 +142,23 @@ test('serial queue continues after a rejected publication',async()=>{
     const next=serial.run(async()=>{observed.push(2);return 3;});
     await assert.rejects(failed);assert.equal(await next,3);assert.deepEqual(observed,[1,2]);
 });
+
+test('readable session allocation shares a UTC daily counter across commands, ignores legacy IDs and resets on next day',async t=>{
+    const {root}=await fixture(t);
+    const date=new Date('2026-12-24T23:59:59Z'),store=localSessionStore(root,()=>date);
+    await mkdir(root);await mkdir(join(root,'2026-12-24T09-00-00-001-abc'));
+    await mkdir(join(root,'2026-12-23-999-compile'));await mkdir(join(root,'2026-12-24-009-test'));
+    assert.equal(await store.allocate('compile'),'2026-12-24-010-compile');
+    assert.equal(await store.allocate('checkNext'),'2026-12-24-011-checkNext');
+    assert.equal(await store.allocate('../unsafe name:'),'2026-12-24-012-unsafe-name');
+    assert.equal(await store.allocate('test',new Date('2026-12-25T00:00:00Z')),'2026-12-25-001-test');
+    await mkdir(join(root,'2026-12-24-999-compile'));assert.equal(await store.allocate('test'),'2026-12-24-1000-test');
+    assert.ok(!(await readdir(root)).includes('.allocate.lock'));
+});
+test('separate local session adapters concurrently allocate across different command labels without duplicate numbers',async t=>{
+    const {root}=await fixture(t);const now=()=>new Date('2026-12-24T10:00:00Z');
+    const a=localSessionStore(root,now),b=localSessionStore(root,now);
+    const ids=await Promise.all(Array.from({length:30},(_,i)=>(i%2?a:b).allocate(i%2?'compile':'test')));
+    assert.equal(new Set(ids.map(id=>id.split('-')[3])).size,30);
+    assert.deepEqual(ids.map(id=>Number(id.split('-')[3])).sort((a,b)=>a-b),Array.from({length:30},(_,i)=>i+1));
+});

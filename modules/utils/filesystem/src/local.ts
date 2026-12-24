@@ -1,4 +1,4 @@
-import {lstat, stat, realpath, readdir, readFile} from 'node:fs/promises';
+import {lstat, stat, realpath, readdir, readFile, open, unlink} from 'node:fs/promises';
 import type {Dirent, Stats} from 'node:fs';
 import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile} from './index';
 
@@ -34,3 +34,24 @@ export const inspectLocalTarget: InspectPath = async path => {
         throw error;
     }
 };
+
+/** Exclusive portable cooperative lock. Never steal a possibly active lock.
+ * A killed process can leave a lock; time out with its path for manual repair. */
+export async function withLocalFileLock<T>(path:string,work:()=>Promise<T>,timeoutMs=10000):Promise<T>{
+    const deadline=Date.now()+timeoutMs;
+    for(;;){
+        let handle;
+        try{handle=await open(path,'wx');}
+        catch(e){
+            if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;
+            const kind=await inspectLocalPath(path);
+            if(kind!=='file'&&kind!==undefined)
+                throw Error('Not an ordinary lock file: '+path);
+            if(Date.now()>=deadline)throw Error('Timed out waiting for lock: '+path);
+            await new Promise(resolve=>setTimeout(resolve,15));
+            continue;
+        }
+        try{return await work();}
+        finally{try{await handle.close();}finally{await unlink(path);}}
+    }
+}

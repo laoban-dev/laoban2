@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "fflate": "^0.8.2",
-    "@laoban/zip": "workspace:*"
+    "@laoban/zip": "workspace:*",
+    "@laoban/filesystem": "workspace:*"
   }
 }

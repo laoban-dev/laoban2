@@ -109,6 +109,9 @@ importers:
 
   modules/capabilities/zip-io:
     dependencies:
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
       '@laoban/zip':
         specifier: workspace:*
         version: link:../zip

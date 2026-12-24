@@ -31,8 +31,8 @@ export interface StatusRecord extends Observation {
 }
 export interface ProfileRecord extends Observation {readonly durationNs:number}
 export interface ObservationStore {
-    appendStatus(record:StatusRecord):Promise<void>;
-    appendProfile(record:ProfileRecord):Promise<void>;
+    appendStatus(record:StatusRecord,ownerDirectory?:string):Promise<void>;
+    appendProfile(record:ProfileRecord,ownerDirectory?:string):Promise<void>;
 }
 export interface ObservationSource {
     readStatus():Promise<ErrorsOr<readonly StatusRecord[]>>;
@@ -56,7 +56,7 @@ export function statusRecord(identity:ObservationIdentity,finishedAt:string,comm
  * observation never replaces the actual command outcome. Exceptions from
  * dispatch escape without fabricated completion. Disabled means no clocks or IO. */
 export async function observeExecution(store:ObservationStore,clock:ObservationClock,enabled:boolean,identity:ObservationIdentity,
-                                      action:()=>Promise<ErrorsOr<ExecutionResult>>):Promise<ObservedExecution>{
+                                      action:()=>Promise<ErrorsOr<ExecutionResult>>,ownerDirectory?:string):Promise<ObservedExecution>{
     if(!enabled)return {command:await action(),evidence:[]};
     const evidence:string[]=[];
     const note=(label:string,e:unknown)=>evidence.push(...makeErrorFromException(identity.instance+': '+label,e).errors);
@@ -71,11 +71,11 @@ export async function observeExecution(store:ObservationStore,clock:ObservationC
         try{await work();}catch(e){note(label,e);}
     };
     if(finishedAt!==undefined){
-        await attempt('Append status history',()=>store.appendStatus(statusRecord(identity,finishedAt,command)));
+        await attempt('Append status history',()=>store.appendStatus(statusRecord(identity,finishedAt,command),ownerDirectory));
         if(started!==undefined&&ended!==undefined){
             const durationNs=Math.round(ended-started);
             if(ended<started||!Number.isSafeInteger(durationNs))evidence.push(identity.instance+': Invalid observation monotonic duration (clock moved backwards or out of range)');
-            else await attempt('Append profile history',()=>store.appendProfile({...identity,schemaVersion:1,finishedAt,durationNs}));
+            else await attempt('Append profile history',()=>store.appendProfile({...identity,schemaVersion:1,finishedAt,durationNs},ownerDirectory));
         }
     }
     return {command,evidence};

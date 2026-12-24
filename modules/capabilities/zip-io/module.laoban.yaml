@@ -4,3 +4,4 @@ language: typescript
 component: workspace
 links:
 - '@laoban/zip'
+- '@laoban/filesystem'

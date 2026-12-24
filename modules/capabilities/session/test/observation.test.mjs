@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
 const {observeExecution,statusRecord,decodeStatus,decodeProfile,InstanceRecorder}=require('../src/index');
-const {localObservationStore,historyFileName}=require('../src/local');
+const {localObservationStore,historyFileName,historyRelativePath}=require('../src/local');
 const {valueOrThrow:ok}=require('@laoban/errors');
 const identity={session:'20261222-history1',instance:'g2/s1/module/alpha',invocation:'check',script:'test',step:1,directory:'modules/alpha',attribution:{project:'p',module:'alpha',component:'example'}};
 const finishedAt='2026-12-22T11:15:00.000Z';
@@ -103,14 +103,14 @@ test('Haskell local storage: lazy creation, two concurrent independent sessions,
     const sort=rs=>[...rs].sort((a,b)=>Number(a.instance)-Number(b.instance));
     assert.deepEqual(sort(ok(await store.readStatus())),all.map(i=>statusRecord(i,finishedAt,command)));
     assert.deepEqual(sort(ok(await store.readProfile())),all.map(i=>({...i,schemaVersion:1,finishedAt,durationNs:123456})));
-    const path=join(root,'status',identity.session,'modules__alpha.jsonl');
+    const path=join(root,'status','by-module','modules','alpha.jsonl');
     assert.ok((await readFile(path,'utf8')).endsWith('\n'));
     const external={...identity,instance:'external',directory:'../outside'};
     const record=statusRecord(external,finishedAt,done);
     await store.appendStatus(record);
-    assert.deepEqual(JSON.parse(await readFile(join(root,'status',identity.session,'__external.jsonl'),'utf8')),record);
+    assert.deepEqual(JSON.parse(await readFile(join(root,'status',historyRelativePath(record)),'utf8')),record);
     const obstructed={...identity,instance:'obstructed',directory:'obstructed'};
-    await mkdir(join(root,'status',identity.session,'obstructed.jsonl'));
+    await mkdir(join(root,'status','by-module','obstructed.jsonl'));
     const result=await observeExecution(store,harness().clock,true,obstructed,async()=>done);
     assert.equal(result.command,done);assert.match(result.evidence[0],/Append status history/);
     assert.ok(ok(await store.readProfile()).some(r=>r.instance==='obstructed'));
@@ -140,7 +140,7 @@ test('Haskell read histories: legacy flat and sharded, collisions, independent s
     await writeFile(pf,rows({...profile,durationNs:-1}));assert.match((await store.readProfile()).errors.join(' '),/durationNs/);
 });
 
-test('independent processes publish large records into different session shards without a shared lock',async t=>{
+test('independent processes append large records to the same module files without interleaving',async t=>{
     const {root,store}=await fixture(t);
     const script=`const {localObservationStore}=require('./src/local');
 const root=process.argv[1],session=process.argv[2],store=localObservationStore(root);
@@ -159,4 +159,50 @@ const root=process.argv[1],session=process.argv[2],store=localObservationStore(r
     assert.equal(statuses.length,20);assert.equal(profiles.length,20);
     assert.ok(statuses.every(s=>s.warnings[0].length===80000));
     assert.equal(new Set(statuses.map(s=>s.session+':'+s.instance)).size,20);
+    assert.equal((await readFile(join(root,'status','by-module','modules','alpha.jsonl'),'utf8')).trim().split('\n').length,20);
+    assert.equal((await readFile(join(root,'profile','by-module','modules','alpha.jsonl'),'utf8')).trim().split('\n').length,20);
+});
+
+test('owner directory, not working directory, selects one readable history file; workspace and project histories remain separate',async t=>{
+    const {root,store}=await fixture(t);
+    const moduleRecord=statusRecord({...identity,directory:'elsewhere',instance:'nested'},finishedAt,done);
+    const rootRecord=statusRecord({...identity,directory:'.',instance:'root',attribution:{...identity.attribution,module:null}},finishedAt,done);
+    const childRecord=statusRecord({...rootRecord,instance:'child',attribution:{...rootRecord.attribution,project:'child'}},finishedAt,done);
+    await store.appendStatus(moduleRecord,'modules/alpha');
+    await store.appendStatus({...moduleRecord,instance:'second',session:'2026-12-24-002-test',directory:'somewhere-else'},'modules/alpha');
+    await store.appendStatus(rootRecord,'.');await store.appendStatus(childRecord,'child');
+    assert.equal((await readFile(join(root,'status','by-module','modules','alpha.jsonl'),'utf8')).trim().split('\n').length,2);
+    assert.deepEqual(JSON.parse(await readFile(join(root,'status','__workspace.jsonl'),'utf8')),rootRecord);
+    assert.deepEqual(JSON.parse(await readFile(join(root,'status','by-project','child.jsonl'),'utf8')),childRecord);
+    const paths=['a/b','a__b','a.jsonl/b','a','~root','.', 'CON','bad:name','../outside','é'].map(path=>historyRelativePath(moduleRecord,path));
+    assert.equal(new Set(paths).size,paths.length);
+    assert.ok(paths.every(path=>!path.includes('..')&&!path.includes(':')));
+    assert.equal(ok(await store.readStatus()).length,4);
+});
+test('old session-sharded records remain readable and are never modified by new writes',async t=>{
+    const {root,store}=await fixture(t);
+    const r=statusRecord(identity,finishedAt,done);
+    const directory=join(root,'status',identity.session);await mkdir(directory,{recursive:true});
+    const file=join(directory,'modules__alpha.jsonl'),old=JSON.stringify(r)+'\n';await writeFile(file,old);
+    const next={...r,session:'2026-12-24-001-check',instance:'new'};
+    await store.appendStatus(next,'modules/alpha');
+    const records=ok(await store.readStatus());
+    assert.equal(records.length,2);assert.ok(records.some(x=>x.session===r.session));assert.deepEqual(records.find(x=>x.instance==='new'),next);
+    assert.equal(await readFile(file,'utf8'),old);
+    await writeFile(file,JSON.stringify(next)+'\n');assert.match((await store.readStatus()).errors.join(' '),/session does not match shard/);
+});
+
+test('independent processes reserve different daily sequence numbers even for different command names',async t=>{
+    const {root}=await fixture(t);
+    const script=`const {localSessionStore}=require('./src/local');
+const store=localSessionStore(process.argv[1],()=>new Date('2026-12-24T12:00:00Z'));
+(async()=>{for(let i=0;i<8;i++)console.log(await store.allocate(process.argv[2]));})().catch(e=>{console.error(e);process.exitCode=1;});`;
+    const child=command=>new Promise((resolve,reject)=>{
+        const p=spawn(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),'-e',script,join(root,'sessions'),command],
+            {cwd:fileURLToPath(new URL('..',import.meta.url)),stdio:['ignore','pipe','pipe']});
+        let stdout='',stderr='';p.stdout.on('data',b=>stdout+=b);p.stderr.on('data',b=>stderr+=b);
+        p.on('error',reject);p.on('close',code=>code===0?resolve(stdout.trim().split(/\r?\n/)):reject(Error(stderr||String(code))));
+    });
+    const ids=(await Promise.all([child('compile'),child('test')])).flat();
+    assert.deepEqual(ids.map(id=>Number(id.split('-')[3])).sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i+1));
 });

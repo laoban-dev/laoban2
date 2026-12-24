@@ -48,7 +48,7 @@ test('Haskell CLI observations: opt-in, repeated references, actual working dire
     const moduleRecords=statuses.filter(s=>s.script==='measured');
     assert.equal(moduleRecords.length,4);assert.deepEqual(moduleRecords.map(s=>s.step).sort(),[1,1,4,4]);
     for(const s of moduleRecords){assert.equal(s.directory,'modules/alpha');assert.deepEqual(s.attribution,{project:'sessions-test',module:'alpha',component:'example'});assert.equal(s.exitCode,s.step===1?0:null);}
-    const ws=statuses.find(s=>s.script==='nested');assert.equal(ws.directory,'.');assert.deepEqual(ws.attribution,{project:'sessions-test',module:null,component:null});
+    const ws=statuses.find(s=>s.script==='nested');assert.match(ws.session,/^\d{4}-\d{2}-\d{2}-\d{3,}-nested$/);assert.equal(ws.directory,'.');assert.deepEqual(ws.attribution,{project:'sessions-test',module:null,component:null});
     assert.ok(profiles.every(p=>Number.isSafeInteger(p.durationNs)&&p.durationNs>=0));
     assert.ok(statuses.every(s=>s.session===statuses[0].session));
     assert.equal((await stat(join(config,'sessions',ws.session,'result.json'))).isFile(),true);
@@ -59,12 +59,17 @@ test('Haskell CLI observations: opt-in, repeated references, actual working dire
     success('external');
     const outside=ok(await store.readStatus()).find(s=>s.script==='external');
     assert.equal(outside.directory,external.replaceAll('\\','/'));assert.equal(outside.attribution.module,'alpha');
+    const moduleHistory=join(config,'status','by-module','modules','alpha.jsonl');
+    const allModuleRecords=(await readFile(moduleHistory,'utf8')).trim().split('\n').map(JSON.parse);
+    assert.ok(allModuleRecords.some(r=>r.directory==='modules/alpha/sub'));assert.ok(allModuleRecords.some(r=>r.directory===outside.directory));
     const failed=run('broken');assert.notEqual(failed.status,0);assert.match(failed.stderr,/exit code 9/);
     const failures=ok(await store.readStatus()).filter(s=>s.script==='broken');
     assert.equal(failures.length,1);assert.equal(failures[0].exitCode,9);assert.equal(failures[0].succeeded,false);
     assert.deepEqual(failures[0].errors,['Process exited with code 9']);
     assert.equal(ok(await store.readProfile()).filter(s=>s.script==='broken').length,1);
     await assert.rejects(stat(join(alpha,'never')),{code:'ENOENT'});
+    success('clean');
+    for(const kind of ['status','profile','sessions'])await assert.rejects(stat(join(config,kind)),{code:'ENOENT'});
 });
 test('history write failure fails evidence, not command readiness; other history still written',async t=>{
     const {config,alpha,store,run}=await fixture(t);

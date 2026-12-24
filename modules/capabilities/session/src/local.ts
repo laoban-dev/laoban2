@@ -1,8 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {createReadStream,createWriteStream} from 'node:fs';
-import {mkdir,mkdtemp,writeFile,appendFile,open,realpath,lstat,rename,rm,copyFile} from 'node:fs/promises';
+import {mkdir,readdir,writeFile,appendFile,open,realpath,lstat,rename,rm,copyFile} from 'node:fs/promises';
 import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
+import {nextSequenceNumber} from '@laoban/filesystem';
+import {withLocalFileLock} from '@laoban/filesystem/local';
 import {Serial} from './index';
 export {portableComponent,instanceLogPath} from './index';
 import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index';
@@ -27,14 +29,21 @@ async function writeBytes(handle:Awaited<ReturnType<typeof open>>,bytes:Uint8Arr
         offset+=bytesWritten;
     }
 }
-export function localSessionStore(root:string):SessionStore{
+export function localSessionStore(root:string,clock=()=>new Date()):SessionStore{
     const events=new Serial();
     return {
-        allocate:async()=>{
+        allocate:async(command='run',started=clock())=>{
             await mkdir(root,{recursive:true});
-            const stamp=new Date().toISOString().replace(/[:.]/g,'-').replace(/Z$/,'');
-            const folder=await mkdtemp(join(root,stamp+'-'));
-            return relative(root,folder);
+            if(!(await lstat(root)).isDirectory())throw Error('Not an ordinary sessions directory: '+root);
+            const prefix=started.toISOString().slice(0,10)+'-';
+            const label=command.replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^[-_]+|[-_]+$/g,'').slice(0,64)||'run';
+            // Command suffix differs between processes, so reserve the daily
+            // sequence under a common lock, not via a mkdir of the final name alone.
+            return withLocalFileLock(join(root,'.allocate.lock'),async()=>{
+                const id=prefix+nextSequenceNumber(prefix,await readdir(root),/^-[A-Za-z0-9_-]+$/)+'-'+label;
+                await mkdir(join(root,id));
+                return id;
+            });
         },
         document:async(id:string,name:DocumentName,data:unknown)=>{
             if(!['session.json','plan.json','result.json'].includes(name))throw Error('Invalid session document');
@@ -75,4 +84,4 @@ export function localInstanceLogStore(root:string):InstanceLogStore{
     };
 }
 
-export {localObservationStore,historyFileName} from "./observation-local";
+export {localObservationStore,historyFileName,historyRelativePath} from "./observation-local";

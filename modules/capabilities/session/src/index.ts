@@ -7,7 +7,7 @@ export interface SessionRecording {readonly metadata:boolean;readonly plan:boole
 export const defaultSessionRecording:SessionRecording=Object.freeze({metadata:true,plan:false,events:false,result:true});
 export type DocumentName='session.json'|'plan.json'|'result.json';
 export interface SessionStore {
-    allocate():Promise<string>;
+    allocate(command?:string,started?:Date):Promise<string>;
     document(id:string,name:DocumentName,data:unknown):Promise<void>;
     appendEvent(id:string,event:unknown):Promise<void>;
 }
@@ -23,12 +23,13 @@ export interface SessionRun<T extends CommandSummary> extends SessionWork<T> {
 export const problem=(label:string,e:unknown)=>makeErrorFromException(label,e).errors;
 export async function runSession<T extends CommandSummary>(
     store:SessionStore,recording:SessionRecording,invocation:unknown,plan:unknown,
-    work:(session:Session)=>Promise<SessionWork<T>>,now=()=>new Date()
+    work:(session:Session)=>Promise<SessionWork<T>>,now=()=>new Date(),command="run"
 ):Promise<ErrorsOr<SessionRun<T>>>{
     let id:string;
     try{
-        id=await store.allocate();
-        if(recording.metadata)await store.document(id,'session.json',{schema:1,session:id,started:now().toISOString(),invocation});
+        const started=now();
+        id=await store.allocate(command,started);
+        if(recording.metadata)await store.document(id,'session.json',{schema:1,session:id,started:started.toISOString(),invocation});
         if(recording.plan)await store.document(id,'plan.json',plan);
     }catch(e){return errors(...problem('Initialise session',e));}
     // Unexpected exceptions deliberately escape: an incomplete session is not success.

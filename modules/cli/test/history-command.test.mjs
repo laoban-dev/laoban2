@@ -148,7 +148,7 @@ test('invalid options are rejected before reporting history',async t=>{
         const r=await run(...args);assert.notEqual(r.code,0,args.join(' '));assert.equal(r.stdout,'');assert.ok(r.stderr);
     }
 });
-test('default profile limit is ten sessions per series; real sharded observations accessible through source CLI',async t=>{
+test('default profile limit is ten sessions per series; real module observations accessible through source CLI',async t=>{
     const {config,nested,root,json}=await setup(t);
     const store=localObservationStore(config);
     for(let i=0;i<12;i++){
