@@ -201,3 +201,7 @@ no workspace/module double counting. Fields are additive numeric metrics,
 not arbitrary statistics to average; absent measures contribute no value.
 Durations are accumulated exactly with bigint. The projection is pure and
 works for any result extractor or observation adapter.
+
+### Failure retry projection
+
+`failingModuleScripts(records)` returns the latest failed leaf-script identities grouped by authored project and module. It shares the ordinary session ordering and status aggregation rules, regardless of working directory or root invocation. Workspace-only and unattributed observations cannot identify a retry module. The projection is pure: it neither writes history nor clears failures.

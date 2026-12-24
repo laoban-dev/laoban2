@@ -120,22 +120,25 @@ The archive path is included in full observation JSON. `laoban clean`
 removes archives with other operational data.
 
 For a JSON producer, `extract` is a jq-lite expression producing one object.
-For example, with Jest configured to run `jest --json --outputFile=test-results.json`,
-the same test result definition can use the following module variable:
+For example, the optional `bundles/jest` overlay after `bundles/typescript`
+passes `--json --outputFile=test-results.json` to a package's Jest test script.
+The same result definition uses this calculated variable:
 
 ```yaml
 variables:
   testReportQuery: >-
     {status: .success,
-    profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)},
     metrics: {tests: .numTotalTests, passed: .numPassedTests,
     failed: .numFailedTests, skipped: .numPendingTests,
-    todo: .numTodoTests, suites: .numTotalTestSuites}}
+    todo: .numTodoTests, suites: .numTotalTestSuites}} +
+    ((select(.numTotalTestSuites > 0) |
+    {profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)}}) // {})
 ```
 
-This query assumes a completed Jest report with at least one suite; a report
-without a usable duration is diagnosed rather than treated as zero.
+A completed zero-suite report records the native counts and status without
+a per-module suite duration. A nonempty report still needs valid timestamps.
 No Jest dependency or special Jest executor is needed. The bundled TypeScript
-configuration uses Node's summary schema as its default, but each selected
-module can override its query with the existing template variables.
+configuration uses Node's summary schema by default; the Jest overlay
+overrides only its calculated runner arguments and report query. The same
+test command and normal result extraction work for full and failing retries.
 Separate result-only steps and additional extractors can be added later.

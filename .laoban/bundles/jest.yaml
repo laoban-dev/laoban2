@@ -1,0 +1,15 @@
+# Optional overlay: include after bundles/typescript.
+# By default applies to TypeScript modules; module.testRunner: node opts out.
+inheritedBy:
+  value: '${language|equals("typescript") ? module.testRunner|default("jest") : null}'
+  equals: jest
+variables:
+  testRunnerArgs: >-
+    ${options.mode|equals("failing") ? " --onlyFailures --passWithNoTests" : ""} --json --outputFile=${testResults|shellArg}
+  testReportQuery: >-
+    {status: .success,
+    metrics: {tests: .numTotalTests, passed: .numPassedTests,
+    failed: .numFailedTests, skipped: .numPendingTests,
+    todo: .numTodoTests, suites: .numTotalTestSuites}} +
+    ((select(.numTotalTestSuites > 0) |
+    {profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)}}) // {})

@@ -95,3 +95,9 @@ pnpm run laoban check --directory ../example
 ```
 
 No PowerShell launcher or global Laoban install is required.
+
+The optional `bundles/jest` overlay is included but not enabled in this
+Node-based demo. In a Jest workspace, list it after `bundles/typescript` and
+use `"test": "jest"` in the package scripts. The same result collector then
+receives Jest JSON and forwards `--onlyFailures --passWithNoTests` for
+`laoban test --failing`. Jest must be installed by that workspace.

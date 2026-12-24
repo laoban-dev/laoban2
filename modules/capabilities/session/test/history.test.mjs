@@ -2,7 +2,7 @@ import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
-const {groupHistory,statusHistory,profileHistory,recentHistory,failedHistory,sampleStatus,statusColumns,statusRows,
+const {groupHistory,statusHistory,profileHistory,recentHistory,failedHistory,failingModuleScripts,sampleStatus,statusColumns,statusRows,
     successfulProfiles,sampleDuration,summariseProfile,profileRows}=require('../src/index');
 const s1='20261222-120000-first',s2='20261222-120001-second',s3='20261222-120002-third';
 const time=seconds=>new Date(Date.UTC(2026,11,22,12,0,seconds)).toISOString();
@@ -174,4 +174,27 @@ test('each profile order uses its own statistic; filter successful sessions befo
     const state=statusHistory(statuses.slice(0,3)),timings=profileHistory(profiles.slice(0,3));
     assert.deepEqual(sessions(lookup(recentHistory(1,successfulProfiles(state,timings)),compile)),[s1]);
     assert.deepEqual(successfulProfiles(state,recentHistory(1,timings)),[]);
+});
+
+test('failing module scripts: ownership, latest sessions, recovery across invocations, permutation and duplication laws',()=>{
+    const record=(session,instance,project,module,script,at,level,dir='shared',invocation='check')=>
+        status({...identity(session,instance,dir,script,1),invocation,attribution:{project,module,component:null}},at,level);
+    const a=record(s1,'a','one','a','test',1,'failed');
+    const recovered=record(s2,'a','one','a','test',2,'warned','different','test');
+    const b=record(s2,'b','one','b','test',3,'failed');
+    const bPass=record(s2,'b2','one','b','test',4,'passed'); // failure anywhere in newest session
+    const otherProject=record(s2,'c','two','a','compile',5,'failed');
+    const workspace=record(s2,'ws','one',null,'test',5,'failed');
+    const legacy={...record(s2,'legacy','one','a','compile',2,'failed'),attribution:undefined};
+    const records=[a,recovered,b,bPass,otherProject,workspace,legacy];
+    const expected=[{project:'one',module:'b',script:'test'},{project:'two',module:'a',script:'compile'}];
+    assert.deepEqual(failingModuleScripts([]),[]);
+    assert.deepEqual(failingModuleScripts([a]),[{project:'one',module:'a',script:'test'}]);
+    for(const order of permutations(records))assert.deepEqual(failingModuleScripts(order),expected);
+    assert.deepEqual(failingModuleScripts([...records,...records]),expected);
+    assert.deepEqual(failingModuleScripts(Object.freeze(records)),expected);
+    assert.deepEqual(failingModuleScripts([...records,record(s3,'b','one','b','test',6,'passed')]),[expected[1]]);
+    // Structural identity; a separator inside the project or module cannot collide.
+    const left=record(s1,'x','a/b','c','test',1,'failed'),right=record(s2,'y','a','b/c','test',2,'passed');
+    assert.deepEqual(failingModuleScripts([left,right]),[{project:'a/b',module:'c',script:'test'}]);
 });

@@ -1,4 +1,4 @@
-import {errors,isErrors,flatMapErrorsOr} from '@laoban/errors';
+import {errors,isErrors,flatMapErrorsOr,mapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {moduleContextsMatching, buildModuleGraph,ownedModules} from '@laoban/module-discovery';
 import type {LoadedWorkspace,ModulePredicate,ModuleContext,ModuleGraph,LinkKind} from '@laoban/module-discovery';
@@ -50,6 +50,9 @@ export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptR
         if(isErrors(expanded)||!orderedSeeds(expanded.value).length)return expanded;
         const graph=buildModuleGraph(workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
         if(isErrors(graph))return graph;
+        // Failure retries are exact selections. Preserve links ordering among
+        // selected modules (including through hidden nodes), but do not add prerequisites.
+        if(options.intent?.mode==='failing')return mapErrorsOr(expanded,candidates=>wireModuleLinks(graph.value,candidates));
         const warnings:string[]=[];
         for(;;){
             if(isErrors(expanded))return {...expanded,...(warnings.length?{warnings:[...warnings,...expanded.warnings??[]]}:{})};

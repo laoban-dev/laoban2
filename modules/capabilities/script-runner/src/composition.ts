@@ -145,7 +145,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
             return contextual(label,flatMapErrorsOr(eligibility(options.platform,dict,step.policy,functions),reason=>{
                 if(reason!==undefined)return value(skipped(group,path,step,scope,module,reason,false));
                 if(step.policy.make&&scope==='workspace')return errors('make requires module scope');
-                if(step.policy.make&&intent.mode==='make'){
+                if(step.policy.make&&intent.mode!=='build'){
                     if(!options.impactedModules)return errors('make requires impact knowledge');
                     if(!options.impactedModules.has(member.name))return value(skipped(group,path,step,scope,module,'unaffected',false));
                 }
@@ -225,5 +225,5 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     const warnings=missing.map(m=>'Script '+rootScript+' is not defined for module '+m.name);
     return flatMapErrorsOr({value:present,...(warnings.length?{warnings}:{})},present=>
         present.length?mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>({candidates,edges}))
-            :errors('Script '+rootScript+' is not defined in selected modules'));
+            :intent.mode==='failing'?value({candidates:[],edges:[]}):errors('Script '+rootScript+' is not defined in selected modules'));
 }

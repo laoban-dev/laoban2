@@ -106,6 +106,8 @@ test('Haskell empty, partial, totally absent, duplicate and unreachable definiti
     const defs={check:def('file:pwd'),unused:{description:'not yet complete'}};
     const a=member('alpha',defs),b=member('beta',{});
     assert.ok(expand([]).errors);assert.ok(expand([b]).errors);assert.ok(expand([a,a]).errors);
+    const absentRetry=expandScriptComposition('check',[b],{platform:'linux',intent:{mode:'failing',clean:false}});
+    assert.deepEqual(ok(absentRetry),{candidates:[],edges:[]});assert.equal(absentRetry.warnings.length,1);
     const partial=expand([a,b]);assert.equal(partial.warnings.length,1);assert.equal(partial.value.candidates.length,1);
     const all=expand([member('alpha',{check:def({command:'script:missing',guard:false})})]);
     assert.equal(all.warnings,undefined);const p=ok(normaliseExecutionPlan(ok(all)));

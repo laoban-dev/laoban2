@@ -28,16 +28,17 @@ export function compareTime(a:string,b:string):number {
     const fraction=(s:string)=>s.slice(19,-1).replace(/^\./,'').replace(/0+$/,'');
     return seconds||compare(fraction(a),fraction(b));
 }
-export function groupHistory<T extends Observation>(records:readonly T[]):HistorySeries<T>{
-    const groups=new Map<string,{key:HistoryKey;sessions:Map<string,[T,...T[]]>}>();
+function groupByKey<T extends Observation,K>(records:readonly T[],keyFor:(record:T)=>K|undefined,compareKeys:(a:K,b:K)=>number){
+    const groups=new Map<string,{key:K;sessions:Map<string,[T,...T[]]>}>();
     for(const record of records){
-        const key={directory:record.directory,script:record.script},id=keyOf(key);
+        const key=keyFor(record);if(key===undefined)continue;
+        const id=JSON.stringify(key);
         let group=groups.get(id);
         if(!group){group={key,sessions:new Map()};groups.set(id,group);}
         const attempts=group.sessions.get(record.session);
         if(attempts)attempts.push(record);else group.sessions.set(record.session,[record]);
     }
-    return [...groups.values()].sort((a,b)=>compareKey(a.key,b.key)).map(({key,sessions})=>{
+    return [...groups.values()].sort((a,b)=>compareKeys(a.key,b.key)).map(({key,sessions})=>{
         const samples=[...sessions].map(([session,attempts])=>{
             // Only newly allocated arrays are sorted. Caller records are never mutated.
             attempts.sort((a,b)=>compareTime(a.finishedAt,b.finishedAt)||compare(a.instance,b.instance));
@@ -45,6 +46,9 @@ export function groupHistory<T extends Observation>(records:readonly T[]):Histor
         }).sort((a,b)=>compareTime(a.finishedAt,b.finishedAt)||compare(a.session,b.session));
         return {key,samples:nonEmpty(samples)!}; // each group exists because at least one record was observed
     });
+}
+export function groupHistory<T extends Observation>(records:readonly T[]):HistorySeries<T>{
+    return groupByKey(records,record=>({directory:record.directory,script:record.script}),compareKey);
 }
 export const statusHistory=(records:readonly StatusRecord[])=>groupHistory(records);
 export const profileHistory=(records:readonly ProfileRecord[])=>groupHistory(records);
@@ -63,6 +67,16 @@ export function sampleStatus(sample:HistorySample<StatusRecord>):StatusLevel{
 }
 export const failedHistory=(series:HistorySeries<StatusRecord>):HistorySeries<StatusRecord>=>
     series.filter(entry=>sampleStatus(last(entry.samples))==='failed');
+export interface ModuleScriptStatusKey {readonly project:string;readonly module:string;readonly script:string}
+/** Latest observed session per authored owner and leaf script, across all
+ * invocations and working directories. Workspace and unattributed records
+ * cannot identify a module to retry. Any failed attempt makes its sample fail. */
+export function failingModuleScripts(records:readonly StatusRecord[]):readonly ModuleScriptStatusKey[]{
+    const series=groupByKey(records,(r):ModuleScriptStatusKey|undefined=>
+        r.attribution?.module==null?undefined:{project:r.attribution.project,module:r.attribution.module,script:r.script},
+    (a,b)=>compare(a.project,b.project)||compare(a.module,b.module)||compare(a.script,b.script));
+    return series.filter(e=>sampleStatus(last(e.samples))==='failed').map(e=>e.key);
+}
 export const statusColumns=<T>(series:HistorySeries<T>):readonly string[]=>
     [...new Set(series.map(e=>e.key.script))].sort(compare);
 export interface StatusRow<T> {

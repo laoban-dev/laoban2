@@ -98,3 +98,15 @@ test('map identity and composition; mapping distributes over concatenation',()=>
         }
     }
 });
+
+test('equals is a strict primitive predicate suitable for calculated variables and lazy branches',()=>{
+    const values=[undefined,null,false,true,0,1,'0','1','failing','make','build',{},[]];
+    for(const expected of [null,false,true,0,1,'0','1','failing','make','build']){
+        const expr=marker('x|equals('+JSON.stringify(expected)+')');
+        const evaluate=ok(compileValueTemplate(expr));
+        for(const x of values)assert.equal(ok(evaluate(x===undefined?{}:{x})),x===expected);
+    }
+    assert.equal(run(marker('options.mode|equals("failing") ? " --onlyFailures" : ""'),{options:{mode:'failing'}}),' --onlyFailures');
+    assert.equal(run(marker('options.mode|equals("failing") ? " --onlyFailures" : ""'),{options:{mode:'build'}}),'');
+    for(const expr of ['x|equals()','x|equals(1,2)'])assert.ok(compileValueTemplate(marker(expr)).errors);
+});

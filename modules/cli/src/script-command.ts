@@ -1,15 +1,16 @@
 import {join,relative,isAbsolute,sep} from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
-import {errors,isErrors,isValue} from '@laoban/errors';
+import {errors,isErrors,isValue,value} from '@laoban/errors';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
+import type {ModuleImpact,ModulePredicate} from '@laoban/module-discovery';
 import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent} from '@laoban/script-runner';
-import type {Candidate,ScriptRequest} from '@laoban/script-runner';
+import type {Candidate,ScriptRequest,Expansion,CompositionOptions} from '@laoban/script-runner';
 import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironmentVariable} from '@laoban/session';
+import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironmentVariable,failingModuleScripts} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
@@ -19,7 +20,7 @@ import type {ReportTarget} from './script-results';
 import {reportOutcome} from './diagnostics';
 
 export interface ScriptOptions extends ListingOptions {
-    all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;
+    all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;
 }
 export async function invokeScript(context:ExecutionContext,services:CommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions):Promise<void>{
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
@@ -27,6 +28,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun)report(errors('--json requires a planning mode'));
     const intent=report(resolveInvocationIntent(options));
+    if(intent.mode==='failing'&&!('name' in request))report(errors('--failing requires a named script'));
     const override=report(parseWorkerOverride(options.workers));
     const selection=report(compileSelection(options));
     const start=report(await resolveProjectDirectory(services.configFiles,options.directory??services.cwd()));
@@ -35,18 +37,24 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const workspace=report(await observed('scripts.load',()=>services.loadWorkspace(start)));
     const current=options.all?undefined:currentModuleDirectory(start,workspace);
     const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
-    const snapshot=intent.mode==='build'?{kind:'all' as const,reason:'--build'}
-        :report(await observed('scripts.git-changes',async()=>({value:await services.changes?.(workspace.root)??{kind:'all' as const,reason:'No change source'}})));
-
-    const impactResult=moduleImpact(workspace.root,members,snapshot);
-    // Ordinary scripts should not become unusable because unrelated module
-    // links are invalid. Fail open to full validation, not to an empty plan.
-    const impact=report(isErrors(impactResult)?moduleImpact(workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
-    debugMessage(context,'scripts',()=>impact.fullValidation
-        ? 'Impact: Full validation ('+impact.reason+'); '+impact.affected.length+' workspace modules required'+
-            (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
-        : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected');
-
+    const matches:ModulePredicate=(identity,module)=>matchesOwnedModule(selection,identity,module)&&
+        (!current||relative(current,moduleDirectoryAbsolute(identity,module))==='');
+    const selected=members.filter(m=>matches(m.project,m.module));
+    let impact:ModuleImpact;
+    if(intent.mode==='failing'){
+        impact={changed:null,affected:[],reason:'latest failed status'};
+    }else{
+        const snapshot=intent.mode==='build'?{kind:'all' as const,reason:'--build'}
+            :report(await observed('scripts.git-changes',async()=>value(await services.changes?.(workspace.root)??{kind:'all' as const,reason:'No change source'})));
+        const impactResult=moduleImpact(workspace.root,members,snapshot);
+        // Ordinary scripts should not become unusable because unrelated module
+        // links are invalid. Fail open to full validation, not to an empty plan.
+        impact=report(isErrors(impactResult)?moduleImpact(workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
+        debugMessage(context,'scripts',()=>impact.fullValidation
+            ? 'Impact: Full validation ('+impact.reason+'); '+impact.affected.length+' workspace modules required'+
+                (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
+            : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected');
+    }
     const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root)));
     const {count:workers,source}=selectWorkers(runtime,override);
     const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
@@ -55,9 +63,38 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         nodeTestConcurrency:runtime.nodeTestConcurrency??null};
     debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
     debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
-    const expanded=report(await observed('scripts.expand',async()=>expandWorkspaceRequest(workspace,request,args,
-        (identity,module)=>matchesOwnedModule(selection,identity,module)&&(!current||relative(current,moduleDirectoryAbsolute(identity,module))===''),
-        {platform:services.platform(),intent,runtime:runtimeVariables,impactedModules:new Set(impact.affected),changedModules:impact.changed===null?null:new Set(impact.changed)})));
+    const expand=(predicate:ModulePredicate,knowledge:ModuleImpact)=>expandWorkspaceRequest(workspace,request,args,predicate,
+        {platform:services.platform(),intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
+            changedModules:knowledge.changed===null?null:new Set(knowledge.changed)} satisfies CompositionOptions);
+    let expanded:Expansion;
+    if(intent.mode==='failing'){
+        if(!selected.length)report(errors('No selected modules'));
+        const statuses=report(await observed('scripts.read-status',()=>services.observationSource(join(workspace.root,'.laoban')).readStatus()));
+        const failed=new Map<string,Set<string>>();
+        for(const key of failingModuleScripts(statuses)){
+            if(!selected.some(m=>m.project.name===key.project&&m.module.name===key.module))continue;
+            const scripts=failed.get(key.module)??new Set<string>();scripts.add(key.script);failed.set(key.module,scripts);
+        }
+        const retry=new Set<string>();
+        if(failed.size){
+            // Discover the current effective leaf scripts, including guarded and
+            // templated references, using the same planner. No commands are run.
+            // A standalone test success must clear a failure recorded by check.
+            const probe=report(await observed('scripts.failure-scope',async()=>expand(
+                (project,module)=>matches(project,module)&&failed.has(module.name),
+                {...impact,affected:[...failed.keys()]})));
+            for(const candidate of probe.candidates){
+                if(candidate.action.kind!=='ready')continue;
+                const leaf=candidate.path.at(-1)?.script??candidate.rootScript;
+                for(const module of candidate.target.module===null?candidate.members:[candidate.target.module])
+                    if(failed.get(module)?.has(leaf))retry.add(module);
+            }
+        }
+        impact={...impact,affected:[...retry].sort()};
+        debugMessage(context,'scripts',()=> 'Impact: latest failed status; '+retry.size+' failing modules selected');
+        expanded=retry.size?report(await observed('scripts.expand',async()=>expand((project,module)=>matches(project,module)&&retry.has(module.name),impact)))
+            :{candidates:[],edges:[]};
+    }else expanded=report(await observed('scripts.expand',async()=>expand(matches,impact)));
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
@@ -91,6 +128,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         }
         return;
     }
+    if(intent.mode==='failing'&&!expanded.candidates.length){context.output('No failing modules to retry\n');return;}
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const history=services.observationStore(join(workspace.root,'.laoban'));

@@ -32,9 +32,9 @@ The additional Haskell regression ports check exact linked/guard reason provenan
 
 ### Phase 9a/b: invocation intent
 
-`resolveInvocationIntent` is pure: default make, explicit build, reject simultaneous make/build. It also defines the clean-mode default for later wiring (clean without an explicit mode resolves to build). The CLI does not expose clean validation yet.
+`resolveInvocationIntent` is pure: default make, explicit build or failing, reject conflicting modes. It also defines the clean-mode default for later wiring (clean without an explicit mode resolves to build). The CLI does not expose clean validation yet.
 
-Pass the resolved intent into composition. Both module and workspace dictionaries receive authoritative typed `options.mode` and `options.clean`, overriding any authored options before grouping. Nested references, guards and commands see the same intent. The scheduler and executors do not see or interpret it. A module-scoped `make: true` step runs in build mode; make mode requires an explicit `impactedModules` snapshot in composition options. An unaffected step becomes an `unaffected` skipped candidate before command rendering, then contracts using the normal graph rules. Workspace commands do not use this shorthand.
+Pass the resolved intent into composition. Both module and workspace dictionaries receive authoritative typed `options.mode` and `options.clean`, overriding any authored options before grouping. Nested references, guards and commands see the same intent. The scheduler and executors do not see or interpret it. A module-scoped `make: true` step runs in build mode; make mode requires an explicit `impactedModules` snapshot in composition options. An unaffected step becomes an `unaffected` skipped candidate before command rendering, then contracts using the normal graph rules. Workspace commands do not use this shorthand. Failure retries provide an exact module predicate and validation set from status history; dependency ordering is retained but does not extend the selected set. The runner does not read status files.
 
 ### Phase 10: impact-aware validation
 

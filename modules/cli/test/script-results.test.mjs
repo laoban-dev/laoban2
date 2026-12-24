@@ -149,8 +149,8 @@ test('real Node JSON summary and Jest JSON use the same result lifecycle and met
     assert.equal(status.succeeded,false);assert.ok(profile.durationNs>0);
     assert.deepEqual(JSON.parse(await readFile(destination,'utf8')),raw);await assert.rejects(stat(source),{code:'ENOENT'});
     // Jest native JSON (no Jest dependency required to exercise the adapter).
-    const jest={...target,identity:{...identity,instance:'jest'},definition:{...target.definition,extract:
-        '{status: .success, profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)}, metrics: {tests: .numTotalTests, passed: .numPassedTests, failed: .numFailedTests, skipped: .numPendingTests, todo: .numTodoTests, suites: .numTotalTestSuites}}'}};
+    const jestBundle=require('yaml').parse(await readFile(fileURLToPath(new URL('../../../.laoban/bundles/jest.yaml',import.meta.url)),'utf8'));
+    const jest={...target,identity:{...identity,instance:'jest'},definition:{...target.definition,extract:jestBundle.variables.testReportQuery}};
     const json={success:true,startTime:1000,testResults:[{endTime:1200},{endTime:1450}],numTotalTests:5,numPassedTests:3,numFailedTests:0,numPendingTests:1,numTodoTests:1,numTotalTestSuites:2};
     ok(await prepareReports(access,[jest]));await writeFile(source,JSON.stringify(json));
     assert.deepEqual(await collectReports(access,store,clock,[jest],{value:{kind:'exited',code:0}},()=>{}),[]);

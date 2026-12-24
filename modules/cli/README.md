@@ -115,7 +115,7 @@ Unrecognised built-in command names are looked up as configured scripts; they ar
 
 From inside a module, the default selection is the innermost containing module. Use `--all/-a` to remove that restriction. Regex selectors intersect. Module-linked prerequisites may be pulled in even if they do not match selection.
 
-- `--make` (default) or `--build`: mutually exclusive invocation intent, available as the typed `options.mode` in all commands, guards and composed references. Neither flag is forwarded to the shell. `options.clean` is false until clean validation is wired. Build retains native compiler caches.
+- `--make` (default), `--build` or `--failing`: mutually exclusive invocation intent, available as the typed `options.mode` in all commands, guards and composed references. Neither flag is forwarded to the shell. `options.clean` is false until clean validation is wired. Build retains native compiler caches.
 - `--dry-run/-d` (also `--dryRun`): print the resolved commands without running anything.
 - `--generational-plan/-g`: show the prerequisite-first groups.
 - `--plan expanded`: inspect candidates, skip reasons and labelled edges before contraction.
@@ -131,9 +131,13 @@ TypeScript's compile and test are workspace-scoped native pnpm operations. Check
 
 Make uses the union of staged, unstaged and non-ignored untracked paths relative to the project. When that is empty it compares HEAD with its first parent. Missing Git/history (including a first commit with no parent), shared/unowned files, removed modules and an invalid dependency graph conservatively select all modules. The graph ripple follows links/devLinks, not peerLinks; it includes changed modules and their transitive consumers, not unchanged prerequisites. This is a Git-change baseline, not a last-successful-build cache.
 
+`--failing` uses the existing status history instead of Git. A named script retries only modules whose latest observed session for an active leaf script contains a false status. For `check`, this is the union of failed compile and test modules: both phases run on that set. For `test`, compile-only failures do not qualify. A later successful session (including a standalone invocation) naturally takes precedence; warnings, missing status, removed modules and workspace-only failures do not select modules. Historical ownership is matched by project and module name, not working directory. Current CLI selectors and guards still apply. No consumers or prerequisites are added, but explicit links ordering is retained between selected modules. Execution and result extraction use the normal mechanisms; no retry file, test-runner-specific switch or special status writes are needed. Empty retry selection succeeds without allocating a session. Ad-hoc `run` is not eligible because different commands share the same history script name.
+
 ```powershell
 pnpm laoban check --make --dry-run --debug --focus scripts
 pnpm laoban test --build --dry-run
+pnpm laoban check --failing --dry-run
+pnpm laoban test --failing
 pnpm laoban test --build -m '^@laoban/errors$'
 ```
 
@@ -173,12 +177,38 @@ after `pnpm ... run test` using normal pnpm argument forwarding. Test scripts
 must accept the forwarded flag before any positional test filenames (the
 bundled Node scripts use automatic discovery).
 
-For a workspace using another test runner, override the authored
-`testRunnerArgs` variable (e.g. an empty string for Jest) or provide an
-appropriate test command. A single recursive pnpm invocation forwards the
-same arguments to every selected package; mixed Node/Jest runners should
-use distinct commands when they require runner-specific arguments.
-No shell wrapper or global NODE_OPTIONS change is used.
+For Jest workspaces, include the optional overlay as the last parent in
+`.laoban/laoban.yaml`:
+
+```yaml
+parents:
+  - bundles/common
+  - bundles/typescript
+  - bundles/jest
+```
+
+Each package's `package.json` can use `"test": "jest"` (or its existing Jest
+arguments/configuration). The overlay supplies `--json --outputFile=test-results.json`
+and a jq-lite query for the native report. It forwards
+`--onlyFailures --passWithNoTests` only when `options.mode` is `failing`.
+Make and build still run the normal full test suites of selected modules.
+Neither Jest nor a shell wrapper is a dependency of Laoban itself.
+
+In a mixed TypeScript workspace using this overlay, declare
+`testRunner: node` in the Node-tested modules' `module.laoban.yaml` files.
+The existing contribution grouping keeps Jest and Node arguments and result
+queries separate; it may also partition compile commands. Node-tested
+modules retain their normal Node test concurrency flag. Other runners can
+override the same authored variables or supply their own test command.
+
+Jest uses its own previous-failure cache. In separate invocations it can
+rerun the failing test files (including other tests in those files), so
+the exact counts returned by Jest describe that run, not a full suite census.
+If Jest has no cached failing files, the retry is a successful zero-suite
+run with zero counts and no fabricated suite duration: this includes the
+case where its cache was lost. Use a regular make/build test to revalidate
+when that cache is unavailable. Laoban maintains its ordinary status and
+profile history; no second retry database is introduced.
 
 Workers pull dependency-ready work immediately, independent of generations.
 The native workspace commands are individual tasks in the Laoban scheduler.

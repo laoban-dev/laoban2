@@ -106,7 +106,9 @@ test('invocation mode truth table, clean default, and conflicting flags',()=>{
         assert.deepEqual(valueOrThrow(resolveInvocationIntent({clean})),{mode:clean?'build':'make',clean});
         assert.deepEqual(valueOrThrow(resolveInvocationIntent({make:true,clean})),{mode:'make',clean});
         assert.deepEqual(valueOrThrow(resolveInvocationIntent({build:true,clean})),{mode:'build',clean});
-        assert.match(resolveInvocationIntent({make:true,build:true,clean}).errors.join(' '),/--make.*--build/);
+        assert.deepEqual(valueOrThrow(resolveInvocationIntent({failing:true,clean})),{mode:'failing',clean});
+        for(const flags of [{make:true,build:true},{make:true,failing:true},{build:true,failing:true},{make:true,build:true,failing:true}])
+            assert.match(resolveInvocationIntent({...flags,clean}).errors.join(' '),/--make.*--build.*--failing/);
     }
     assert.deepEqual(valueOrThrow(resolveInvocationIntent({})),{mode:'make',clean:false});
 });
@@ -114,10 +116,11 @@ test('authoritative typed options propagate to references, guards, and both conc
     const scripts={
         main:fragment(['script:${options.mode}',{command:'global:echo clean',guard:'${options.clean}'}]),
         make:fragment(['echo ${options.mode} ${options.clean}','global:echo ${options.mode} ${options.clean}']),
-        build:fragment(['echo ${options.mode} ${options.clean}','global:echo ${options.mode} ${options.clean}'])
+        build:fragment(['echo ${options.mode} ${options.clean}','global:echo ${options.mode} ${options.clean}']),
+        failing:fragment(['echo ${options.mode} ${options.clean}','global:echo ${options.mode} ${options.clean}'])
     };
     const members=['a','b'].map(name=>({...member(name,scripts,{options:{mode:'wrong',clean:true}}),programVariables:{options:{mode:name}}}));
-    for(const mode of ['make','build']){
+    for(const mode of ['make','build','failing']){
         const expanded=valueOrThrow(expandScriptComposition('main',members,{platform:'linux',intent:{mode,clean:false}}));
         const p=valueOrThrow(normaliseExecutionPlan(expanded));
         const nodes=[...p.graph.nodes.values()];
@@ -135,6 +138,9 @@ test('build bypasses impact selection, make requires explicit impact knowledge',
     assert.equal(p.candidates[0].action.command,'echo ok');
     const skipped=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',impactedModules:new Set()}));
     assert.equal(skipped.candidates[0].action.reason,'unaffected');
+    const retry={platform:'linux',intent:{mode:'failing',clean:false},impactedModules:new Set()};
+    assert.equal(valueOrThrow(expandScriptComposition('main',[m],retry)).candidates[0].action.reason,'unaffected');
+    assert.equal(valueOrThrow(expandScriptComposition('main',[m],{...retry,impactedModules:new Set(['a'])})).candidates[0].action.kind,'ready');
     const active=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',impactedModules:new Set(['a'])}));
     assert.equal(active.candidates[0].action.command,'echo ok');
     const workspace=member('a',{main:fragment({command:'global:echo ok',make:true})});
