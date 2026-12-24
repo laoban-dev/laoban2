@@ -329,6 +329,7 @@ generated root package.json.
 pnpm laoban publish --dry-run
 pnpm laoban preparePublish --build --dry-run
 pnpm laoban publishPackages --build --dry-run
+pnpm laoban verifyPublish --build --dry-run
 pnpm laoban publish
 ```
 
@@ -338,10 +339,17 @@ never bumps or resets it. Run from the project checkout on a branch with an
 `v${version}`, and invokes the language's full preparation, then stages all
 non-ignored changes, commits if necessary and pushes HEAD to origin. Review
 `git status` first: publication explicitly includes outstanding changes.
-The language's upload hook then publishes the prepared artifacts; only if it
-succeeds does the common bundle create and push an annotated `v${version}`
-tag. Finally it invokes language-specific cleanup. Failure blocks subsequent
-steps. A failed upload retains dist and may have pushed a commit or uploaded
+The language's upload hook then publishes the prepared artifacts. Its
+`verifyPublish --build` hook checks registry visibility before the common
+bundle creates and pushes an annotated `v${version}` tag. TypeScript and React
+query the exact package/version on npmjs with `npm view --prefer-online`,
+using the same publish guard as upload. Each module makes one query, with a
+ten-second per-fetch timeout and no automatic retry. Failure blocks tagging
+and cleanup. Each query records the module's session log, status and profile.
+This verifies exact version visibility,
+not the distribution tag or a complete consumer installation. Finally it
+invokes language-specific cleanup. A failed upload or verification retains
+dist and may have pushed a commit or uploaded
 some packages; do not blindly retry partially published versions.
 
 TypeScript preparation runs update, pnpm install and the full `check --build`
@@ -352,6 +360,8 @@ not compile again. TypeScript and React remove dist after a successful tag
 push. `preparePublish --build` is independently useful for inspecting or
 packing artifacts without publishing or committing. `publishPackages` is
 the low-level upload hook, not the full release command.
+Run `pnpm laoban verifyPublish --build` independently to check an existing
+release without uploading or changing Git. Dry runs never contact the registry.
 For each publish-enabled module, `npm-prepare:${version}` writes
 an independent manifest to dist/package.json, copies module documentation,
 and validates concrete compiled entry points. `workspace:*` becomes the exact

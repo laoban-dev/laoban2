@@ -45,13 +45,18 @@ ordinary development. Real publication is explicit.
 
 The shared common bundle owns Git preflight, commit, push, annotated version
 tag and tag push. This demo's language bundle supplies preparation (update,
-install, full compile/test, manifest generation), upload and cleanup (remove
+install, full compile/test, manifest generation), upload, registry verification and cleanup (remove
 dist). Before releasing, initialise a **separate** Git repository at the demo
 root with an origin remote, choose real package names/registry permissions
 and opt the intended packages into publication as described above.
 Review `git status`: `laoban publish` stages all non-ignored changes.
 `laoban publish --dry-run` previews the lifecycle; `laoban preparePublish
---build --dry-run` and `laoban publishPackages --build --dry-run` show the
+--build --dry-run`, `laoban publishPackages --build --dry-run` and
+`laoban verifyPublish --build --dry-run` show the
 language-specific plans. No Git or registry commands run during previews.
 Publication normally defaults to true; example modules explicitly set
 `publish: false` and are private.
+
+Before tagging, `verifyPublish --build` confirms every publish-enabled exact
+version is visible on npmjs. Verification can also be
+run independently without changing Git or publishing anything.
