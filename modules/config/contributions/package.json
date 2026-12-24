@@ -5,17 +5,19 @@
   "type": "commonjs",
   "exports": {
     ".": {
+      "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./local": {
+      "development": "./src/local.ts",
       "types": "./dist/local.d.ts",
       "default": "./dist/local.js"
     }
   },
   "scripts": {
     "build": "tsc -b",
-    "test": "node --require ../../../scripts/register-workspace-sources.cjs --test"
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
     "laoban-errors": "workspace:*",

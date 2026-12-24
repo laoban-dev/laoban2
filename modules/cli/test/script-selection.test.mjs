@@ -1,4 +1,5 @@
-const sourcePreload=['--require',fileURLToPath(new URL('../../../scripts/register-workspace-sources.cjs',import.meta.url))];
+import {createRequire} from 'node:module';
+const sourcePreload=['--conditions=development',createRequire(import.meta.url).resolve('ts-node/dist/bin.js'),'--transpile-only','--project',fileURLToPath(new URL('../../../tsconfig.json',import.meta.url))];
 // Behavioural ports from Haskell CliSpec (testScriptCommands/testPlanViews).
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

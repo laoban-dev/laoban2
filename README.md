@@ -12,7 +12,7 @@ pnpm run laoban
 pnpm test
 ```
 
-Development runs TypeScript source through a small COBOL-TS-style workspace source registration. It discovers package exports automatically and uses the existing TypeScript compiler in transpile-only mode. `pnpm run laoban ...` and `pnpm test` work without any workspace dist directories and never use stale compiled workspace modules. `pnpm run build` separately type-checks, emits CommonJS and packages demos; the installed CLI needs only compiled artifacts. Node 22.15 or later is required for the source registration API.
+Development uses standard Node conditional exports and ts-node in transpile-only mode. Workspace package manifests declare a `development` entry pointing at TypeScript source before the compiled `types` and `default` entries. The development CLI and tests enable this condition; ordinary Node and the build use the compiled entries. `pnpm run laoban ...` and `pnpm test` work without any workspace dist directories and never use stale compiled workspace modules. `pnpm run build` separately type-checks, emits CommonJS and packages demos; the installed CLI needs only compiled artifacts.
 
 The root test command runs all workspace Node test suites against source without building. Use `pnpm run check` for compilation followed by tests. Imported COBOL-TS tests use the standalone Jest `expect` assertions and native Node test/mocking infrastructure. The lockfile fixes the toolchain.
 
