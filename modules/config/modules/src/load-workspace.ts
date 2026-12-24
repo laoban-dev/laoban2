@@ -1,10 +1,10 @@
 import {join} from 'node:path';
-import {flatMapErrorsOrK,isErrors} from '@laoban/errors';
+import {flatMapErrorsOrK,isErrors,errors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import {loadTemplateCatalog,loadFolderTemplateCatalog} from '@laoban/template-config';
-import {standardExecutorSyntax} from '@laoban/script-config';
+import {standardExecutorSyntax,releaseVersion} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {defaultFunctions} from '@laoban/template';
 import type {TemplateFunction} from '@laoban/template';
@@ -34,6 +34,19 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
                                 if(isErrors(result))return result;
                                 overrides.set(folder,result.value);
                             }
-                            return prepareWorkspace(project, canonical, syntax, templates,overrides);
+                            const version=await readProjectVersion(files,root);
+                            return flatMapErrorsOrK(version,async version=>prepareWorkspace({...project,definition:{...definition,identity:{...definition.identity,...(version===undefined?{}:{version})}}}, canonical, syntax, templates,overrides));
                         }))))));
+}
+
+/** Missing files are allowed for legacy workspaces. Explicitly authored versions are strict. */
+export async function readProjectVersion(files:LocalFileAccess,root:string):Promise<ErrorsOr<string|undefined>>{
+    const path=join(workspaceMarker(root),'version.txt');
+    try{
+        const kind=await (files.inspectEntry??files.inspect)(path);
+        if(kind===undefined)return value(undefined);
+        if(kind!=='file')return errors(path+': expected an ordinary file');
+        const parsed=releaseVersion(new TextDecoder().decode(await files.readBytes(path)).trim());
+        return isErrors(parsed)?errors(...parsed.errors.map(e=>path+": "+e)):parsed;
+    }catch(e){return makeErrorFromException('Read '+path,e);}
 }

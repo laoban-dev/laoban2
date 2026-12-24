@@ -30,3 +30,16 @@ pnpm --filter '@laoban/execution' test
 ```
 
 Output sinks may return a promise. Native shell drains both output pipes concurrently, serialises sink calls and awaits publication, keeping pending chunks bounded by stream buffering. File reads await each sink call too. Executors must await sink publication and not dispatch further output after return. The session recorder handles recording errors separately from command exit status.
+
+### npm publication preparation
+
+`npm-prepare:<version>` generates an independent dist/package.json after
+compilation, validates concrete entry points, and copies ordinary module
+README/licence files. It does not change the source manifest, publish, or read
+credentials. A pure manifest transformation rebases dist-relative paths,
+removes development exports and scripts, and materialises workspace:*,
+workspace:^ and workspace:~ using the coordinated SemVer release version.
+An explicit dist allowlist is required; unsupported workspace ranges, private
+packages, missing output and unsafe paths fail. Native pnpm packs the prepared
+directory with publishConfig.directory: dist and linkDirectory: false.
+`npm-publish` retains optional token handling and native pnpm publication.

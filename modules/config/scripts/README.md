@@ -142,3 +142,11 @@ configuration uses Node's summary schema by default; the Jest overlay
 overrides only its calculated runner arguments and report query. The same
 test command and normal result extraction work for full and failing retries.
 Separate result-only steps and additional extractors can be added later.
+
+### Release versions
+
+The pure releaseVersion and bumpVersion helpers validate SemVer, increment
+the requested numeric component exactly, reset lower components and remove
+pre-release and build suffixes. Use an exact set-version to select a
+pre-release. Language bundles can use the npm-prepare executor with the
+reserved project version variable before npm-publish.

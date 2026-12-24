@@ -26,6 +26,7 @@ importers:
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
+    publishDirectory: dist
 
   modules/capabilities/execution:
     dependencies:
@@ -38,6 +39,7 @@ importers:
       '@laoban/script-config':
         specifier: workspace:*
         version: link:../../config/scripts
+    publishDirectory: dist
 
   modules/capabilities/generation:
     dependencies:
@@ -65,6 +67,7 @@ importers:
       yaml:
         specifier: 2.8.2
         version: 2.8.2
+    publishDirectory: dist
 
   modules/capabilities/init:
     dependencies:
@@ -83,6 +86,7 @@ importers:
       '@laoban/zip-io':
         specifier: workspace:*
         version: link:../zip-io
+    publishDirectory: dist
 
   modules/capabilities/script-runner:
     dependencies:
@@ -119,6 +123,7 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+    publishDirectory: dist
 
   modules/capabilities/session:
     dependencies:
@@ -131,8 +136,10 @@ importers:
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
+    publishDirectory: dist
 
-  modules/capabilities/zip: {}
+  modules/capabilities/zip:
+    publishDirectory: dist
 
   modules/capabilities/zip-io:
     dependencies:
@@ -145,6 +152,7 @@ importers:
       fflate:
         specifier: ^0.8.2
         version: 0.8.2
+    publishDirectory: dist
 
   modules/cli:
     dependencies:
@@ -221,6 +229,7 @@ importers:
       fflate:
         specifier: 0.8.2
         version: 0.8.2
+    publishDirectory: dist
 
   modules/config/contributions:
     dependencies:
@@ -245,6 +254,7 @@ importers:
       yaml:
         specifier: 2.8.2
         version: 2.8.2
+    publishDirectory: dist
 
   modules/config/modules:
     dependencies:
@@ -269,6 +279,7 @@ importers:
       '@laoban/template-config':
         specifier: workspace:*
         version: link:../templates
+    publishDirectory: dist
 
   modules/config/runtime:
     dependencies:
@@ -284,6 +295,7 @@ importers:
       '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session
+    publishDirectory: dist
 
   modules/config/scripts:
     dependencies:
@@ -305,6 +317,7 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+    publishDirectory: dist
 
   modules/config/templates:
     dependencies:
@@ -320,6 +333,7 @@ importers:
       '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
+    publishDirectory: dist
 
   modules/utils/cli-commander:
     dependencies:
@@ -329,22 +343,27 @@ importers:
       commander:
         specifier: 14.0.3
         version: 14.0.3
+    publishDirectory: dist
 
-  modules/utils/cli-transport: {}
+  modules/utils/cli-transport:
+    publishDirectory: dist
 
   modules/utils/errors:
     dependencies:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    publishDirectory: dist
 
-  modules/utils/filesystem: {}
+  modules/utils/filesystem:
+    publishDirectory: dist
 
   modules/utils/graph:
     dependencies:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
+    publishDirectory: dist
 
   modules/utils/grep:
     dependencies:
@@ -354,6 +373,7 @@ importers:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    publishDirectory: dist
 
   modules/utils/jq-lite:
     dependencies:
@@ -363,8 +383,10 @@ importers:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    publishDirectory: dist
 
-  modules/utils/observability: {}
+  modules/utils/observability:
+    publishDirectory: dist
 
   modules/utils/planned-graph:
     dependencies:
@@ -374,8 +396,10 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../graph
+    publishDirectory: dist
 
-  modules/utils/records: {}
+  modules/utils/records:
+    publishDirectory: dist
 
   modules/utils/scheduler:
     dependencies:
@@ -388,6 +412,7 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../topological-sort
+    publishDirectory: dist
 
   modules/utils/template:
     dependencies:
@@ -397,6 +422,7 @@ importers:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    publishDirectory: dist
 
   modules/utils/topological-sort:
     dependencies:
@@ -406,6 +432,7 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../graph
+    publishDirectory: dist
 
 packages:
 

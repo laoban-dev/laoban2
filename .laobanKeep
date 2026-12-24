@@ -15,3 +15,10 @@
 
 /.laoban/reporters/**
 /demos/typescript/.laoban/reporters/**
+
+/.laoban/version.txt
+/.laoban/templates/**
+/demos/*/.laoban/version.txt
+/demos/*/.laoban/templates/**
+/demos/*/.laoban/laoban.yaml
+/demos/*/.laoban/bundles/**

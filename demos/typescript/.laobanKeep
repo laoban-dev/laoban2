@@ -7,3 +7,5 @@
 /.laoban/reporters/**
 
 /.laoban/templates/**
+
+/.laoban/version.txt

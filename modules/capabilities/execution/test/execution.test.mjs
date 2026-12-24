@@ -103,3 +103,46 @@ test('publication token is optional, process wins, dotenv is read only for publi
     assert.deepEqual((await npmPublishExecutor(run,async()=>'' )(request,()=>{})).value,{kind:'exited',code:0});
     assert.equal(called,2);
 });
+
+test('publication manifest is pure, repeatable, and replaces only release-specific workspace metadata',()=>{
+    const {publicationManifest}=require('../src/publication');
+    const source={name:'@scope/pkg',version:'0.0.0',private:false,main:'dist/index.js',types:'./dist/index.d.ts',
+        exports:{'.':{development:'./src/index.ts',types:'./dist/index.d.ts',default:'./dist/index.js'},'./local':'./dist/local.js'},
+        bin:{pkg:'./dist/index.js'},files:['dist/**/*.js','dist/**/*.d.ts'],scripts:{build:'tsc'},
+        dependencies:{a:'workspace:*',external:'^5.0.0'},peerDependencies:{b:'workspace:^'},
+        optionalDependencies:{c:'workspace:~'},devDependencies:{d:'workspace:*'},
+        publishConfig:{directory:'dist',linkDirectory:false,access:'public',tag:'next'}};
+    const before=JSON.stringify(source);
+    for(const version of ['1.2.3','2.0.0-rc.1']){
+        const result=valueOrThrow(publicationManifest(source,version));
+        assert.equal(result.version,version);assert.equal(result.main,'./index.js');assert.equal(result.types,'./index.d.ts');
+        assert.deepEqual(result.exports,{'.':{types:'./index.d.ts',default:'./index.js'},'./local':'./local.js'});
+        assert.deepEqual(result.bin,{pkg:'./index.js'});
+        assert.deepEqual(result.files,['**/*.js','**/*.d.ts']);
+        assert.equal(result.scripts,undefined);assert.deepEqual(result.publishConfig,{access:'public',tag:'next'});
+        assert.deepEqual(result.dependencies,{a:version,external:'^5.0.0'});
+        assert.deepEqual(result.peerDependencies,{b:'^'+version});assert.deepEqual(result.optionalDependencies,{c:'~'+version});
+        assert.deepEqual(result.devDependencies,{d:version});
+        assert.deepEqual(publicationManifest(source,version),publicationManifest(source,version));
+        assert.equal(JSON.stringify(source),before);
+    }
+    for(const overrides of [{private:true},{main:'src/index.ts'},{main:'./dist/../secret'},{main:'/dist/index.js'},{files:['.env']},{dependencies:{x:'workspace:../x'}},{exports:{development:'./src/index.ts'}}]){
+        assert.ok(publicationManifest({...source,...overrides},'1.2.3').errors,JSON.stringify(overrides));
+    }
+});
+test('native preparation requires real output, writes manifest only in dist and preserves authored files',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'laoban-prepare-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const source=JSON.stringify({name:'pkg',version:'0.0.0',main:'dist/index.js',files:['dist/**/*.js']});
+    await writeFile(join(dir,'package.json'),source);await writeFile(join(dir,'README.md'),'docs');
+    const run=version=>dispatch(nativeExecutors(),'npm-prepare',{directory:dir,command:version},()=>{});
+    assert.ok((await run('1.0.0')).errors);
+    await mkdir(join(dir,'dist'));
+    assert.ok((await run('1.0.0')).errors);
+    await writeFile(join(dir,'dist','index.js'),'module.exports=42;');
+    for(const version of ['1.0.0','2.0.0']){
+        assert.ok((await run(version)).value);
+        assert.equal(JSON.parse(await readFile(join(dir,'dist/package.json'),'utf8')).version,version);
+        assert.equal(await readFile(join(dir,'dist/README.md'),'utf8'),'docs');
+        assert.equal(await readFile(join(dir,'package.json'),'utf8'),source);
+    }
+});

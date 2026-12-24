@@ -138,9 +138,13 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         {flags: '--json', description: 'Emit JSON instead of a table'}
     ];
     registerCommand(cli,root,{
-        name:'update',description:'Update generated files in selected modules from their templates',
+        name:'update',description:'Update managed root and module files from templates',
         options:[...listingOptions,{flags:'-a, --all',description:'Select across the workspace even from inside a module'},
-            {flags:'-d, --dry-run',description:'Preview changes without writing files'},{flags:'--dryRun',description:'Alias for --dry-run'}],
+            {flags:'-d, --dry-run',description:'Preview changes without writing files'},{flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--patch',description:'Increment the release patch version'},
+            {flags:'--minor',description:'Increment the release minor version'},
+            {flags:'--major',description:'Increment the release major version'},
+            {flags:'--set-version <version>',description:'Set the exact project release version'}],
         action:async(_args:[],options:UpdateOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>updateCommand(context,services,options))
     });

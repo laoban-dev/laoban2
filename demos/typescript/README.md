@@ -121,10 +121,15 @@ publish: true
 contributions:
   package.json:
     private: false
-    version: 0.1.0
 ```
 
-Run `laoban update`, then `laoban publish --dry-run`. The generated
+Run `laoban update --set-version 0.1.0`, then `laoban preparePublish` to
+inspect the release manifest in dist/package.json. `laoban publish --dry-run`
+previews publication. The development package stays at 0.0.0. The generated
 `.env` has an empty NPM_TOKEN placeholder and is ignored by Git; actual
 environment variables take precedence. No credentials are necessary for
 ordinary development. Real publication is explicit.
+
+The private workspace root package.json is managed by the workspace template;
+its version follows .laoban/version.txt. Initialise without managed manifests,
+then run update to create them. Module manifests stay at 0.0.0 across bumps.

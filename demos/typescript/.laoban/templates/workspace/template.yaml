@@ -1,0 +1,4 @@
+language: typescript
+files:
+  - file: package.json
+    template: dollarsBrace

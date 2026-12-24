@@ -7,3 +7,5 @@ parents:
   - bundles/jest
 properties:
   testRunner: node
+templates: templates
+template: workspace

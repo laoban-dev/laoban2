@@ -8,7 +8,7 @@ import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax, Scripts} from '@laoban/script-config';
 import {groupComponents, componentLanguages} from './components';
 import type {Component, ComponentDefinitions} from './components';
-import {validateModuleNames} from './discovery';
+import {validateModuleNames,parseModule} from './discovery';
 import type {ModuleInfo} from './discovery';
 import type {ProjectFragment, ProjectIdentity} from './project';
 import {matchesOwnedModule} from './selection';
@@ -20,6 +20,7 @@ export const mergeVariables = (older: DocumentObject, newer: DocumentObject): Do
 
 export interface ProjectContext {
     readonly key: string;
+    readonly rootTemplate?:string;
     readonly templates?: TemplateCatalog;
     readonly templateOverrides?: ReadonlyMap<string,TemplateCatalog>;
     readonly identity: ProjectIdentity;
@@ -43,7 +44,7 @@ export function prepareWorkspace(project: ProjectFragment, canonical: CanonicalC
     return flatMapErrorsOr(validateModuleNames(identity.directory, project.modules), authored =>
         mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, typeof module.authored.templates==='string'?overrides.get(module.authored.templates):templates))), modules => ({
         [prepared]: true, root: identity.directory, projects: [{
-            key: identity.directory, identity, contributions: orderedContributions(canonical),
+            key: identity.directory, identity, ...(project.definition.template?{rootTemplate:project.definition.template}:{}), contributions: orderedContributions(canonical),
             modules, componentDefinitions: project.componentDefinitions,
             components: groupComponents(project.componentDefinitions, modules), executorSyntax,
             ...(templates===undefined?{}:{templates}),
@@ -74,7 +75,7 @@ export interface ModuleContext {
     readonly properties: DocumentObject;
     readonly executorSyntax: ExecutorSyntax;
 }
-const reserved = ['language', 'module', 'component', 'project', 'moduleName', 'laobanDirectory', 'moduleDirectory', 'moduleOffset'];
+const reserved = ['language', 'module', 'component', 'project', 'moduleName', 'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'version'];
 const omit = (fields: DocumentObject, keys: readonly string[]): DocumentObject =>
     Object.fromEntries(Object.entries(fields).filter(([key]) => !keys.includes(key)));
 const pick = (fields: DocumentObject, keys: readonly string[]): DocumentObject =>
@@ -98,7 +99,7 @@ export const normalPath = (path: string): string => normalize(path).split(sep).j
 export const moduleDirectoryAbsolute = (identity: ProjectIdentity, module: ModuleInfo): string =>
     normalPath(join(identity.directory, ...module.directory.split('/')));
 const projectFields = (identity: ProjectIdentity): DocumentObject => ({
-    name: identity.name, ...(identity.description === null ? {} : {description: identity.description})
+    name: identity.name, ...(identity.version===undefined?{}:{version:identity.version}), ...(identity.description === null ? {} : {description: identity.description})
 });
 
 function derivedFields(project: ProjectContext, component: Component, module: ModuleInfo): DocumentObject {
@@ -107,6 +108,7 @@ function derivedFields(project: ProjectContext, component: Component, module: Mo
         languages: componentLanguages(component), ...(component.name === null ? {} : {name: component.name})
     });
     return {
+        ...(project.identity.version===undefined?{}:{version:project.identity.version}),
         module: module.authored, component: componentFields, project: projectFields(project.identity),
         moduleName: module.name, laobanDirectory: normalPath(project.identity.directory),
         moduleDirectory: moduleDirectoryAbsolute(project.identity, module), moduleOffset: module.directory,
@@ -162,7 +164,7 @@ export function currentModuleDirectory(directory: string, workspace: LoadedWorks
  * guard evaluation. Keep declared properties and arbitrary authored module flags. */
 export function importantVariables(context: ModuleContext): DocumentObject {
     const fields = pick(context.variables, ['language', 'module', 'component', 'moduleName',
-        'laobanDirectory', 'moduleDirectory', 'moduleOffset']);
+        'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'version']);
     const project = (key: string, value: DocumentValue): DocumentValue => {
         // These two fields are constructed as objects in derivedFields.
         if (key === 'module' && typeof value === 'object' && value !== null && !Array.isArray(value))
@@ -180,6 +182,7 @@ export function importantVariables(context: ModuleContext): DocumentObject {
 export function contextProgramVariables(context: ModuleContext): DocumentObject {
     const included = includedContributions(context.contributions).map(([, c]) => c);
     return mergeVariables(withoutReserved(mergeOrdinaryFields(included)), {
+        ...(context.project.version===undefined?{}:{version:context.project.version}),
         project: projectFields(context.project), laobanDirectory: normalPath(context.project.directory)
     });
 }
@@ -187,4 +190,15 @@ export function resolveModuleScripts(context: ModuleContext): ErrorsOr<Scripts> 
     const result = resolveSelectedScripts(context.executorSyntax, context.contributions);
     return isErrors(result) ? {...result, errors: result.errors.map(problem =>
         moduleDirectoryAbsolute(context.project, context.module) + ': ' + problem)} : result;
+}
+
+/** A root generation context is not a discovered module and never enters a graph. */
+export function rootTemplateContext(project:ProjectContext):ErrorsOr<ModuleContext|undefined>{
+    if(!project.rootTemplate)return value(undefined);
+    if(project.modules.some(m=>m.directory==='.'))return errors('Root template conflicts with a module at the project root');
+    if(!project.templates?.effective.has(project.rootTemplate))return errors('Unknown root template: '+project.rootTemplate);
+    return flatMapErrorsOr(parseModule('module.laoban.yaml',{name:project.identity.name,
+        ...(project.identity.description===null?{}:{description:project.identity.description}),template:project.rootTemplate}),module=>
+        flatMapErrorsOr(resolveModuleTemplate(module,project.templates),resolved=>
+            buildContext(project,{name:null,description:null,modules:[]},resolved)));
 }

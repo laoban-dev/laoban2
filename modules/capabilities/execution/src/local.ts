@@ -7,6 +7,7 @@ import {mkdir,rmdir,unlink,copyFile,open,readFile,mkdtemp,writeFile,rm} from 'no
 import {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries} from '@laoban/filesystem/local';
 import {errors,value,makeErrorFromException,valueOrThrow} from '@laoban/errors';
 import {createExecutorRegistry,shellExecutor} from './index';
+import {npmPrepareExecutor} from './publication';
 import {fileExecutor} from './file';
 import type {FileAccess} from './file';
 import type {ShellRunner,Executor,OutputSink,OutputChunk,ExecutionResult} from './index';
@@ -113,5 +114,6 @@ export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Pr
 export const nativeExecutors=()=>valueOrThrow(createExecutorRegistry(new Map<string,Executor>([
     ['shell',shellExecutor(async path=>await inspectLocalTarget(path)==='directory',nativeShellRunner)],
     ['file',fileExecutor(nativeFileAccess)],
+    ['npm-prepare',npmPrepareExecutor],
     ['npm-publish',npmPublishExecutor(nativeShellRunner,localPublishToken)]
 ])));

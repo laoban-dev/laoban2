@@ -1,6 +1,6 @@
 {
   "name": "@laoban/cli",
-  "version": "2.0.0-alpha.1",
+  "version": "0.0.0",
   "private": false,
   "type": "commonjs",
   "exports": {
@@ -55,11 +55,7 @@
     "access": "public",
     "tag": "next",
     "registry": "https://registry.npmjs.org/",
-    "exports": {
-      ".": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.js"
-      }
-    }
+    "directory": "dist",
+    "linkDirectory": false
   }
 }

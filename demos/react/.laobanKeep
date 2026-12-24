@@ -2,3 +2,5 @@
 /.laoban/templates/**
 
 /.laoban/bundles/**
+
+/.laoban/version.txt

@@ -120,3 +120,14 @@ some earlier files written, or newly created directories; diagnostics identify
 completed writes. Re-running the command is normally safe and idempotent.
 Do not run concurrent writers or maliciously change path ancestors during an
 update: the checks are not a cross-process lock or a sandbox.
+
+### Project-root templates and release version
+
+A project-level `template` in .laoban/laoban.yaml selects a template for the
+workspace root, independently of module templates. Its generation context uses
+the project identity, directory "." and the selected template language; it is
+never added to discovery or the module graph. Root generation reuses ordinary
+source acquisition, template rendering, conflict detection and update planning.
+The version.txt value is a reserved project variable (`version` and
+`project.version`); the CLI preflights version updates through a separate
+update access rooted at .laoban and applies them with the generated plan.

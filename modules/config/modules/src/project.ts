@@ -9,8 +9,8 @@ import type {ComponentDefinitions} from './components';
 import {discoverModules, validateModuleNames} from './discovery';
 import type {ModuleSource, ModuleInfo} from './discovery';
 
-export interface ProjectIdentity {readonly name: string; readonly description: string | null; readonly directory: string}
-export interface ProjectDefinition {readonly identity: ProjectIdentity; readonly references: readonly string[]}
+export interface ProjectIdentity {readonly name: string; readonly description: string | null; readonly directory: string; readonly version?:string}
+export interface ProjectDefinition {readonly identity: ProjectIdentity; readonly references: readonly string[]; readonly template?:string}
 export interface ProjectFragment {
     readonly definition: ProjectDefinition;
     readonly componentDefinitions: ComponentDefinitions;
@@ -19,14 +19,15 @@ export interface ProjectFragment {
 export function parseProject(directory: string, document: DocumentValue): ErrorsOr<ProjectDefinition> {
     const file = join(workspaceMarker(directory), 'laoban.yaml');
     if (!isDocumentObject(document)) return errors(file + ': expected project configuration object');
-    const {name, description, projects} = document;
+    const {name, description, projects, template} = document;
+    if (Object.hasOwn(document, "template") && !nonBlank(template)) return errors(file+": $.template: expected a non-empty template name");
     if (Object.hasOwn(document, 'name') && !nonBlank(name)) return errors(file + ': $.name: expected a non-empty string');
     if (Object.hasOwn(document, 'description') && typeof description !== 'string') return errors(file + ': $.description: expected a string');
     if (Object.hasOwn(document, 'projects') && (!Array.isArray(projects) || !projects.every(nonBlank)))
         return errors(file + ': $.projects: expected an array of non-empty paths');
     return value({identity: {name: typeof name === 'string' ? name : basename(directory) || directory,
         description: typeof description === 'string' ? description : null, directory},
-        references: Array.isArray(projects) ? projects.filter(nonBlank) : []});
+        references: Array.isArray(projects) ? projects.filter(nonBlank) : [], ...(typeof template==="string"?{template}:{})});
 }
 async function optionalDocument(files: LocalFileAccess, file: string, warnIfMissing: boolean): Promise<ErrorsOr<DocumentValue>> {
     try {

@@ -538,3 +538,14 @@ workspace-relative directory), with a separate `__workspace.jsonl` and
 `by-project/` for child workspaces. Older session-sharded and flat histories
 remain readable. `pnpm laoban clean` removes sessions, status, profile,
 results and local logs; do not clean while a script is still running.
+
+## Project versions, root templates and publication
+
+`update --patch`, `--minor`, `--major` and `--set-version <version>` change
+the single .laoban/version.txt release version and regenerate the whole
+project; they are mutually exclusive. Dry-run performs preflight without
+writing. Plain update never increments. The optional project-level template
+in .laoban/laoban.yaml manages root files using the same template generator.
+Module development manifests remain at 0.0.0 and do not need republishing just
+to change the authored release version. See the [workspace release guide](../../README.md#publishing-laoban)
+for the preparePublish and publish commands and credential handling.

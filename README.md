@@ -225,24 +225,91 @@ Git pruning by default and protect nested projects. See the
 
 ## Publishing Laoban
 
-The package manifests are prepared for a coordinated `2.0.0-alpha.1` release
-under the npm `next` tag, leaving any existing stable `latest` untouched.
-The root workspace itself stays private. Change versions and dist tags
-deliberately before a later release.
+### One release version
+
+`.laoban/version.txt` is the authored SemVer release version. It is committed
+to Git and included in project review ZIPs and initialised demos. The value
+is available as `${version}` and `${project.version}` in templates and scripts.
+The workspace root's managed package.json displays that version; module
+development manifests retain a stable `0.0.0` and `workspace:*` dependencies.
+This means a release bump does not rewrite every package manifest.
 
 ```powershell
-pnpm laoban publish --dry-run
+pnpm laoban update --minor --dry-run
+pnpm laoban update --minor
+pnpm laoban update --patch
+pnpm laoban update --major
+pnpm laoban update --set-version 2.0.0-alpha.2
+```
+
+The version options are mutually exclusive and apply to the entire project
+even when called from a module; selectors are rejected for version changes.
+The numeric increment resets lower components and removes prerelease/build
+suffixes. Use `--set-version` for exact versions including prerelease versions.
+Plain update never increments the version. Legacy projects can initialise
+version.txt with `--set-version` (bumps start at 0.0.0 if absent). Dry-run never
+writes it; all generated files and version.txt are preflighted before writing.
+As with ordinary update, a later I/O error is not a transaction rollback.
+
+### Root template
+
+In .laoban/laoban.yaml:
+
+```yaml
+templates: templates
+template: workspace
+```
+
+The root template uses the same generation library as module templates.
+For example .laoban/templates/workspace/template.yaml:
+
+```yaml
+language: typescript
+files:
+  - file: package.json
+    template: dollarsBrace
+```
+
+Use `"${version}"` in the source JSON or the structured injection
+facility. Root generation runs at workspace scope, including for a project
+without modules; normal updates from inside one module do not rewrite the
+root. The root does not enter the module graph. Do not combine a root template
+with a module marker at the project root. Edit the template rather than the
+generated root package.json.
+
+### Prepare and publish
+
+```powershell
 pnpm laoban check --build
+pnpm laoban preparePublish --dry-run
+pnpm laoban preparePublish
+pnpm --filter @laoban/cli pack
+pnpm laoban publish --dry-run
 pnpm laoban publish
 ```
 
-The TypeScript publish script builds the workspace once, then uses
-`pnpm publish --ignore-scripts` for publish-enabled modules in dependency
-order. `publish: true` in module metadata opts a module in; the actual
-package manifest must also be non-private. Git checks remain enabled.
-Dry-run only shows the plan and never reads a token or contacts the registry.
-Publishing is explicit and may partially succeed; use a new version for
-subsequent releases and avoid republishing an existing version.
+TypeScript publication builds once using the native workspace command.
+For each explicitly publish-enabled module, `npm-prepare:${version}` writes
+an independent manifest to dist/package.json, copies module documentation,
+and validates concrete compiled entry points. `workspace:*` becomes the exact
+release version; `workspace:^` and `workspace:~` become release-version ranges.
+Other workspace specifications are rejected rather than guessing. All
+published workspace dependencies are assumed to belong to the same coordinated
+release. External dependency versions are unchanged. Development exports
+and build/test scripts are removed, and dist-relative entry points, binaries
+and file allowlists are rebased to the artifact root. The root remains private.
+Native pnpm uses `publishConfig.directory: dist` and `linkDirectory: false`
+so the release artifact is independent of source-based development.
+For pnpm, module-level development manifests and the lockfile remain stable
+across future version bumps.
+
+`publish` composes preparation and native `pnpm publish --ignore-scripts`
+in dependency order. `publish: true` in module metadata opts a module in;
+the development package must also be non-private. The npm tag remains
+`next` for Laoban itself until deliberately changed. `preparePublish` does
+not publish or require credentials. Dry runs never read a token or contact
+the registry. Git checks remain enabled. Publication is explicit and may
+partially succeed; avoid republishing an existing version.
 
 Supply `NPM_TOKEN` from the publishing process environment. The optional
 per-module `.env` is read only when that variable is unset; absent or empty

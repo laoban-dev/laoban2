@@ -1,0 +1,5 @@
+{
+  "name": ${project.name|json},
+  "version": "${version}",
+  "private": true
+}

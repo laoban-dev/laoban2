@@ -93,3 +93,12 @@ These use the prepared workspace and existing intersecting selection options. Co
 ```sh
 pnpm --filter '@laoban/module-discovery' test
 ```
+
+### Project release knowledge
+
+Strict workspace acquisition reads the optional, ordinary .laoban/version.txt
+file and validates its SemVer value. A missing file is valid for legacy
+workspaces. If present, the release version is reserved derived knowledge
+(`version`, `project.version`) in module and workspace dictionaries, not a
+module-authored override. A project-level `template` selects a separate root
+generation context and does not change the dependency graph.
