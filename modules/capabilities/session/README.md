@@ -41,6 +41,18 @@ On completion (including non-zero exit), the local adapter projects the closed l
 
 Log acquisition failure prevents dispatch. Later log write/close, event, console/replay and projection failures are accumulated separately from the real executor result. They fail the invocation without blocking descendants of commands which actually succeeded. Durable status/profile observation is separate from log recording (see below). Native cancellation is deferred. Session evidence can contain resolved commands, arguments and secret output; keep it local.
 
+## Session history
+
+`readSessionHistory(access, workspaceRoot)` reads session and result
+documents through the filesystem port. It does not require the current
+configuration or Git and does not read logs or create directories. Missing
+metadata/result documents support recording flags and interrupted sessions;
+malformed documents produce warnings and unknown fields rather than
+inventing success or failure. Linked entries are not followed. The pure
+`selectSessionHistory` projection filters before limiting; it orders by
+recorded start time (completion time for result-only sessions), falling
+back to the session date and numeric ordinal when neither was recorded.
+
 ## Tests
 
 Adapted from Haskell SessionSpec: all recording options, preservation of warnings, initialisation and finalisation failures, interrupted sessions, concurrent allocation/events, write-once logs, portable names, combined bytes, concurrent projection and aliases, evidence versus command result, runtime exclusive/live versus replay, serial writer recovery.

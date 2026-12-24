@@ -142,8 +142,10 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const history=services.observationStore(join(workspace.root,'.laoban'));
+    const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
+        directory:options.directory,all:options.all,workers:options.workers};
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
-        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,...(git?{git}:{})},planDocument,async session=>{
+        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,...(git?{git}:{})}},planDocument,async session=>{
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const decoder=new StringDecoder('utf8');
             const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));

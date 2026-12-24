@@ -31,9 +31,11 @@ test('metrics table right-aligns dynamic numeric columns, missing cells, duratio
     const a={...old,session,instance:'a',metrics:{tests:7,passed:6,failed:1,score:-1.25}};
     const b={...old,session,instance:'b',directory:'modules/b',attribution:{...old.attribution,module:'b'},metrics:{tests:120,passed:120,score:3}};
     const execution={...old,session,instance:'exec',directory:'.',attribution:{...old.attribution,module:null},metrics:undefined};
-    const [,header,...lines]=renderMetrics('/root',{},session,[a,b,execution],[
+    const [sessionTitle,gitTitle,header,...lines]=renderMetrics('/root',{},session,[a,b,execution],[
         {...a,durationNs:9000000},{...b,durationNs:12340000000},{...execution,durationNs:20000000000}
     ]).trimEnd().split('\n');
+    assert.equal(sessionTitle,'Session: '+session);assert.equal(gitTitle,'Git: not recorded');
+    assert.deepEqual(lines.slice(-2),[sessionTitle,gitTitle]);
     const row=directory=>lines.find(line=>line.startsWith(directory));
     const right=(line,column,value)=>{
         const end=header.indexOf(column)+column.length;

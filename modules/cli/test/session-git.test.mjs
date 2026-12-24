@@ -36,11 +36,16 @@ test('record Git facts before execution; history uses saved facts after Git disa
     };
     await run('task','--build','--dry-run');assert.equal(captures,0);
     await assert.rejects(stat(sessions),{code:'ENOENT'});
-    await run('task','--build');
+    await run('task','--build','--module','^alpha$');
     const [first]=await readdir(sessions);
     const clean={kind:'repository',commitSha:sha,commitMessage:message,dirty:false,changedFiles:[]};
-    const read=async id=>JSON.parse(await readFile(join(sessions,id,'session.json'),'utf8')).invocation.git;
+    const read=async id=>JSON.parse(await readFile(join(sessions,id,'session.json'),'utf8')).invocation.metadata.git;
     assert.deepEqual(await read(first),clean);
+    const firstInvocation=JSON.parse(await readFile(join(sessions,first,'session.json'),'utf8')).invocation;
+    assert.equal(firstInvocation.metadata.command,'task');
+    assert.deepEqual(firstInvocation.metadata.selection,{module:'^alpha$'});
+    const summary=JSON.parse(await run('admin','sessions','--session',first,'--json')).rows[0];
+    assert.equal(summary.commandLine,'task --build --module "^alpha$"');
     // The command changed Git after the snapshot; the recorded session stays clean.
     assert.deepEqual((await localGitSnapshot(root)).changedFiles,['alpha/tracked.txt']);
     git('restore','alpha/tracked.txt');
@@ -54,7 +59,8 @@ test('record Git facts before execution; history uses saved facts after Git disa
     const json=JSON.parse(await run('admin','metrics','--session',second,'--json'));
     assert.deepEqual(json.git,dirty);
     const display=await run('admin','metrics','--session',second);
-    assert.ok(display.includes('Git: '+sha.slice(0,12)+' [dirty] — Saved subject'));
+    assert.equal(display.split('Git: '+sha.slice(0,12)+' [dirty] — Saved subject').length,3);
+    assert.ok(display.trimEnd().endsWith('Git: '+sha.slice(0,12)+' [dirty] — Saved subject'));
     assert.doesNotMatch(display,/dirty\.txt|Saved body/);
     assert.equal(captures,2);
     assert.deepEqual(await read(first),clean);
@@ -83,6 +89,8 @@ test('old or missing metadata is optional, malformed and mismatched sessions are
     }
     await writeFile(file,'{bad');assert.equal(await read(),undefined);
     await writeFile(file,JSON.stringify({schema:1,session,invocation:{git}}));
+    assert.deepEqual(await read(),git);
+    await writeFile(file,JSON.stringify({schema:1,session,invocation:{metadata:{command:'task',git}}}));
     assert.deepEqual(await read(),git);
     assert.equal(await readSessionGit(localFileAccess,root,'../other'),undefined);
     assert.equal(formatGitSnapshot(git),'Git: aaaaaaaaaaaa — Subject [31m');

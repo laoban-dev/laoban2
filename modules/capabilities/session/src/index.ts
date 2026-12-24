@@ -158,3 +158,5 @@ export * from './metrics';
 
 /** Passed only to child commands, never written to process.env by Laoban. */
 export const sessionEnvironmentVariable='LAOBAN_SESSION';
+
+export * from "./session-history";

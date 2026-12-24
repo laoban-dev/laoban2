@@ -119,7 +119,7 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
     const rows=session===undefined?[]:metricRows(session,statuses,profiles),totals=metricTotals(rows);
     const serialize=<T extends {durationNs:bigint|null}>(r:T)=>({...r,durationNs:r.durationNs===null?null:jsonNs(r.durationNs)});
     if(options.json)return json({root,session:session??null,...(git?{git}:{}),rows:rows.map(serialize),totals:totals.map(serialize)});
-    const gitLine=git?formatGitSnapshot(git)+'\n':'';
+    const gitLine=git?formatGitSnapshot(git)+'\n':session?'Git: not recorded\n':'';
     if(!rows.length)return gitLine+'No recorded metrics or execution timings'+(session?' for session '+session:'')+'\n';
     const preferred=['tests','passed','failed','skipped','todo','cancelled','suites'];
     const columns=[...new Set(rows.flatMap(r=>Object.keys(r.metrics)))].sort((a,b)=>{
@@ -129,11 +129,12 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
     const cells=(metrics:Readonly<Record<string,number>>)=>columns.map(k=>Object.hasOwn(metrics,k)?String(metrics[k]):'');
     const time=(ns:bigint|null)=>ns===null?'':formatHistoryDuration(ns);
     const labels=['DIRECTORY','SCRIPT','SCOPE','KIND','STATUS'];
-    return 'Session: '+session+'\n'+gitLine+historyTable([
+    const title='Session: '+session+'\n'+gitLine;
+    return title+historyTable([
         [...labels,...columns,'TIME'],
         ...rows.map(r=>[r.directory,r.script,r.scope,r.kind,r.succeeded?'passed':'failed',...cells(r.metrics),time(r.durationNs)]),
         ...totals.map(r=>['TOTAL ('+r.rows+')',r.script,r.scope,'cumulative','',...cells(r.metrics),time(r.durationNs)])
-    ],column=>column>=labels.length);
+    ],column=>column>=labels.length)+'\n'+title;
 }
 
 /** Read-only boundary: nearest .laoban marker, no YAML/current module loading. */

@@ -238,7 +238,9 @@ Real invocations record under `.laoban/sessions/<id>/`. By default `session.json
 
 Before allocating a real session or running any commands, the CLI captures
 the enclosing Git repository's HEAD SHA, full commit message and worktree
-state in `session.json` under `invocation.git`. For example:
+state in `session.json` under `invocation.metadata.git`. The same metadata
+object records the command name and explicitly supplied selection flags.
+For example, its Git object is:
 
 ```json
 {
@@ -259,9 +261,39 @@ an unborn repository has null commit fields. Neither prevents execution.
 Dry runs and invocations with `session.metadata: false` do not capture it.
 
 `admin metrics` displays the stored short SHA, commit subject and a
-`[dirty]` marker when needed; `--json` includes the full stored Git object.
+`[dirty]` marker when needed, both above the table and below the totals; `--json`
+includes the full stored Git object.
 The history view never needs access to the original Git repository. Older
-sessions without metadata remain readable.
+sessions without metadata remain readable, including the former
+`invocation.git` layout. No current Git commit is substituted for missing
+historical information; the metrics header and footer say `Git: not recorded`.
+
+### Session history
+
+```powershell
+pnpm laoban admin sessions
+pnpm laoban admin sessions --last 20
+pnpm laoban admin sessions --command check --failed
+pnpm laoban admin sessions --dirty --all
+pnpm laoban admin sessions --clean --successful
+pnpm laoban admin sessions --message "test runner"
+pnpm laoban admin sessions --commit fe0a7d1 --json
+pnpm laoban admin sessions --session 2026-12-24-012-check
+```
+
+The default is the latest ten matching sessions, newest first. The command
+name filter is exact; command display includes recorded arguments, mode and
+explicit selection flags where available. Message filtering searches the
+whole commit message case-insensitively; the table shows the subject. Dirty
+means uncommitted changes, blank means known clean and `?` means unknown.
+Status is the session's final overall result (including failures recording
+evidence), not its last module status. Missing or malformed results are
+`unknown`, not failed. Filter with `--status passed|failed|unknown` or the
+convenience flags. The reader neither loads current project definitions nor
+queries Git. Historical metadata can be missing or disabled; filters on
+unknown facts do not match. JSON retains complete stored messages and
+invocation details. Use the session ID with `admin metrics --session <id>`
+to inspect its detailed metrics.
 
 
 ## Initialise a workspace
