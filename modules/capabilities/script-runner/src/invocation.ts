@@ -44,7 +44,7 @@ export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptR
         // Compare each concrete group's validation set to the entire project,
         // not just the modules surviving selection or compatible grouping.
         const projectModuleNames=new Map(workspace.projects.map(p=>[p.identity.directory,new Set(p.modules.map(m=>m.name))]));
-        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(c,request,args)),{...options,projectModuleNames});
+        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(c,request,args)),{...options,workspaceRoot:workspace.root,projectModuleNames});
         const selected=new Set(initial.map(c=>c.module.name)),contexts=[...initial],known=new Set(selected);
         let expanded=expand(contexts);
         if(isErrors(expanded)||!orderedSeeds(expanded.value).length)return expanded;

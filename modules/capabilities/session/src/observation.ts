@@ -16,7 +16,7 @@ export interface ObservationIdentity {
     readonly step:number;
     readonly directory:string;
     readonly attribution?:ObservationAttribution;
-    readonly reportSource?:{readonly instance:string;readonly project:string;readonly module:string|null;readonly file:string};
+    readonly reportSource?:{readonly instance:string;readonly project:string;readonly module:string|null;readonly file:string;readonly archive?:string};
 }
 export interface Observation extends ObservationIdentity {
     readonly schemaVersion:1;
@@ -98,7 +98,7 @@ function decodeCommon(input:unknown):ErrorsOr<Observation>{
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
         return errors('Invalid observation identity or finishedAt');
     if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
-    if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)))return errors('Invalid report source');
+    if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)||(reportSource.archive!==undefined&&!text(reportSource.archive))))return errors('Invalid report source');
     return value({...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
         ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})});
 }

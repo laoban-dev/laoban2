@@ -193,3 +193,44 @@ test('unfiltered native validation requires the whole project in one concrete gr
     const incompatible={...ms[2],contributionNames:['different']};
     assert.deepEqual(commands([ms[0],ms[1],incompatible],{intent:build}),[filtered('a','b'),filtered('c')]);
 });
+
+test('report templates are evaluated per selected module, not the workspace command context',()=>{
+    const result={scope:'modules',file:'${report}',clean:{file:'${report}'},archive:'.laoban/results/${workspaceModuleOffset}/${report}',
+        extractor:'grep',extract:{status:{pattern:'^${moduleName}:',operation:'none'}}};
+    const scripts={main:fragment({command:'global:pnpm -r run build',result})};
+    const project=resolve(root,'child');
+    const members=['a','b','c'].map(name=>({...member(name,scripts,{report:name+'.txt'}),projectDirectory:project,directory:resolve(project,name)}));
+    const opts={platform:'linux',workspaceRoot:root,impactedModules:new Set(['a','b'])};
+    const expansion=valueOrThrow(expandScriptComposition('main',members,opts));
+    assert.equal(expansion.candidates.length,1);
+    const action=expansion.candidates[0].action;
+    assert.deepEqual(action.reports.map(r=>[r.module,r.definition.file,r.definition.archive,r.definition.extract.status.pattern]),[
+        ['a','a.txt','.laoban/results/child/a/a.txt','^a:'],['b','b.txt','.laoban/results/child/b/b.txt','^b:']]);
+    assert.equal(valueOrThrow(expandScriptComposition('main',members,{...opts,intent:{mode:'build',clean:false}})).candidates[0].action.reports.length,3);
+});
+test('invalid report paths, mismatched cleanup, regex and archive collisions fail planning before dispatch',()=>{
+    const report={scope:'modules',file:'${file}',clean:{file:'${clean}'},archive:'.laoban/results/${moduleName}/report.txt',extractor:'grep',
+        extract:{status:{pattern:'${pattern}',operation:'none'}}};
+    const plan=(result,variables,guard=true)=>expandScriptComposition('main',['a','b'].map(name=>member(name,{main:fragment({command:'global:pnpm',guard,result})},variables)),{platform:'linux'});
+    const vars={file:'report.txt',clean:'report.txt',pattern:'error'};
+    for(const overrides of [{file:'../report.txt'},{file:'C:/report.txt'},{file:'CON.txt'},{clean:'other.txt'},{pattern:'['},{file:null}])
+        assert.ok('errors' in plan(report,{...vars,...overrides}),JSON.stringify(overrides));
+    for(const archive of ['.laoban/results/same.txt','${file}','.laoban/results/${missing}/report.txt'])
+        assert.ok('errors' in plan({...report,archive},vars),archive);
+    assert.equal(valueOrThrow(plan(report,{...vars,file:null},false)).candidates[0].action.kind,'skipped');
+});
+test('single-module and workspace report scopes use their own dictionaries and working directories',()=>{
+    const base={file:'report.txt',extractor:'grep',extract:{status:{pattern:'error',operation:'none'}}};
+    const scripts={main:fragment([
+        {command:'shell:produce',directory:'output',result:{...base,scope:'module',archive:'.laoban/results/${workspaceModuleOffset}/report.txt'}},
+        {command:'global:produce',directory:'out',result:{...base,scope:'workspace',archive:'.laoban/results/${workspaceProjectOffset}/workspace.txt'}}
+    ])};
+    const result=valueOrThrow(expand(scripts));
+    assert.equal(result.candidates.length,3);
+    for(const c of result.candidates){
+        const [r]=c.action.reports;
+        assert.equal(r.directory,c.action.directory);
+        if(c.target.module===null){assert.equal(r.module,null);assert.equal(r.definition.archive,'.laoban/results/workspace.txt');}
+        else{assert.equal(r.module,c.target.module);assert.equal(r.definition.archive,'.laoban/results/'+c.target.module+'/report.txt');}
+    }
+});

@@ -4,6 +4,8 @@ inheritedBy:
 properties:
   packageManager: pnpm
 variables:
+  compileResults: tsc-results.txt
+  testResults: test-results.json
   validationPaths: >-
     ${validationModuleDirectories|map('./${item|requireMatch("^(?!.*[.][.][.])(?!.*(^|/)[.][.](/|$))[A-Za-z0-9_. @+-]+(/[A-Za-z0-9_. @+-]+)*$")}')}
   pnpmSelection: >-
@@ -20,8 +22,9 @@ scripts:
         - scope: workspace
           source: execution
         - scope: modules
-          clean: {file: tsc-results.txt}
-          file: tsc-results.txt
+          clean: {file: '${compileResults}'}
+          file: '${compileResults}'
+          archive: '.laoban/results/${workspaceModuleOffset}/${compileResults}'
           extractor: grep
           extract:
             status:

@@ -44,14 +44,19 @@ for a module command, or `scope: modules` on a workspace command to
 collect one report from each of that candidate's validation modules.
 
 ```yaml
+variables:
+  compileResults: tsc-results.txt
+  testResults: test-results.json
+# Within a concrete step:
 script:
   command: 'global:pnpm -r run build'
   result:
     - scope: workspace
       source: execution
     - scope: modules
-      clean: {file: tsc-results.txt}
-      file: tsc-results.txt
+      clean: {file: '${compileResults}'}
+      file: '${compileResults}'
+      archive: '.laoban/results/${workspaceModuleOffset}/${compileResults}'
       extractor: grep
       extract:
         status: {pattern: 'error TS[0-9]+:', operation: none}
@@ -88,6 +93,27 @@ no observation. Malformed reports are evidence errors and their text is
 printed. Evidence does not replace the actual exit code or dependency
 scheduling policy. The current implementation expects independently named
 files for overlapping producers (including simultaneous Laoban invocations);
-explicit cleanup provides freshness, not a cross-process lock. File paths
-are literal in this phase. Separate result-only steps and additional
-extractors can be added later.
+explicit cleanup provides freshness, not a cross-process lock.
+
+Report paths (`file`, `clean.file`, `archive`) and grep patterns use the
+existing template evaluator. They are resolved when planning, with the
+target module's dictionary for module reports, or the workspace dictionary
+for workspace reports. A workspace producer thus still has one command even
+when its report paths vary by module. `workspaceModuleOffset` and
+`workspaceProjectOffset` are workspace-root-relative, unlike the existing
+project-relative `moduleOffset`. For workspace reports use
+`workspaceProjectOffset` (there is no single owning module).
+
+Optional `archive` names a portable path beneath workspace-root
+`.laoban/results/`. Laoban clears the previous archive for each selected
+report before running the command. After all extraction, it copies the
+original bytes exclusively to the archive and removes the temporary source;
+malformed reports are archived too. Missing reports leave no archive for the
+current attempt. Unselected modules' archives are untouched. Multiple
+extractors can read a single raw report, but archive destinations must not
+conflict. Copy failures preserve the original file and are evidence errors.
+The archive is the latest raw report, not a session-versioned history file.
+The archive path is included in full observation JSON. `laoban clean`
+removes archives with other operational data.
+
+Separate result-only steps and additional extractors can be added later.

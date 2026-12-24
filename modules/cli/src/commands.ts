@@ -77,7 +77,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             context=>initCommand(context,services.error,services.cwd(),services.init,options))
     });
     registerCommand(cli,root,{
-        name:'clean',description:'Remove Laoban session history, status, profile and local logs',
+        name:'clean',description:'Remove Laoban session history, status, profile, results and local logs',
         options:[
             {flags:'--directory <path>',description:'Start workspace discovery here'},
             {flags:'-d, --dry-run',description:'List removals without changing files'},

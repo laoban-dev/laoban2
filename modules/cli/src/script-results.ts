@@ -10,9 +10,15 @@ import type {CleanupAccess} from './cleanup-command';
 export interface ReportTarget {
     readonly definition:Extract<ResultDefinition,{file:string}>;
     readonly directory:string;
+    readonly archiveRoot?:string;
     readonly identity:ObservationIdentity;
 }
 const object=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
+const archiveTarget=async(access:CleanupAccess,r:ReportTarget)=>{
+    if(!r.definition.archive||!r.archiveRoot)return errors('Missing report archive root or path');
+    if(!r.definition.archive.startsWith('.laoban/results/'))return errors('Archive must be beneath .laoban/results');
+    return target(access,r.archiveRoot,r.definition.archive);
+};
 const describe=(r:ReportTarget)=>r.identity.directory+'/'+r.definition.file;
 const send=(sink:OutputSink,text:string)=>sink({channel:'stdout',content:new TextEncoder().encode(text)});
 /** Preflight every declared file before deleting any, then remove only explicitly
@@ -25,6 +31,14 @@ export async function prepareReports(access:CleanupAccess,reports:readonly Repor
             if(isErrors(info))return info;
             if(info.value.kind!==undefined&&info.value.kind!=='file')return errors('Not a regular report file: '+info.value.path);
             if(r.definition.clean&&info.value.kind==='file')removals.add(info.value.path);
+            if(r.definition.archive){
+                const archive=await archiveTarget(access,r);
+                if(isErrors(archive))return archive;
+                if(archive.value.path===info.value.path)return errors('Archive overlaps report: '+info.value.path);
+                if(archive.value.kind!==undefined&&archive.value.kind!=='file')return errors('Not a regular archive file: '+archive.value.path);
+                // Clear selected previous archives even if the producer never starts.
+                if(archive.value.kind==='file')removals.add(archive.value.path);
+            }
         }
         for(const path of removals)await access.remove(path,'file');
         return value(undefined);
@@ -33,6 +47,7 @@ export async function prepareReports(access:CleanupAccess,reports:readonly Repor
 export async function collectReports(access:CleanupAccess,store:ObservationStore,clock:ObservationClock,reports:readonly ReportTarget[],
                                      command:ErrorsOr<ExecutionResult>,sink:OutputSink):Promise<string[]>{
     const evidence:string[]=[];
+    const archives=new Map<string,ReportTarget>();
     const commandSucceeded=!isErrors(command)&&(command.value.kind==='completed'||command.value.code===0);
     for(const r of reports){
         try{
@@ -45,6 +60,7 @@ export async function collectReports(access:CleanupAccess,store:ObservationStore
                 continue;
             }
             if(info.value.kind!=='file'){evidence.push(describe(r)+': expected ordinary file');continue;}
+            if(r.definition.archive)archives.set(info.value.path,r);
             const query=compileGrep(r.definition.extract);
             if(isErrors(query)){evidence.push(...query.errors);continue;}
             const text=await access.readText(info.value.path);
@@ -67,6 +83,21 @@ export async function collectReports(access:CleanupAccess,store:ObservationStore
                 (metrics===undefined?'':JSON.stringify(metrics))+'\n'+(Array.isArray(problems)&&problems.length?problems.join('\n')+'\n':''));
             if(status===false&&commandSucceeded)evidence.push(describe(r)+': report indicates failure despite successful command');
         }catch(e){evidence.push(...makeErrorFromException(describe(r)+': collect report',e).errors);}
+    }
+    // Move after *all* extractors have read the raw file. Copy exclusively
+    // then unlink, so a failed copy never destroys the producer's report.
+    for(const [path,r] of archives){
+        try{
+            const source=await target(access,r.directory,r.definition.file);
+            if(isErrors(source)){evidence.push(...source.errors);continue;}
+            if(source.value.kind!=='file'){evidence.push(describe(r)+': report disappeared before archival');continue;}
+            const archive=await archiveTarget(access,r);
+            if(isErrors(archive)){evidence.push(...archive.errors);continue;}
+            if(archive.value.kind!==undefined){evidence.push('Archive already exists: '+archive.value.path);continue;}
+            for(const directory of archive.value.missingParents)await access.mkdir(directory);
+            await access.copy(path,archive.value.path);
+            await access.remove(path,'file');
+        }catch(e){evidence.push(...makeErrorFromException(describe(r)+': archive report',e).errors);}
     }
     return evidence;
 }

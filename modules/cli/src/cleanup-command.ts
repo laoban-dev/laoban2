@@ -16,7 +16,7 @@ export type CleanupAccess=FileAccess & {readonly readText:ReadTextFile};
 export interface CleanOptions {readonly directory?:string;readonly dryRun?:boolean}
 export interface CleanEmptyOptions {readonly directory?:string;readonly all?:boolean;readonly nuke?:boolean}
 const show=(root:string,path:string)=>relative(root,path).split(sep).join('/');
-const reservedHistory=['sessions','profile','status'] as const;
+const reservedHistory=['sessions','profile','status','results'] as const;
 
 /** A plan consists of precise, postorder non-recursive removals. It is
  * completely acquired before any mutation. Invalid state is an error. */

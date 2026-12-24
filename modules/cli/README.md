@@ -299,5 +299,9 @@ filters. Package builds write TypeScript's plain `--diagnostics` output
 to ignored `tsc-results.txt` files. Laoban cleans the selected reports
 before the build, then collects compiler error lines, file count and compiler
 time for each module. It also records the whole workspace command's wall
-time and exit code. A direct `pnpm build` retains its exit code, but compiler
-diagnostics are in the report file rather than on the terminal.
+time and exit code. The temporary native report is moved into
+`.laoban/results/<workspace-relative-module-directory>/tsc-results.txt`
+after collection. Only selected reports and their previous archives are
+cleaned. A direct `pnpm build` retains its exit code, but compiler
+diagnostics remain in the module's temporary report file rather than on
+the terminal until Laoban runs its next managed compilation.

@@ -10,7 +10,7 @@ export interface StepOptions {
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
     readonly linksOrder?:boolean;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
 }
-export type ResultDefinition = {readonly scope:Scope;readonly source:"execution"} | {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly extractor:"grep";readonly extract:GrepSpec}
+export type ResultDefinition = {readonly scope:Scope;readonly source:"execution"} | {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly archive?:string;readonly extractor:"grep";readonly extract:GrepSpec}
 export interface StepFragment {readonly result?:readonly ResultDefinition[];readonly command:string;readonly name?:string;readonly dependsOn?:readonly string[];readonly options:StepOptions}
 export interface ScriptFragment {readonly description?:string;readonly defaults:StepOptions;readonly steps:readonly StepFragment[]}
 export type ScriptFragments=Readonly<Record<string,ScriptFragment>>
@@ -47,6 +47,17 @@ function options(o:Obj,path:string):StepOptions {
     const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
     return {...bools,...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
 }
+export const validateReportExtract=compileGrep;
+/** Normalise and validate literal portable report paths after templating. */
+export function portableReportPath(file:string):ErrorsOr<string>{
+    if(file.includes('${'))return errors('Unresolved report path template: '+file);
+    const normalized=file.replaceAll('\\','/');
+    const parts=normalized.split('/');
+    if(parts.some(part=>!part||part==='..'||(part!=='.'&&(!/^[^<>:"|?*\x00-\x1f]+$/.test(part)||/[.\s]$/.test(part)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)))))
+        return errors('expected a portable relative file path: '+file);
+    const result=parts.filter(p=>p!=='.').join('/');
+    return result?value(result):errors('expected a file, not a directory');
+}
 function results(v:JsonValue,path:string):ResultDefinition[]{
     return (Array.isArray(v)?v:[v]).map((entry,i)=>{
         const label=path+'['+i+']',o=object(entry,label),scope=o.scope;
@@ -56,19 +67,30 @@ function results(v:JsonValue,path:string):ResultDefinition[]{
             if(scope==='modules')return fail(label+'.scope','execution has only one target');
             return {scope,source:'execution'};
         }
-        rejectUnknown(o,['scope','file','clean','extractor','extract'],label);
+        rejectUnknown(o,['scope','file','clean','archive','extractor','extract'],label);
         if(o.extractor!=='grep')return fail(label+'.extractor','expected grep');
         const reportPath=(v:unknown,path:string)=>{
             const file=nonempty(v,path);
-            if(!file.split(/[\\/]/).every(part=>part!=='.'&&part!=='..'&&/^[^<>:"|?*\x00-\x1f]+$/.test(part)&&!/[. ]$/.test(part)))return fail(path,'expected a portable relative file path');
+            if(!file.includes('${')){
+                const checked=portableReportPath(file);
+                if('errors' in checked)return fail(path,checked.errors.join('; '));
+                return checked.value;
+            }
             return file;
         };
         const file=reportPath(o.file,label+'.file');
         const clean=optional(o,'clean',label,(v,p)=>{const c=object(v,p);rejectUnknown(c,['file'],p);return {file:reportPath(c.file,p+'.file')}});
-        if(clean&&clean.file!==file)return fail(label+'.clean.file','must match report file');
-        const compiled=compileGrep(o.extract);
+        if(clean&&!file.includes('${')&&!clean.file.includes('${')&&clean.file!==file)return fail(label+'.clean.file','must match report file');
+        const archive=optional(o,'archive',label,reportPath);
+        if(archive&&!archive.includes('${')&&!archive.startsWith('.laoban/results/'))return fail(label+'.archive','must be beneath .laoban/results');
+        // A pattern may itself be a module-specific template. Validate the
+        // static field shape now and compile the rendered regex at planning.
+        const extract=object(o.extract,label+'.extract');
+        const staticSpec=Object.fromEntries(Object.entries(extract).map(([key,field])=>[
+            key,isObject(field)&&typeof field.pattern==='string'&&field.pattern.includes('${')?{...field,pattern:''}:field]));
+        const compiled=compileGrep(staticSpec);
         if('errors' in compiled)return fail(label+'.extract',compiled.errors.join('; '));
-        return {scope,file,extractor:'grep',extract:o.extract as unknown as GrepSpec,...(clean?{clean}:{})};
+        return {scope,file,extractor:'grep',extract:extract as unknown as GrepSpec,...(clean?{clean}:{}),...(archive?{archive}:{})};
     });
 }
 function step(v:JsonValue,path:string):StepFragment {

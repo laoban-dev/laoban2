@@ -1,9 +1,9 @@
 import {resolve} from 'node:path';
 import {compileTextTemplate,defaultFunctions} from '@laoban/template';
 import type {TemplateFunction} from '@laoban/template';
-import {compileGuardDecision} from '@laoban/script-config';
-import type {StepPolicy} from '@laoban/script-config';
-import {flatMapErrorsOr,mapErrorsOr,value,errors} from '@laoban/errors';
+import {compileGuardDecision,portableReportPath,validateReportExtract} from '@laoban/script-config';
+import type {StepPolicy,ResultDefinition} from '@laoban/script-config';
+import {flatMapErrorsOr,mapErrorsOr,value,errors,flattenArrayOfErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {DocumentObject} from '@laoban/config-discovery';
 import type {SkipReason} from './plan';
@@ -22,4 +22,27 @@ export function resolveRequest(dictionary:DocumentObject,directory:string,policy
     return flatMapErrorsOr(renderRequired(dictionary,source,functions),command=>mapErrorsOr(
         policy.directory===null?value(directory):renderRequired(dictionary,policy.directory,functions),
         path=>({command,directory:normalPath(resolve(directory,path))})));
+}
+
+export type FileResultDefinition=Extract<ResultDefinition,{file:string}>;
+/** Result paths and regex patterns share the normal template evaluator and
+ * are rendered before any command is dispatched. No runtime interpolation. */
+export function resolveReport(dictionary:DocumentObject,definition:FileResultDefinition,functions=defaultFunctions):ErrorsOr<FileResultDefinition>{
+    const path=(template:string)=>flatMapErrorsOr(renderRequired(dictionary,template,functions),portableReportPath);
+    const file=path(definition.file),clean=definition.clean?path(definition.clean.file):value(undefined),
+        archive=definition.archive?path(definition.archive):value(undefined);
+    const extract=flattenArrayOfErrorsOr(Object.entries(definition.extract).map(([key,field])=>
+        mapErrorsOr(flatMapErrorsOr(compileTextTemplate(field.pattern,functions),evaluate=>evaluate(dictionary)),
+            pattern=>[key,{...field,pattern}] as const)));
+    return flatMapErrorsOr(flattenArrayOfErrorsOr([file,clean,archive]),paths=>{
+        const [file,clean,archive]=paths;
+        if(file===undefined)return errors('Missing report file');
+        if(clean!==undefined&&clean!==file)return errors('clean.file must match report file');
+        if(archive!==undefined&&!archive.startsWith('.laoban/results/'))return errors('archive must be beneath .laoban/results');
+        return flatMapErrorsOr(extract,entries=>{
+            const spec=Object.fromEntries(entries);
+            return mapErrorsOr(validateReportExtract(spec),()=>({...definition,file,extract:spec,
+                ...(clean===undefined?{}:{clean:{file:clean}}),...(archive===undefined?{}:{archive})}));
+        });
+    });
 }

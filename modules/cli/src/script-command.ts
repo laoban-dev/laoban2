@@ -104,15 +104,13 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                 const identity={session:session.id,instance:candidate.id,invocation:candidate.rootScript,
                     script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(outside?candidate.action.directory:offset||'.'),
                     attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
-                const reports:ReportTarget[]=(candidate.action.results??[]).flatMap((definition,index)=>{
-                    if(!('file' in definition))return [];
-                    const targets=definition.scope==='modules'?(candidate.action.validationMembers??[]).map(name=>members.find(m=>m.module.name===name)!):[owner];
-                    return targets.map(m=>{
-                        const directory=definition.scope==='modules'?moduleDirectoryAbsolute(m!.project,m!.module):candidate.action.directory;
-                        return {definition,directory,identity:{...identity,instance:JSON.stringify([candidate.id,'report',index,m?.module.name??null]),
-                            directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
-                            reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file}}};
-                    });
+                const reports:ReportTarget[]=(candidate.action.reports??[]).map(({definition,index,module,directory})=>{
+                    const m=members.find(m=>m.module.name===module);
+                    return {definition,directory,archiveRoot:workspace.root,identity:{...identity,
+                        instance:JSON.stringify([candidate.id,'report',index,module]),
+                        directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
+                        reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file,
+                            ...(definition.archive?{archive:definition.archive}:{})}}};
                 });
                 const result=await recorder.run(session,{id:candidate.id,path:logPath(candidate),directory:candidate.action.directory,
                     exclusive:task.exclusive,...(options.showCommand?{header:show(candidate)+'\n'}:{})},

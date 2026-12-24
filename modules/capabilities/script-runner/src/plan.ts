@@ -8,6 +8,7 @@ import {isAbsolute} from 'node:path';
 
 export interface CallSite {readonly step: number; readonly script: string}
 export type SkipReason = Exclude<GuardDecision,'passed'> | 'os-mismatch' | 'unaffected';
+export interface PlannedReport {readonly definition:Extract<ResultDefinition,{file:string}>;readonly index:number;readonly module:string|null;readonly directory:string}
 export interface Candidate {
     readonly id: string;
     readonly group: number;
@@ -19,7 +20,7 @@ export interface Candidate {
     readonly singleton: boolean;
     readonly linksOrder: boolean;
     readonly action: {readonly kind:'ready'; readonly executor:string; readonly command:string; readonly directory:string;
-        readonly stopOnError:boolean; readonly status:boolean; readonly results?:readonly ResultDefinition[]; readonly validationMembers?:readonly string[]}
+        readonly stopOnError:boolean; readonly status:boolean; readonly results?:readonly ResultDefinition[]; readonly validationMembers?:readonly string[]; readonly reports?:readonly PlannedReport[]}
         | {readonly kind:'skipped'; readonly reason:SkipReason; readonly reference:boolean};
 }
 export type ReadyCandidate = Candidate & {readonly action: Extract<Candidate['action'],{kind:'ready'}>};

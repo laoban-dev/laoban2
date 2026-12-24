@@ -1,4 +1,4 @@
-import {relative,sep} from 'node:path';
+import {relative,sep,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {errors,value,flatMapErrorsOr,mapErrorsOr,flattenArrayOfErrorsOr,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
@@ -10,11 +10,11 @@ import {resolveScript} from '@laoban/script-config';
 import type {ScriptFragments,Script,Step,ExecutorSyntax,Scope} from '@laoban/script-config';
 import {defaultFunctions} from '@laoban/template';
 import type {TemplateFunction} from '@laoban/template';
-import {eligibility,renderRequired,resolveRequest} from './preparation';
+import {eligibility,renderRequired,resolveRequest,resolveReport} from './preparation';
 import {edge} from './plan';
 import {defaultInvocationIntent} from './intent';
 import type {InvocationIntent} from './intent';
-import type {Candidate,CandidateEdge,CallSite,Expansion,SkipReason} from './plan';
+import type {Candidate,CandidateEdge,CallSite,Expansion,SkipReason,PlannedReport} from './plan';
 
 export interface ScriptMember {
     readonly name:string; readonly projectDirectory:string; readonly directory:string;
@@ -33,7 +33,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
+export interface CompositionOptions {readonly platform:string;readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -63,6 +63,23 @@ function sameGroup(a:ResolvedMember,b:ResolvedMember):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
         isDeepStrictEqual(a.script,b.script) && isDeepStrictEqual(a.member.contributionNames,b.member.contributionNames) &&
         isDeepStrictEqual(programCompatibility(a.member.programVariables),programCompatibility(b.member.programVariables));
+}
+/** A single producer may have several extractors for one raw file. It may
+ * only archive that file once, and distinct reports cannot share a destination. */
+export function validateReportPaths(root:string,reports:readonly PlannedReport[]):ErrorsOr<void>{
+    const source=(r:PlannedReport)=>resolve(r.directory,r.definition.file).split(sep).join('/').toLowerCase();
+    const destinations=new Map<string,string>(),sources=new Map<string,string>();
+    const overlap=(a:string,b:string)=>a===b||a.startsWith(b+'/')||b.startsWith(a+'/');
+    for(const r of reports){
+        if(!r.definition.archive)continue;
+        const from=source(r),to=resolve(root,r.definition.archive).split(sep).join('/').toLowerCase();
+        if(reports.some(other=>overlap(source(other),to)))return errors('Report archive overlaps a producer file: '+r.definition.archive);
+        if(sources.has(from)&&sources.get(from)!==to)return errors('One report file cannot have two archives: '+r.definition.file);
+        if([...destinations].some(([path,owner])=>overlap(path,to)&&(path!==to||owner!==from)))
+            return errors('Conflicting report archives: '+r.definition.archive);
+        sources.set(from,to);destinations.set(to,from);
+    }
+    return value(undefined);
 }
 /** Pure recursive DAG substitution. Every child call exposes entry and exit
  * frontiers by member, not a global generation barrier or wrapper command. */
@@ -132,8 +149,29 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
                     if(!options.impactedModules.has(member.name))return value(skipped(group,path,step,scope,module,'unaffected',false));
                 }
                 if(step.policy.linksOrder&&scope==='workspace')return errors('linksOrder requires module scope');
-                return mapErrorsOr(resolveRequest(dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),
-                    request=>leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,stopOnError:step.policy.stopOnError,status:step.policy.status,...(step.result?.length?{results:step.result,validationMembers:group.members.filter(m=>intent.mode==='build'||(options.impactedModules?.has(m.name)??true)).map(m=>m.name)}:{})})));
+                return flatMapErrorsOr(resolveRequest(dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),request=>{
+                    const validation=group.members.filter(m=>intent.mode==='build'||(options.impactedModules?.has(m.name)??true));
+                    const reports=flattenArrayOfErrorsOr((step.result??[]).flatMap((definition,index)=>{
+                        if(!('file' in definition))return [];
+                        return (definition.scope==='modules'?validation:[member]).map(target=>{
+                            const reportScope=definition.scope==='workspace'?'workspace':'module';
+                            const workspaceRoot=options.workspaceRoot??target.projectDirectory;
+                            const directory=definition.scope==='modules'?target.directory:request.directory;
+                            const variables=mergeVariables(dictionary(group,target,reportScope),{
+                                ...(reportScope==='module'?{workspaceModuleOffset:relative(workspaceRoot,target.directory).split(sep).join('/')||'.'}:{}),
+                                workspaceProjectOffset:relative(workspaceRoot,target.projectDirectory).split(sep).join('/')||'.'
+                            });
+                            return contextual('result '+(index+1)+' ('+(reportScope==='module'?target.name:'workspace')+')',
+                                mapErrorsOr(resolveReport(variables,definition,functions),definition=>({
+                                    definition,index,directory,module:reportScope==='module'?target.name:null
+                                } satisfies PlannedReport)));
+                        });
+                    }));
+                    return flatMapErrorsOr(reports,reports=>mapErrorsOr(validateReportPaths(options.workspaceRoot??member.projectDirectory,reports),()=>
+                        leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,
+                            stopOnError:step.policy.stopOnError,status:step.policy.status,
+                            ...(step.result?.length?{results:step.result,validationMembers:validation.map(m=>m.name),reports}:{})}))));
+                });
             }));
         })),combineChunks);
     }
