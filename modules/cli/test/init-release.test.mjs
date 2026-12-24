@@ -18,7 +18,7 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
         const plan=JSON.parse(await success('publish','--directory',directory,'--dry-run','--json'));
         assert.ok(plan.nodes.some(n=>n.action.command==='laoban preparePublish --build'));
         assert.ok(plan.nodes.some(n=>n.action.command==='laoban publishPackages --build'));
-        assert.ok(plan.nodes.some(n=>n.action.command==='laoban verifyPublish --build'));
+        assert.ok(plan.nodes.every(n=>!n.action.command.includes('verifyPublish')),'publication must not depend on registry visibility');
         assert.equal(plan.nodes.at(-1).action.command,'laoban cleanupRelease --build');
         const prepare=JSON.parse(await success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
         assert.ok(prepare.nodes.some(n=>n.action.command==='laoban check --build'));

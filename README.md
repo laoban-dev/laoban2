@@ -334,6 +334,8 @@ pnpm laoban preparePublish --build --dry-run
 pnpm laoban publishPackages --build --dry-run
 pnpm laoban verifyPublish --build --dry-run
 pnpm laoban publish
+# Later, after registry propagation:
+pnpm laoban verifyPublish
 ```
 
 Select the version separately (e.g. `pnpm laoban update --alpha`). Publication
@@ -342,18 +344,20 @@ never bumps or resets it. Run from the project checkout on a branch with an
 `v${version}`, and invokes the language's full preparation, then stages all
 non-ignored changes, commits if necessary and pushes HEAD to origin. Review
 `git status` first: publication explicitly includes outstanding changes.
-The language's upload hook then publishes the prepared artifacts. Its
-`verifyPublish --build` hook checks registry visibility before the common
-bundle creates and pushes an annotated `v${version}` tag. TypeScript and React
-query the exact package/version on npmjs with `npm view --prefer-online`,
-using the same publish guard as upload. Each module makes one query, with a
-ten-second per-fetch timeout and no automatic retry. Failure blocks tagging
-and cleanup. Each query records the module's session log, status and profile.
-This verifies exact version visibility,
-not the distribution tag or a complete consumer installation. Finally it
-invokes language-specific cleanup. A failed upload or verification retains
-dist and may have pushed a commit or uploaded
-some packages; do not blindly retry partially published versions.
+The language's upload hook then publishes the prepared artifacts. The common
+bundle creates and pushes an annotated `v${version}` tag, then invokes
+language-specific cleanup. A failed upload retains dist and may have pushed
+a commit or uploaded some packages; do not blindly retry partially published
+versions.
+
+Registry verification is deliberately independent of publication. npmjs may
+take several minutes to expose newly uploaded versions. Run `verifyPublish`
+later (for example, after five or ten minutes) to check each publish-enabled
+exact package/version using `npm view --prefer-online`. Each module makes one
+query, with a ten-second per-fetch timeout and no automatic retry. Each query
+records its own session log, status and profile. This checks exact version
+visibility, not the distribution tag or a complete consumer installation.
+A verification failure does not affect the publication session, tag or cleanup.
 
 TypeScript preparation runs update, pnpm install and the full `check --build`
 in order (including compile and test), then prepares publication manifests.
@@ -363,7 +367,7 @@ not compile again. TypeScript and React remove dist after a successful tag
 push. `preparePublish --build` is independently useful for inspecting or
 packing artifacts without publishing or committing. `publishPackages` is
 the low-level upload hook, not the full release command.
-Run `pnpm laoban verifyPublish --build` independently to check an existing
+Run `pnpm laoban verifyPublish` independently to check an existing
 release without uploading or changing Git. Dry runs never contact the registry.
 For each publish-enabled module, `npm-prepare:${version}` writes
 an independent manifest to dist/package.json, copies module documentation,
