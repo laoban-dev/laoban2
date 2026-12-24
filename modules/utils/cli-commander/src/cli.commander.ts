@@ -6,7 +6,7 @@ import {copyOptionDefault, validateCommandNames} from 'laoban-cli-transport'
 export const commanderCli: CliTypeclass<Command> = {
     command(parent, name, aliases = []) {
         validateCommandNames(name, aliases, parent.commands.flatMap(child => [child.name(), ...child.aliases()]))
-        return parent.command(name).aliases([...aliases])
+        return parent.command(name,{hidden:name==='*'}).aliases([...aliases])
     },
     description(command, text) {return command.description(text)},
     argument(command, syntax, description, defaultValue) {return command.argument(syntax, description, defaultValue)},

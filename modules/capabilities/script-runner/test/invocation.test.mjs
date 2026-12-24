@@ -1,0 +1,96 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {parseScriptFragments,standardExecutorSyntax} from 'laoban-script-config';
+import {valueOrThrow,value,errors} from 'laoban-errors';
+import {dependencyClosure} from 'laoban-graph';
+import {expandScriptComposition,normaliseExecutionPlan,runExecutionPlan,edge,withArguments,wireModuleLinks} from '../dist/index.js';
+const root=resolve('fixture');
+const fragment=(script,options={})=>({description:'test',script,...options});
+const member=(name,scripts,variables={})=>({name,projectDirectory:root,directory:resolve(root,name),variables:{moduleName:name,...variables},programVariables:{},contributionNames:['common'],scripts:valueOrThrow(parseScriptFragments('fixture',scripts)),syntax:standardExecutorSyntax});
+const expand=(scripts,names=['a','b'])=>expandScriptComposition('main',names.map(n=>member(n,scripts)),{platform:'linux'});
+const plan=(scripts,names)=>normaliseExecutionPlan(valueOrThrow(expand(scripts,names)),false);
+const dependencies=(p,n)=>[...p.graph.outgoing.get(n.id).keys()].map(k=>p.graph.nodes.get(k));
+test('repeated script calls have different occurrence identities and preserve per-module dependencies',()=>{
+    const p=valueOrThrow(plan({main:fragment(['script:child','script:child']),child:fragment('echo ${moduleName}')}));
+    assert.equal(p.graph.nodes.size,4);assert.equal(p.generations.length,2);
+    for(const n of p.graph.nodes.values()){
+        assert.equal(n.action.command,'echo '+n.target.module);
+        if(n.path[0].step===2)assert.deepEqual(dependencies(p,n).map(d=>d.target.module),[n.target.module]);
+    }
+});
+test('workspace command fans in all modules, then fans out to each module',()=>{
+    const p=valueOrThrow(plan({main:fragment(['first','global:middle','last'])}));
+    const nodes=[...p.graph.nodes.values()],middle=nodes.find(n=>n.target.scope==='workspace');
+    assert.equal(nodes.length,5);assert.equal(middle.action.directory,root.replaceAll('\\','/'));
+    assert.equal(dependencies(p,middle).length,2);
+    for(const last of nodes.filter(n=>n.step===3))assert.ok(dependencies(p,last).includes(middle));
+});
+test('OS mismatch and false guard bypass invalid templates, missing or recursive references',()=>{
+    const p=valueOrThrow(plan({main:fragment(['first',{command:'${missing}',osGuard:'windows'},
+        {command:'script:main',guard:false},{command:'script:missing',guard:false},'last'])}));
+    assert.equal(p.skipped.length,6);assert.equal(p.graph.nodes.size,4);
+    for(const n of p.graph.nodes.values())if(n.step===5)assert.equal(dependencies(p,n).length,1);
+});
+test('active recursion, unresolved templates, missing reference and active reference policy are errors',()=>{
+    for(const script of ['script:main','script:missing','echo ${missing}',{command:'script:child',status:true}]){
+        const result=expand({main:fragment(script),child:fragment('echo ok')});
+        assert.ok(result.errors,JSON.stringify(script));
+    }
+});
+test('argument dictionary overrides and removes stale indexed values',()=>{
+    assert.deepEqual(withArguments(['a'],{args:['old'],args0:'old',args2:'old',other:1}),{args:['a'],args0:'a',other:1});
+});
+test('workspace instances split by incompatible contribution selections',()=>{
+    const scripts={main:fragment('global:hello')};
+    const a=member('a',scripts),b={...member('b',scripts),contributionNames:['other']};
+    const expansion=valueOrThrow(expandScriptComposition('main',[a,b],{platform:'linux'}));
+    assert.equal(expansion.candidates.length,2);
+});
+test('singleton barriers enforce exclusivity and reject multiple runnable module instances',()=>{
+    const p=valueOrThrow(plan({main:fragment([{command:'first',dependsOn:[]},{command:'global:middle',singleton:true,dependsOn:[]},{command:'last',dependsOn:[]}])}));
+    assert.deepEqual(p.generations.map(g=>g.length),[2,1,2]);
+    assert.match(plan({main:fragment({command:'hello',singleton:true})}).errors.join(' '),/singleton/);
+});
+test('a contradictory forward dependency across singleton is rejected',()=>{
+    const result=plan({main:fragment([{command:'first',dependsOn:['later']},{command:'global:fence',singleton:true,dependsOn:[]},{name:'later',command:'last',dependsOn:[]}])});
+    assert.ok(result.errors);
+});
+test('skip contraction preserves reachability for every five-vertex DAG and skip mask',()=>{
+    const base=valueOrThrow(expand({main:fragment(['a','b','c','d','e'])},['a'])).candidates;
+    const pairs=base.flatMap((a,i)=>base.slice(0,i).map(b=>[a.id,b.id]));
+    for(let mask=0;mask<1<<pairs.length;mask++)for(let skip=0;skip<32;skip++){
+        const candidates=base.map((n,i)=>skip&(1<<i)?{...n,action:{kind:'skipped',reason:'guard-false',reference:false}}:n);
+        const edges=pairs.flatMap(([a,b],i)=>mask&(1<<i)?[edge(a,b,'script')]:[]);
+        const p=valueOrThrow(normaliseExecutionPlan({candidates,edges},false));
+        for(const n of p.graph.nodes.values()){
+            const closure=new Set([n.id]);for(let i=0;i<5;i++)for(const [a,b] of edges)if(closure.has(a))closure.add(b);
+            assert.deepEqual([...dependencyClosure(p.graph,[n.id])].sort(),[...closure].filter(id=>p.graph.nodes.has(id)).sort());
+        }
+    }
+});
+test('failure blocks descendants, not independent module; soft failure releases dependants',async()=>{
+    for(const stopOnError of [true,false]){
+        const p=valueOrThrow(plan({main:fragment([{command:'first',stopOnError},'last'])}));
+        const visited=[];
+        const result=valueOrThrow(await runExecutionPlan(p,async n=>{
+            visited.push(n);return n.step===1&&n.target.module==='a'?{value:{kind:'exited',code:7},warnings:['warning']}:value({kind:'completed'});
+        }));
+        assert.equal(result.succeeded,false);assert.equal(result.results.filter(r=>r.kind==='blocked').length,stopOnError?1:0);
+        assert.equal(visited.length,stopOnError?3:4);
+    }
+});
+test('infrastructure failure is a failed result; warnings survive',async()=>{
+    const p=valueOrThrow(plan({main:fragment('hello')},['a']));
+    const result=await runExecutionPlan(p,async()=>({...errors('cannot launch'),warnings:['warning']}));
+    assert.deepEqual(result.warnings,['warning']);assert.equal(result.value.succeeded,false);
+});
+test('module dependency wiring crosses transparent intermediates, retains edge labels',()=>{
+    const scripts={main:fragment('echo ${moduleName}',{linksOrder:true})};
+    const expansion=valueOrThrow(expand(scripts,['a','c']));
+    const graph={outgoing:new Map([['a',new Map([['b',new Set(['links'])]])],['b',new Map([['c',new Set(['devLinks'])]])],['c',new Map()]])};
+    const wired=wireModuleLinks(graph,expansion),p=valueOrThrow(normaliseExecutionPlan(wired,false));
+    const a=[...p.graph.nodes.values()].find(n=>n.target.module==='a');
+    const c=[...p.graph.nodes.values()].find(n=>n.target.module==='c');
+    assert.deepEqual([...p.graph.outgoing.get(a.id).get(c.id)].sort(),['links:devLinks','links:links']);
+});

@@ -26,7 +26,7 @@ Global options can precede or follow a command:
 
 Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visited`, `files.directories.ignored`, `files.ignored`. The failure counter appears only if incremented. Directory counts describe walker decisions, not files inside pruned subtrees. Profile stages: `zip.total`, `zip.write`, `files.walk`, `files.read`, `files.read.file`. Timings are cumulative and nested; do not add them to calculate wall-clock time.
 
-Observations are per invocation and printed after the command even when it fails. Without options the archive path remains the sole normal output. Parser errors and help are handled before running command actions. The current implementation is runtime instrumentation, not persisted per-commit project quality metrics or session logs. Script execution is not implemented yet.
+Observations are per invocation and printed after the command even when it fails. Without options the archive path remains the sole normal output. Parser errors and help are handled before running command actions. The current implementation is runtime instrumentation, not persisted per-commit project quality metrics or session logs.
 
 Use `pnpm --filter laoban-cli test` after building.
 
@@ -65,7 +65,7 @@ Cycles are reported as sorted strongly connected components with actual internal
 
 JSON: `root`, `moduleCount`, `selectedModuleCount`, `modules`, and `cycles`. Module records contain the name, owning project, project directory, module directory/file, component/language/description and dependencies (target and kinds). Cycle records contain member names and actual internal edges (source, target, kinds). Paths are workspace-relative with forward slashes (root absolute). Diagnostics go to stderr; omit optional metrics/debug/profile for machine-readable JSON alone.
 
-`--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery and invocation planning remain deferred. Graph construction does not depend on effective module knowledge.
+`--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery remains deferred. Graph construction does not depend on effective module knowledge.
 
 ## Configuration inspection
 
@@ -99,3 +99,30 @@ pnpm run laoban admin scripts --directory demos/typescript --json
 Both support the existing `--directory`, `--module/-m`, `--component/-c`, `--project`, `--folder`, and `--json` options. Unlike metadata-only listing, they require the nearest workspace's complete root configuration. Validation precedes selection; guard evaluation is limited to selected modules and cannot change component membership summaries. A script resolution error can fail scripts inspection without affecting variables inspection. JSON has `root` and `modules`; entries contain `name`, `directory` and either `variables` or `scripts`. No partial output is emitted on error. Human output uses indented YAML per module.
 
 Use `--focus files` for `variables.load` or `scripts.load`, `--focus variables` for `variables.construct`, and `--focus scripts` for `scripts.resolve`. Diagnostics go to stderr; omit optional observations for machine-readable JSON. See [module knowledge](../config/modules/README.md#module-knowledge).
+
+## Running configured scripts
+
+```sh
+pnpm run laoban check --directory demos/typescript --dry-run
+pnpm run laoban check --directory demos/typescript -g
+pnpm run laoban check --directory demos/typescript --plan expanded --json
+pnpm run laoban check --directory demos/typescript --plan normalised --no-reduction --json
+pnpm run laoban script pwd --directory demos/typescript -m '^hello$'
+pnpm run laoban run "file:listDir(.)" --directory demos/typescript
+pnpm run laoban check --directory demos/typescript --show-command
+```
+
+Unrecognised built-in command names are looked up as configured scripts; they are not executed as shell commands. Use `script <name>` to invoke a configuration name that collides with a built-in. Use `run <command>` for an ad-hoc command (quote the whole command). Subsequent positional arguments are exposed as `args` and `args0`, `args1`, etc., in the evaluation dictionary; they are not automatically appended to a shell command. Use `--` to pass arguments that look like CLI options.
+
+From inside a module, the default selection is the innermost containing module. Use `--all/-a` to remove that restriction. Regex selectors intersect. Module-linked prerequisites may be pulled in even if they do not match selection.
+
+- `--dry-run/-d` (also `--dryRun`): print the resolved commands without running anything.
+- `--generational-plan/-g`: show the prerequisite-first groups.
+- `--plan expanded`: inspect candidates, skip reasons and labelled edges before contraction.
+- `--plan normalised`: inspect the executable graph after skip contraction and optional transitive reduction. `--no-reduction` retains redundant edges.
+- `--json`: structured plan output, including stable invocation-local IDs, nodes, edges and (for normalised plans) skipped candidates and generations.
+- `--show-command/-s`: print directory and resolved command before running it.
+
+Planning finishes before execution. Real execution is serial for now. A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Errors, warnings and child stderr go to stderr. Output is streamed; stdin is closed.
+
+Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Parallel scheduling, session log/status persistence, make/change selection and recursive project composition are intentionally deferred. Active `make: true` is rejected rather than silently running the wrong plan.

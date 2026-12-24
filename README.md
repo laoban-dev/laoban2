@@ -25,7 +25,7 @@ The root test command builds all workspace packages and runs their Node test sui
 - [CLI transport](modules/utils/cli-transport/README.md): portable declarative command registration and memory adapter.
 - [Planned graph](modules/utils/planned-graph/README.md): validated numbered downstream adjacency.
 
-These replace the empty outcome and DAG packages from the bootstrap. Script execution and scheduling remain scaffolding. The planned graph and topological sort are preparation capabilities, not generation-based execution.
+These replace the empty outcome and DAG packages from the bootstrap. Script invocation now uses the generic graph and topological-sort libraries. A single-worker interpreter executes the validated plan; parallel scheduling remains deferred.
 
 The original TypeScript and standard demos remain fixtures. The TypeScript demo uses pnpm independently of the root pnpm workspace.
 
@@ -90,3 +90,16 @@ pnpm run laoban admin scripts --directory demos/typescript -m '^hello$'
 ```
 
 These commands build the actual evaluation dictionary for each selected module from authored metadata and inherited configuration. There is no manually supplied context file. Variables inspection never resolves final scripts; scripts inspection resolves definitions without expanding references, evaluating step guards or executing anything. See [module knowledge](modules/config/modules/README.md#module-knowledge).
+
+## Run scripts
+
+```sh
+pnpm run laoban pwd --directory demos/typescript
+pnpm run laoban check --directory demos/typescript --dry-run
+pnpm run laoban check --directory demos/typescript --generational-plan
+pnpm run laoban compile --directory demos/typescript -m '^hello$' --dry-run
+pnpm run laoban run "shell:echo hello" -m '^laoban-cli$'
+pnpm run laoban compile
+```
+
+The final command compiles the root workspace's selected modules in dependency order using their configured pnpm scripts. The same pure invocation planner handles dry runs, graph inspection and actual execution. See [CLI invocation](modules/cli/README.md#running-configured-scripts), [script runner](modules/capabilities/script-runner/README.md) and [execution](modules/capabilities/execution/README.md).

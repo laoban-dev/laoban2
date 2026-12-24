@@ -14,9 +14,15 @@ import {listModules} from './module-listing.js';
 import type {ListingOptions, LoadProject} from './module-listing.js';
 import {inspectModuleKnowledge} from './module-knowledge.js';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge.js';
+import {nativeExecutors} from 'laoban-execution/local';
+import type {ExecutorRegistry} from 'laoban-execution';
+import {invokeScript} from './script-command.js';
+import type {ScriptOptions} from './script-command.js';
 import {zipCommand} from './zip-command.js';
 
 export interface CommandServices {
+    readonly executors: ExecutorRegistry;
+    readonly platform: () => string;
     readonly cwd: () => string;
     readonly output: Output;
     readonly error: Output;
@@ -56,7 +62,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             {flags:'--context <file>',description:'YAML or JSON dictionary for merged or effective views'}
         ])],
         action:async (_args:[],options:ConfigOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
-            context=>inspectConfig(context,services.error,services.configFiles,services.cwd,name,options))
+            context=>inspectConfig(context,services.error,services.configFiles,services.cwd,name,options,services.executors?.syntax))
     });
     const admin = cli.command(root, 'admin');
     cli.description(admin, 'Inspect Laoban configuration and capabilities');
@@ -101,5 +107,28 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             });
         }
     });
+    const scriptOptions = [...listingOptions,
+        {flags:'-a, --all',description:'Select across the workspace even from inside a module'},
+        {flags:'-d, --dry-run',description:'Show resolved commands without executing'},
+        {flags:'--dryRun',description:'Alias for --dry-run'},
+        {flags:'--plan <stage>',description:'Inspect expanded or normalised execution graph'},
+        {flags:'-g, --generational-plan',description:'Show prerequisite-first generations'},
+        {flags:'--no-reduction',description:'Retain redundant dependency edges'},
+        {flags:'-s, --show-command',description:'Print resolved command before executing'}
+    ];
+    for(const name of ['script','run','*'] as const)registerCommand(cli,root,{
+        name,description:name==='run'?'Run an ad-hoc command':'Run a configured script',
+        arguments:[{syntax:name==='run'?'<command>':'<script>'},{syntax:'[args...]',description:'Template arguments (args, args0, args1, ...)'}],
+        options:scriptOptions,
+        action:async([command,args]:[string,string[]],options:ScriptOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
+                invokeScript(context,services,name==='run'?{command}:{name:command},args??[],options))
+    });
+    cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');
+
 }
-export const nativeCommandServices = (output: Output, error: Output): CommandServices => ({cwd: () => process.cwd(), output, error, zip: zipCommand, loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: loadLocalWorkspace});
+export const nativeCommandServices = (output: Output, error: Output): CommandServices => {
+    const executors=nativeExecutors();
+    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, zip: zipCommand,
+        loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
+};

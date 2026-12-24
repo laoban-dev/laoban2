@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {compileValueTemplate,defaultFunctions,truthy} from '../dist/index.js'
+import {compileValueTemplate,compileTextTemplate,defaultFunctions,truthy} from '../dist/index.js'
 import {valueOrThrow} from 'laoban-errors'
 const run=(source,d={},functions=defaultFunctions)=>valueOrThrow(valueOrThrow(compileValueTemplate(source,functions))(d))
 const marker=s=>'$'+'{'+s+'}'
@@ -56,3 +56,10 @@ test('compile and evaluation warnings survive custom pipeline and independent pl
     const bad=compileValueTemplate(marker('x|notice')+marker('x|unknown')+marker('a||bad'),registry)
     assert.equal(bad.errors.length,2);assert.deepEqual(bad.warnings,['bound'])
 })
+
+test('strict text shares the template parser but refuses missing/null interpolation',()=>{
+    const render=valueOrThrow(compileTextTemplate(marker('v')));
+    for(const v of [false,0,''])assert.equal(valueOrThrow(render({v})),String(v));
+    assert.ok(render({}).errors);assert.ok(render({v:null}).errors);
+    assert.equal(valueOrThrow(valueOrThrow(compileTextTemplate('echo '+marker('v|default(ok)')))({})),'echo ok');
+});

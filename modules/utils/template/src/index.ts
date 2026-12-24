@@ -115,7 +115,7 @@ function expression(source:string,functions:ReadonlyMap<string,TemplateFunction>
         return result
     }
 }
-export function compileValueTemplate(source:string,functions=defaultFunctions):ErrorsOr<ValueEvaluator> {
+function compileTemplate(source:string,functions:ReadonlyMap<string,TemplateFunction>,strictText:boolean):ErrorsOr<ValueEvaluator> {
     const warnings:string[]=[],issues:string[]=[]
     const notices=()=>warnings.length?{warnings}:{}
     try{
@@ -138,11 +138,20 @@ export function compileValueTemplate(source:string,functions=defaultFunctions):E
         }
         if(start<source.length)chunks.push(source.slice(start))
         if(issues.length)return {errors:issues,...notices()}
-        if(chunks.length===1&&typeof chunks[0]==='function')return {...value(chunks[0]),...notices()}
+        if(!strictText&&chunks.length===1&&typeof chunks[0]==='function')return {...value(chunks[0]),...notices()}
         const evaluator:ValueEvaluator=d=>{
-            const results=chunks.map(chunk=>typeof chunk==='string'?value(chunk):chunk(d))
+            const results=chunks.map(chunk=>typeof chunk==='string'?value(chunk):strictText?flatMapErrorsOr(chunk(d),v=>v==null?errors('Missing or null template value in '+source):value(v)):chunk(d))
             return mapErrorsOr(flattenArrayOfErrorsOr(results),vals=>vals.some(v=>v===undefined)?undefined:vals.map(v=>valueText(v!)).join(''))
         }
         return {...value(evaluator),...notices()}
     }catch(e){if(e instanceof SyntaxError)return {errors:[e.message],...notices()};throw e}
 }
+
+export const compileValueTemplate=(source:string,functions=defaultFunctions):ErrorsOr<ValueEvaluator> =>
+    compileTemplate(source,functions,false)
+export type TextEvaluator=(dictionary:JsonValue)=>ErrorsOr<string>
+/** Strict command/directory rendering: every placeholder must be present and
+ * non-null. Native false, zero and empty strings are valid interpolations. */
+export const compileTextTemplate=(source:string,functions=defaultFunctions):ErrorsOr<TextEvaluator> =>
+    mapErrorsOr(compileTemplate(source,functions,true),evaluate=>dictionary=>
+        flatMapErrorsOr(evaluate(dictionary),v=>typeof v==='string'?value(v):errors('Expected rendered text')))

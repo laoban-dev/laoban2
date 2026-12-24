@@ -1,0 +1,110 @@
+import {buildGraphWith, graphEdges, graphKeyTypeclass, dependencyClosure} from 'laoban-graph';
+import type {LabelledGraph, GraphEdge} from 'laoban-graph';
+import {topologicalSort, reduceAcyclicGraph} from 'laoban-topological-sort';
+import {errors, value, flatMapErrorsOr, mapErrorsOr, isErrors} from 'laoban-errors';
+import type {ErrorsOr} from 'laoban-errors';
+import type {GuardDecision, Scope} from 'laoban-script-config';
+import {isAbsolute} from 'node:path';
+
+export interface CallSite {readonly step: number; readonly script: string}
+export type SkipReason = Exclude<GuardDecision,'passed'> | 'os-mismatch';
+export interface Candidate {
+    readonly id: string;
+    readonly group: number;
+    readonly rootScript: string;
+    readonly path: readonly CallSite[];
+    readonly step: number;
+    readonly target: {readonly scope: Scope; readonly module: string | null};
+    readonly members: readonly string[];
+    readonly singleton: boolean;
+    readonly linksOrder: boolean;
+    readonly action: {readonly kind:'ready'; readonly executor:string; readonly command:string; readonly directory:string;
+        readonly stopOnError:boolean; readonly status:boolean}
+        | {readonly kind:'skipped'; readonly reason:SkipReason; readonly reference:boolean};
+}
+export type ReadyCandidate = Candidate & {readonly action: Extract<Candidate['action'],{kind:'ready'}>};
+export const isReady=(c:Candidate):c is ReadyCandidate=>c.action.kind==='ready';
+export type Reasons = ReadonlySet<string>;
+export type CandidateEdge = GraphEdge<string,Reasons>;
+export interface Expansion {readonly candidates: readonly Candidate[]; readonly edges:readonly CandidateEdge[]}
+export type CandidateGraph = LabelledGraph<string,Candidate,Reasons>;
+export type ExecutionGraph = LabelledGraph<string,ReadyCandidate,Reasons>;
+const union = (a:Reasons,b:Reasons):Reasons => new Set([...a,...b]);
+export const edge = (from:string,to:string,...reasons:string[]):CandidateEdge=>[from,to,new Set(reasons)];
+export const occurrence=(c:Candidate):string=>JSON.stringify([c.rootScript,c.path,c.step]);
+const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
+export function compareCandidates(a:Candidate,b:Candidate):number {
+    const root=compare(a.rootScript,b.rootScript);if(root)return root;
+    const x=[...a.path,{step:a.step,script:''}],y=[...b.path,{step:b.step,script:''}];
+    for(let i=0;i<Math.min(x.length,y.length);i++){
+        const difference=x[i]!.step-y[i]!.step||compare(x[i]!.script,y[i]!.script);if(difference)return difference;
+    }
+    return x.length-y.length||a.group-b.group||compare(a.id,b.id);
+}
+export function candidateGraph(expanded:Expansion):ErrorsOr<CandidateGraph> {
+    const problems:string[]=[];
+    const cardinality=new Map<string,number>();
+    for(const c of expanded.candidates){
+        if(c.target.scope==='workspace'&&c.target.module!==null||c.target.scope==='module'&&c.target.module===null)
+            problems.push(c.id+': inconsistent scope/target');
+        if(isReady(c)){
+            if(!isAbsolute(c.action.directory)||!c.action.command.trim())problems.push(c.id+': expected absolute directory and nonblank command');
+            if(c.singleton){const key=JSON.stringify([c.group,occurrence(c)]);cardinality.set(key,(cardinality.get(key)??0)+1);}
+        }
+    }
+    for(const [key,count] of cardinality)if(count>1)problems.push('Multiple runnable singleton instances: '+key);
+    for(const [from,to,reasons] of expanded.edges)if(!reasons.size)problems.push('Empty dependency reasons: '+from+' -> '+to);
+    return problems.length?errors(...problems):buildGraphWith(union,expanded.candidates.map(c=>[c.id,c]),expanded.edges);
+}
+export const generations=<N>(graph:LabelledGraph<string,N,Reasons>)=>topologicalSort(graphKeyTypeclass(graph),[...graph.nodes.keys()]);
+export function wireSingletonBarriers(expanded:Expansion):Expansion {
+    const earlier:string[]=[],barriers:string[]=[],edges=[...expanded.edges];
+    for(const c of [...expanded.candidates].sort(compareCandidates)){
+        if(c.singleton)for(const prior of earlier)edges.push(edge(c.id,prior,'singleton:'+c.id));
+        for(const barrier of barriers)edges.push(edge(c.id,barrier,'singleton:'+barrier));
+        if(c.singleton)barriers.push(c.id);
+        earlier.push(c.id);
+    }
+    return {...expanded,edges};
+}
+export function restrictExpansion(expanded:Expansion,selected:ReadonlySet<string>):ErrorsOr<Expansion>{
+    return mapErrorsOr(buildGraphWith(union,expanded.candidates.map(c=>[c.id,c]),expanded.edges),graph=>{
+        const seeds=expanded.candidates.filter(c=>c.target.scope==='module'?selected.has(c.target.module!):c.members.some(m=>selected.has(m))).map(c=>c.id);
+        const keep=dependencyClosure(graph,seeds)!;
+        return {candidates:expanded.candidates.filter(c=>keep.has(c.id)),edges:graphEdges(graph).filter(([a,b])=>keep.has(a)&&keep.has(b))};
+    });
+}
+const validated=Symbol('validated execution plan');
+export interface ExecutionPlan {
+    readonly [validated]:true;
+    readonly graph:ExecutionGraph;
+    readonly skipped:readonly Candidate[];
+    readonly generations:readonly (readonly string[])[];
+}
+/** Contract skipped vertices in prerequisite-first order, retaining every
+ * surviving edge reason and skip provenance. Validate before contraction. */
+export function normaliseExecutionPlan(expanded:Expansion,reduce=true):ErrorsOr<ExecutionPlan>{
+    return flatMapErrorsOr(candidateGraph(wireSingletonBarriers(expanded)),graph=>
+        flatMapErrorsOr(generations(graph),order=>{
+            const frontier=new Map<string,Map<string,Reasons>>(),edges:CandidateEdge[]=[],ready:ReadyCandidate[]=[],skipped:Candidate[]=[];
+            for(const id of order.flat()){
+                const node=graph.nodes.get(id)!, deps=new Map<string,Reasons>();
+                for(const [required,labels] of graph.outgoing.get(id)!)
+                    for(const [target,prior] of frontier.get(required)!){
+                        const combined=union(labels,prior);
+                        deps.set(target,union(deps.get(target)??new Set(),combined));
+                    }
+                if(isReady(node)){
+                    ready.push(node);
+                    for(const [target,reasons] of deps)edges.push([id,target,reasons]);
+                    frontier.set(id,new Map([[id,new Set()]]));
+                }else{
+                    skipped.push(node);
+                    frontier.set(id,new Map([...deps].map(([target,reasons])=>[target,union(reasons,new Set(['via-skipped:'+id]))])));
+                }
+            }
+            return flatMapErrorsOr(buildGraphWith(union,ready.map(c=>[c.id,c]),edges),g=>
+                flatMapErrorsOr(reduce?reduceAcyclicGraph(g):value(g),final=>
+                    mapErrorsOr(generations(final),generations=>({[validated]:true,graph:final,skipped,generations}))));
+        }));
+}

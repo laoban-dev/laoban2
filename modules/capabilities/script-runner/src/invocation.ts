@@ -1,0 +1,67 @@
+import {errors,isErrors,flatMapErrorsOr} from 'laoban-errors';
+import type {ErrorsOr} from 'laoban-errors';
+import {moduleContextsMatching, buildModuleGraph,ownedModules} from 'laoban-module-discovery';
+import type {LoadedWorkspace,ModulePredicate,ModuleContext,ModuleGraph,LinkKind} from 'laoban-module-discovery';
+import {dependencyClosure} from 'laoban-graph';
+import {expandScriptComposition,scriptMemberFromContext} from './composition.js';
+import type {ScriptRequest,CompositionOptions} from './composition.js';
+import {edge,occurrence,restrictExpansion} from './plan.js';
+import type {Candidate,Expansion,CandidateEdge} from './plan.js';
+
+const orderedSeeds=(expanded:Expansion)=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&c.target.module!==null?[c.target.module]:[]))];
+const slot=(candidate:Candidate,name:string)=>JSON.stringify([occurrence(candidate),name]);
+/** Wire equivalent concrete occurrences, even across incompatible groups.
+ * Follow transparent modules and retain skipped call placeholders. */
+export function wireModuleLinks(graph:ModuleGraph,expanded:Expansion):Expansion {
+    const indexed=new Map(expanded.candidates.flatMap(c=>c.target.module===null?[]:[[slot(c,c.target.module),c] as const]));
+    const skipped=new Map(expanded.candidates.flatMap(c=>c.target.module!==null&&c.action.kind==='skipped'&&c.action.reference?[[slot(c,c.target.module),c] as const]:[]));
+    const edges:CandidateEdge[]=[...expanded.edges];
+    for(const c of expanded.candidates){
+        if(!c.linksOrder||c.target.module===null)continue;
+        const pending=[...graph.outgoing.get(c.target.module)??[]].map(([name,kinds])=>[name,new Set(kinds)] as const);
+        const visited=new Map<string,Set<LinkKind>>();
+        while(pending.length){
+            const [name,kinds]=pending.pop()!;
+            const equivalent=indexed.get(slot(c,name));
+            const reasons=[...kinds].map(k=>'links:'+k);
+            if(equivalent){edges.push(edge(c.id,equivalent.id,...reasons));continue;}
+            const previous=visited.get(name)??new Set<LinkKind>(),combined=new Set([...previous,...kinds]);
+            for(let i=0;i<c.path.length;i++){
+                const parent={...c,path:c.path.slice(0,i),step:c.path[i]!.step};
+                const omitted=skipped.get(slot(parent,name));
+                if(omitted)edges.push(edge(c.id,omitted.id,...[...combined].map(k=>'links:'+k)));
+            }
+            if(combined.size===previous.size)continue;
+            visited.set(name,combined);
+            for(const [next,labels] of graph.outgoing.get(name)??[])pending.push([next,new Set([...combined,...labels])]);
+        }
+    }
+    return {...expanded,edges};
+}
+export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptRequest,args:readonly string[],matches:ModulePredicate,options:CompositionOptions):ErrorsOr<Expansion>{
+    return flatMapErrorsOr(moduleContextsMatching(matches,workspace),initial=>{
+        const name='name' in request?request.name:'run';
+        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(c,request,args)),options);
+        const selected=new Set(initial.map(c=>c.module.name)),contexts=[...initial],known=new Set(selected);
+        let expanded=expand(contexts);
+        if(isErrors(expanded)||!orderedSeeds(expanded.value).length)return expanded;
+        const graph=buildModuleGraph(workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
+        if(isErrors(graph))return graph;
+        const warnings:string[]=[];
+        for(;;){
+            if(isErrors(expanded))return {...expanded,...(warnings.length?{warnings:[...warnings,...expanded.warnings??[]]}:{})};
+            const closure=dependencyClosure(graph.value,orderedSeeds(expanded.value));
+            if(!closure)return errors('Unknown module in links ordering');
+            const extra=new Set([...closure].filter(n=>!known.has(n)));
+            if(!extra.size){
+                return flatMapErrorsOr({...expanded,...(warnings.length?{warnings:[...warnings,...expanded.warnings??[]]}:{})},
+                    candidates=>restrictExpansion(wireModuleLinks(graph.value,candidates),selected));
+            }
+            const more=moduleContextsMatching((_,m)=>extra.has(m.name),workspace);
+            warnings.push(...more.warnings??[]);
+            if(isErrors(more))return {...more,warnings};
+            contexts.push(...more.value);for(const c of more.value)known.add(c.module.name);
+            expanded=expand(contexts);
+        }
+    });
+}
