@@ -6,3 +6,5 @@ links:
 - '@laoban/topological-sort'
 - '@laoban/graph'
 - '@laoban/planned-graph'
+
+publish: true

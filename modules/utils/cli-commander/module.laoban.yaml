@@ -4,3 +4,5 @@ language: typescript
 component: cli
 links:
 - '@laoban/cli-transport'
+
+publish: true

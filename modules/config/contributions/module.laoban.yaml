@@ -9,3 +9,5 @@ links:
 - '@laoban/script-config'
 - '@laoban/template'
 - '@laoban/topological-sort'
+
+publish: true

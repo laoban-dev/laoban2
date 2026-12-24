@@ -1,12 +1,15 @@
 import {spawn} from 'node:child_process';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {parseEnv} from 'node:util';
 import {createReadStream,constants} from 'node:fs';
-import {mkdir,rmdir,unlink,copyFile,open} from 'node:fs/promises';
+import {mkdir,rmdir,unlink,copyFile,open,readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries} from '@laoban/filesystem/local';
 import {errors,value,makeErrorFromException,valueOrThrow} from '@laoban/errors';
 import {createExecutorRegistry,shellExecutor} from './index';
 import {fileExecutor} from './file';
 import type {FileAccess} from './file';
-import type {ShellRunner,Executor,OutputSink,ExecutionResult} from './index';
+import type {ShellRunner,Executor,OutputSink,OutputChunk,ExecutionResult} from './index';
 import type {ErrorsOr} from '@laoban/errors';
 
 /** Use the host shell with explicit child cwd, closed stdin, both output
@@ -64,7 +67,51 @@ export const nativeFileAccess:FileAccess={
     copy:async(source,target)=>{await copyFile(source,target,constants.COPYFILE_EXCL);},
     read:readOutput
 };
+
+/** Only publication reads .env, and the process environment wins (including
+ * an explicitly empty value). Ignore all other .env settings. */
+export async function localPublishToken(directory:string,environment:NodeJS.ProcessEnv=process.env):Promise<string>{
+    if(environment.NPM_TOKEN!==undefined)return environment.NPM_TOKEN.trim();
+    try{return (parseEnv(await readFile(join(directory,'.env'),'utf8')).NPM_TOKEN??'').trim();}
+    catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return '';throw Error('Cannot read publication .env');}
+}
+export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Promise<string>):Executor=>async(request,sink)=>{
+    if(request.command!=='pnpm publish --ignore-scripts')return errors('npm-publish expects pnpm publish --ignore-scripts');
+    let temp:string|undefined;
+    try{
+        const token=await tokenFor(request.directory);
+        const command=request.command;
+        if(!token)return await run({...request,command},sink);
+        temp=await mkdtemp(join(tmpdir(),'laoban-npm-auth-'));
+        const config=join(temp,'auth.ini');
+        // Never write the token value to disk. pnpm 11 expands this only
+        // because the child receives the trusted auth file location.
+        await writeFile(config,'//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n',{mode:0o600});
+        const env={...request.env,NPM_TOKEN:token,PNPM_CONFIG_NPMRC_AUTH_FILE:config};
+        // Avoid leaking a token even if a tool writes it split across chunks.
+        const secret=Buffer.from(token),replacement=Buffer.from('[REDACTED]');
+        const pending=new Map<OutputChunk['channel'],Buffer>();
+        const redact:OutputSink=async chunk=>{
+            let bytes=Buffer.concat([pending.get(chunk.channel)??Buffer.alloc(0),Buffer.from(chunk.content)]);
+            const pieces:Buffer[]=[];
+            for(let i=bytes.indexOf(secret);i>=0;i=bytes.indexOf(secret)){
+                pieces.push(bytes.subarray(0,i),replacement);bytes=bytes.subarray(i+secret.length);
+            }
+            let keep=Math.min(bytes.length,secret.length-1);
+            while(keep>0&&!bytes.subarray(bytes.length-keep).equals(secret.subarray(0,keep)))keep--;
+            pieces.push(bytes.subarray(0,bytes.length-keep));pending.set(chunk.channel,bytes.subarray(bytes.length-keep));
+            const content=Buffer.concat(pieces);if(content.length)await sink({channel:chunk.channel,content});
+        };
+        const result=await run({...request,command,env},redact);
+        for(const [channel,content] of pending)if(content.length)await sink({channel,content});
+        const clean=(message:string)=>message.split(token).join('[REDACTED]');
+        return {...result,...('errors' in result?{errors:result.errors.map(clean)}:{}),
+            ...(result.warnings?{warnings:result.warnings.map(clean)}:{})};
+    }catch{return errors('Publication could not be started or completed');}
+    finally{if(temp)await rm(temp,{recursive:true,force:true});}
+};
 export const nativeExecutors=()=>valueOrThrow(createExecutorRegistry(new Map<string,Executor>([
     ['shell',shellExecutor(async path=>await inspectLocalTarget(path)==='directory',nativeShellRunner)],
-    ['file',fileExecutor(nativeFileAccess)]
+    ['file',fileExecutor(nativeFileAccess)],
+    ['npm-publish',npmPublishExecutor(nativeShellRunner,localPublishToken)]
 ])));

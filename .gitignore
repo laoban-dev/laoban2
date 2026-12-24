@@ -25,3 +25,8 @@ test-results.json
 
 # Node native failed-test retry state
 .node-test-state.json
+
+# Local credentials are never versioned
+.env
+.env.*
+!.env.example

@@ -10,3 +10,5 @@ links:
 - '@laoban/records'
 - '@laoban/template'
 - '@laoban/filesystem'
+
+publish: true

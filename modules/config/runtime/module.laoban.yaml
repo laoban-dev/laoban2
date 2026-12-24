@@ -7,3 +7,5 @@ links:
 - '@laoban/errors'
 - '@laoban/scheduler'
 - '@laoban/session'
+
+publish: true

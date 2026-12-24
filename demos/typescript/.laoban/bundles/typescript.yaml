@@ -69,3 +69,13 @@ scripts:
 
   removeArtifacts:
     script: file:rmDir(dist)
+
+  publish:
+    description: Build and publish explicitly enabled packages in dependency order
+    status: true
+    script:
+      - command: global:pnpm -r run build
+        status: false
+      - command: npm-publish:pnpm publish --ignore-scripts
+        guard: {value: '${module.publish}', default: false, equals: true}
+        linksOrder: true

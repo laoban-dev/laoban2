@@ -9,7 +9,7 @@ const {value,valueOrThrow}=require('@laoban/errors');
 
 const {createExecutorRegistry,dispatch,fileArguments,relativeParts}=require('../src/index');
 
-const {nativeExecutors}=require('../src/local');
+const {nativeExecutors,localPublishToken,npmPublishExecutor}=require('../src/local');
 
 test('file argument grammar',()=>{
     assert.deepEqual(valueOrThrow(fileArguments("(a b, 'a,b', \"a\"\"b\", c\\d)")),['a b','a,b','a"b','c\\d']);
@@ -70,4 +70,36 @@ test('native shell overlays child-specific environment without changing the pare
     };
     assert.deepEqual(await Promise.all([run('session-a'),run('session-b')]),['session-a','session-b']);
     assert.equal(process.env[key],parentValue);
+});
+
+test('publication token is optional, process wins, dotenv is read only for publishing',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'laoban-publish-token-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    assert.equal(await localPublishToken(dir,{}),'');
+    await writeFile(join(dir,'.env'),'NPM_TOKEN=fixture-only\nUNRELATED=ignored\n');
+    assert.equal(await localPublishToken(dir,{}),'fixture-only');
+    assert.equal(await localPublishToken(dir,{NPM_TOKEN:'process-only'}),'process-only');
+    assert.equal(await localPublishToken(dir,{NPM_TOKEN:''}),'');
+    const request={directory:dir,command:'pnpm publish --ignore-scripts'};
+    let called=0,auth;
+    const run=async (r,sink)=>{
+        called++;
+        assert.equal(r.command,request.command);
+        if(!r.env?.NPM_TOKEN)return value({kind:'exited',code:0});
+        assert.equal(r.env.NPM_TOKEN,'fixture-only');auth=r.env.PNPM_CONFIG_NPMRC_AUTH_FILE;
+        assert.equal(await readFile(auth,'utf8'),'//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n');
+        assert.equal(r.env.UNRELATED,undefined);
+        await sink({channel:'stdout',content:Buffer.from('a fixture-')});
+        await sink({channel:'stdout',content:Buffer.from('only z')});
+        await sink({channel:'stderr',content:Buffer.from('fixture-only')});
+        return value({kind:'exited',code:7});
+    };
+    const output=[];
+    const executor=npmPublishExecutor(run,()=>localPublishToken(dir,{}));
+    assert.deepEqual((await executor(request,c=>output.push(Buffer.from(c.content)))).value,{kind:'exited',code:7});
+    assert.equal(Buffer.concat(output).toString(),'a [REDACTED] z[REDACTED]');
+    await assert.rejects(stat(auth),{code:'ENOENT'});
+    assert.ok((await executor({...request,command:'pnpm install'},()=>{})).errors);
+    assert.equal(called,1);
+    assert.deepEqual((await npmPublishExecutor(run,async()=>'' )(request,()=>{})).value,{kind:'exited',code:0});
+    assert.equal(called,2);
 });

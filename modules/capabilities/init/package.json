@@ -1,7 +1,7 @@
 {
   "name": "@laoban/init",
-  "version": "0.0.0",
-  "private": true,
+  "version": "2.0.0-alpha.1",
+  "private": false,
   "type": "commonjs",
   "exports": {
     ".": {
@@ -26,5 +26,27 @@
     "@laoban/errors": "workspace:*",
     "@laoban/zip": "workspace:*",
     "@laoban/zip-io": "workspace:*"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "dist/demos"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "next",
+    "registry": "https://registry.npmjs.org/",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./local": {
+        "types": "./dist/local.d.ts",
+        "default": "./dist/local.js"
+      }
+    }
   }
 }

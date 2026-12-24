@@ -16,5 +16,12 @@
     "@types/react-dom": "19.1.0",
     "typescript": "5.8.3",
     "vite": "6.3.5"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "@laoban/zip-io",
-  "version": "0.0.0",
-  "private": true,
+  "version": "2.0.0-alpha.1",
+  "private": false,
   "type": "commonjs",
   "exports": {
     ".": {
@@ -18,5 +18,22 @@
     "fflate": "^0.8.2",
     "@laoban/zip": "workspace:*",
     "@laoban/filesystem": "workspace:*"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "next",
+    "registry": "https://registry.npmjs.org/",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   }
 }

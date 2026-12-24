@@ -2,3 +2,6 @@ language: typescript
 files:
   - file: package.json
     parse: json
+  - file: env.example
+    target: .env
+    ownership: create-if-missing

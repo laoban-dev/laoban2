@@ -6,3 +6,5 @@ links:
 - '@laoban/errors'
 - '@laoban/records'
 - '@laoban/records'
+
+publish: true

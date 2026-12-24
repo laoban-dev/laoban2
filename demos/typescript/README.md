@@ -108,3 +108,23 @@ script and install Jest in that workspace. Node 24.7+ tracks successful
 tests in the ignored per-module `.node-test-state.json`; normal make/build
 resets that state, while `--failing` uses it to rerun failed tests. Jest
 uses its own failure cache. Both use the same result collector.
+
+## Publishing
+
+The language-specific `publish` script is available, but this example is
+private and publication is disabled by default. To opt in for a real package,
+choose a package name you are authorised to publish, set a suitable version,
+and add to its module metadata:
+
+```yaml
+publish: true
+contributions:
+  package.json:
+    private: false
+    version: 0.1.0
+```
+
+Run `laoban update`, then `laoban publish --dry-run`. The generated
+`.env` has an empty NPM_TOKEN placeholder and is ignored by Git; actual
+environment variables take precedence. No credentials are necessary for
+ordinary development. Real publication is explicit.

@@ -6,3 +6,5 @@ links:
 - '@laoban/execution'
 - '@laoban/filesystem'
 - '@laoban/errors'
+
+publish: true

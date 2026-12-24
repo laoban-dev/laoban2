@@ -25,3 +25,5 @@ links:
 - '@laoban/cli-transport'
 - '@laoban/cli-commander'
 - '@laoban/generation'
+
+publish: true

@@ -10,3 +10,5 @@ links:
 - '@laoban/script-config'
 - '@laoban/template'
 - '@laoban/template-config'
+
+publish: true

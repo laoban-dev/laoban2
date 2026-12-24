@@ -1,6 +1,7 @@
 name: react-demo
 description: A small react example with managed configuration
 templates: templates
+parents: [bundles/react]
 scripts:
   compile:
     description: Compile the project

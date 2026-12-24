@@ -8,3 +8,8 @@ target/
 .laoban/profile/
 .laoban/status/
 .laoban/results/
+
+# Local credentials are never versioned
+.env
+.env.*
+!.env.example

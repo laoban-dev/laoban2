@@ -5,3 +5,5 @@ component: foundation
 links:
 - '@laoban/errors'
 - '@laoban/graph'
+
+publish: true

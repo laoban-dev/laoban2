@@ -222,3 +222,33 @@ without visible content; only --nuke enables deletion, including hidden
 contents in selected trees. Review the preview first. Both commands respect
 Git pruning by default and protect nested projects. See the
 [cleanup CLI documentation](modules/cli/README.md#operational-cleanup).
+
+## Publishing Laoban
+
+The package manifests are prepared for a coordinated `2.0.0-alpha.1` release
+under the npm `next` tag, leaving any existing stable `latest` untouched.
+The root workspace itself stays private. Change versions and dist tags
+deliberately before a later release.
+
+```powershell
+pnpm laoban publish --dry-run
+pnpm laoban check --build
+pnpm laoban publish
+```
+
+The TypeScript publish script builds the workspace once, then uses
+`pnpm publish --ignore-scripts` for publish-enabled modules in dependency
+order. `publish: true` in module metadata opts a module in; the actual
+package manifest must also be non-private. Git checks remain enabled.
+Dry-run only shows the plan and never reads a token or contacts the registry.
+Publishing is explicit and may partially succeed; use a new version for
+subsequent releases and avoid republishing an existing version.
+
+Supply `NPM_TOKEN` from the publishing process environment. The optional
+per-module `.env` is read only when that variable is unset; absent or empty
+means use normal pnpm authentication. No token is inserted into a command or
+manifest. The transient trusted auth configuration contains a literal
+environment-variable reference, never its value.
+The demo templates generate an ignored, create-if-missing `.env` with an
+empty token placeholder and keep their packages private by default. The
+published package allowlists exclude .env, tests, source and local reports.

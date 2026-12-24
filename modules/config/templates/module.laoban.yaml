@@ -7,3 +7,5 @@ links:
 - '@laoban/errors'
 - '@laoban/graph'
 - '@laoban/template'
+
+publish: true

@@ -1,0 +1,14 @@
+inheritedBy:
+  value: '${language}'
+  equals: typescript
+scripts:
+  publish:
+    description: Build and publish explicitly enabled React packages
+    status: true
+    script:
+      - command: pnpm run build
+        guard: {value: '${module.publish}', default: false, equals: true}
+        status: false
+      - command: npm-publish:pnpm publish --ignore-scripts
+        guard: {value: '${module.publish}', default: false, equals: true}
+        linksOrder: true

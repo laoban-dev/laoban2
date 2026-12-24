@@ -4,3 +4,5 @@ language: typescript
 component: foundation
 links:
 - '@laoban/records'
+
+publish: true

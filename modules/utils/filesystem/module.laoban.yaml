@@ -2,3 +2,5 @@ name: '@laoban/filesystem'
 description: Filesystem capabilities
 language: typescript
 component: foundation
+
+publish: true

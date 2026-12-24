@@ -9,3 +9,5 @@ links:
 - '@laoban/topological-sort'
 - '@laoban/grep'
 - '@laoban/jq-lite'
+
+publish: true

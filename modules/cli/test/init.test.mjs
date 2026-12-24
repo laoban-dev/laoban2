@@ -110,6 +110,17 @@ test('initialised demos contain their actual templates and can regenerate manage
         const repeated=JSON.parse(success('update','--directory',dir,'--dry-run','--json'));
         assert.ok(repeated.modules.flatMap(m=>m.files).every(f=>f.action==='unchanged'));
         assert.deepEqual(await readFile(metadata),before);
+        if(demo!=='java'){
+            const env=join(dir,folder,'.env');assert.match(await readFile(env,'utf8'),/NPM_TOKEN=\n/);
+            await writeFile(env,'NPM_TOKEN=fixture-placeholder\n');
+            success('update','--directory',dir);assert.equal(await readFile(env,'utf8'),'NPM_TOKEN=fixture-placeholder\n');
+            const publish=JSON.parse(success('publish','--directory',dir,'--dry-run','--json'));
+            assert.ok(!publish.nodes.some(n=>n.action.executor==='npm-publish'));
+            await writeFile(metadata,before.toString()+'\npublish: true\ncontributions:\n  package.json:\n    private: false\n');
+            success('update','--directory',dir);
+            const enabled=JSON.parse(success('publish','--directory',dir,'--dry-run','--json'));
+            assert.ok(enabled.nodes.some(n=>n.action.executor==='npm-publish'&&n.action.command==='pnpm publish --ignore-scripts'));
+        }
         assert.ok(JSON.parse(success('check','--directory',dir,'--build','--dry-run','--json')).nodes.length>0);
     }
 });

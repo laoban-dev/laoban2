@@ -17,3 +17,23 @@ TypeScript commands and has no dependency on Laoban's implementation.
 The managed pnpm-workspace.yaml explicitly disables the esbuild install script.
 Vite uses esbuild's platform-specific optional dependency; no build-script
 approval prompt is necessary with pnpm 11.
+
+## Publishing
+
+The language-specific `publish` script is available, but this example is
+private and publication is disabled by default. To opt in for a real package,
+choose a package name you are authorised to publish, set a suitable version,
+and add to its module metadata:
+
+```yaml
+publish: true
+contributions:
+  package.json:
+    private: false
+    version: 0.1.0
+```
+
+Run `laoban update`, then `laoban publish --dry-run`. The generated
+`.env` has an empty NPM_TOKEN placeholder and is ignored by Git; actual
+environment variables take precedence. No credentials are necessary for
+ordinary development. Real publication is explicit.

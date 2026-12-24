@@ -14,3 +14,5 @@ links:
 - '@laoban/session'
 - '@laoban/template'
 - '@laoban/planned-graph'
+
+publish: true
