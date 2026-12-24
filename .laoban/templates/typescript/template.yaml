@@ -1,0 +1,8 @@
+language: typescript
+files:
+  - file: package.json
+    parse: json
+    template: dollarsBrace
+  - file: tsconfig.json
+    parse: json
+    template: dollarsBrace
