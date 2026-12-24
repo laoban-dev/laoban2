@@ -60,7 +60,7 @@ test('skip contraction preserves reachability for every five-vertex DAG and skip
     const base=valueOrThrow(expand({main:fragment(['a','b','c','d','e'])},['a'])).candidates;
     const pairs=base.flatMap((a,i)=>base.slice(0,i).map(b=>[a.id,b.id]));
     for(let mask=0;mask<1<<pairs.length;mask++)for(let skip=0;skip<32;skip++){
-        const candidates=base.map((n,i)=>skip&(1<<i)?{...n,action:{kind:'skipped',reason:'guard-false',reference:false}}:n);
+        const candidates=base.map((n,i)=>skip&(1<<i)?{...n,action:{kind:'skipped',reason:'rejected',reference:false}}:n);
         const edges=pairs.flatMap(([a,b],i)=>mask&(1<<i)?[edge(a,b,'script')]:[]);
         const p=valueOrThrow(normaliseExecutionPlan({candidates,edges},false));
         for(const n of p.graph.nodes.values()){

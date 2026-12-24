@@ -6,6 +6,7 @@ import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirecto
 import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers} from 'laoban-script-runner';
 import type {Candidate,ScriptRequest} from 'laoban-script-runner';
 import {graphEdges} from 'laoban-graph';
+import {reduceAcyclicGraph} from 'laoban-topological-sort';
 import {dispatch} from 'laoban-execution';
 import {debugMessage,withMetrics,withProfiling} from 'laoban-observability';
 import type {ExecutionContext} from 'laoban-observability';
@@ -36,7 +37,8 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         ? displayDirectory(candidate.action.directory)+'> '+(candidate.action.executor==='shell'?'':candidate.action.executor+':')+candidate.action.command
         : candidate.id+' [skipped: '+candidate.action.reason+']';
     if(options.plan==='expanded'){
-        const graph=report(candidateGraph(wireSingletonBarriers(expanded)));
+        const original=report(candidateGraph(wireSingletonBarriers(expanded)));
+        const graph=options.reduction===false?original:report(reduceAcyclicGraph(original));
         const edges=graphEdges(graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]}));
         const nodes=[...graph.nodes.values()].sort(compareCandidates);
         context.output(options.json?JSON.stringify({nodes,edges})+'\n':
@@ -48,7 +50,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     if(options.dryRun||options.plan||options.generationalPlan){
         if(options.json){
             context.output(JSON.stringify({nodes:batches.flat(),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
-                skipped:plan.skipped,generations:batches.map(batch=>batch.map(n=>n.id))})+'\n');
+                skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))})+'\n');
         }else if(options.plan){
             context.output(batches.flat().map(n=>n.id+' '+show(n)).concat(graphEdges(plan.graph).map(([from,to,reasons])=>from+' depends on '+to+' ('+[...reasons].join(', ')+')')).join('\n')+'\n');
         }else{

@@ -16,3 +16,11 @@ pnpm --filter laoban-script-runner test
 ```
 
 Tests adapt the Haskell composition/graph/runner scenarios and exhaustively verify reachability preservation for all forward DAGs on five vertices and all skip masks (32,768 cases). See [CLI](../../cli/README.md#running-configured-scripts) and [script configuration](../../config/scripts/README.md).
+
+### Selection and contraction invariants (Phase 5b)
+
+Selection restricts the initial module contexts and, after linked work is brought in, the retained invocation to the selected nodes plus their actual prerequisite closure. Guard skips instead contract vertices, preserving reachability and the reasons on surviving edges. Explicit singleton barriers are wired only after selection and before contraction; omitted barriers retain ordering. Repeated wiring is idempotent. An occurrence must have consistent scope even when skipped; a runnable singleton request cannot share its occurrence with any other runnable instance. Derived `selectedModuleNames` is not a program compatibility key.
+
+The final plan exposes `singletons` (effective exclusivity of executable vertices, including natural singletons), separate from `Candidate.singleton` (authored request). This is diagnostic graph knowledge and not a new scheduling policy. It is independent of transitive reduction. A one-node earliest generation is not necessarily exclusive.
+
+The additional Haskell regression ports check exact linked/guard reason provenance, mixed scopes and nested invocation frontiers, CLI selection and empty work, reduction/failure equivalence, and independent exhaustive oracles for 512 overlapping reference partitions and 512 flat DAG/guard/barrier combinations. The previous 32,768 contraction cases remain.

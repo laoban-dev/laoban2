@@ -53,10 +53,12 @@ const leaf=(candidate:Candidate):Chunk=>{
     const boundaries=new Map(names.map(name=>[name,[candidate.id]]));
     return {candidates:[candidate],edges:[],entries:boundaries,exits:boundaries};
 };
+// The actual child membership is derived after grouping, never a key.
+const programCompatibility=(variables:DocumentObject)=>Object.fromEntries(Object.entries(variables).filter(([key])=>key!=='selectedModuleNames'));
 function sameGroup(a:ResolvedMember,b:ResolvedMember):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
         isDeepStrictEqual(a.script,b.script) && isDeepStrictEqual(a.member.contributionNames,b.member.contributionNames) &&
-        isDeepStrictEqual(a.member.programVariables,b.member.programVariables);
+        isDeepStrictEqual(programCompatibility(a.member.programVariables),programCompatibility(b.member.programVariables));
 }
 /** Pure recursive DAG substitution. Every child call exposes entry and exit
  * frontiers by member, not a global generation barrier or wrapper command. */

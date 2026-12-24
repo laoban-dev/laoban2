@@ -126,3 +126,5 @@ From inside a module, the default selection is the innermost containing module. 
 Planning finishes before execution. Real execution is serial for now. A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Errors, warnings and child stderr go to stderr. Output is streamed; stdin is closed.
 
 Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Parallel scheduling, session log/status persistence, make/change selection and recursive project composition are intentionally deferred. Active `make: true` is rejected rather than silently running the wrong plan.
+
+The expanded plan view also respects `--no-reduction`; reduction of that view is diagnostic only and never feeds execution. Normalised JSON plans include `singletons`, the IDs of all effectively exclusive runnable nodes, independently of their authored `singleton` flags. Guard skip provenance remains available in `skipped`.

@@ -1,0 +1,254 @@
+// Adapted from Haskell CompositionSpec and ExecutionGraphSpec; use the public
+// TypeScript planner and compare graph relations, not implementation order.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {parseScriptFragments,standardExecutorSyntax} from 'laoban-script-config';
+import {valueOrThrow as ok,value} from 'laoban-errors';
+import {dependencyClosure,graphEdges} from 'laoban-graph';
+import {expandScriptComposition,normaliseExecutionPlan,restrictExpansion,wireModuleLinks,wireSingletonBarriers,edge,runExecutionPlan} from '../dist/index.js';
+const names=['alpha','beta','gamma'],root=resolve('fixture');
+const def=(script,options={})=>({description:'test',script,...options});
+const step=(name,command,dependsOn=[],options={})=>({name,command,dependsOn,...options});
+const member=(name,scripts,variables={},extra={})=>({name,projectDirectory:root,directory:resolve(root,name),
+    variables:{name,...variables},programVariables:{projectValue:'project'},contributionNames:['common'],
+    scripts:ok(parseScriptFragments('fixture',scripts)),syntax:standardExecutorSyntax,...extra});
+const expand=(members)=>expandScriptComposition('check',members,{platform:'linux'});
+const plan=(members,reduce=false)=>ok(normaliseExecutionPlan(ok(expand(members)),reduce));
+const nodes=p=>[...p.graph.nodes.values()];
+const find=(p,module,step,path=[])=>{
+    const matches=nodes(p).filter(n=>n.target.module===module&&n.step===step&&JSON.stringify(n.path.map(s=>s.step))===JSON.stringify(path));
+    assert.equal(matches.length,1);return matches[0];
+};
+const deps=(p,n)=>p.graph.outgoing.get(n.id);
+const ids=xs=>[...new Set(xs.map(x=>typeof x==='string'?x:x.id))].sort();
+const expectDeps=(p,n,required)=>assert.deepEqual(ids([...deps(p,n).keys()]),ids(required));
+const skipped=n=>({...n,action:{kind:'skipped',reason:'rejected',reference:false}});
+const graph=(edges)=>({outgoing:new Map(names.map(n=>[n,new Map(edges.filter(([a])=>a===n).map(([,b,k])=>[b,new Set(k)]))]))});
+const basic=(n)=>ok(expand([member('alpha',{check:def(Array.from({length:n},(_,i)=>step('s'+i,'echo '+i)))})])).candidates;
+const signature=p=>({nodes:ids(nodes(p)),edges:graphEdges(p.graph).map(([a,b,r])=>[a,b,[...r].sort()]),skips:ids(p.skipped),singleton:[...p.singletons].sort()});
+
+test('Haskell repeated nested calls keep distinct identities and per-module chains; input order invariant',()=>{
+    const defs={check:def([step('pre','file:pre'),step('first','script:child',['pre']),step('second','script:child',['first']),step('post','file:post',['second'])]),
+        child:def([step('one','script:leaf'),step('two','script:leaf',['one'])]),leaf:def('file:${name}')};
+    const members=names.map(n=>member(n,defs)),p=plan(members);
+    assert.equal(nodes(p).length,18);assert.deepEqual(p.generations.map(g=>g.length),[3,3,3,3,3,3]);
+    for(const n of names){
+        const chain=[find(p,n,1),find(p,n,1,[2,1]),find(p,n,1,[2,2]),find(p,n,1,[3,1]),find(p,n,1,[3,2]),find(p,n,4)];
+        for(let i=1;i<chain.length;i++)expectDeps(p,chain[i],[chain[i-1]]);
+        for(const leaf of chain.slice(1,-1))assert.equal(leaf.action.command,n);
+    }
+    assert.deepEqual(signature(p),signature(plan([...members].reverse())));
+});
+test('Haskell mixed child definitions fan in/out by compatible membership, not global generations',()=>{
+    const defs=language=>({check:def([step('pre','file:pre'),step('call','script:compile',['pre']),step('post','file:post',['call']),
+        step('join','global:join',['call']),step('independent','global:independent')]),
+        compile:def([step('setup','global:'+language+' ${projectValue}'),step('finish','file:finish',['setup'])])});
+    const p=plan(names.map(n=>member(n,defs(n==='beta'?'haskell':'typescript'))));
+    assert.equal(nodes(p).length,13);
+    const ts=nodes(p).find(n=>n.action.command==='typescript project'),hs=nodes(p).find(n=>n.action.command==='haskell project');
+    expectDeps(p,ts,[find(p,'alpha',1),find(p,'gamma',1)]);expectDeps(p,hs,[find(p,'beta',1)]);
+    for(const n of names){
+        const child=find(p,n,2,[2]);expectDeps(p,child,[n==='beta'?hs:ts]);expectDeps(p,find(p,n,3),[child]);
+    }
+    expectDeps(p,find(p,null,4),names.map(n=>find(p,n,2,[2])));expectDeps(p,find(p,null,5),[]);
+});
+test('Haskell all 512 overlapping child partitions and reference guard masks',()=>{
+    const defs={check:def([step('first','script:${first}'),step('second','script:${second}',['first'],{guard:{value:'${enabled}'}}),step('finish','file:finish',['second'])]),
+        a:def('global:a'),b:def('global:b'),c:def('global:c'),d:def('global:d')};
+    for(let a=0;a<8;a++)for(let b=0;b<8;b++)for(let mask=0;mask<8;mask++){
+        const first=i=>a&(1<<i)?'a':'b',second=i=>b&(1<<i)?'c':'d',active=i=>!!(mask&(1<<i));
+        const p=plan(names.map((n,i)=>member(n,defs,{first:first(i),second:second(i),enabled:active(i)})));
+        const command=name=>nodes(p).find(n=>n.action.command===name);
+        for(let i=0;i<3;i++){
+            const finish=find(p,names[i],3),before=command(first(i));
+            if(active(i)){
+                const next=command(second(i));
+                expectDeps(p,next,names.flatMap((_,j)=>active(j)&&second(j)===second(i)?[command(first(j))]:[]));
+                expectDeps(p,finish,[next]);
+                assert.deepEqual(next.members,names.filter((_,j)=>active(j)&&second(j)===second(i)));
+            }else{
+                const omitted=p.skipped.find(n=>n.target.module===names[i]&&n.step===2);
+                assert.ok(omitted.action.reference);expectDeps(p,finish,[before]);
+                assert.deepEqual([...deps(p,finish).get(before.id)].sort(),['script','via-skipped:'+omitted.id].sort());
+            }
+        }
+        assert.equal(p.skipped.length,names.filter((_,i)=>!active(i)).length);
+    }
+});
+test('Haskell program compatibility: separate project, contribution and program dictionary; stale derived selection ignored',()=>{
+    const defs={check:def('global:echo ${selectedModuleNames}')};
+    const a=member('alpha',defs),b=member('beta',defs,{}, {programVariables:{projectValue:'project',selectedModuleNames:['stale']}});
+    const p=plan([a,b]);assert.equal(nodes(p).length,1);assert.equal(nodes(p)[0].action.command,'echo ["alpha","beta"]');
+    for(const other of [{projectDirectory:resolve(root,'child')},{contributionNames:['other']},{programVariables:{projectValue:'other'}}]){
+        assert.equal(nodes(plan([a,member('beta',defs,{},other)])).length,2);
+    }
+});
+test('Haskell wholly skipped child program preserves all caller prerequisites and exact skip reasons',()=>{
+    const defs={check:def([step('pre','file:pre'),step('call','script:child',['pre']),step('post','file:post',['call'])]),
+        child:def([step('global','global:${missing}',[],{guard:false}),step('module','file:${missing}',['global'],{guard:false})])};
+    const p=plan(names.map(n=>member(n,defs)));
+    assert.equal(p.skipped.length,4);assert.equal(nodes(p).length,6);
+    const global=p.skipped.find(n=>n.target.module===null);
+    for(const name of names){
+        const post=find(p,name,3),own=p.skipped.find(n=>n.target.module===name);
+        expectDeps(p,post,names.map(n=>find(p,n,1)));
+        for(const reasons of deps(p,post).values())assert.deepEqual([...reasons].sort(),['script','via-skipped:'+global.id,'via-skipped:'+own.id].sort());
+    }
+});
+test('Haskell empty, partial, totally absent, duplicate and unreachable definitions',()=>{
+    const defs={check:def('file:pwd'),unused:{description:'not yet complete'}};
+    const a=member('alpha',defs),b=member('beta',{});
+    assert.ok(expand([]).errors);assert.ok(expand([b]).errors);assert.ok(expand([a,a]).errors);
+    const partial=expand([a,b]);assert.equal(partial.warnings.length,1);assert.equal(partial.value.candidates.length,1);
+    const all=expand([member('alpha',{check:def({command:'script:missing',guard:false})})]);
+    assert.equal(all.warnings,undefined);const p=ok(normaliseExecutionPlan(ok(all)));
+    assert.equal(nodes(p).length,0);assert.equal(p.skipped.length,1);
+});
+test('Haskell linked guarded compile retains actual prerequisites but not unrelated tests; unrelated cycles removed before validation',()=>{
+    const defs={check:def([step('prepare','file:prepare'),step('compile','file:compile',['prepare'],{guard:{value:'${enabled}'},linksOrder:true}),step('test','file:test',['compile'])])};
+    const expanded=ok(expand(names.map(n=>member(n,defs,{enabled:n!=='beta'}))));
+    const wired=wireModuleLinks(graph([['gamma','beta',['devLinks']],['beta','alpha',['links','peerLinks']]]),expanded);
+    const p=ok(normaliseExecutionPlan(ok(restrictExpansion(wired,new Set(['gamma']))),false));
+    assert.equal(p.skipped.length,1);assert.equal(nodes(p).length,6); // three preparations, two compiles, gamma test
+    const skippedBeta=p.skipped[0],compile=find(p,'gamma',2);
+    assert.deepEqual([...deps(p,compile).get(find(p,'alpha',2).id)].sort(),['links:devLinks','links:links','links:peerLinks','via-skipped:'+skippedBeta.id].sort());
+    assert.deepEqual([...deps(p,compile).get(find(p,'beta',1).id)].sort(),['script','links:devLinks','via-skipped:'+skippedBeta.id].sort());
+    const cyclic=wireModuleLinks(graph([['alpha','beta',['links']],['beta','alpha',['links']]]),expanded);
+    assert.ok(normaliseExecutionPlan(cyclic).errors);
+    assert.equal(nodes(ok(normaliseExecutionPlan(ok(restrictExpansion(cyclic,new Set(['gamma'])))))).length,3);
+});
+test('Haskell guarded reference carries caller preparation and crosses transparent link without cross-linking later calls',()=>{
+    const defs={check:def([step('before','file:before'),step('call','script:child',['before'],{guard:'${enabled}'}),step('after','file:after',['call']),step('again','script:child',['after'])]),
+        child:def([step('prepare','file:prepare'),step('compile','file:compile',['prepare'],{linksOrder:true})])};
+    const expanded=ok(expand(names.map(n=>member(n,defs,{enabled:n!=='beta'}))));
+    const wired=wireModuleLinks(graph([['gamma','beta',['links']],['beta','alpha',['devLinks']]]),expanded);
+    const p=ok(normaliseExecutionPlan(wired,false)),g=find(p,'gamma',2,[2]),a=find(p,'alpha',2,[2]),later=find(p,'alpha',2,[4]),before=find(p,'beta',1);
+    const omitted=p.skipped.find(n=>n.target.module==='beta');
+    assert.deepEqual([...deps(p,g).get(a.id)].sort(),['links:links','links:devLinks'].sort());
+    assert.equal(deps(p,g).has(later.id),false);
+    assert.deepEqual([...deps(p,g).get(before.id)].sort(),['script','links:links','via-skipped:'+omitted.id].sort());
+});
+test('Haskell candidate validation rejects duplicate, missing endpoints, mixed scopes, empty labels, even entirely skipped cycles',()=>{
+    const [a,b]=basic(2);
+    const mixed={...skipped(a),id:'other-scope',target:{scope:'workspace',module:null}};
+    for(const [candidates,edges] of [
+        [[a,a],[]],[[a],[edge(a.id,b.id,'script')]],[[a,mixed],[]],
+        [[a,b],[edge(b.id,a.id)]],[[skipped(a),skipped(b)],[edge(a.id,b.id,'script'),edge(b.id,a.id,'script')]]
+    ])assert.ok(normaliseExecutionPlan({candidates,edges}).errors,JSON.stringify(candidates));
+});
+test('Haskell diamond contraction unions all direct and bypass reasons and stops at first runnable dependency',()=>{
+    const [a,b,c,d,e,f,g]=basic(7),candidates=[a,skipped(b),skipped(c),skipped(d),e,f,g];
+    const edges=[edge(b.id,a.id,'script'),edge(c.id,a.id,'links:links'),edge(d.id,b.id,'links:devLinks'),edge(d.id,c.id,'script'),edge(e.id,d.id,'script'),edge(e.id,a.id,'direct'),edge(f.id,e.id,'script')];
+    const p=ok(normaliseExecutionPlan({candidates,edges},false));
+    assert.deepEqual([...deps(p,e).get(a.id)].sort(),['script','links:links','links:devLinks','direct',...p.skipped.map(n=>'via-skipped:'+n.id)].sort());
+    expectDeps(p,f,[e]);expectDeps(p,g,[]);assert.deepEqual(p.generations.map(x=>x.length),[2,1,1]);
+    assert.deepEqual(signature(p),signature(ok(normaliseExecutionPlan({candidates:[...candidates].reverse(),edges:[...edges].reverse()},false))));
+});
+test('Haskell all 512 flat DAG/barrier/guard combinations: reachability, exclusivity, reduction and repeat wiring',()=>{
+    const base=basic(3),pairs=[[1,0],[2,0],[2,1]];
+    for(let mask=0;mask<8;mask++)for(let barriers=0;barriers<8;barriers++)for(let live=0;live<8;live++){
+        const candidates=base.map((n,i)=>({...((live&(1<<i))?n:skipped(n)),singleton:!!(barriers&(1<<i))}));
+        const edges=pairs.flatMap(([a,b],i)=>mask&(1<<i)?[edge(base[a].id,base[b].id,'script')]:[]);
+        const expectedPairs=pairs.filter(([a,b],i)=>mask&(1<<i)||barriers&(1<<a)||barriers&(1<<b));
+        const closure=i=>{const found=new Set([i]);for(let j=0;j<3;j++)for(const [a,b] of expectedPairs)if(found.has(a))found.add(b);return found;};
+        const active=[0,1,2].filter(i=>live&(1<<i)),exclusive=active.filter(i=>active.every(j=>closure(i).has(j)||closure(j).has(i)));
+        const exp={candidates,edges},raw=ok(normaliseExecutionPlan(exp,false)),reduced=ok(normaliseExecutionPlan(exp));
+        for(const p of [raw,reduced]){
+            assert.deepEqual(ids(nodes(p)),ids(active.map(i=>base[i])));
+            assert.deepEqual([...p.singletons].sort(),ids(exclusive.map(i=>base[i])));
+            assert.deepEqual(ids(p.skipped),ids(base.filter((_,i)=>!(live&(1<<i)))));
+            for(const i of active)assert.deepEqual([...dependencyClosure(p.graph,[base[i].id])].sort(),ids(active.filter(j=>closure(i).has(j)).map(j=>base[j])));
+        }
+        assert.deepEqual(signature(reduced),signature(ok(normaliseExecutionPlan({candidates:[...candidates].reverse(),edges}))));
+        const wired=wireSingletonBarriers(exp);assert.deepEqual(wireSingletonBarriers(wired),wired);
+        assert.deepEqual(signature(reduced),signature(ok(normaliseExecutionPlan(wired))));
+    }
+});
+test('Haskell skipped singleton fences still propagate hard failure; soft failure releases downstream',async()=>{
+    for(const enabled of [true,false])for(const hard of [true,false]){
+        const defs={check:def([step('pre','file:pre',[],{stopOnError:hard}),step('barrier','global:fence',[],{singleton:true,guard:enabled}),step('post','file:post')])};
+        const p=plan(names.map(n=>member(n,defs)));
+        assert.deepEqual(p.generations.map(g=>g.length),enabled?[3,1,3]:[3,3]);
+        const barrier=enabled?find(p,null,2):p.skipped[0];
+        for(const n of names){
+            const post=find(p,n,3);
+            expectDeps(p,post,enabled?[barrier]:names.map(m=>find(p,m,1)));
+            if(!enabled)for(const reasons of deps(p,post).values())assert.ok(reasons.has('via-skipped:'+barrier.id));
+        }
+        const visited=[];
+        const result=ok(await runExecutionPlan(p,async n=>{visited.push(n.id);return value({kind:'exited',code:n.step===1&&n.target.module==='alpha'?1:0});}));
+        assert.equal(result.succeeded,false);assert.equal(result.results.filter(r=>r.kind==='blocked').length,hard?3+Number(enabled):0);
+        assert.equal(new Set(visited).size,visited.length);
+    }
+});
+test('Haskell reduction preserves the blocked/successful node sets after guard contraction creates a redundant edge',async()=>{
+    for(const hard of [true,false]){
+        const [first,second,third,fourth,fifth]=basic(5);
+        const fail={...first,action:{...first.action,stopOnError:hard}};
+        const candidates=[fail,second,skipped(third),fourth,fifth];
+        const edges=[edge(second.id,first.id,'script'),edge(third.id,first.id,'script'),edge(fourth.id,second.id,'script'),edge(fourth.id,third.id,'script')];
+        const raw=ok(normaliseExecutionPlan({candidates,edges},false)),reduced=ok(normaliseExecutionPlan({candidates,edges}));
+        assert.equal(deps(raw,fourth).size,2);expectDeps(reduced,fourth,[second]);
+        assert.deepEqual(raw.generations,reduced.generations);
+        const visit=async n=>value({kind:'exited',code:n.id===first.id?1:0});
+        const results=await Promise.all([raw,reduced].map(p=>runExecutionPlan(p,visit)));
+        const status=result=>result.value.results.map(r=>[r.id,r.kind]).sort();
+        assert.deepEqual(status(results[0]),status(results[1]));
+        assert.equal(results[0].value.results.filter(r=>r.kind==='blocked').length,hard?2:0);
+    }
+});
+test('Haskell caller DAG boundaries: only entries get caller prerequisites, caller waits for exits, policy belongs to concrete child',()=>{
+    const defs={check:def([step('before','file:before'),step('call','script:child',['before']),step('after','file:after',['call']),step('independent','file:independent')]),
+        child:def([step('later','file:later',['fast']),step('slow','file:slow'),step('fast','file:fast',[],{stopOnError:false,status:true,directory:'sub'})])};
+    const p=plan(names.map(n=>member(n,defs)));
+    for(const n of names){
+        const before=find(p,n,1),later=find(p,n,1,[2]),slow=find(p,n,2,[2]),fast=find(p,n,3,[2]);
+        expectDeps(p,slow,[before]);expectDeps(p,fast,[before]);expectDeps(p,later,[fast]);expectDeps(p,find(p,n,3),[later,slow]);
+        expectDeps(p,find(p,n,4),[]);assert.equal(fast.action.stopOnError,false);assert.equal(fast.action.status,true);
+        assert.equal(fast.action.directory,resolve(root,n,'sub').replaceAll('\\','/'));
+    }
+});
+test('Haskell mixed per-module guard contracts only its own predecessor and allows earlier eligibility',()=>{
+    const defs={check:def([step('first','file:pwd'),step('guarded','file:pwd',['first'],{guard:'${enabled}'}),step('last','file:pwd',['guarded'])])};
+    const p=plan(names.map(n=>member(n,defs,{enabled:n!=='beta'})));
+    assert.equal(p.skipped.length,1);assert.equal(p.skipped[0].target.module,'beta');
+    for(const n of names){
+        const last=find(p,n,3),prior=find(p,n,n==='beta'?1:2);
+        expectDeps(p,last,[prior]);
+        assert.deepEqual([...deps(p,last).get(prior.id)].sort(),n==='beta'?['script','via-skipped:'+p.skipped[0].id].sort():['script']);
+    }
+    assert.deepEqual(p.generations.map(g=>g.length),[3,3,2]);
+});
+test('Haskell typed guard matrix, missing command/directory bypass, unsupported make only rejected when active',()=>{
+    for(const [guard,expected,reason] of [
+        [{value:'${absent}'},false,'missing'],[{value:'${absent}',default:true},true],
+        [{value:false,default:true},false,'rejected'],[{value:null,default:true},false,'rejected'],
+        [{value:0},false,'rejected'],[{value:1},true],[{value:'${absent}',default:0},false,'default-rejected'],
+        [{value:'${absent}',default:'no',equals:'yes'},false,'default-equality-rejected'],
+        [{value:'${projectValue}',equals:'other'},false,'equality-rejected']
+    ]){
+        const result=expand(names.map(n=>member(n,{check:def({command:'global:echo yes',guard})})));
+        assert.deepEqual(result.warnings??[],[]);const p=ok(normaliseExecutionPlan(ok(result)));
+        assert.equal(nodes(p).length,Number(expected));if(!expected)assert.equal(p.skipped[0].action.reason,reason);
+    }
+    const p=plan(names.map(n=>member(n,{check:def({command:'file:${missing}',directory:'${missing}',guard:false,make:true})})));
+    assert.equal(nodes(p).length,0);assert.equal(p.skipped.length,3);
+    assert.ok(expand([member('alpha',{check:def({command:'file:pwd',make:true})})]).errors);
+});
+test('Haskell consecutive omitted singleton fences, OS skips, and mixed requested cardinality',()=>{
+    const defs={check:def([step('before','file:pwd'),step('fence','global:${missing}',[],{singleton:true,guard:false}),
+        step('os','global:${missing}',[],{singleton:true,osGuard:'windows'}),step('after','file:pwd')])};
+    const p=plan(names.map(n=>member(n,defs)));
+    assert.deepEqual(p.generations.map(g=>g.length),[3,3]);assert.equal(p.singletons.size,0);
+    assert.deepEqual(p.skipped.map(n=>n.action.reason).sort(),['os-mismatch','rejected']);
+    for(const n of names){
+        const last=find(p,n,4);expectDeps(p,last,names.map(m=>find(p,m,1)));
+        for(const labels of deps(p,last).values())for(const skippedNode of p.skipped)assert.ok(labels.has('via-skipped:'+skippedNode.id));
+    }
+    const raw=ok(expand(names.map(n=>member(n,{check:def('file:pwd')}))));
+    const altered={...raw,candidates:raw.candidates.map((n,i)=>({...n,singleton:i===0}))};
+    assert.match(normaliseExecutionPlan(altered).errors.join(' '),/singleton/);
+    const one=plan(names.map(n=>member(n,{check:def({command:'file:pwd',singleton:true,guard:{value:'${name}',equals:'alpha'}})})));
+    assert.equal(nodes(one).length,1);assert.equal(one.singletons.size,1);assert.equal(one.skipped.length,2);
+});

@@ -1,6 +1,6 @@
 import {buildGraphWith, graphEdges, graphKeyTypeclass, dependencyClosure} from 'laoban-graph';
 import type {LabelledGraph, GraphEdge} from 'laoban-graph';
-import {topologicalSort, reduceAcyclicGraph} from 'laoban-topological-sort';
+import {topologicalSort, reduceAcyclicGraph, exclusiveVertices} from 'laoban-topological-sort';
 import {errors, value, flatMapErrorsOr, mapErrorsOr, isErrors} from 'laoban-errors';
 import type {ErrorsOr} from 'laoban-errors';
 import type {GuardDecision, Scope} from 'laoban-script-config';
@@ -43,25 +43,42 @@ export function compareCandidates(a:Candidate,b:Candidate):number {
 }
 export function candidateGraph(expanded:Expansion):ErrorsOr<CandidateGraph> {
     const problems:string[]=[];
-    const cardinality=new Map<string,number>();
+    const cardinality=new Map<string,number>(),requested=new Set<string>(),scopes=new Map<string,Set<Scope>>();
     for(const c of expanded.candidates){
         if(c.target.scope==='workspace'&&c.target.module!==null||c.target.scope==='module'&&c.target.module===null)
             problems.push(c.id+': inconsistent scope/target');
+        const key=JSON.stringify([c.group,occurrence(c)]),groupScopes=scopes.get(key)??new Set<Scope>();
+        groupScopes.add(c.target.scope);scopes.set(key,groupScopes);
         if(isReady(c)){
             if(!isAbsolute(c.action.directory)||!c.action.command.trim())problems.push(c.id+': expected absolute directory and nonblank command');
-            if(c.singleton){const key=JSON.stringify([c.group,occurrence(c)]);cardinality.set(key,(cardinality.get(key)??0)+1);}
+            cardinality.set(key,(cardinality.get(key)??0)+1);
+            if(c.singleton)requested.add(key);
         }
     }
-    for(const [key,count] of cardinality)if(count>1)problems.push('Multiple runnable singleton instances: '+key);
+    for(const [key,groupScopes] of scopes)if(groupScopes.size>1)problems.push('Mixed scopes for step: '+key);
+    for(const [key,count] of cardinality)if(count>1&&requested.has(key))problems.push('Multiple runnable singleton instances: '+key);
     for(const [from,to,reasons] of expanded.edges)if(!reasons.size)problems.push('Empty dependency reasons: '+from+' -> '+to);
     return problems.length?errors(...problems):buildGraphWith(union,expanded.candidates.map(c=>[c.id,c]),expanded.edges);
 }
 export const generations=<N>(graph:LabelledGraph<string,N,Reasons>)=>topologicalSort(graphKeyTypeclass(graph),[...graph.nodes.keys()]);
 export function wireSingletonBarriers(expanded:Expansion):Expansion {
     const earlier:string[]=[],barriers:string[]=[],edges=[...expanded.edges];
+    // Preserve the original edge list (including invalid edges for validation)
+    // but do not append a barrier reason that is already present.
+    const existing=new Map<string,Set<string>>();
+    for(const [from,to,reasons] of edges){
+        const key=JSON.stringify([from,to]),labels=existing.get(key)??new Set<string>();
+        for(const reason of reasons)labels.add(reason);
+        existing.set(key,labels);
+    }
+    const add=(from:string,to:string,reason:string)=>{
+        const key=JSON.stringify([from,to]),labels=existing.get(key)??new Set<string>();
+        if(labels.has(reason))return;
+        labels.add(reason);existing.set(key,labels);edges.push(edge(from,to,reason));
+    };
     for(const c of [...expanded.candidates].sort(compareCandidates)){
-        if(c.singleton)for(const prior of earlier)edges.push(edge(c.id,prior,'singleton:'+c.id));
-        for(const barrier of barriers)edges.push(edge(c.id,barrier,'singleton:'+barrier));
+        if(c.singleton)for(const prior of earlier)add(c.id,prior,'singleton:'+c.id);
+        for(const barrier of barriers)add(c.id,barrier,'singleton:'+barrier);
         if(c.singleton)barriers.push(c.id);
         earlier.push(c.id);
     }
@@ -79,6 +96,8 @@ export interface ExecutionPlan {
     readonly [validated]:true;
     readonly graph:ExecutionGraph;
     readonly skipped:readonly Candidate[];
+    /** Effective exclusivity, distinct from an authored singleton request. */
+    readonly singletons:ReadonlySet<string>;
     readonly generations:readonly (readonly string[])[];
 }
 /** Contract skipped vertices in prerequisite-first order, retaining every
@@ -105,6 +124,7 @@ export function normaliseExecutionPlan(expanded:Expansion,reduce=true):ErrorsOr<
             }
             return flatMapErrorsOr(buildGraphWith(union,ready.map(c=>[c.id,c]),edges),g=>
                 flatMapErrorsOr(reduce?reduceAcyclicGraph(g):value(g),final=>
-                    mapErrorsOr(generations(final),generations=>({[validated]:true,graph:final,skipped,generations}))));
+                    flatMapErrorsOr(generations(final),generations=>
+                        mapErrorsOr(exclusiveVertices(final),singletons=>({[validated]:true,graph:final,skipped,generations,singletons})))));
         }));
 }
