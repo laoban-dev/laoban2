@@ -130,6 +130,8 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
     });
     const scriptOptions = [...listingOptions,
         {flags:'-a, --all',description:'Select across the workspace even from inside a module'},
+        {flags:'--make',description:'Request impacted validation (default; where configured)'},
+        {flags:'--build',description:'Request full selected validation; retain native incremental state'},
         {flags:'-d, --dry-run',description:'Show resolved commands without executing'},
         {flags:'--dryRun',description:'Alias for --dry-run'},
         {flags:'--plan <stage>',description:'Inspect expanded or normalised execution graph'},

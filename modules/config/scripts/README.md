@@ -10,7 +10,6 @@ Scripts can be strings, lists or objects with `description`, `script` and defaul
 scripts:
   compile:
     description: Compile the project
-    linksOrder: true
   check:
     description: Check the project
     script:
@@ -18,7 +17,7 @@ scripts:
       - command: script:test
 ```
 
-A language contribution may supply compile steps while a common fragment supplies the description. `parseScriptFragments` rejects unknown fields, invalid types, blank required text and invalid scope. `validateScriptFragments` checks local duplicate step names, commands and compiled guards without requiring completeness or resolving prerequisite names.
+A language contribution may supply compile steps while a common fragment supplies the description. Keep module-specific ordering policies in the relevant language implementation; a native workspace compile does not use linksOrder. `parseScriptFragments` rejects unknown fields, invalid types, blank required text and invalid scope. `validateScriptFragments` checks local duplicate step names, commands and compiled guards without requiring completeness or resolving prerequisite names.
 
 `mergeScriptFragments` has identity `{}` and is associative: step lists append in order; descriptions and individual defaults use last-present precedence. False, explicit null guard values and empty prerequisite lists are not treated as absence. Steps themselves are complete authored entries, not merged by name.
 

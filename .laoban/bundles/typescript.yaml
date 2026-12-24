@@ -6,10 +6,10 @@ properties:
 scripts:
   compile:
     status: true
-    script: pnpm run build
+    script: global:pnpm run build
   test:
     status: true
-    script: pnpm run test
+    script: global:pnpm -r --if-present run test
 
   removeArtifacts:
     script: file:rmDir(dist)

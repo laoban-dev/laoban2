@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {parseScriptFragments,standardExecutorSyntax} from 'laoban-script-config';
 import {valueOrThrow,value,errors} from 'laoban-errors';
 import {dependencyClosure} from 'laoban-graph';
-import {expandScriptComposition,normaliseExecutionPlan,runExecutionPlan,edge,withArguments,wireModuleLinks} from '../dist/index.js';
+import {expandScriptComposition,normaliseExecutionPlan,runExecutionPlan,edge,withArguments,wireModuleLinks,resolveInvocationIntent} from '../dist/index.js';
 const root=resolve('fixture');
 const fragment=(script,options={})=>({description:'test',script,...options});
 const member=(name,scripts,variables={})=>({name,projectDirectory:root,directory:resolve(root,name),variables:{moduleName:name,...variables},programVariables:{},contributionNames:['common'],scripts:valueOrThrow(parseScriptFragments('fixture',scripts)),syntax:standardExecutorSyntax});
@@ -93,4 +93,40 @@ test('module dependency wiring crosses transparent intermediates, retains edge l
     const a=[...p.graph.nodes.values()].find(n=>n.target.module==='a');
     const c=[...p.graph.nodes.values()].find(n=>n.target.module==='c');
     assert.deepEqual([...p.graph.outgoing.get(a.id).get(c.id)].sort(),['links:devLinks','links:links']);
+});
+
+test('invocation mode truth table, clean default, and conflicting flags',()=>{
+    for(const clean of [false,true]){
+        assert.deepEqual(valueOrThrow(resolveInvocationIntent({clean})),{mode:clean?'build':'make',clean});
+        assert.deepEqual(valueOrThrow(resolveInvocationIntent({make:true,clean})),{mode:'make',clean});
+        assert.deepEqual(valueOrThrow(resolveInvocationIntent({build:true,clean})),{mode:'build',clean});
+        assert.match(resolveInvocationIntent({make:true,build:true,clean}).errors.join(' '),/--make.*--build/);
+    }
+    assert.deepEqual(valueOrThrow(resolveInvocationIntent({})),{mode:'make',clean:false});
+});
+test('authoritative typed options propagate to references, guards, and both concrete scopes without changing group identity',()=>{
+    const scripts={
+        main:fragment(['script:${options.mode}',{command:'global:echo clean',guard:'${options.clean}'}]),
+        make:fragment(['echo ${options.mode} ${options.clean}','global:echo ${options.mode} ${options.clean}']),
+        build:fragment(['echo ${options.mode} ${options.clean}','global:echo ${options.mode} ${options.clean}'])
+    };
+    const members=['a','b'].map(name=>({...member(name,scripts,{options:{mode:'wrong',clean:true}}),programVariables:{options:{mode:name}}}));
+    for(const mode of ['make','build']){
+        const expanded=valueOrThrow(expandScriptComposition('main',members,{platform:'linux',intent:{mode,clean:false}}));
+        const p=valueOrThrow(normaliseExecutionPlan(expanded));
+        const nodes=[...p.graph.nodes.values()];
+        assert.equal(nodes.length,3);assert.equal(p.skipped.length,1);
+        assert.equal(nodes.filter(n=>n.target.scope==='workspace').length,1);
+        assert.ok(nodes.every(n=>n.action.command==='echo '+mode+' false'));
+    }
+    const defaultPlan=valueOrThrow(normaliseExecutionPlan(valueOrThrow(expandScriptComposition('main',members,{platform:'linux'}))));
+    assert.ok([...defaultPlan.graph.nodes.values()].every(n=>n.action.command==='echo make false'));
+});
+test('build bypasses module make shorthand, while make never silently executes unimplemented impact selection',()=>{
+    const m=member('a',{main:fragment({command:'echo ok',make:true})});
+    assert.match(expandScriptComposition('main',[m],{platform:'linux'}).errors.join(' '),/make planning is not implemented/);
+    const p=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',intent:{mode:'build',clean:false}}));
+    assert.equal(p.candidates[0].action.command,'echo ok');
+    const workspace=member('a',{main:fragment({command:'global:echo ok',make:true})});
+    assert.match(expandScriptComposition('main',[workspace],{platform:'linux',intent:{mode:'build',clean:false}}).errors.join(' '),/make requires module scope/);
 });

@@ -123,14 +123,23 @@ scripts:
     const missing=run('missing');assert.notEqual(missing.status,0);assert.match(missing.stderr,/not defined/);
 });
 
-test('linksOrder pulls prerequisites into selected plan without unrelated test steps',()=>{
+test('TypeScript demo delegates compilation and testing to native workspace commands',()=>{
     const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
     const demo=fileURLToPath(new URL('../../../demos/typescript/',import.meta.url));
-    const result=spawnSync(process.execPath,[cli,'check','--directory',demo,'-m','^hello$','--dry-run','--json'],{encoding:'utf8'});
-    assert.equal(result.status,0,result.stderr);
-    const p=JSON.parse(result.stdout);
-    assert.deepEqual(p.nodes.map(n=>[n.target.module,n.action.command]),[
-        ['utilities','pnpm run build'],['domain','pnpm run build'],['hello','pnpm run build'],['hello','pnpm run test']
-    ]);
-    assert.equal(p.generations.length,4);
+    for(const select of [[],['-m','^hello$']]){
+        const plan=(...args)=>{
+            const r=spawnSync(process.execPath,[cli,'check','--directory',demo,...select,...args,'--dry-run','--json'],{encoding:'utf8'});
+            assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+        };
+        const p=plan();assert.deepEqual(p,plan('--make'));
+        assert.deepEqual(p.options,{mode:'make',clean:false});
+        assert.deepEqual(p.nodes.map(n=>[n.target.scope,n.target.module,n.action.command]),[
+            ['workspace',null,'pnpm run build'],['workspace',null,'pnpm -r --if-present run test']
+        ]);
+        assert.equal(p.generations.length,2);
+        assert.equal(p.edges.length,1);assert.equal(p.edges[0].from,p.nodes[1].id);assert.equal(p.edges[0].to,p.nodes[0].id);
+        assert.ok(p.nodes.every(n=>n.action.directory.replaceAll('\\','/').replace(/\/$/,'')===demo.replaceAll('\\','/').replace(/\/$/,'')));
+        const built=plan('--build');assert.deepEqual(built.options,{mode:'build',clean:false});
+        assert.deepEqual(built.nodes,p.nodes);
+    }
 });

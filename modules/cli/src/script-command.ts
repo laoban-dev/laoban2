@@ -3,7 +3,7 @@ import {StringDecoder} from 'node:string_decoder';
 import {errors,isErrors,isValue} from 'laoban-errors';
 import {resolveProjectDirectory} from 'laoban-config-discovery';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath} from 'laoban-module-discovery';
-import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers} from 'laoban-script-runner';
+import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent} from 'laoban-script-runner';
 import type {Candidate,ScriptRequest} from 'laoban-script-runner';
 import {graphEdges} from 'laoban-graph';
 import {reduceAcyclicGraph} from 'laoban-topological-sort';
@@ -17,13 +17,14 @@ import type {CommandServices} from './commands.js';
 import {reportOutcome} from './diagnostics.js';
 
 export interface ScriptOptions extends ListingOptions {
-    all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;
+    all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;
 }
 export async function invokeScript(context:ExecutionContext,services:CommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions):Promise<void>{
     const report=<T>(result:import('laoban-errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun)report(errors('--json requires a planning mode'));
+    const intent=report(resolveInvocationIntent(options));
     const override=report(parseWorkerOverride(options.workers));
     const selection=report(compileSelection(options));
     const start=report(await resolveProjectDirectory(services.configFiles,options.directory??services.cwd()));
@@ -33,7 +34,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const current=options.all?undefined:currentModuleDirectory(start,workspace);
     const expanded=report(await observed('scripts.expand',async()=>expandWorkspaceRequest(workspace,request,args,
         (identity,module)=>matchesOwnedModule(selection,identity,module)&&(!current||relative(current,moduleDirectoryAbsolute(identity,module))===''),
-        {platform:services.platform()})));
+        {platform:services.platform(),intent})));
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
@@ -44,14 +45,14 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         const graph=options.reduction===false?original:report(reduceAcyclicGraph(original));
         const edges=graphEdges(graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]}));
         const nodes=[...graph.nodes.values()].sort(compareCandidates);
-        context.output(options.json?JSON.stringify({nodes,edges})+'\n':
+        context.output(options.json?JSON.stringify({options:intent,nodes,edges})+'\n':
             nodes.map(n=>n.id+' '+show(n)).concat(edges.map(e=>e.from+' depends on '+e.to+' ('+e.reasons.join(', ')+')')).join('\n')+'\n');
         return;
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
     const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,workspace.projects[0].identity.name);
-    const planDocument={nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
+    const planDocument={options:intent,nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
         skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))};
     if(options.dryRun||options.plan||options.generationalPlan){
         if(options.json){
@@ -73,7 +74,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
-        {request,args,workers,directory:start},planDocument,async session=>{
+        {request,args,options:intent,workers,directory:start},planDocument,async session=>{
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const decoder=new StringDecoder('utf8');
             const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));

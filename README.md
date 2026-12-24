@@ -101,9 +101,11 @@ pnpm run laoban check --directory demos/typescript --generational-plan
 pnpm run laoban compile --directory demos/typescript -m '^hello$' --dry-run
 pnpm run laoban run "shell:echo hello" -m '^laoban-cli$'
 pnpm run laoban compile
+pnpm run laoban check --make
+pnpm run laoban check --build
 ```
 
-The final command compiles the root workspace's selected modules in dependency order using their configured pnpm scripts. The same pure invocation planner handles dry runs, graph inspection and actual execution. See [CLI invocation](modules/cli/README.md#running-configured-scripts), [script runner](modules/capabilities/script-runner/README.md) and [execution](modules/capabilities/execution/README.md).
+The TypeScript bundle delegates compile to one root `pnpm run build` invocation and test to one root `pnpm -r --if-present run test` invocation. Check composes compile then test. Native tools own dependency ordering and incremental state. These commands currently operate on the entire pnpm workspace even with narrowed Laoban selection; native impacted/selected test targeting is a later phase. Module-scoped scripts such as removeArtifacts retain their ordinary selection semantics. The mode defaults to make; both modes are exposed to templates as `options.mode` and recorded in plans/sessions, but the bundled pnpm commands are intentionally identical until Git impact analysis is available. The same pure invocation planner handles dry runs, graph inspection and actual execution. See [CLI invocation](modules/cli/README.md#running-configured-scripts), [script runner](modules/capabilities/script-runner/README.md) and [execution](modules/capabilities/execution/README.md).
 
 
 ## Local parallel execution

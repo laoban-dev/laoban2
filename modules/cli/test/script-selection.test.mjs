@@ -14,6 +14,8 @@ async function fixture(t){
     await mkdir(join(root,'.laoban'));
     const scripts={
         pwd:def('file:pwd'),
+        intent:def(['script:probe',{command:'global:echo unexpected',guard:'${options.clean}'}]),
+        probe:def([{command:'global:echo ${options.mode} ${options.clean} ${args0}'},{command:'global:echo build-only',guard:{value:'${options.mode}',equals:'build'}}]),
         ordered:def([step('prepare','file:pwd'),step('compile','file:pwd',['prepare'],{linksOrder:true,guard:{value:'${module.enabled}'}}),step('test','file:pwd',['compile'])]),
         barrier:def([step('before','file:pwd'),step('fence','global:echo fence',[],{singleton:true,guard:false}),step('after','file:pwd')]),
         reduction:def([step('first','file:pwd'),step('second','file:pwd',['first']),step('third','file:pwd',['first','second'])]),
@@ -78,4 +80,23 @@ test('Haskell CLI reduction and generation views agree; singleton selection and 
     assert.equal(allSkipped.nodes.length,0);assert.equal(allSkipped.skipped.length,3);
     assert.equal(success('omitted').stdout,'');
     success('mutate','--dry-run');for(const name of ['alpha','beta','gamma'])await assert.rejects(stat(join(root,'modules',name,'created')));
+});
+
+test('CLI resolves intent for direct, script and ad-hoc forms; conflicting flags fail before discovery',async t=>{
+    const {root,run,success,inspect}=await fixture(t);
+    const p=inspect('intent','hello','--plan','normalised');
+    assert.deepEqual(p,inspect('intent','hello','--make','--plan','normalised'));
+    assert.deepEqual(p.options,{mode:'make',clean:false});
+    assert.deepEqual(p.nodes.map(n=>n.action.command),['echo make false hello']);
+    const b=inspect('intent','hello','--build','--plan','normalised');
+    assert.deepEqual(b.options,{mode:'build',clean:false});
+    assert.deepEqual(b.nodes.map(n=>n.action.command),['echo build false hello','echo build-only']);
+    assert.deepEqual(inspect('intent','hello','--build','--plan','expanded').options,b.options);
+    assert.match(success('script','intent','hello','--build').stdout,/build false hello/);
+    assert.equal(success('run','global:echo ${options.mode}','--build').stdout.trim(),'build');
+    assert.equal(success('intent','--','--build').stdout.trim(),'make false --build');
+    for(const args of [['intent'],['script','intent'],['run','global:echo no']]){
+        const conflict=run(...args,'--make','--build','--directory',join(root,'missing'));
+        assert.notEqual(conflict.status,0);assert.match(conflict.stderr,/--make.*--build/);assert.equal(conflict.stdout,'');
+    }
 });

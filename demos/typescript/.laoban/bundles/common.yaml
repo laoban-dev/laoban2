@@ -3,7 +3,6 @@
 scripts:
   compile:
     description: Compile the software
-    linksOrder: true
   test:
     description: Test the software
   check:

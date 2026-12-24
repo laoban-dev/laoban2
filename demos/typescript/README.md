@@ -17,7 +17,7 @@ both libraries using their workspace package names; the domain library
 imports the utilities library. The `links` in each `module.laoban.yaml`
 match its internal pnpm dependencies. All three modules declare `demo: true`.
 
-## Inspect the workspace (planned Laoban commands)
+## Inspect the workspace
 
 ```powershell
 laoban admin modules
@@ -55,7 +55,7 @@ only compiles that module, and each module's tests exercise its compiled
 output. No package is fetched from a registry for these internal links;
 `workspace:*` requires the local package.
 
-Once script execution is implemented, after `pnpm install --frozen-lockfile` the configured Laoban scripts will run directly. No separate pnpm workspace build will be needed before `check`:
+After `pnpm install --frozen-lockfile` the configured Laoban scripts run directly. No separate pnpm workspace build will be needed before `check`:
 
 ```powershell
 laoban check --plan normalised
@@ -63,14 +63,18 @@ laoban check --plan normalised --json
 laoban check -w 4 -s
 ```
 
-The shared compile definition sets `linksOrder: true`. Laoban therefore
-orders compile instances by the module links; a dependant's tests wait
-for its own successful compile without imposing a global compile/test
-barrier. Test alone requires compiled artifacts. Completed concrete commands capture session logs. Durable status/profile histories are deferred.
+The TypeScript bundle uses `global:pnpm run build` and
+`global:pnpm -r --if-present run test`: one invocation for each
+workspace command. pnpm owns package ordering. Check runs compile then
+test; test alone requires compiled artifacts. Completed concrete commands
+capture session logs in the workspace; durable status/profile histories
+are deferred.
 
-From this demo directory, select the application and its required build
-prerequisites with `laoban check -m '^hello$' --plan normalised`. Unrelated
-library tests are not added just because their compilation is required.
+`laoban check --make` (default) and `laoban check --build` currently
+run the same native commands. Git impact analysis and native package
+targeting are deferred. For example, `laoban check -m '^hello$' --plan normalised`
+selects the TypeScript script group but its root commands still affect
+the entire pnpm workspace. Module-scoped removal retains module selection.
 
 ```powershell
 laoban removeArtifacts
@@ -80,10 +84,9 @@ laoban run 'file:cat(module.laoban.yaml)' -m '^hello$'
 
 `removeArtifacts` deletes each selected module's `dist` directory.
 
-During Laoban development, use the compiled CLI from the Laoban repository root rather than an installed executable:
+During Laoban development, use the auto-building launcher from the Laoban repository root rather than an installed executable:
 
 ```powershell
-pnpm run build
 pnpm run laoban init --demo typescript --directory ../example
 pnpm --dir ../example install
 pnpm run laoban check --directory ../example

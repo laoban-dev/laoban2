@@ -11,6 +11,8 @@ import {defaultFunctions} from 'laoban-template';
 import type {TemplateFunction} from 'laoban-template';
 import {eligibility,renderRequired,resolveRequest} from './preparation.js';
 import {edge} from './plan.js';
+import {defaultInvocationIntent} from './intent.js';
+import type {InvocationIntent} from './intent.js';
 import type {Candidate,CandidateEdge,CallSite,Expansion,SkipReason} from './plan.js';
 
 export interface ScriptMember {
@@ -30,7 +32,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly functions?:ReadonlyMap<string,TemplateFunction>}
+export interface CompositionOptions {readonly platform:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -62,7 +64,13 @@ function sameGroup(a:ResolvedMember,b:ResolvedMember):boolean{
 }
 /** Pure recursive DAG substitution. Every child call exposes entry and exit
  * frontiers by member, not a global generation barrier or wrapper command. */
-export function expandScriptComposition(rootScript:string,members:readonly ScriptMember[],options:CompositionOptions):ErrorsOr<Expansion>{
+export function expandScriptComposition(rootScript:string,inputMembers:readonly ScriptMember[],options:CompositionOptions):ErrorsOr<Expansion>{
+    const intent=options.intent??defaultInvocationIntent;
+    // Invocation knowledge is authoritative in both scopes and every nested call.
+    // Replace authored options before grouping so they cannot split workspace work.
+    const knowledge={options:{mode:intent.mode,clean:intent.clean}};
+    const members=inputMembers.map(member=>({...member,variables:mergeVariables(member.variables,knowledge),
+        programVariables:mergeVariables(member.programVariables,knowledge)}));
     if(!members.length)return errors('No selected modules');
     if(new Set(members.map(m=>m.name)).size!==members.length)return errors('Duplicate selected module identities');
     const functions=options.functions??defaultFunctions;
@@ -100,7 +108,8 @@ export function expandScriptComposition(rootScript:string,members:readonly Scrip
             const module=scope==='module'?member.name:null,dict=dictionary(group,member,scope),label=group.name+' step '+step.id+' ('+(module??'workspace')+')';
             return contextual(label,flatMapErrorsOr(eligibility(options.platform,dict,step.policy,functions),reason=>{
                 if(reason!==undefined)return value(skipped(group,path,step,scope,module,reason,false));
-                if(step.policy.make)return errors('make planning is not implemented');
+                if(step.policy.make&&scope==='workspace')return errors('make requires module scope');
+                if(step.policy.make&&intent.mode==='make')return errors('make planning is not implemented');
                 if(step.policy.linksOrder&&scope==='workspace')return errors('linksOrder requires module scope');
                 return mapErrorsOr(resolveRequest(dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),
                     request=>leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,stopOnError:step.policy.stopOnError,status:step.policy.status})));

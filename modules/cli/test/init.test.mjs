@@ -21,7 +21,10 @@ test('packaged init: catalogue, standard by default, demo aliases, missing direc
     assert.ok((await stat(join(standard,'.laoban','config.example.yaml'))).isFile());
     await assert.rejects(stat(join(standard,'.laoban','config.yaml')));
     const target=join(root,'new','typescript');assert.match(success('init','--demo-typescript','--directory',target),/Initialised typescript/);
-    const plan=JSON.parse(success('check','--directory',target,'--plan','normalised','--json'));assert.equal(plan.nodes.length,6);
+    const plan=JSON.parse(success('check','--directory',target,'--plan','normalised','--json'));assert.equal(plan.nodes.length,2);
+    assert.deepEqual(plan.options,{mode:'make',clean:false});
+    assert.deepEqual(plan.nodes.map(n=>n.action.command),['pnpm run build','pnpm -r --if-present run test']);
+    assert.ok(plan.nodes.every(n=>n.target.scope==='workspace'));
     const runPwd=success('pwd','--directory',target,'--debug','--focus','scripts');
     assert.ok(runPwd.includes('Maximum local workers: '+availableParallelism()+' (CPU default)'),runPwd);
     assert.match(success('init','--demo','typescript','--directory','another'),/Initialised typescript/);

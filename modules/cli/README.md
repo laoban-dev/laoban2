@@ -116,6 +116,7 @@ Unrecognised built-in command names are looked up as configured scripts; they ar
 
 From inside a module, the default selection is the innermost containing module. Use `--all/-a` to remove that restriction. Regex selectors intersect. Module-linked prerequisites may be pulled in even if they do not match selection.
 
+- `--make` (default) or `--build`: mutually exclusive invocation intent, available as the typed `options.mode` in all commands, guards and composed references. Neither flag is forwarded to the shell. `options.clean` is false until clean validation is wired. Build retains native compiler caches.
 - `--dry-run/-d` (also `--dryRun`): print the resolved commands without running anything.
 - `--generational-plan/-g`: show the prerequisite-first groups.
 - `--plan expanded`: inspect candidates, skip reasons and labelled edges before contraction.
@@ -125,7 +126,9 @@ From inside a module, the default selection is the innermost containing module. 
 
 Planning finishes before execution. Real execution uses a local pull worker pool (available logical CPUs by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
 
-Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session log/status persistence, make/change selection and recursive project composition are intentionally deferred. Active `make: true` is rejected rather than silently running the wrong plan.
+Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session logs are persisted (see below); durable status/profile histories, Git impact selection and recursive project composition are deferred. An active module-scoped `make: true` step is rejected in make mode rather than silently running the wrong plan; build bypasses that restriction. Workspace-scoped steps must not use that shorthand.
+
+TypeScript's compile and test are workspace-scoped native pnpm operations. Check runs them in succession, and tests consume emitted artifacts. Until impact/package targeting is implemented, both modes run the same aggregate commands. A module/component selector controls applicable groups, not the packages that pnpm builds or tests; dry-run shows the workspace root and actual command. `--build` does not change Laoban selection. JSON plans and session invocation metadata include the resolved `options`.
 
 The expanded plan view also respects `--no-reduction`; reduction of that view is diagnostic only and never feeds execution. Normalised JSON plans include `singletons`, the IDs of all effectively exclusive runnable nodes, independently of their authored `singleton` flags. Guard skip provenance remains available in `skipped`.
 
