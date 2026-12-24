@@ -124,8 +124,11 @@ pnpm laoban update
 ```
 
 As with scripts, updates default to the current module when invoked inside one;
-use `--all` for the whole selected workspace. See the generation README for
-the preflight and write-safety contract.
+use `--all` for the whole selected workspace. Before planning any writes or
+version changes, update validates internal `links`, `devLinks` and `peerLinks`
+against the entire discovered module graph (the same validation as
+`admin module-graph`). Selection restricts writes, not link validation.
+See the generation README for the preflight and write-safety contract.
 
 ## Run scripts
 

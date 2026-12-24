@@ -1,5 +1,5 @@
 import {relative,join} from 'node:path';
-import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleContextsMatching,moduleDirectoryAbsolute,rootTemplateContext,versionFileName} from '@laoban/module-discovery';
+import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleContextsMatching,moduleDirectoryAbsolute,rootTemplateContext,versionFileName,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {prepareUpdates,applyUpdates,captureModuleUpdate,sameObservation} from '@laoban/generation';
 import type {UpdateAccess,UpdatePlan,Observation} from '@laoban/generation';
@@ -33,6 +33,9 @@ export async function updateCommand(context:ExecutionContext,services:CommandSer
     if(options.setVersion!==undefined)report(releaseVersion(options.setVersion));
     const start=report(await resolveProjectDirectory(services.configFiles,options.directory??services.cwd()));
     const loaded=report(await observed('update.load',()=>services.loadWorkspace(start)));
+    // Selectors control writes, not the domain in which internal links resolve.
+    // Validate the entire graph before planning any generated file or version change.
+    report(await observed('update.graph',async()=>buildModuleGraph(loaded.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)))));
     const oldProject=loaded.projects[0];
     const snapshot=oldProject.versionSnapshot;
     const state=versionChange?report(changeVersionState(snapshot?.state??report(setVersionState(oldProject.identity.version??'0.0.0')),{

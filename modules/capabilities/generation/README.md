@@ -87,8 +87,13 @@ pnpm laoban update --all
 From inside a module the default is the current module; otherwise all matching
 modules are selected. Use the existing module, component, project and folder
 selectors or `--all` to override current-module scope. Modules without effective
-templates are reported as skipped. Dry run performs identical acquisition and
-preflight, without creating directories, writing files or recording sessions.
+templates are reported as skipped. The CLI validates the full workspace module
+graph before planning any generated files or version changes. Unknown targets
+of links, devLinks and peerLinks are rejected even in unselected or untemplated
+modules; cycles retain the existing graph semantics and are not rejected by
+update. External package dependencies are not internal links. Dry run performs
+identical validation, acquisition and preflight without creating directories,
+writing files or recording sessions.
 
 | Current target | managed | create-if-missing |
 | --- | --- | --- |
