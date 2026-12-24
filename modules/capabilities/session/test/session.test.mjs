@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const {defaultSessionRecording,runSession,InstanceRecorder,Serial}=require('../src/index');
 
-const {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent}=require('../src/local');
+const {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent,legacyInstanceLogPath,readableLogComponent,instanceLogName}=require('../src/local');
 
 const value=value=>({value}),done=value({kind:'completed'}),summary={commands:{value:{succeeded:true},warnings:['work notice']},evidence:[]};
 const bytes=s=>Buffer.from(s),text=async path=>readFile(path,'utf8'),json=async path=>JSON.parse(await text(path));
@@ -75,7 +75,8 @@ test('Haskell portable distinct identities, write-once combined raw bytes and re
     const {root,directory,store,logs}=await fixture(t),id=await store.allocate(),output=[];
     const names=['@laoban/errors','@laoban/cli','a/b','a.b','a%2eb','A','a','CON','é','中','../escape','x'.repeat(600)];
     assert.equal(new Set(names.map(portableComponent)).size,names.length);
-    assert.equal(instanceLogPath('run','@laoban/errors','@laoban/laoban2'),'logs/module-id-%40laoban%2ferrors/id-run.log');
+    assert.equal(legacyInstanceLogPath('run','@laoban/errors','@laoban/laoban2'),'logs/module-id-%40laoban%2ferrors/id-run.log');
+    assert.equal(instanceLogPath('run','@laoban/errors','@laoban/laoban2'),'logs/module-@laoban_errors/~i-run.log');
     const recorder=new InstanceRecorder(logs,b=>{output.push(Buffer.from(b));});
     for(const name of names){
         const req=request(name,directory);
@@ -161,4 +162,18 @@ test('separate local session adapters concurrently allocate across different com
     const ids=await Promise.all(Array.from({length:30},(_,i)=>(i%2?a:b).allocate(i%2?'compile':'test')));
     assert.equal(new Set(ids.map(id=>id.split('-')[3])).size,30);
     assert.deepEqual(ids.map(id=>Number(id.split('-')[3])).sort((a,b)=>a-b),Array.from({length:30},(_,i)=>i+1));
+});
+
+test('readable log paths keep scoped names, disambiguate slash/underscore and remain portable',()=>{
+    const names=['@laoban/errors','@laoban_errors','a/b','a_b','a//b','a__b','a~5fb','A','a','CON','é','../escape','trail.','trail ','','x'.repeat(600)];
+    const encoded=names.map(readableLogComponent);
+    assert.equal(new Set(encoded.map(s=>s.toLowerCase())).size,names.length);
+    assert.equal(readableLogComponent('@laoban/laoban2'),'@laoban_laoban2');
+    assert.ok(encoded.every(s=>s.length<=120&&!/[<>:"/\\|?*\x00-\x1f]/.test(s)&&!/[. ]$/.test(s)));
+    const label={script:'compile',step:1,group:2};
+    assert.equal(instanceLogPath('opaque',null,'@laoban/laoban2',label),'logs/project-@laoban_laoban2/compile-step-001-group-002.log');
+    assert.equal(instanceLogPath('opaque','@laoban/graph','@laoban/laoban2',label),'logs/module-@laoban_graph/compile-step-001-group-002.log');
+    assert.notEqual(instanceLogName('opaque',label),instanceLogName('opaque',{...label,step:2}));
+    assert.notEqual(instanceLogName('opaque',label),instanceLogName('opaque',{...label,group:3}));
+    assert.throws(()=>instanceLogName('opaque',{...label,group:0}),/Invalid log/);
 });

@@ -7,7 +7,7 @@ import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
-    instanceLogPath,validObservationSession} from '@laoban/session';
+    legacyInstanceLogPath,validObservationSession} from '@laoban/session';
 import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,Rational} from '@laoban/session';
 import type {ListingOptions} from './module-listing';
 import {reportOutcome} from './diagnostics';
@@ -64,8 +64,8 @@ const sampleSucceeded=(s:HistorySample<StatusRecord>)=>sampleStatus(s)!=='failed
 function statusDetail(r:StatusRecord):readonly string[]{
     // Only derive a log location when the authored owner is known. Imported
     // records may refer to a different storage adapter/layout.
-    const log=r.attribution===undefined?'':'.laoban/sessions/'+r.session+'/'+
-        instanceLogPath(r.reportSource?.instance??r.instance,r.reportSource?r.reportSource.module:r.attribution.module,r.reportSource?.project??r.attribution.project);
+    const log=r.logPath===undefined&&r.attribution===undefined?'':'.laoban/sessions/'+r.session+'/'+
+        (r.logPath??legacyInstanceLogPath(r.reportSource?.instance??r.instance,r.reportSource?r.reportSource.module:r.attribution!.module,r.reportSource?.project??r.attribution!.project));
     return [...identityColumns(r),String(r.succeeded),r.exitCode===null?'':String(r.exitCode),utc(r.finishedAt),r.session,r.instance,
         r.errors.join('; '),r.warnings.join('; '),log];
 }

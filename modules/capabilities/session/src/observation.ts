@@ -15,6 +15,8 @@ export interface ObservationIdentity {
     readonly script:string;
     readonly step:number;
     readonly directory:string;
+    /** Actual relative log path, independent of filename conventions. */
+    readonly logPath?:string;
     readonly attribution?:ObservationAttribution;
     readonly reportSource?:{readonly instance:string;readonly project:string;readonly module:string|null;readonly file:string;readonly archive?:string};
 }
@@ -92,14 +94,15 @@ const validAttribution=(x:unknown):x is ObservationAttribution=>object(x)&&text(
 function decodeCommon(input:unknown):ErrorsOr<Observation>{
     if(!object(input))return errors('Expected observation object');
     if(input.schemaVersion!==1)return errors('Unsupported observation schemaVersion '+String(input.schemaVersion));
-    const {session,instance,invocation,script,step,directory,finishedAt,attribution,reportSource}=input;
+    const {session,instance,invocation,script,step,directory,finishedAt,attribution,reportSource,logPath}=input;
     if(!validObservationSession(session)||!text(instance)||!text(invocation)||!text(script)||typeof step!=='number'||
         !Number.isSafeInteger(step)||step<1||!text(directory)||!text(finishedAt)||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
         return errors('Invalid observation identity or finishedAt');
+    if(logPath!==undefined&&(!text(logPath)||!/^logs\/(?:module|project)-[A-Za-z0-9@._~%-]+\/[A-Za-z0-9@._~%-]+[.]log$/.test(logPath)||logPath.split('/')[1]!.endsWith('.')))return errors('Invalid observation log path');
     if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
     if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)||(reportSource.archive!==undefined&&!text(reportSource.archive))))return errors('Invalid report source');
-    return value({...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
+    return value({...(logPath===undefined?{}:{logPath:logPath as string}),...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
         ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})});
 }
 export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{

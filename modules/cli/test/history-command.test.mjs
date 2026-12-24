@@ -11,7 +11,7 @@ const {runCommander}=require('@laoban/cli-commander');
 const {ErrorsException}=require('@laoban/errors');
 const {nativeCommandServices,registerCommands}=require('../src/commands');
 const {formatHistoryDuration,historyTable,renderProfile}=require('../src/history-command');
-const {profileHistory,instanceLogPath}=require('@laoban/session');
+const {profileHistory,legacyInstanceLogPath,instanceLogPath}=require('@laoban/session');
 const {localObservationStore}=require('@laoban/session/local');
 
 const s1='20261222-120000-first',s2='20261222-120001-second';
@@ -108,7 +108,7 @@ test('full status retains exact latest attempts, errors, warnings and attributed
     assert.deepEqual(details.records.map(r=>r.step),[1,2]);
     const full=await success('status','--failed','--full');
     assert.match(full,/compile error/);
-    assert.ok(full.includes('.laoban/sessions/'+s2+'/'+instanceLogPath('at2','ownerA','workspace')));
+    assert.ok(full.includes('.laoban/sessions/'+s2+'/'+legacyInstanceLogPath('at2','ownerA','workspace')));
     assert.match(await success('status','--session',s1,'--script','test','--full'),/warning/);
     assert.doesNotMatch(await success('status','--folder','legacy','--full'),/\.laoban\/sessions\//);
 });
@@ -170,4 +170,15 @@ test('presentation preserves exact large cumulative counts and sanitises termina
     assert.equal(formatHistoryDuration(1000000000n),'1.00s');
     assert.equal(formatHistoryDuration({numerator:10050000n,denominator:2n}),'5.03ms');
     assert.equal(historyTable([['X'],['a\nb\x1b']]),'X\na b\n');
+});
+
+test('status detail uses the recorded readable log path rather than recomputing old names',async t=>{
+    const {populate,success,json,config}=await setup(t);await populate();
+    const store=localObservationStore(config);
+    const logPath=instanceLogPath('opaque','@laoban/graph','workspace',{script:'compile',step:1,group:2});
+    const [status]=event('20261224-session-new','new','compile','compile','modules/graph',1,6,true,[],100,ownerA);
+    await store.appendStatus({...status,logPath});
+    const detail=await success('status','--full','--session',status.session);
+    assert.ok(detail.includes('.laoban/sessions/'+status.session+'/'+logPath));
+    assert.equal((await json('status','--session',status.session,'--full')).records[0].logPath,logPath);
 });

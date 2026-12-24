@@ -27,13 +27,13 @@ Defaults are shown. Every real invocation allocates a session named `YYYY-MM-DD-
   session.json
   result.json
   logs/
-    module-id-domain/
-      id-<encoded-instance-id>.log
-    project-id-example/
-      id-<encoded-instance-id>.log
+    module-@laoban_graph/
+      compile-step-001-group-002.log
+    project-@laoban_laoban2/
+      test-step-001-group-003.log
 ```
 
-The portable log path separates authored module/project owner from concrete instance identity. It is safe on case-insensitive filesystems: uppercase, punctuation and non-ASCII bytes are escaped, and long components use a SHA-256 digest. The plan maps identities to paths. A module's actual working directory may differ from its authored home.
+The portable log path separates authored module/project owner from concrete instance identity. Scoped names keep `@` and replace `/` with `_`. Literal underscores, uppercase and unsafe or non-ASCII bytes use a distinct escape alphabet, so names do not collide on case-insensitive filesystems. Long components use a SHA-256 digest. A session's concrete expansion groups are uniquely numbered, so the script, step and group identify a log within its owner directory. Non-plan recorder identities use an escaped fallback. The plan maps opaque graph identities to actual paths; new observations retain the actual `logPath` (including reports from a workspace producer). Old observations continue to use the former encoded path convention. A module's actual working directory may differ from its authored home.
 
 `InstanceRecorder` acquires the write-once authoritative log before dispatch. The output sink receives raw bytes, including both stdout and stderr, in observed arrival order. The executor awaits writes, and closes/drains before completion. A runtime-exclusive task streams the combined bytes to stdout while it runs, without replay; other tasks replay the closed log under a session console queue. The console queue also protects optional command headers. Logs are streamed, not buffered as whole files. No guarantee of original ordering across separate child stdout/stderr pipes.
 

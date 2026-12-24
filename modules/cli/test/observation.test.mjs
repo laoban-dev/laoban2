@@ -48,7 +48,8 @@ test('Haskell CLI observations: opt-in, repeated references, actual working dire
     const moduleRecords=statuses.filter(s=>s.script==='measured');
     assert.equal(moduleRecords.length,4);assert.deepEqual(moduleRecords.map(s=>s.step).sort(),[1,1,4,4]);
     for(const s of moduleRecords){assert.equal(s.directory,'modules/alpha');assert.deepEqual(s.attribution,{project:'sessions-test',module:'alpha',component:'example'});assert.equal(s.exitCode,s.step===1?0:null);}
-    const ws=statuses.find(s=>s.script==='nested');assert.match(ws.session,/^\d{4}-\d{2}-\d{2}-\d{3,}-nested$/);assert.equal(ws.directory,'.');assert.deepEqual(ws.attribution,{project:'sessions-test',module:null,component:null});
+    const ws=statuses.find(s=>s.script==='nested');assert.match(ws.session,/^\d{4}-\d{2}-\d{2}-\d{3,}-nested$/);assert.equal(ws.directory,'.');assert.match(ws.logPath,/^logs\/project-sessions-test\/nested-step-\d+-group-\d+[.]log$/);
+    for(const s of statuses){assert.ok((await stat(join(config,'sessions',s.session,s.logPath))).isFile());assert.ok(!s.logPath.includes('%'));}assert.deepEqual(ws.attribution,{project:'sessions-test',module:null,component:null});
     assert.ok(profiles.every(p=>Number.isSafeInteger(p.durationNs)&&p.durationNs>=0));
     assert.ok(statuses.every(s=>s.session===statuses[0].session));
     assert.equal((await stat(join(config,'sessions',ws.session,'result.json'))).isFile(),true);

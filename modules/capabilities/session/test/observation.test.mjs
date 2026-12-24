@@ -206,3 +206,12 @@ const store=localSessionStore(process.argv[1],()=>new Date('2026-12-24T12:00:00Z
     const ids=(await Promise.all([child('compile'),child('test')])).flat();
     assert.deepEqual(ids.map(id=>Number(id.split('-')[3])).sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i+1));
 });
+
+test('new observations preserve the actual readable log path; unsafe paths are rejected',()=>{
+    const logPath='logs/module-@laoban_graph/compile-step-001-group-002.log';
+    const status=statusRecord({...identity,logPath},finishedAt,done);
+    assert.deepEqual(ok(decodeStatus(status)),status);
+    assert.deepEqual(ok(decodeProfile({...identity,logPath,schemaVersion:1,finishedAt,durationNs:8})).logPath,logPath);
+    for(const path of ['../file.log','logs/module-@laoban_graph/../file.log','C:/foo.log','logs/module-a/../x.log','logs/module-a/x.txt','logs/module-a./x.log'])
+        assert.ok('errors' in decodeStatus({...status,logPath:path}),path);
+});

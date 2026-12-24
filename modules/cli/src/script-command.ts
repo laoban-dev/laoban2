@@ -66,7 +66,8 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
-    const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name);
+    const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name,
+        {script:n.path.at(-1)?.script??n.rootScript,step:n.step,group:n.group});
     const planDocument={options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
         skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))};
     if(options.dryRun||options.plan||options.generationalPlan){
@@ -101,7 +102,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                 const project=owner?.project??members.find(m=>candidate.members.includes(m.module.name))?.project??workspace.projects[0].identity;
                 const offset=relative(workspace.root,candidate.action.directory);
                 const outside=isAbsolute(offset)||offset==='..'||offset.startsWith('..'+sep);
-                const identity={session:session.id,instance:candidate.id,invocation:candidate.rootScript,
+                const identity={session:session.id,instance:candidate.id,invocation:candidate.rootScript,logPath:logPath(candidate),
                     script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(outside?candidate.action.directory:offset||'.'),
                     attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
                 const reports:ReportTarget[]=(candidate.action.reports??[]).map(({definition,index,module,directory})=>{

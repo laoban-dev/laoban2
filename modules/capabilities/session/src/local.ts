@@ -6,7 +6,7 @@ import {pipeline} from 'node:stream/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import {withLocalFileLock} from '@laoban/filesystem/local';
 import {Serial} from './index';
-export {portableComponent,instanceLogPath} from './index';
+export {portableComponent,instanceLogPath,legacyInstanceLogPath,readableLogComponent,instanceLogName} from './index';
 import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index';
 
 function child(root:string,path:string):string{
