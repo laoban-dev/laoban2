@@ -137,7 +137,7 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         const p=plan();assert.deepEqual(p,plan('--make'));
         assert.deepEqual(p.options,{mode:'make',clean:false});
         assert.deepEqual(p.nodes.map(n=>[n.target.scope,n.target.module,n.action.command]),[
-            ['workspace',null,'pnpm run build'],['workspace',null,select.length?'pnpm --filter "./modules/hello" --fail-if-no-match -r --if-present run test':'pnpm -r --if-present run test']
+            ['workspace',null,select.length?'pnpm --filter "./modules/hello" --fail-if-no-match -r run build':'pnpm -r run build'],['workspace',null,select.length?'pnpm --filter "./modules/hello" --fail-if-no-match -r --if-present run test':'pnpm -r --if-present run test']
         ]);
         assert.equal(p.generations.length,2);
         assert.equal(p.edges.length,1);assert.equal(p.edges[0].from,p.nodes[1].id);assert.equal(p.edges[0].to,p.nodes[0].id);
@@ -145,4 +145,27 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         const built=plan('--build');assert.deepEqual(built.options,{mode:'build',clean:false});
         assert.deepEqual(built.nodes,p.nodes);
     }
+    // Establish a real Git baseline in the copied demo and add an independent
+    // module. Only that changed module should run either native command.
+    await mkdir(join(demo,'modules','independent'),{recursive:true});
+    await writeFile(join(demo,'modules','independent','module.laoban.yaml'),'name: independent\nlanguage: typescript\n');
+    const git=(...args)=>execFileSync('git',['-C',demo,...args],{stdio:'pipe'});
+    git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('config','commit.gpgsign','false');
+    git('add','.');git('commit','-qm','initial');
+    await writeFile(join(demo,'modules','independent','changed.txt'),'dirty');
+    const inspect=(...args)=>{
+        const r=spawnSync(process.execPath,[...sourcePreload,cli,'check','--directory',demo,...args,'--dry-run','--json'],{encoding:'utf8'});
+        assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+    };
+    assert.deepEqual(inspect().nodes.map(n=>n.action.command),[
+        'pnpm --filter "./modules/independent" --fail-if-no-match -r run build',
+        'pnpm --filter "./modules/independent" --fail-if-no-match -r --if-present run test'
+    ]);
+    assert.equal(inspect('-m','^hello$').nodes.length,0);
+    // A narrowed selection for a directory containing a glob or shell
+    // metacharacter must fail, not widen the native command.
+    const unsafe=join(demo,'modules','bad&name');
+    await mkdir(unsafe);await writeFile(join(unsafe,'module.laoban.yaml'),'name: unsafe\nlanguage: typescript\n');
+    const bad=spawnSync(process.execPath,[...sourcePreload,cli,'check','--directory',demo,'--build','-m','^unsafe$','--dry-run'],{encoding:'utf8'});
+    assert.notEqual(bad.status,0);assert.match(bad.stderr,/required pattern/);
 });

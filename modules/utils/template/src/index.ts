@@ -2,24 +2,55 @@ import {errors,value,flatMapErrorsOr,flattenArrayOfErrorsOr,mapErrorsOr} from '@
 import type {ErrorsOr} from '@laoban/errors'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | {readonly [key:string]:JsonValue}
-export type ValueEvaluator = (dictionary:JsonValue)=>ErrorsOr<JsonValue|undefined>
-export type BoundFunction = (dictionary:JsonValue,input:JsonValue|undefined)=>ErrorsOr<JsonValue|undefined>
-export type TemplateFunction = (args:readonly JsonValue[])=>ErrorsOr<BoundFunction>
+/** Private evaluation knowledge is threaded through nested templates, not stored
+ * in the dictionary or a global mutable cache. */
+interface EvaluationState {
+    readonly active:readonly string[];
+    readonly compiled:Map<string,ErrorsOr<ValueEvaluator>>;
+}
+const freshState=():EvaluationState=>({active:[],compiled:new Map()})
+export type ValueEvaluator = (dictionary:JsonValue,state?:EvaluationState)=>ErrorsOr<JsonValue|undefined>
+export type BoundFunction = (dictionary:JsonValue,input:JsonValue|undefined,state?:EvaluationState)=>ErrorsOr<JsonValue|undefined>
+export type TemplateFunction = (args:readonly JsonValue[],functions?:ReadonlyMap<string,TemplateFunction>)=>ErrorsOr<BoundFunction>
 export const truthy = (v:JsonValue|undefined):boolean => v!==undefined && v!==null && v!==false && v!==0 && v!==''
 export const valueText = (v:JsonValue):string => typeof v==='string'?v:JSON.stringify(v)
 
-function lookup(dictionary:JsonValue,keys:readonly string[]):JsonValue|undefined {
-    let result:JsonValue|undefined=dictionary
+const isObject=(v:JsonValue|undefined):v is {readonly [key:string]:JsonValue}=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+function readPath(dictionary:JsonValue|undefined,keys:readonly string[]):JsonValue|undefined {
+    let result=dictionary
     for(const key of keys){
         if(Array.isArray(result)) {
             if(!/^[0-9]+$/.test(key))return undefined
             result=result[Number(key)]
-        } else if(result!==null && typeof result==='object' && Object.hasOwn(result,key))result=result[key]
+        } else if(isObject(result)&&Object.hasOwn(result,key))result=result[key]
         else return undefined
     }
     return result
 }
-// Parse only at compile time. Evaluation never reparses expressions.
+/** Root data wins over calculated names. Definitions in variables are evaluated
+ * only on lookup, in the current lexical scope. A whole placeholder keeps its
+ * native type. Compile each distinct source once per evaluation, never cache
+ * values across map items or dictionaries. */
+function lookup(dictionary:JsonValue,keys:readonly string[],functions:ReadonlyMap<string,TemplateFunction>,state:EvaluationState=freshState()):ErrorsOr<JsonValue|undefined> {
+    const [key,...rest]=keys
+    if(key===undefined||!isObject(dictionary)||Object.hasOwn(dictionary,key))return value(readPath(dictionary,keys))
+    const definitions=Object.hasOwn(dictionary,'variables')?dictionary.variables:undefined
+    if(!isObject(definitions)||!Object.hasOwn(definitions,key))return value(undefined)
+    if(state.active.includes(key))return errors('Calculated variable cycle: '+[...state.active,key].join(' -> '))
+    const definition=definitions[key]!
+    if(typeof definition!=='string')return value(readPath(definition,rest))
+    let compiled=state.compiled.get(definition)
+    if(!compiled){
+        compiled=compileValueTemplate(definition,functions)
+        // Binding warnings belong to compilation once; runtime warnings
+        // still propagate from every reference (including every map item).
+        const {warnings:_,...cached}=compiled
+        state.compiled.set(definition,cached)
+    }
+    const result=flatMapErrorsOr(compiled,evaluate=>mapErrorsOr(evaluate(dictionary,{...state,active:[...state.active,key]}),v=>readPath(v,rest)))
+    return 'errors' in result?{...result,errors:result.errors.map(e=>'Variable '+key+': '+e)}:result
+}
+// Parse authored templates only; rendered values are never reparsed.
 class SyntaxError extends Error {}
 const invalid=(message:string):never=>{throw new SyntaxError(message)}
 function quoted(text:string):string|undefined {
@@ -68,10 +99,35 @@ function primitive(s:string):JsonValue|undefined {
 const lift=(transform:(s:string)=>string):TemplateFunction=>args=>args.length?errors('Expected no arguments'):value((_d,v)=>value(v==null?v:transform(valueText(v))))
 export const defaultFunctions:ReadonlyMap<string,TemplateFunction>=new Map<string,TemplateFunction>([
     ['default',args=>args.length===1?value((_d,v)=>value(v??args[0])):errors('default expects one argument')],
-    ['defaultFrom',args=>{
+    ['defaultFrom',(args,functions=defaultFunctions)=>{
         if(args.length!==1||typeof args[0]!=='string')return errors('defaultFrom expects one variable path')
-        const keys=path(args[0]);return value((d,v)=>value(v??lookup(d,keys)))
+        const keys=path(args[0]);return value((d,v,state)=>v==null?lookup(d,keys,functions,state):value(v))
     }],
+    ['map',(args,functions=defaultFunctions)=>{
+        if(args.length!==1||typeof args[0]!=='string')return errors('map expects one template string')
+        return mapErrorsOr(compileValueTemplate(args[0],functions),evaluate=>(d,input,state)=>{
+            if(!Array.isArray(input))return errors('map expects an array')
+            const scope=state??freshState()
+            return flattenArrayOfErrorsOr(input.map((item,index)=>flatMapErrorsOr(
+                evaluate({...(isObject(d)?d:{}),item,index},scope),
+                result=>result===undefined?errors('Missing map value at index '+index):value(result))))
+        })
+    }],
+    ['join',args=>{
+        if(args.length!==1||typeof args[0]!=='string')return errors('join expects one separator string')
+        const separator=args[0]
+        return value((_d,input)=>Array.isArray(input)?value(input.map(valueText).join(separator)):errors('join expects an array'))
+    }],
+    ['requireMatch',args=>{
+        if(args.length!==1||typeof args[0]!=='string')return errors('requireMatch expects one regular expression string')
+        let pattern:RegExp
+        try{pattern=new RegExp(args[0])}catch{return errors('Invalid requireMatch regular expression')}
+        return value((_d,input)=>typeof input==='string'&&pattern.test(input)?value(input):errors('Value does not match required pattern: '+args[0]))
+    }],
+    // Conservative portable shell quoting: reject characters whose literal
+    // treatment differs between cmd.exe and POSIX shells. Never quote blindly.
+    ['shellArg',args=>args.length?errors('shellArg expects no arguments'):value((_d,input)=>
+        typeof input==='string'&&/^[a-zA-Z0-9_./ @+:=-]*$(?![\s\S])/.test(input)?value('"'+input+'"'):errors('Unsupported portable shell argument'))],
     ['toUpperCase',lift(s=>s.toUpperCase())],['toLowerCase',lift(s=>s.toLowerCase())],
     ['lastSegment',lift(s=>s.replace(/\/+$/,'').split('/').at(-1)!)],
     ['forwardSlashToDot',lift(s=>s.replaceAll('/','.'))],['toPackage',lift(s=>s.replaceAll('.','/'))]
@@ -89,7 +145,7 @@ function expression(source:string,functions:ReadonlyMap<string,TemplateFunction>
         if(c==='?'){if(question<0)question=i;else nested++}
         if(c===':'&&question>=0){if(nested){nested--;continue}
             const condition=expression(source.slice(0,question),functions,warnings),yes=expression(source.slice(question+1,i),functions,warnings),no=expression(source.slice(i+1),functions,warnings)
-            return d=>flatMapErrorsOr(condition(d),v=>(truthy(v)?yes:no)(d))
+            return (d,state=freshState())=>flatMapErrorsOr(condition(d,state),v=>(truthy(v)?yes:no)(d,state))
         }
     }
     if(question>=0)return invalid('Missing ternary colon')
@@ -100,18 +156,18 @@ function expression(source:string,functions:ReadonlyMap<string,TemplateFunction>
         // A quoted segment followed by a dot is a path, not a literal.
         const literal=split(initial,'.').length===1 || !/^['"]/.test(initial)?primitive(initial):undefined
         if(literal!==undefined)evaluate=()=>value(literal)
-        else {const keys=path(initial);evaluate=d=>value(lookup(d,keys))}
+        else {const keys=path(initial);evaluate=(d,state)=>lookup(d,keys,functions,state)}
     }
     const bound=pipes.map(pipe=>{
         const match=/^([A-Za-z_][\w-]*)(?:\(([\s\S]*)\))?$/.exec(pipe)
         if(!match)return invalid('Invalid function: '+pipe)
         const fn=functions.get(match[1]!);if(!fn)return invalid('Unknown function: '+match[1])
         const args=match[2]===undefined||!match[2].trim()?[]:split(match[2],',').map(arg=>arg?primitive(arg)??(arg==='null'?null:arg):invalid('Empty argument'))
-        const result=fn(args);warnings.push(...result.warnings??[]);if('errors' in result)return invalid(result.errors.join('; '));return result.value
+        const result=fn(args,functions);warnings.push(...result.warnings??[]);if('errors' in result)return invalid(result.errors.join('; '));return result.value
     })
-    return d=>{
-        let result=evaluate(d)
-        for(const fn of bound){result=flatMapErrorsOr(result,v=>fn(d,v))}
+    return (d,state=freshState())=>{
+        let result=evaluate(d,state)
+        for(const fn of bound){result=flatMapErrorsOr(result,v=>fn(d,v,state))}
         return result
     }
 }
@@ -139,8 +195,8 @@ function compileTemplate(source:string,functions:ReadonlyMap<string,TemplateFunc
         if(start<source.length)chunks.push(source.slice(start))
         if(issues.length)return {errors:issues,...notices()}
         if(!strictText&&chunks.length===1&&typeof chunks[0]==='function')return {...value(chunks[0]),...notices()}
-        const evaluator:ValueEvaluator=d=>{
-            const results=chunks.map(chunk=>typeof chunk==='string'?value(chunk):strictText?flatMapErrorsOr(chunk(d),v=>v==null?errors('Missing or null template value in '+source):value(v)):chunk(d))
+        const evaluator:ValueEvaluator=(d,state=freshState())=>{
+            const results=chunks.map(chunk=>typeof chunk==='string'?value(chunk):strictText?flatMapErrorsOr(chunk(d,state),v=>v==null?errors('Missing or null template value in '+source):value(v)):chunk(d,state))
             return mapErrorsOr(flattenArrayOfErrorsOr(results),vals=>vals.some(v=>v===undefined)?undefined:vals.map(v=>valueText(v!)).join(''))
         }
         return {...value(evaluator),...notices()}

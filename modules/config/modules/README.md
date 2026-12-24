@@ -60,6 +60,7 @@ For every module, all inheritance guards see **one seed dictionary**: the merged
 The resulting dictionary contains:
 
 - Nonstructural configuration fields and flattened `properties` (properties override other fields in the same contribution). Identity, parent/project declarations and script definitions are not inherited variables.
+- Calculated `variables` definitions merge by name across selected contributions; later definitions override earlier ones. The template library evaluates them lazily against the current dictionary, with actual root values taking precedence.
 - `module`: full authored metadata, including custom flags.
 - `component`: full local authored definition, authoritative assigned name, and sorted distinct authored languages of all its members, not just selected members.
 - `project`: owning project's name and optional description.

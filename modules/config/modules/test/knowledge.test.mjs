@@ -186,3 +186,19 @@ test('empty workspace is prepared and selected without invoking guards',async t=
     assert.equal(workspace.projects.length,1);assert.deepEqual(workspace.projects[0].components,[]);
     assert.deepEqual(ok(moduleContexts(all,workspace)),[]);assert.equal(currentModuleDirectory(root,workspace),undefined);
 });
+
+test('calculated variable definitions merge by name, respect contribution guards and preserve authoritative data',async t=>{
+    const {root,write}=await fixture(t);
+    await write('.laoban/common.yaml',{variables:{base:'base',overridden:'old',via:'${overridden}',moduleName:'wrong',enabled:'${language}'}});
+    await write('.laoban/ts.yaml',{parents:['common'],inheritedBy:{value:'${enabled}',equals:'typescript'},variables:{overridden:'ts',local:'${moduleName}'}});
+    await write('.laoban/hs.yaml',{inheritedBy:{value:'${language}',equals:'haskell'},variables:{overridden:'hs'}});
+    const contexts=ok(moduleContexts(all,ok(await loadLocalWorkspace(root))));
+    const ts=contexts.find(c=>c.module.name==='ts-module'),hs=contexts.find(c=>c.module.name==='hs-module');
+    const {compileValueTemplate}=require('@laoban/template');
+    const render=(source,d)=>ok(ok(compileValueTemplate(source))(d));
+    assert.equal(render('${base}:${via}:${local}',ts.variables),'base:ts:ts-module');
+    assert.equal(render('${base}:${via}',hs.variables),'base:hs');
+    assert.equal(render('${local}',hs.variables),undefined);
+    assert.equal(render('${moduleName}',ts.variables),'ts-module');
+    assert.equal(render('${base}:${via}',contextProgramVariables(ts)),'base:ts');
+});

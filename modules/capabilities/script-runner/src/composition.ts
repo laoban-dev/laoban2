@@ -38,20 +38,6 @@ type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
 interface Group {readonly members:readonly ScriptMember[];readonly script:Script;readonly name:string;readonly id:number}
-/** pnpm directory selectors do not depend on the Laoban name matching
- * package.json. Restrict shell/glob metacharacters rather than interpolating
- * arbitrary data into a cross-platform shell command. */
-export const pnpmFilters:TemplateFunction=args=>{
-    if(args.length!==0&&(args.length!==2||!args.every(a=>typeof a==='string')))
-        return errors('pnpmFilters expects no arguments or a string prefix and suffix');
-    const prefix=typeof args[0]==='string'?args[0]:'',suffix=typeof args[1]==='string'?args[1]:'';
-    return value((_dict,input)=>{
-        if(!Array.isArray(input)||!input.length)return errors('pnpmFilters requires nonempty module directories');
-        if(!input.every(p=>typeof p==='string'&&p.split('/').every(part=>/^[a-zA-Z0-9_. @+-]+$/.test(part)&&part!=='..')&&!p.includes('...')))
-            return errors('Unsupported pnpm filter directory');
-        return value(prefix+input.map(p=>'--filter "./'+p+'"').join(' ')+suffix);
-    });
-};
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
 const contextual=<T>(label:string,result:ErrorsOr<T>):ErrorsOr<T>=>isErrors(result)?{...result,errors:result.errors.map(e=>label+': '+e)}:result;
 const joinFrontiers=(frontiers:readonly Frontier[]):Frontier=>{
@@ -89,7 +75,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         programVariables:mergeVariables(member.programVariables,knowledge)}));
     if(!members.length)return errors('No selected modules');
     if(new Set(members.map(m=>m.name)).size!==members.length)return errors('Duplicate selected module identities');
-    const functions=new Map([...(options.functions??defaultFunctions),['pnpmFilters',pnpmFilters]]);
+    const functions=options.functions??defaultFunctions;
     let nextGroup=1;
     const candidate=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,action:Candidate['action']):Candidate=>({
         id:JSON.stringify([rootScript,path,step.id,group.id,module]),group:group.id,rootScript,path,step:step.id,

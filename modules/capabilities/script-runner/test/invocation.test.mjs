@@ -153,28 +153,26 @@ test('impact skips only opted-in module steps before template rendering and cont
     assert.ok(expandScriptComposition('main',ms,{...options,intent:{mode:'build',clean:false}}).errors);
 });
 test('global validation knowledge is group-local, mode-aware and safe for native pnpm filters',()=>{
-    const scripts={main:fragment({command:'global:pnpm ${validationModuleDirectories|pnpmFilters()} test',guard:'${hasValidationModules}'})};
+    const scripts={main:fragment({command:'global:validate ${validationModuleNames|join(",")}',guard:'${hasValidationModules}'})};
     const ms=[member('a',scripts),member('b',scripts),member('c',scripts)];
     const options={platform:'linux',impactedModules:new Set(['b'])};
-    assert.equal(valueOrThrow(expandScriptComposition('main',ms,options)).candidates[0].action.command,'pnpm --filter "./b" test');
-    assert.equal(valueOrThrow(expandScriptComposition('main',ms,{...options,intent:{mode:'build',clean:false}})).candidates[0].action.command,'pnpm --filter "./a" --filter "./b" --filter "./c" test');
+    assert.equal(valueOrThrow(expandScriptComposition('main',ms,options)).candidates[0].action.command,'validate b');
+    assert.equal(valueOrThrow(expandScriptComposition('main',ms,{...options,intent:{mode:'build',clean:false}})).candidates[0].action.command,'validate a,b,c');
     assert.equal(valueOrThrow(expandScriptComposition('main',ms,{...options,impactedModules:new Set()})).candidates[0].action.kind,'skipped');
-    for(const name of ['a*','a&b','a%b','a"b','../outside','a...']){
-        assert.ok(expandScriptComposition('main',[member(name,scripts)],{platform:'linux'}).errors,name);
-    }
+
 });
 
 test('unfiltered native validation requires the whole project in one concrete group',()=>{
-    const command='global:pnpm${allValidationModules ? "" : validationModuleDirectories|pnpmFilters(" ", " --fail-if-no-match")} -r --if-present run test';
+    const command='global:validate ${allValidationModules ? "all" : validationModuleNames|join(",")}';
     const scripts={main:fragment({command,guard:'${hasValidationModules}'})};
     const ms=['a','b','c'].map(name=>member(name,scripts));
     const inventory=new Map([[root,new Set(['a','b','c'])]]);
     const options={platform:'win32',projectModuleNames:inventory};
     const build={mode:'build',clean:false};
     const commands=(members,overrides={})=>valueOrThrow(expandScriptComposition('main',members,{...options,...overrides})).candidates.filter(c=>c.action.kind==='ready').map(c=>c.action.command);
-    assert.deepEqual(commands(ms,{impactedModules:new Set(['a','b','c'])}),['pnpm -r --if-present run test']);
-    assert.deepEqual(commands(ms,{intent:build}),['pnpm -r --if-present run test']);
-    const filtered=(...names)=>'pnpm '+names.map(n=>'--filter "./'+n+'"').join(' ')+' --fail-if-no-match -r --if-present run test';
+    assert.deepEqual(commands(ms,{impactedModules:new Set(['a','b','c'])}),['validate all']);
+    assert.deepEqual(commands(ms,{intent:build}),['validate all']);
+    const filtered=(...names)=>'validate '+names.join(',');
     assert.deepEqual(commands(ms,{impactedModules:new Set(['b'])}),[filtered('b')]);
     assert.deepEqual(commands([ms[1]],{intent:build}),[filtered('b')]);
     assert.deepEqual(commands(ms,{impactedModules:new Set()}),[]);

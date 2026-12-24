@@ -1,0 +1,100 @@
+import {createRequire} from 'node:module';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url);
+const {compileValueTemplate,compileTextTemplate,defaultFunctions}=require('../src/index');
+const {valueOrThrow:ok}=require('@laoban/errors');
+const run=(source,d={},functions=defaultFunctions)=>ok(ok(compileValueTemplate(source,functions))(d));
+const marker=s=>'$'+'{'+s+'}';
+test('map preserves native types and order, supports objects, outer dictionary and local index; join is explicit',()=>{
+    const xs=[false,0,null,'',{},['x']];
+    assert.deepEqual(run(marker("xs|map('${item}')"),{xs}),xs);
+    assert.deepEqual(run(marker("xs|map('${index}:${prefix}:${item.name}')"),{prefix:'P',item:'outer',index:99,xs:[{name:'a'},{name:'b'}]}),['0:P:a','1:P:b']);
+    assert.equal(run(marker("xs|map('${item.name|toUpperCase}')|join(', ')"),{xs:[{name:'a'},{name:'b'}]}),'A, B');
+    assert.equal(run(marker("xs|join('|')"),{xs}),'false|0|null||{}|["x"]');
+    assert.deepEqual(run(marker("xs|map('${item}')"),{xs:[]}),[]);
+    assert.equal(run(marker("xs|map('${item}')|join(',')"),{xs:[]}),'');
+});
+test('nested map uses lexical item/index and restores the outer scope',()=>{
+    const expr=marker("xs|map('${index}:${item|map(\"${item}\")|join(\",\")}:${index}')");
+    assert.deepEqual(run(expr,{xs:[[1,2],[3]]}),['0:1,2:0','1:3:1']);
+});
+test('collection functions reject wrong arity and types and accumulate missing items',()=>{
+    for(const expr of ['xs|map()','xs|map(1)','xs|join()','xs|join(false)','xs|map("x","y")','xs|map("${item|unknown}")'])
+        assert.ok(compileValueTemplate(marker(expr)).errors,expr);
+    for(const input of [undefined,null,1,'value',{}]){
+        for(const expr of ["xs|map('${item}')","xs|join(',')"])assert.ok(ok(compileValueTemplate(marker(expr)))({xs:input}).errors,expr);
+    }
+    const result=ok(compileValueTemplate(marker("xs|map('${item.x}')")))({xs:[{}, {x:1}, {}]});
+    assert.deepEqual(result.errors,['Missing map value at index 0','Missing map value at index 2']);
+});
+test('map binds custom functions once and accumulates runtime warnings and errors',()=>{
+    let binds=0;
+    const f=new Map(defaultFunctions);
+    f.set('observe',()=>{binds++;return {warnings:['bound'],value:(_d,v)=>v===0?{errors:['zero'],warnings:['zero-warning']}:{value:v,warnings:['value:'+v]}}});
+    const compiled=compileValueTemplate(marker("xs|map('${item|observe}')"),f);
+    assert.deepEqual(compiled.warnings,['bound']);assert.equal(binds,1);
+    assert.deepEqual(ok(compiled)({xs:[1,2]}),{value:[1,2],warnings:['value:1','value:2']});
+    assert.deepEqual(ok(compiled)({xs:[0,2,0]}),{errors:['zero','zero'],warnings:['zero-warning','value:2','zero-warning']});
+    assert.equal(binds,1);
+});
+test('calculated variables are lazy, typed, forward-referencing and scoped to the given dictionary',()=>{
+    const variables={
+        command:'prefix ${joined}',joined:"${mapped|join(',')}",mapped:"${xs|map('${item|toUpperCase}')}",
+        native:'${obj}',literal:[1,2],missing:'${absent}',bad:'${x|unknown}',option:'${enabled ? "yes" : bad}'
+    };
+    const d={variables,xs:['a','b'],obj:{x:false},enabled:true};
+    const evaluate=ok(compileValueTemplate('${command}'));
+    assert.equal(ok(evaluate(d)),'prefix A,B');
+    assert.equal(ok(evaluate({...d,xs:['z']})),'prefix Z');
+    assert.deepEqual(run('${mapped}',d),['A','B']);
+    assert.equal(run('${native.x}',d),false);
+    assert.equal(run('${literal.1}',d),2);
+    assert.equal(run('${option}',d),'yes');
+    assert.equal(run('${absent|defaultFrom(joined)}',d),'A,B');
+    assert.equal(run('${missing|default("fallback")}',d),'fallback');
+    assert.ok(ok(compileTextTemplate('${missing}'))(d).errors);
+    assert.ok(ok(compileValueTemplate('${bad}'))(d).errors);
+    assert.equal(run('${command}',{...d,command:false}),false);
+    assert.equal(run('${command}',{...d,command:null}),null);
+    assert.equal(run('${constructor}',{variables:{}}),undefined);
+});
+test('calculated variables detect direct, indirect, defaultFrom and mapped cycles, without touching unused definitions',()=>{
+    for(const variables of [{a:'${a}'},{a:'${b}',b:'${a}'},{a:'${absent|defaultFrom(a)}'},{a:"${xs|map('${a}')}" }]){
+        const d={variables,xs:[1]};
+        assert.equal(run("${true ? 'ok' : a}",d),'ok');
+        assert.match(ok(compileValueTemplate('${a}'))(d).errors.join(' '),/Calculated variable cycle/);
+    }
+});
+test('calculated definitions compile once per evaluation but use each map item and preserve warnings',()=>{
+    let bound=0;
+    const functions=new Map(defaultFunctions);
+    functions.set('observe',()=>{bound++;return {warnings:['bind'],value:(_d,v)=>({value:v,warnings:['value:'+v]})}});
+    const evaluate=ok(compileValueTemplate(marker("xs|map('${derived}')"),functions));
+    const variables={derived:'${item|observe}'};
+    const result=evaluate({xs:[1,2],variables});
+    assert.deepEqual(result.value,[1,2]);assert.equal(bound,1);
+    assert.deepEqual(result.warnings,['bind','value:1','value:2']);
+    assert.deepEqual(evaluate({xs:[3],variables}).value,[3]);assert.equal(bound,2);
+});
+test('portable shell arguments reject shell expansion or command delimiters; requireMatch is generic',()=>{
+    for(const x of ['','a b','./modules/@scope/pkg','a-b_1'])assert.equal(run('${x|shellArg}',{x}),'"'+x+'"');
+    for(const x of ['a&b','a%b','a!b','a"b','a\nb','a\n','a\r','a$b','a`b','a\\','a;b','a|b','a*',null,1])
+        assert.ok(ok(compileValueTemplate('${x|shellArg}'))({x}).errors,JSON.stringify(x));
+    assert.equal(run('${x|requireMatch("^[a-z]+$")}',{x:'abc'}),'abc');
+    assert.ok(ok(compileValueTemplate('${x|requireMatch("^[a-z]+$")}'))({x:'abc1'}).errors);
+    assert.ok(compileValueTemplate('${x|requireMatch("[")}').errors);
+});
+
+test('map identity and composition; mapping distributes over concatenation',()=>{
+    const lists=[[],['a'],['a','B'],['','x'],[null,false,0,{},[1]]];
+    for(const xs of lists){
+        assert.deepEqual(run(marker("xs|map('${item}')"),{xs}),xs);
+        const composed=run(marker("xs|map('${item|toUpperCase|toLowerCase}')"),{xs});
+        assert.deepEqual(run(marker("xs|map('${item|toUpperCase}')|map('${item|toLowerCase}')"),{xs}),composed);
+        for(const ys of lists){
+            const map=xs=>run(marker("xs|map('${item|toUpperCase}')"),{xs});
+            assert.deepEqual(map([...xs,...ys]),[...map(xs),...map(ys)]);
+        }
+    }
+});

@@ -24,7 +24,7 @@ test('Haskell canonical fragments preserve partial fields and never evaluate gua
     assert.deepEqual(c.properties,{version:'1.0'})
     assert.deepEqual(c.inheritedBy,authored.inheritedBy)
     assert.deepEqual(c.scripts.check,{defaults:{status:false,guard:{value:null}},steps:[{command:'stack test',options:{},dependsOn:[]}]})
-    for(const bad of [false,{parents:null},{parents:['ok',1]},{parents:[' ']},{properties:false},{properties:null,inheritedBy:false},{scripts:false},{scripts:null},{inheritedBy:{}},{inheritedBy:marker('language|unknown')},{scripts:{check:'global: '}},{scripts:{check:{guard:marker('name|unknown')}}}])assert.ok(canonicaliseContribution('bad',bad).errors,JSON.stringify(bad))
+    for(const bad of [false,{parents:null},{parents:['ok',1]},{parents:[' ']},{properties:false},{variables:[]},{variables:null},{properties:null,inheritedBy:false},{scripts:false},{scripts:null},{inheritedBy:{}},{inheritedBy:marker('language|unknown')},{scripts:{check:'global: '}},{scripts:{check:{guard:marker('name|unknown')}}}])assert.ok(canonicaliseContribution('bad',bad).errors,JSON.stringify(bad))
     assert.deepEqual(ok(configurationReferences({scripts:null,parents:['x']})),['x'])
 })
 test('Haskell common language vocabulary, diamond, exclusion does not prune ancestors or change context',async t=>{

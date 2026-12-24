@@ -3,14 +3,23 @@ inheritedBy:
   equals: typescript
 properties:
   packageManager: pnpm
+variables:
+  validationPaths: >-
+    ${validationModuleDirectories|map('./${item|requireMatch("^(?!.*[.][.][.])(?!.*(^|/)[.][.](/|$))[A-Za-z0-9_. @+-]+(/[A-Za-z0-9_. @+-]+)*$")}')}
+  pnpmSelection: >-
+    ${allValidationModules ? "" : validationPaths|map('--filter ${item|shellArg}')|join(' ')}
+  pnpmCommand: >-
+    pnpm${allValidationModules ? "" : " "}${pnpmSelection}${allValidationModules ? "" : " --fail-if-no-match"}
 scripts:
   compile:
     status: true
-    script: global:pnpm run build
+    script:
+      command: 'global:${pnpmCommand} -r run build'
+      guard: '${hasValidationModules}'
   test:
     status: true
     script:
-      command: 'global:pnpm${allValidationModules ? "" : validationModuleDirectories|pnpmFilters(" ", " --fail-if-no-match")} -r --if-present run test'
+      command: 'global:${pnpmCommand} -r --if-present run test'
       guard: '${hasValidationModules}'
 
   removeArtifacts:

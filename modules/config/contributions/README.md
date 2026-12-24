@@ -30,7 +30,7 @@ pnpm --filter '@laoban/config-discovery' test
 The pipeline uses the generic [graph discovery](../../utils/graph/README.md) port:
 
 1. `discoverConfiguration(files, root)` reads each canonical path once, preserves authored data and ordered references, permits cycles for raw inspection, and warns only on repeated references within a parent list (not ordinary diamonds).
-2. `canonicaliseConfiguration(graph, syntax, functions)` independently validates all acquired fragments and checks the DAG invariant. Ancestors precede descendants in depth-first authored order. Shared ancestors appear once. Canonical scripts remain partial; `properties` must be an object. Other fields are retained, not blindly merged.
+2. `canonicaliseConfiguration(graph, syntax, functions)` independently validates all acquired fragments and checks the DAG invariant. Ancestors precede descendants in depth-first authored order. Shared ancestors appear once. Canonical scripts remain partial; `properties` and calculated `variables` must be objects. Other fields are retained, not blindly merged.
 3. `selectContributions(dictionary, canonical)` evaluates each compiled `inheritedBy` against the same dictionary, including the root. Exclusion never prunes ancestors or mutates the dictionary. Runtime failures accumulate; false is an intentional exclusion.
 4. `mergeContributions(selection)` folds typed scripts in dependency order. `resolveSelectedScripts(syntax, selection)` validates complete scripts, assigns numeric step IDs and checks step prerequisites. Script references are not expanded yet.
 

@@ -54,6 +54,7 @@ export function canonicaliseContribution(source:string,v:DocumentValue,syntax:Ex
     const refs=contextual(source,configurationReferences(v));if(isErrors(refs))return refs
     const props=Object.hasOwn(v,'properties')?v.properties:{}
     if(!isDocumentObject(props))return errors(source+': properties: expected object')
+    if(Object.hasOwn(v,'variables')&&!isDocumentObject(v.variables))return errors(source+': variables: expected object')
     const scripts=parseScriptFragments(source,Object.hasOwn(v,'scripts')?v.scripts!:{})
     const guard:ErrorsOr<Guard|undefined>=Object.hasOwn(v,'inheritedBy')?parseGuard(v.inheritedBy!,'inheritedBy'):value(undefined)
     const scriptCheck=flatMapErrorsOr(scripts,s=>contextual(source,validateScriptFragments(syntax,s,functions)))

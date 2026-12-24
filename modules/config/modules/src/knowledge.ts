@@ -1,7 +1,7 @@
 import {isAbsolute, join, normalize, relative, sep} from 'node:path';
 import {flattenArrayOfErrorsOr, mapErrorsOr, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {includedContributions, orderedContributions, selectOrderedContributions, resolveSelectedScripts} from '@laoban/config-discovery';
+import {includedContributions, orderedContributions, selectOrderedContributions, resolveSelectedScripts, isDocumentObject} from '@laoban/config-discovery';
 import type {CanonicalConfiguration, CanonicalContribution, ContributionSelection, DocumentObject, DocumentValue, OrderedContribution} from '@laoban/config-discovery';
 import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax, Scripts} from '@laoban/script-config';
@@ -65,6 +65,15 @@ const ordinaryFields = (contribution: CanonicalContribution): DocumentObject =>
 const mergeFields = (field: (contribution: CanonicalContribution) => DocumentObject,
                      contributions: readonly CanonicalContribution[]): DocumentObject =>
     contributions.reduce((merged, c) => mergeVariables(merged, field(c)), {});
+/** Calculated definitions compose by name independently of ordinary
+ * right-biased, atomic object-valued properties. Later definitions win. */
+const mergeOrdinaryFields=(contributions:readonly CanonicalContribution[]):DocumentObject=>
+    contributions.reduce((merged,c)=>{
+        const fields=ordinaryFields(c);
+        const previous=isDocumentObject(merged.variables)?merged.variables:{};
+        const next=isDocumentObject(fields.variables)?fields.variables:undefined;
+        return {...mergeVariables(merged,fields),...(next===undefined?{}:{variables:mergeVariables(previous,next)})};
+    },{} as DocumentObject);
 export const normalPath = (path: string): string => normalize(path).split(sep).join('/');
 export const moduleDirectoryAbsolute = (identity: ProjectIdentity, module: ModuleInfo): string =>
     normalPath(join(identity.directory, ...module.directory.split('/')));
@@ -92,7 +101,7 @@ function buildContext(project: ProjectContext, component: Component, module: Mod
     const derived = derivedFields(project, component, module);
     const dictionary = (fields: DocumentObject) => mergeVariables(withoutReserved(fields), derived);
     const unguarded = project.contributions.filter(([, c]) => c.inheritedBy === undefined).map(([, c]) => c);
-    const seed = dictionary(mergeFields(ordinaryFields, unguarded));
+    const seed = dictionary(mergeOrdinaryFields(unguarded));
     const selected = selectOrderedContributions(seed, project.contributions);
     if (isErrors(selected)) return {...selected, errors: selected.errors.map(error =>
         moduleDirectoryAbsolute(project.identity, module) + ': ' + error)};
@@ -100,7 +109,7 @@ function buildContext(project: ProjectContext, component: Component, module: Mod
         const included = includedContributions(contributions).map(([, c]) => c);
         return {module, project: project.identity, contributions, executorSyntax: project.executorSyntax,
             properties: mergeFields(c => c.properties, included),
-            variables: dictionary(mergeFields(ordinaryFields, included))};
+            variables: dictionary(mergeOrdinaryFields(included))};
     });
 }
 
@@ -150,7 +159,7 @@ export function importantVariables(context: ModuleContext): DocumentObject {
  * never the module which happened to supply that selection. */
 export function contextProgramVariables(context: ModuleContext): DocumentObject {
     const included = includedContributions(context.contributions).map(([, c]) => c);
-    return mergeVariables(withoutReserved(mergeFields(ordinaryFields, included)), {
+    return mergeVariables(withoutReserved(mergeOrdinaryFields(included)), {
         project: projectFields(context.project), laobanDirectory: normalPath(context.project.directory)
     });
 }
