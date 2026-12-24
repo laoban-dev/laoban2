@@ -1,8 +1,9 @@
 import {isAbsolute, join, normalize, relative, sep} from 'node:path';
-import {flattenArrayOfErrorsOr, mapErrorsOr, isErrors} from '@laoban/errors';
+import {flattenArrayOfErrorsOr, mapErrorsOr, flatMapErrorsOr, errors, value, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {includedContributions, orderedContributions, selectOrderedContributions, resolveSelectedScripts, isDocumentObject} from '@laoban/config-discovery';
 import type {CanonicalConfiguration, CanonicalContribution, ContributionSelection, DocumentObject, DocumentValue, OrderedContribution} from '@laoban/config-discovery';
+import type {TemplateCatalog} from '@laoban/template-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax, Scripts} from '@laoban/script-config';
 import {groupComponents, componentLanguages} from './components';
@@ -19,6 +20,7 @@ export const mergeVariables = (older: DocumentObject, newer: DocumentObject): Do
 
 export interface ProjectContext {
     readonly key: string;
+    readonly templates?: TemplateCatalog;
     readonly identity: ProjectIdentity;
     readonly contributions: readonly OrderedContribution[];
     readonly modules: readonly ModuleInfo[];
@@ -35,15 +37,30 @@ export interface LoadedWorkspace {
     readonly projects: readonly [ProjectContext];
 }
 export function prepareWorkspace(project: ProjectFragment, canonical: CanonicalConfiguration,
-                                 executorSyntax: ExecutorSyntax = standardExecutorSyntax): ErrorsOr<LoadedWorkspace> {
+                                 executorSyntax: ExecutorSyntax = standardExecutorSyntax, templates?: TemplateCatalog): ErrorsOr<LoadedWorkspace> {
     const identity = project.definition.identity;
-    return mapErrorsOr(validateModuleNames(identity.directory, project.modules), modules => ({
+    return flatMapErrorsOr(validateModuleNames(identity.directory, project.modules), authored =>
+        mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, templates))), modules => ({
         [prepared]: true, root: identity.directory, projects: [{
             key: identity.directory, identity, contributions: orderedContributions(canonical),
             modules, componentDefinitions: project.componentDefinitions,
-            components: groupComponents(project.componentDefinitions, modules), executorSyntax
+            components: groupComponents(project.componentDefinitions, modules), executorSyntax,
+            ...(templates===undefined?{}:{templates})
         }]
-    }));
+    })));
+}
+
+/** Effective language must be known before component grouping and guard evaluation. */
+export function resolveModuleTemplate(module:ModuleInfo, catalog:TemplateCatalog|undefined):ErrorsOr<ModuleInfo>{
+    const name=module.authored.template;
+    if(catalog===undefined || typeof name!=='string')return value(module);
+    const effectiveTemplate=catalog.effective.get(name);
+    if(!effectiveTemplate)return errors(module.file+': unknown template '+name);
+    if(module.language!==null && effectiveTemplate.language!==undefined && module.language!==effectiveTemplate.language)
+        return errors(module.file+': authored language conflicts with template '+name+' language '+effectiveTemplate.language);
+    const language=effectiveTemplate.language??module.language;
+    if(language===null)return errors(module.file+': no effective language for template '+name);
+    return value({...module,language,effectiveTemplate});
 }
 
 export interface ModuleContext {
@@ -61,7 +78,7 @@ const pick = (fields: DocumentObject, keys: readonly string[]): DocumentObject =
     Object.fromEntries(keys.filter(key => Object.hasOwn(fields, key)).map(key => [key, fields[key]!]));
 const withoutReserved = (fields: DocumentObject) => omit(fields, reserved);
 const ordinaryFields = (contribution: CanonicalContribution): DocumentObject =>
-    mergeVariables(omit(contribution.otherFields, ['name', 'description', 'projects', 'properties']), contribution.properties);
+    mergeVariables(omit(contribution.otherFields, ['name', 'description', 'projects', 'properties', 'templates']), contribution.properties);
 const mergeFields = (field: (contribution: CanonicalContribution) => DocumentObject,
                      contributions: readonly CanonicalContribution[]): DocumentObject =>
     contributions.reduce((merged, c) => mergeVariables(merged, field(c)), {});

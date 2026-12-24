@@ -49,3 +49,17 @@ export async function inspectModuleKnowledge(context: ExecutionContext, errorOut
         withMetrics(context.metrics('scripts'), 'scripts.resolve', isValue, async () => scriptsView(workspace.root, contexts)))();
     context.output(renderEntries(reportOutcome(resolved, errorOutput), entry => entry.scripts, !!options.json));
 }
+
+/** Read-only canonical catalogue, independent of module selection. */
+export async function inspectTemplates(context:ExecutionContext,errorOutput:Output,load:LoadWorkspace,
+                                       cwd:()=>string,options:{directory?:string;json?:boolean}):Promise<void>{
+    const workspace=reportOutcome(await load(options.directory??cwd()),errorOutput);
+    const projects=workspace.projects.map(project=>({
+        name:project.identity.name,
+        templates:[...(project.templates?.definitions??new Map())].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([name,definition])=>({
+            name,definition,effective:project.templates!.effective.get(name)
+        }))
+    }));
+    const view={root:normalPath(workspace.root),projects};
+    context.output(options.json?JSON.stringify(view)+'\n':stringify(view));
+}

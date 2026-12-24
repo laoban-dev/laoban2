@@ -25,6 +25,7 @@
     "@laoban/graph": "workspace:*",
     "@laoban/errors": "workspace:*",
     "@laoban/script-config": "workspace:*",
-    "@laoban/template": "workspace:*"
+    "@laoban/template": "workspace:*",
+    "@laoban/template-config": "workspace:*"
   }
 }

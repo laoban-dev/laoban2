@@ -72,3 +72,7 @@ Two generic helpers support safe command construction:
 
 Use the collection operations for other tools and generated strings too:
 the template library has no pnpm-specific behaviour.
+
+The `json` function encodes a native value as JSON text (including string quotes
+and escapes). For instance, `{"name": ${moduleName|json}}` can be rendered
+as valid JSON without hand-escaping the string. Missing input stays missing.

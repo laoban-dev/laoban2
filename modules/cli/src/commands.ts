@@ -12,7 +12,7 @@ import {inspectModuleGraph} from './module-graph';
 import type {ModuleGraphOptions} from './module-graph';
 import {listModules} from './module-listing';
 import type {ListingOptions, LoadProject} from './module-listing';
-import {inspectModuleKnowledge} from './module-knowledge';
+import {inspectModuleKnowledge, inspectTemplates} from './module-knowledge';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
 import {nativeExecutors,nativeFileAccess} from '@laoban/execution/local';
 import {readLocalTextFile} from '@laoban/filesystem/local';
@@ -148,6 +148,14 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         action: async (_args: [], options: VariablesOptions) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 inspectModuleKnowledge(context, services.error, services.loadWorkspace, services.cwd, name, options))
+    });
+    registerCommand(cli, admin, {
+        name:'templates', description:'Inspect named templates and effective inheritance',
+        options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
+            {flags:'--json',description:'Emit JSON instead of YAML'}],
+        action:async(_args:[],options:{directory?:string;json?:boolean})=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
+                inspectTemplates(context,services.error,services.loadWorkspace,services.cwd,options))
     });
     for (const name of ['status','profile','metrics'] as const) registerCommand(cli,admin,{
         name,description:name==='status'?'Inspect latest recorded execution status':name==='profile'?'Inspect historical execution durations':'Summarise recorded numeric metrics and timings',

@@ -1,0 +1,9 @@
+name: '@laoban/template-config'
+description: Named template discovery and inheritance
+language: typescript
+component: configuration
+links:
+- '@laoban/config-discovery'
+- '@laoban/errors'
+- '@laoban/graph'
+- '@laoban/template'

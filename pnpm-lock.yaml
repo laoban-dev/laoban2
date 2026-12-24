@@ -39,6 +39,30 @@ importers:
         specifier: workspace:*
         version: link:../../config/scripts
 
+  modules/capabilities/generation:
+    dependencies:
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/records':
+        specifier: workspace:*
+        version: link:../../utils/records
+      '@laoban/template':
+        specifier: workspace:*
+        version: link:../../utils/template
+      '@laoban/template-config':
+        specifier: workspace:*
+        version: link:../../config/templates
+      yaml:
+        specifier: 2.8.2
+        version: 2.8.2
+
   modules/capabilities/init:
     dependencies:
       '@laoban/directory-walker':
@@ -236,6 +260,9 @@ importers:
       '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
+      '@laoban/template-config':
+        specifier: workspace:*
+        version: link:../templates
 
   modules/config/runtime:
     dependencies:
@@ -272,6 +299,21 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+
+  modules/config/templates:
+    dependencies:
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/graph':
+        specifier: workspace:*
+        version: link:../../utils/graph
+      '@laoban/template':
+        specifier: workspace:*
+        version: link:../../utils/template
 
   modules/utils/cli-commander:
     dependencies:

@@ -100,6 +100,7 @@ function primitive(s:string):JsonValue|undefined {
 }
 const lift=(transform:(s:string)=>string):TemplateFunction=>args=>args.length?errors('Expected no arguments'):value((_d,v)=>value(v==null?v:transform(valueText(v))))
 export const defaultFunctions:ReadonlyMap<string,TemplateFunction>=new Map<string,TemplateFunction>([
+    ['json',args=>args.length?errors('json expects no arguments'):value((_d,v)=>value(v===undefined?undefined:JSON.stringify(v)))],
     ['default',args=>args.length===1?value((_d,v)=>value(v??args[0])):errors('default expects one argument')],
     ['defaultFrom',(args,functions=defaultFunctions)=>{
         if(args.length!==1||typeof args[0]!=='string')return errors('defaultFrom expects one variable path')

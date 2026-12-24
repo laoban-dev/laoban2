@@ -202,3 +202,24 @@ test('calculated variable definitions merge by name, respect contribution guards
     assert.equal(render('${moduleName}',ts.variables),'ts-module');
     assert.equal(render('${base}:${via}',contextProgramVariables(ts)),'base:ts');
 });
+
+test('registered template language is resolved before language guards, component grouping and scripts', async t=>{
+    const {root,write}=await fixture(t);
+    await write('.laoban/laoban.yaml',{name:'project',parents:['ts','hs'],scripts:{check:{description:'Check software'}},templates:{typescript:'templates/ts.yaml',base:'templates/base.yaml'}});
+    await write('.laoban/templates/base.yaml',{language:'typescript',files:['base.txt']});
+    await write('.laoban/templates/ts.yaml',{parent:'base',files:['ts.txt']});
+    const workspace=ok(await loadLocalWorkspace(root));
+    const [base]=ok(moduleContexts(select({module:'^root-module$'}),workspace));
+    assert.equal(base.variables.language,'typescript');
+    assert.equal(base.variables.tool,'pnpm');
+    assert.equal(base.module.authored.language,undefined);
+    assert.deepEqual(base.module.effectiveTemplate.lineage,['base','typescript']);
+    assert.equal(ok(resolveModuleScripts(base)).check.steps[0].action.command,'pnpm test');
+    assert.ok(workspace.projects[0].templates.effective.has('base'));
+    await write('module.laoban.yaml',{name:'root-module',template:'unknown'});
+    failed(await loadLocalWorkspace(root),/unknown template unknown/);
+    await write('module.laoban.yaml',{name:'root-module',template:'typescript',language:'haskell'});
+    failed(await loadLocalWorkspace(root),/authored language conflicts/);
+    await write('module.laoban.yaml',{name:'root-module',template:'typescript',language:'typescript'});
+    assert.equal(ok(await loadLocalWorkspace(root)).projects[0].modules.find(m=>m.name==='root-module').language,'typescript');
+});

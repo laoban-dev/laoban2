@@ -95,6 +95,23 @@ pnpm run laoban admin scripts --directory demos/typescript -m '^hello$'
 
 These commands build the actual evaluation dictionary for each selected module from authored metadata and inherited configuration. There is no manually supplied context file. Variables inspection never resolves final scripts; scripts inspection resolves definitions without expanding references, evaluating step guards or executing anything. See [module knowledge](modules/config/modules/README.md#module-knowledge).
 
+## Named file templates and generation
+
+Register templates in the workspace configuration and select them with
+`template: name` in module metadata. Single-parent inheritance is additive;
+the effective language is resolved before existing language guards.
+
+```sh
+pnpm laoban admin templates
+pnpm laoban admin templates --json
+```
+
+[Template configuration](modules/config/templates/README.md) describes the
+authoring format. [Generation](modules/capabilities/generation/README.md) is the
+pure byte-producing pipeline: copy, expand, combine JSON/YAML and inject typed
+data using the existing libraries. At this stage it does not write files or
+change the workspace.
+
 ## Run scripts
 
 ```sh

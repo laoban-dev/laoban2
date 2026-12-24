@@ -1,8 +1,9 @@
 import {join} from 'node:path';
-import {flatMapErrorsOr, flatMapErrorsOrK} from '@laoban/errors';
+import {flatMapErrorsOrK} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {canonicaliseConfiguration, discoverConfiguration, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
+import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
+import {loadTemplateCatalog} from '@laoban/template-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {defaultFunctions} from '@laoban/template';
@@ -22,6 +23,7 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
         flatMapErrorsOrK(await discoverConfiguration(files, join(workspaceMarker(root), 'laoban.yaml')), async graph =>
             flatMapErrorsOrK(canonicaliseConfiguration(graph, syntax, functions), async canonical =>
                 flatMapErrorsOrK(parseProject(root, graph.fragments.get(graph.root)!.value), async definition =>
-                    flatMapErrorsOr(await acquireProjectFragment(files, modules, definition),
-                        project => prepareWorkspace(project, canonical, syntax))))));
+                    flatMapErrorsOrK(await acquireProjectFragment(files, modules, definition), async project =>
+                        flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical)), async templates =>
+                            prepareWorkspace(project, canonical, syntax, templates)))))));
 }

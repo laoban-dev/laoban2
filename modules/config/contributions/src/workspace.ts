@@ -6,6 +6,8 @@ import type {CanonicalPath, InspectPath, ReadBinaryFile} from '@laoban/filesyste
 export interface LocalFileAccess {
     readonly canonicalPath: CanonicalPath;
     readonly inspect: InspectPath;
+    /** Non-following entry inspection for template sources; legacy ports may supply inspect with the same semantics. */
+    readonly inspectEntry?: InspectPath;
     readonly readBytes: ReadBinaryFile;
 }
 export const workspaceMarker = (directory: string): string => join(directory, '.laoban');

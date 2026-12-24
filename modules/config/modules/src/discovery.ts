@@ -4,6 +4,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject, DocumentValue} from '@laoban/config-discovery';
 import {nonBlank, parseModuleDependencies} from './dependencies';
+import type {EffectiveTemplate} from '@laoban/template-config';
 import type {ModuleDependencies, ModuleName} from './dependencies';
 
 export const moduleDetailsName = 'module.laoban.yaml';
@@ -20,6 +21,7 @@ export interface ModuleInfo {
     readonly description: string | null;
     readonly dependencies: ModuleDependencies;
     readonly authored: DocumentObject;
+    readonly effectiveTemplate?: EffectiveTemplate;
 }
 export const compareText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 export const compareModules = (a: ModuleInfo, b: ModuleInfo): number =>
@@ -29,6 +31,7 @@ export function parseModule(file: string, document: DocumentValue): ErrorsOr<Mod
     if (!isDocumentObject(document)) return errors(file + ': expected module knowledge object');
     const {name, language, component, description} = document;
     if (!nonBlank(name)) return errors(file + ': $.name: expected a non-empty module name');
+    if (Object.hasOwn(document, 'template') && !nonBlank(document.template)) return errors(file + ': $.template: expected a non-empty string');
     if (Object.hasOwn(document, 'language') && !nonBlank(language)) return errors(file + ': $.language: expected a non-empty string');
     if (Object.hasOwn(document, 'component') && !nonBlank(component)) return errors(file + ': $.component: expected a non-empty string');
     if (Object.hasOwn(document, 'description') && typeof description !== 'string') return errors(file + ': $.description: expected a string');

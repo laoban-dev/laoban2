@@ -1,0 +1,11 @@
+name: '@laoban/generation'
+description: Pure module file generation
+language: typescript
+component: execution
+links:
+- '@laoban/config-discovery'
+- '@laoban/module-discovery'
+- '@laoban/template-config'
+- '@laoban/errors'
+- '@laoban/records'
+- '@laoban/template'
