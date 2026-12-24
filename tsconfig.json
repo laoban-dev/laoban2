@@ -1,75 +1,17 @@
 {
-  "extends": "./tsconfig.base.json",
-  "files": [],
-  "references": [
-    {
-      "path": "modules/capabilities/directory-walker"
-    },
-    {
-      "path": "modules/capabilities/execution"
-    },
-    {
-      "path": "modules/capabilities/init"
-    },
-    {
-      "path": "modules/capabilities/script-runner"
-    },
-    {
-      "path": "modules/capabilities/session"
-    },
-    {
-      "path": "modules/capabilities/zip"
-    },
-    {
-      "path": "modules/capabilities/zip-io"
-    },
-    {
-      "path": "modules/cli"
-    },
-    {
-      "path": "modules/config/contributions"
-    },
-    {
-      "path": "modules/config/modules"
-    },
-    {
-      "path": "modules/config/runtime"
-    },
-    {
-      "path": "modules/config/scripts"
-    },
-    {
-      "path": "modules/utils/errors"
-    },
-    {
-      "path": "modules/utils/filesystem"
-    },
-    {
-      "path": "modules/utils/graph"
-    },
-    {
-      "path": "modules/utils/observability"
-    },
-    {
-      "path": "modules/utils/planned-graph"
-    },
-    {
-      "path": "modules/utils/records"
-    },
-    {
-      "path": "modules/utils/scheduler"
-    },
-    {
-      "path": "modules/utils/template"
-    },
-    {
-      "path": "modules/utils/topological-sort"
-    },
-    {
-      "path": "modules/utils/cli-transport"
-    },
-    {
-      "path": "modules/utils/cli-commander"
-    }
-  ]
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "esModuleInterop": true,
+    "incremental": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "noEmitOnError": true,
+    "forceConsistentCasingInFileNames": true
+  }
 }

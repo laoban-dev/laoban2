@@ -14,6 +14,8 @@ pnpm test
 
 Development uses standard Node conditional exports and ts-node in transpile-only mode. Workspace package manifests declare a `development` entry pointing at TypeScript source before the compiled `types` and `default` entries. The development CLI and tests enable this condition; ordinary Node and the build use the compiled entries. `pnpm run laoban ...` and `pnpm test` work without any workspace dist directories and never use stale compiled workspace modules. `pnpm run build` separately type-checks, emits CommonJS and packages demos; the installed CLI needs only compiled artifacts.
 
+The root build command delegates to `pnpm -r run build`. pnpm discovers packages using `pnpm-workspace.yaml` and orders them by their declared workspace dependencies. Each package runs its own TypeScript incremental compilation and keeps its cache in `dist/.tsbuildinfo`. There are no TypeScript project-reference lists to update when adding packages or dependencies. Deleting a package's entire dist removes its cache, so the next build recreates it. Use `pnpm --filter laoban-cli... run build` to build the CLI with its dependencies only. The init package also packages the demo catalogue.
+
 The root test command runs all workspace Node test suites against source without building. Use `pnpm run check` for compilation followed by tests. Imported COBOL-TS tests use the standalone Jest `expect` assertions and native Node test/mocking infrastructure. The lockfile fixes the toolchain.
 
 ## Foundation

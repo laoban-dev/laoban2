@@ -16,7 +16,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -b && node scripts/package-demos.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/package-demos.mjs",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test",
     "package-demos": "node scripts/package-demos.mjs"
   },

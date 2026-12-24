@@ -1,5 +1,5 @@
 {
-  "extends": "../../../tsconfig.base.json",
+  "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
@@ -7,40 +7,5 @@
   },
   "include": [
     "src/**/*.ts"
-  ],
-  "references": [
-    {
-      "path": "../../config/contributions"
-    },
-    {
-      "path": "../../utils/topological-sort"
-    },
-    {
-      "path": "../execution"
-    },
-    {
-      "path": "../../utils/graph"
-    },
-    {
-      "path": "../../config/modules"
-    },
-    {
-      "path": "../../utils/errors"
-    },
-    {
-      "path": "../../utils/scheduler"
-    },
-    {
-      "path": "../../config/scripts"
-    },
-    {
-      "path": "../session"
-    },
-    {
-      "path": "../../utils/template"
-    },
-    {
-      "path": "../../utils/planned-graph"
-    }
   ]
 }

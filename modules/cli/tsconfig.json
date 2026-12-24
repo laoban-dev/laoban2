@@ -1,5 +1,5 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
@@ -7,70 +7,5 @@
   },
   "include": [
     "src/**/*.ts"
-  ],
-  "references": [
-    {
-      "path": "../config/contributions"
-    },
-    {
-      "path": "../utils/topological-sort"
-    },
-    {
-      "path": "../capabilities/directory-walker"
-    },
-    {
-      "path": "../capabilities/execution"
-    },
-    {
-      "path": "../utils/filesystem"
-    },
-    {
-      "path": "../utils/graph"
-    },
-    {
-      "path": "../capabilities/init"
-    },
-    {
-      "path": "../config/modules"
-    },
-    {
-      "path": "../utils/observability"
-    },
-    {
-      "path": "../utils/errors"
-    },
-    {
-      "path": "../config/runtime"
-    },
-    {
-      "path": "../utils/scheduler"
-    },
-    {
-      "path": "../config/scripts"
-    },
-    {
-      "path": "../capabilities/script-runner"
-    },
-    {
-      "path": "../capabilities/session"
-    },
-    {
-      "path": "../utils/template"
-    },
-    {
-      "path": "../capabilities/zip"
-    },
-    {
-      "path": "../capabilities/zip-io"
-    },
-    {
-      "path": "../utils/planned-graph"
-    },
-    {
-      "path": "../utils/cli-transport"
-    },
-    {
-      "path": "../utils/cli-commander"
-    }
   ]
 }

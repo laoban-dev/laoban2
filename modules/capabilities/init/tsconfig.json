@@ -1,5 +1,5 @@
 {
-  "extends": "../../../tsconfig.base.json",
+  "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
@@ -7,22 +7,5 @@
   },
   "include": [
     "src/**/*.ts"
-  ],
-  "references": [
-    {
-      "path": "../directory-walker"
-    },
-    {
-      "path": "../../utils/filesystem"
-    },
-    {
-      "path": "../../utils/errors"
-    },
-    {
-      "path": "../zip"
-    },
-    {
-      "path": "../zip-io"
-    }
   ]
 }

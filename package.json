@@ -7,7 +7,7 @@
     "node": ">=22.15"
   },
   "scripts": {
-    "build": "tsc -b && node modules/capabilities/init/scripts/package-demos.mjs",
+    "build": "pnpm -r run build",
     "test": "pnpm -r --if-present run test",
     "check": "pnpm run build && pnpm test",
     "laoban": "node --conditions=development --require ts-node/register/transpile-only modules/cli/src/index.ts"
