@@ -16,6 +16,7 @@ export interface ObservationIdentity {
     readonly step:number;
     readonly directory:string;
     readonly attribution?:ObservationAttribution;
+    readonly reportSource?:{readonly instance:string;readonly project:string;readonly module:string|null;readonly file:string};
 }
 export interface Observation extends ObservationIdentity {
     readonly schemaVersion:1;
@@ -26,6 +27,7 @@ export interface StatusRecord extends Observation {
     readonly exitCode:number|null;
     readonly errors:readonly string[];
     readonly warnings:readonly string[];
+    readonly metrics?:Readonly<Record<string,number>>;
 }
 export interface ProfileRecord extends Observation {readonly durationNs:number}
 export interface ObservationStore {
@@ -90,13 +92,14 @@ const validAttribution=(x:unknown):x is ObservationAttribution=>object(x)&&text(
 function decodeCommon(input:unknown):ErrorsOr<Observation>{
     if(!object(input))return errors('Expected observation object');
     if(input.schemaVersion!==1)return errors('Unsupported observation schemaVersion '+String(input.schemaVersion));
-    const {session,instance,invocation,script,step,directory,finishedAt,attribution}=input;
+    const {session,instance,invocation,script,step,directory,finishedAt,attribution,reportSource}=input;
     if(!validObservationSession(session)||!text(instance)||!text(invocation)||!text(script)||typeof step!=='number'||
         !Number.isSafeInteger(step)||step<1||!text(directory)||!text(finishedAt)||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
         return errors('Invalid observation identity or finishedAt');
     if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
-    return value({schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
+    if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)))return errors('Invalid report source');
+    return value({...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
         ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})});
 }
 export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{
@@ -105,7 +108,9 @@ export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{
     if(typeof succeeded!=='boolean'||!(exitCode===null||typeof exitCode==='number'&&Number.isSafeInteger(exitCode))||!texts(problems)||!texts(warnings))
         return errors('Invalid status outcome');
     if(succeeded&&(problems.length>0||exitCode!==null&&exitCode!==0))return errors('Successful status has errors or a nonzero exit code');
-    return value({...decoded.value,succeeded,exitCode,errors:problems,warnings});
+    const metrics=(input as Record<string,unknown>).metrics;
+    if(metrics!==undefined&&(!object(metrics)||!Object.values(metrics).every(v=>typeof v==='number'&&Number.isFinite(v))))return errors('Invalid status metrics');
+    return value({...decoded.value,succeeded,exitCode,errors:problems,warnings,...(metrics===undefined?{}:{metrics:metrics as Record<string,number>})});
 }
 export function decodeProfile(input:unknown):ErrorsOr<ProfileRecord>{
     const decoded=decodeCommon(input);if(isErrors(decoded))return decoded;

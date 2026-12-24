@@ -291,3 +291,13 @@ path kinds and confinement before any mutation; this is not an atomic
 filesystem transaction or lock. Run cleanup only when no invocation or
 other process is modifying the selected files. An I/O failure during actual
 deletion may leave a partially applied plan.
+
+### Native TypeScript compile reports
+
+The TypeScript bundle keeps its native pnpm workspace commands and make
+filters. Package builds write TypeScript's plain `--diagnostics` output
+to ignored `tsc-results.txt` files. Laoban cleans the selected reports
+before the build, then collects compiler error lines, file count and compiler
+time for each module. It also records the whole workspace command's wall
+time and exit code. A direct `pnpm build` retains its exit code, but compiler
+diagnostics are in the report file rather than on the terminal.

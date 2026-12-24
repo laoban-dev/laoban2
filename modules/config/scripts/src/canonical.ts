@@ -4,7 +4,7 @@ import {errors,value,isErrors,flattenArrayOfErrorsOr,mapErrorsOr} from '@laoban/
 import type {ErrorsOr} from '@laoban/errors'
 import {buildGraph} from '@laoban/graph'
 import {cyclicComponents} from '@laoban/topological-sort'
-import type {Guard,Scope,ScriptFragment,ScriptFragments,StepOptions} from './fragment'
+import type {Guard,Scope,ScriptFragment,ScriptFragments,StepOptions,ResultDefinition} from './fragment'
 import {compileGuard} from './guard'
 
 export type ExecutorSyntax=ReadonlyMap<string,{scope:Scope;executor:string}>
@@ -17,7 +17,7 @@ export function executorSyntax(registered:readonly string[]=[]):ErrorsOr<Executo
 export const standardExecutorSyntax:ExecutorSyntax=new Map([['shell',{scope:'module',executor:'shell'}],['file',{scope:'module',executor:'file'}],['global',{scope:'workspace',executor:'shell'}]])
 export type StepAction={scope:Scope;executor:string;command:string}|{script:string}
 export interface StepPolicy {guard:Guard;osGuard:string|null;directory:string|null;linksOrder:boolean;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
-export interface Step {id:number;name:string|null;action:StepAction;dependsOn:number[];policy:StepPolicy}
+export interface Step {result?:readonly ResultDefinition[];id:number;name:string|null;action:StepAction;dependsOn:number[];policy:StepPolicy}
 export interface Script {description:string;steps:readonly [Step,...Step[]]}
 export type Scripts=Readonly<Record<string,Script>>
 function action(syntax:ExecutorSyntax,opts:StepOptions,local:StepOptions,command:string):ErrorsOr<StepAction>{
@@ -55,9 +55,11 @@ export function resolveScript(syntax:ExecutorSyntax,name:string,fragment:ScriptF
     const steps=flattenArrayOfErrorsOr(fragment.steps.map((step,i):ErrorsOr<Step>=>{
         const opts={...fragment.defaults,...step.options},label=name+'.script['+i+']'
         const a=context(label+'.command',action(syntax,opts,step.options,step.command));if(isErrors(a))return a
+        if(step.result?.length&&('script' in a.value||step.result.some(r=>r.scope!==('scope' in a.value?a.value.scope:null)&&!(r.scope==='modules'&&('scope' in a.value?a.value.scope:null)==='workspace'))))
+            return errors(label+'.result: scope must match command (modules requires workspace command)');
         const refs=step.dependsOn===undefined?Array.from({length:i},(_,j)=>j+1):step.dependsOn.map(n=>names.get(n))
         if(refs.some(n=>n===undefined))return errors(label+'.dependsOn: unknown step '+step.dependsOn!.filter(n=>!names.has(n)).join(', '))
-        return value({id:i+1,name:step.name??null,action:a.value,dependsOn:[...new Set(refs as number[])],policy:policy(opts)})
+        return value({id:i+1,name:step.name??null,action:a.value,dependsOn:[...new Set(refs as number[])],policy:policy(opts),...(step.result?.length?{result:step.result}:{})})
     }))
     if(isErrors(steps))return steps
     const graph=buildGraph(steps.value.map(s=>[String(s.id),s] as const),steps.value.flatMap(s=>s.dependsOn.map(d=>[String(s.id),String(d),true] as const)))

@@ -14,6 +14,8 @@ import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
 import type {CommandServices} from './commands';
+import {prepareReports,collectReports} from './script-results';
+import type {ReportTarget} from './script-results';
 import {reportOutcome} from './diagnostics';
 
 export interface ScriptOptions extends ListingOptions {
@@ -64,7 +66,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
-    const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,workspace.projects[0].identity.name);
+    const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name);
     const planDocument={options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
         skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))};
     if(options.dryRun||options.plan||options.generationalPlan){
@@ -96,17 +98,30 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
             const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
                 const observations:string[]=[];
                 const owner=members.find(m=>m.module.name===candidate.target.module);
+                const project=owner?.project??members.find(m=>candidate.members.includes(m.module.name))?.project??workspace.projects[0].identity;
                 const offset=relative(workspace.root,candidate.action.directory);
                 const outside=isAbsolute(offset)||offset==='..'||offset.startsWith('..'+sep);
                 const identity={session:session.id,instance:candidate.id,invocation:candidate.rootScript,
                     script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(outside?candidate.action.directory:offset||'.'),
-                    attribution:{project:owner?.project.name??workspace.projects[0].identity.name,module:owner?.module.name??null,component:owner?.module.component??null}};
+                    attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
+                const reports:ReportTarget[]=(candidate.action.results??[]).flatMap((definition,index)=>{
+                    if(!('file' in definition))return [];
+                    const targets=definition.scope==='modules'?(candidate.action.validationMembers??[]).map(name=>members.find(m=>m.module.name===name)!):[owner];
+                    return targets.map(m=>{
+                        const directory=definition.scope==='modules'?moduleDirectoryAbsolute(m!.project,m!.module):candidate.action.directory;
+                        return {definition,directory,identity:{...identity,instance:JSON.stringify([candidate.id,'report',index,m?.module.name??null]),
+                            directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
+                            reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file}}};
+                    });
+                });
                 const result=await recorder.run(session,{id:candidate.id,path:logPath(candidate),directory:candidate.action.directory,
                     exclusive:task.exclusive,...(options.showCommand?{header:show(candidate)+'\n'}:{})},
                     async sink=>{
-                        const observed=await observeExecution(history,context.clock,candidate.action.status,identity,
+                        const prepared=await prepareReports(services.cleanup,reports);
+                        if(isErrors(prepared))return prepared;
+                        const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),identity,
                             ()=>dispatch(services.executors,candidate.action.executor,candidate.action,sink));
-                        observations.push(...observed.evidence);
+                        observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink));
                         return observed.command;
                     });
                 evidence.set(candidate.id,[...result.evidence,...observations]);

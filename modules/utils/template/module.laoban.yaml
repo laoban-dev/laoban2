@@ -5,3 +5,4 @@ component: foundation
 links:
 - '@laoban/errors'
 - '@laoban/records'
+- '@laoban/records'

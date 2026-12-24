@@ -34,3 +34,60 @@ Resolved defaults: guard true, linksOrder false, make false, stopOnError true, s
 A guard may be a literal or an object with `value` plus optional `default` and `equals`. Only value is templated, and native values remain typed. Missing is distinct from false, null and zero; fallback is used only on missing. Equality is structural and noncoercing. Empty arrays and objects are truthy. `compileGuard` retains a reusable evaluator; `evaluateGuardDecision` distinguishes missing, rejection, fallback rejection and equality mismatch. Custom template functions can be supplied at validation and compilation.
 
 Run source tests: `pnpm --filter '@laoban/script-config' test`.
+
+## Step results
+
+A concrete step may declare one `result` object or a list of result objects.
+Use `scope: workspace` with `source: execution` to observe the actual
+workspace command (the same opt-in as `status: true`). Use `scope: module`
+for a module command, or `scope: modules` on a workspace command to
+collect one report from each of that candidate's validation modules.
+
+```yaml
+script:
+  command: 'global:pnpm -r run build'
+  result:
+    - scope: workspace
+      source: execution
+    - scope: modules
+      clean: {file: tsc-results.txt}
+      file: tsc-results.txt
+      extractor: grep
+      extract:
+        status: {pattern: 'error TS[0-9]+:', operation: none}
+        errors: {pattern: 'error TS[0-9]+:', operation: lines}
+        profile.durationMs:
+          pattern: '^Total time:\s+([0-9.]+)s$'
+          operation: single
+          group: 1
+          type: number
+          scale: 1000
+        metrics.compileErrors: {pattern: 'error TS[0-9]+:', operation: count}
+```
+
+The workspace command still runs once. Module reports resolve relative to
+their module roots; a workspace or single-module report resolves relative to
+the command working directory. Explicit `clean.file` must equal `file`.
+Laoban checks all report paths before deleting any managed file, then runs
+the producer and collects reports even after nonzero exit. Dry runs do not
+clean or read reports. In make mode the `modules` targets are the same
+selected/affected modules used to render the native workspace command, not
+all modules in the project.
+
+The initial adapter is `grep` (see @laoban/grep). The extracted object may
+contain boolean `status`, string array `errors` and `warnings`, numeric
+`profile.durationMs`, and a numeric `metrics` object. Metrics and diagnostics
+require status; durations are stored in nanoseconds. Results carry the
+producing execution's identity for the session log. Inspect full metrics with
+`pnpm laoban admin status --full --json` and per-module durations with
+`pnpm laoban admin profile`.
+
+A missing report after a successful command is an evidence error; a missing
+report after a failed command may mean the module never started and produces
+no observation. Malformed reports are evidence errors and their text is
+printed. Evidence does not replace the actual exit code or dependency
+scheduling policy. The current implementation expects independently named
+files for overlapping producers (including simultaneous Laoban invocations);
+explicit cleanup provides freshness, not a cross-process lock. File paths
+are literal in this phase. Separate result-only steps and additional
+extractors can be added later.

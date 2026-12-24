@@ -10,7 +10,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --test test/domain.test.mjs"
   },
   "dependencies": {

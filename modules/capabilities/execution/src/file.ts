@@ -59,7 +59,7 @@ export function relativeParts(supplied:string,allowRoot=false):ErrorsOr<string[]
         return errors('Expected portable relative path inside working directory: '+supplied);
     return !parts.length&&!allowRoot?errors('Refusing to modify the working directory itself'):value(parts);
 }
-async function target(access:FileAccess,root:string,supplied:string,allowRoot=false):Promise<ErrorsOr<Target>>{
+export async function target(access:FileAccess,root:string,supplied:string,allowRoot=false):Promise<ErrorsOr<Target>>{
     const parts=relativeParts(supplied,allowRoot);if(isErrors(parts))return parts;
     if(await access.inspect(root)!=='directory')return errors('Working directory is not an ordinary directory: '+root);
     let path=root,kind:EntryKind|undefined='directory';const missingParents:string[]=[];

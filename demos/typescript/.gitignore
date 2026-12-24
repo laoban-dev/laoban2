@@ -11,3 +11,4 @@ dist/
 .laoban/status/
 .laoban/profile/
 .laoban/.history.lock
+tsc-results.txt

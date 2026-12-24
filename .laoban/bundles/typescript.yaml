@@ -16,6 +16,34 @@ scripts:
     script:
       command: 'global:${pnpmCommand} -r run build'
       guard: '${hasValidationModules}'
+      result:
+        - scope: workspace
+          source: execution
+        - scope: modules
+          clean: {file: tsc-results.txt}
+          file: tsc-results.txt
+          extractor: grep
+          extract:
+            status:
+              pattern: &tscError '^(?:.*: )?error TS[0-9]+:'
+              operation: none
+            errors:
+              pattern: *tscError
+              operation: lines
+            profile.durationMs:
+              pattern: '^Total time:\s+([0-9.]+)s\s*$'
+              operation: single
+              group: 1
+              type: number
+              scale: 1000
+            metrics.compileErrors:
+              pattern: *tscError
+              operation: count
+            metrics.files:
+              pattern: '^Files:\s+([0-9]+)\s*$'
+              operation: single
+              group: 1
+              type: number
   test:
     status: true
     script:

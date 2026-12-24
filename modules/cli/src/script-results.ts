@@ -1,0 +1,72 @@
+import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {compileGrep} from '@laoban/grep';
+import {target} from '@laoban/execution';
+import type {ExecutionResult,OutputSink} from '@laoban/execution';
+import type {ResultDefinition} from '@laoban/script-config';
+import type {ObservationIdentity,ObservationStore,ObservationClock} from '@laoban/session';
+import type {CleanupAccess} from './cleanup-command';
+
+export interface ReportTarget {
+    readonly definition:Extract<ResultDefinition,{file:string}>;
+    readonly directory:string;
+    readonly identity:ObservationIdentity;
+}
+const object=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
+const describe=(r:ReportTarget)=>r.identity.directory+'/'+r.definition.file;
+const send=(sink:OutputSink,text:string)=>sink({channel:'stdout',content:new TextEncoder().encode(text)});
+/** Preflight every declared file before deleting any, then remove only explicitly
+ * managed reports. Reuse the portable file executor's path and link checks. */
+export async function prepareReports(access:CleanupAccess,reports:readonly ReportTarget[]):Promise<ErrorsOr<void>>{
+    try{
+        const removals=new Set<string>();
+        for(const r of reports){
+            const info=await target(access,r.directory,r.definition.file);
+            if(isErrors(info))return info;
+            if(info.value.kind!==undefined&&info.value.kind!=='file')return errors('Not a regular report file: '+info.value.path);
+            if(r.definition.clean&&info.value.kind==='file')removals.add(info.value.path);
+        }
+        for(const path of removals)await access.remove(path,'file');
+        return value(undefined);
+    }catch(e){return makeErrorFromException('Prepare reports',e);}
+}
+export async function collectReports(access:CleanupAccess,store:ObservationStore,clock:ObservationClock,reports:readonly ReportTarget[],
+                                     command:ErrorsOr<ExecutionResult>,sink:OutputSink):Promise<string[]>{
+    const evidence:string[]=[];
+    const commandSucceeded=!isErrors(command)&&(command.value.kind==='completed'||command.value.code===0);
+    for(const r of reports){
+        try{
+            const info=await target(access,r.directory,r.definition.file);
+            if(isErrors(info)){evidence.push(...info.errors);continue;}
+            if(info.value.kind===undefined){
+                const message=describe(r)+': report missing (no observation recorded)';
+                await send(sink,message+'\n');
+                if(commandSucceeded)evidence.push(message);
+                continue;
+            }
+            if(info.value.kind!=='file'){evidence.push(describe(r)+': expected ordinary file');continue;}
+            const query=compileGrep(r.definition.extract);
+            if(isErrors(query)){evidence.push(...query.errors);continue;}
+            const text=await access.readText(info.value.path);
+            const extracted=query.value(text);
+            if(isErrors(extracted)){evidence.push(...extracted.errors.map(e=>describe(r)+': '+e));await send(sink,describe(r)+': report extraction failed\n'+text+'\n');continue;}
+            const {status,errors:problems,profile,metrics,warnings}=extracted.value;
+            const common={...r.identity,schemaVersion:1 as const,finishedAt:clock.currentTime().toISOString()};
+            const validTexts=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(v=>typeof v==='string');
+            const duration=object(profile)&&typeof profile.durationMs==='number'?Math.round(profile.durationMs*1e6):undefined;
+            if(status!==undefined&&typeof status!=='boolean'||problems!==undefined&&!validTexts(problems)||warnings!==undefined&&!validTexts(warnings)||
+                status===true&&Array.isArray(problems)&&problems.length>0||profile!==undefined&&(duration===undefined||duration<0||!Number.isSafeInteger(duration))||
+                metrics!==undefined&&(!object(metrics)||!Object.values(metrics).every(v=>typeof v==='number'&&Number.isFinite(v)))||
+                status===undefined&&(metrics!==undefined||problems!==undefined||warnings!==undefined)){
+                evidence.push(describe(r)+': invalid result observation fields');continue;
+            }
+            if(status!==undefined)await store.appendStatus({...common,succeeded:status as boolean,exitCode:null,
+                errors:(problems??[]) as string[],warnings:(warnings??[]) as string[],...(metrics===undefined?{}:{metrics:metrics as Record<string,number>})});
+            if(duration!==undefined)await store.appendProfile({...common,durationNs:duration});
+            await send(sink,describe(r)+': '+(status===undefined?'':status?'passed ':'failed ')+(duration===undefined?'':(duration/1e6)+'ms ')+
+                (metrics===undefined?'':JSON.stringify(metrics))+'\n'+(Array.isArray(problems)&&problems.length?problems.join('\n')+'\n':''));
+            if(status===false&&commandSucceeded)evidence.push(describe(r)+': report indicates failure despite successful command');
+        }catch(e){evidence.push(...makeErrorFromException(describe(r)+': collect report',e).errors);}
+    }
+    return evidence;
+}

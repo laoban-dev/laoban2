@@ -133,7 +133,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
                 }
                 if(step.policy.linksOrder&&scope==='workspace')return errors('linksOrder requires module scope');
                 return mapErrorsOr(resolveRequest(dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),
-                    request=>leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,stopOnError:step.policy.stopOnError,status:step.policy.status})));
+                    request=>leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,stopOnError:step.policy.stopOnError,status:step.policy.status,...(step.result?.length?{results:step.result,validationMembers:group.members.filter(m=>intent.mode==='build'||(options.impactedModules?.has(m.name)??true)).map(m=>m.name)}:{})})));
             }));
         })),combineChunks);
     }

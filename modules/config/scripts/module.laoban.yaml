@@ -7,3 +7,4 @@ links:
 - '@laoban/template'
 - '@laoban/graph'
 - '@laoban/topological-sort'
+- '@laoban/grep'

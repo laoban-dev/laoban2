@@ -65,7 +65,7 @@ function statusDetail(r:StatusRecord):readonly string[]{
     // Only derive a log location when the authored owner is known. Imported
     // records may refer to a different storage adapter/layout.
     const log=r.attribution===undefined?'':'.laoban/sessions/'+r.session+'/'+
-        instanceLogPath(r.instance,r.attribution.module,r.attribution.project);
+        instanceLogPath(r.reportSource?.instance??r.instance,r.reportSource?r.reportSource.module:r.attribution.module,r.reportSource?.project??r.attribution.project);
     return [...identityColumns(r),String(r.succeeded),r.exitCode===null?'':String(r.exitCode),utc(r.finishedAt),r.session,r.instance,
         r.errors.join('; '),r.warnings.join('; '),log];
 }

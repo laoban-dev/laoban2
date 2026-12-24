@@ -1,3 +1,5 @@
+import {compileGrep} from '@laoban/grep'
+import type {GrepSpec} from '@laoban/grep'
 import type {JsonValue} from '@laoban/template'
 import {errors,value} from '@laoban/errors'
 import type {ErrorsOr} from '@laoban/errors'
@@ -8,7 +10,8 @@ export interface StepOptions {
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
     readonly linksOrder?:boolean;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
 }
-export interface StepFragment {readonly command:string;readonly name?:string;readonly dependsOn?:readonly string[];readonly options:StepOptions}
+export type ResultDefinition = {readonly scope:Scope;readonly source:"execution"} | {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly extractor:"grep";readonly extract:GrepSpec}
+export interface StepFragment {readonly result?:readonly ResultDefinition[];readonly command:string;readonly name?:string;readonly dependsOn?:readonly string[];readonly options:StepOptions}
 export interface ScriptFragment {readonly description?:string;readonly defaults:StepOptions;readonly steps:readonly StepFragment[]}
 export type ScriptFragments=Readonly<Record<string,ScriptFragment>>
 export const mergeScriptFragments=(a:ScriptFragments,b:ScriptFragments):ScriptFragments=>
@@ -44,12 +47,37 @@ function options(o:Obj,path:string):StepOptions {
     const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
     return {...bools,...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
 }
+function results(v:JsonValue,path:string):ResultDefinition[]{
+    return (Array.isArray(v)?v:[v]).map((entry,i)=>{
+        const label=path+'['+i+']',o=object(entry,label),scope=o.scope;
+        if(scope!=='workspace'&&scope!=='module'&&scope!=='modules')return fail(label+'.scope','expected workspace, module or modules');
+        if(o.source==='execution'){
+            rejectUnknown(o,['scope','source'],label);
+            if(scope==='modules')return fail(label+'.scope','execution has only one target');
+            return {scope,source:'execution'};
+        }
+        rejectUnknown(o,['scope','file','clean','extractor','extract'],label);
+        if(o.extractor!=='grep')return fail(label+'.extractor','expected grep');
+        const reportPath=(v:unknown,path:string)=>{
+            const file=nonempty(v,path);
+            if(!file.split(/[\\/]/).every(part=>part!=='.'&&part!=='..'&&/^[^<>:"|?*\x00-\x1f]+$/.test(part)&&!/[. ]$/.test(part)))return fail(path,'expected a portable relative file path');
+            return file;
+        };
+        const file=reportPath(o.file,label+'.file');
+        const clean=optional(o,'clean',label,(v,p)=>{const c=object(v,p);rejectUnknown(c,['file'],p);return {file:reportPath(c.file,p+'.file')}});
+        if(clean&&clean.file!==file)return fail(label+'.clean.file','must match report file');
+        const compiled=compileGrep(o.extract);
+        if('errors' in compiled)return fail(label+'.extract',compiled.errors.join('; '));
+        return {scope,file,extractor:'grep',extract:o.extract as unknown as GrepSpec,...(clean?{clean}:{})};
+    });
+}
 function step(v:JsonValue,path:string):StepFragment {
     if(typeof v==='string')return {command:nonempty(v,path),options:{}}
-    const o=object(v,path);rejectUnknown(o,['command','name','dependsOn',...optionKeys],path)
+    const o=object(v,path);rejectUnknown(o,['command','name','dependsOn','result',...optionKeys],path)
     const command=nonempty(o.command,path+'.command'),name=optional(o,'name',path,nonempty)
     const dependsOn=optional(o,'dependsOn',path,(v,p)=>Array.isArray(v)?v.map((x,i)=>nonempty(x,p+'['+i+']')):fail(p,'expected list of step names'))
-    return {command,options:options(o,path),...(name===undefined?{}:{name}),...(dependsOn===undefined?{}:{dependsOn})}
+    const result=optional(o,'result',path,results);
+    return {command,options:options(o,path),...(result?{result}:{}),...(name===undefined?{}:{name}),...(dependsOn===undefined?{}:{dependsOn})}
 }
 function steps(v:JsonValue,path:string):StepFragment[]{return (Array.isArray(v)?v:[v]).map((s,i)=>step(s,path+'['+i+']'))}
 function script(v:JsonValue,path:string):ScriptFragment {

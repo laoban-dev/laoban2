@@ -65,3 +65,12 @@ test('Haskell guard truthiness, native equality, fallback and diagnostic reasons
     assert.ok(compileGuard({value:marker('v|unknown')}).errors)
     assert.ok(parseGuard({equals:false}).errors)
 })
+
+test('result definitions accept one or many and reject invalid scope, extractors and paths',()=>{
+    const result={scope:'modules',file:'report.txt',clean:{file:'report.txt'},extractor:'grep',extract:{status:{pattern:'error',operation:'none'}}};
+    const parse=(result,command='global:compile')=>parseScriptFragments('fixture',{compile:{description:'compile',script:{command,result}}});
+    const single=parse(result),many=parse([result,{scope:'workspace',source:'execution'}]);
+    assert.ok('value' in single);assert.ok('value' in many);
+    for(const invalid of [{...result,file:'../other.txt'},{...result,clean:{file:'old.txt'}},{...result,extractor:'unknown'},{...result,extract:{status:{pattern:'[',operation:'none'}}}])
+        assert.ok('errors' in parse(invalid));
+});

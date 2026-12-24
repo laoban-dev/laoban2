@@ -142,6 +142,9 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../utils/graph
+      '@laoban/grep':
+        specifier: workspace:*
+        version: link:../utils/grep
       '@laoban/init':
         specifier: workspace:*
         version: link:../capabilities/init
@@ -257,6 +260,9 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
+      '@laoban/grep':
+        specifier: workspace:*
+        version: link:../../utils/grep
       '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
@@ -288,6 +294,15 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
+
+  modules/utils/grep:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@laoban/records':
+        specifier: workspace:*
+        version: link:../records
 
   modules/utils/jq-lite:
     dependencies:
