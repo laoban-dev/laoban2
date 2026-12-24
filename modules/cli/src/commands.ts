@@ -16,12 +16,16 @@ import {inspectModuleKnowledge} from './module-knowledge.js';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge.js';
 import {nativeExecutors} from 'laoban-execution/local';
 import type {ExecutorRegistry} from 'laoban-execution';
+import type {ByteOutput,SessionStore,InstanceLogStore} from 'laoban-session';
+import {localSessionStore,localInstanceLogStore} from 'laoban-session/local';
 import {invokeScript} from './script-command.js';
 import type {ScriptOptions} from './script-command.js';
 import {zipCommand} from './zip-command.js';
 
 export interface CommandServices {
     readonly executors: ExecutorRegistry;
+    readonly scriptOutput?:ByteOutput;
+    readonly sessionStores:(root:string)=>{sessions:SessionStore;logs:InstanceLogStore};
     readonly platform: () => string;
     readonly cwd: () => string;
     readonly output: Output;
@@ -128,8 +132,8 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
     cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');
 
 }
-export const nativeCommandServices = (output: Output, error: Output): CommandServices => {
+export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, zip: zipCommand,
+    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

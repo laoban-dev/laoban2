@@ -1,4 +1,4 @@
-import {relative,isAbsolute} from 'node:path';
+import {join,relative,isAbsolute} from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
 import {errors,isErrors,isValue} from 'laoban-errors';
 import {resolveProjectDirectory} from 'laoban-config-discovery';
@@ -9,6 +9,7 @@ import {graphEdges} from 'laoban-graph';
 import {reduceAcyclicGraph} from 'laoban-topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,effectiveWorkers} from 'laoban-runtime-config';
 import {dispatch} from 'laoban-execution';
+import {InstanceRecorder,runSession,instanceLogPath} from 'laoban-session';
 import {debugMessage,withMetrics,withProfiling} from 'laoban-observability';
 import type {ExecutionContext} from 'laoban-observability';
 import type {ListingOptions} from './module-listing.js';
@@ -49,10 +50,12 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
+    const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,workspace.projects[0].identity.name);
+    const planDocument={nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
+        skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))};
     if(options.dryRun||options.plan||options.generationalPlan){
         if(options.json){
-            context.output(JSON.stringify({nodes:batches.flat(),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
-                skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))})+'\n');
+            context.output(JSON.stringify(planDocument)+'\n');
         }else if(options.plan){
             context.output(batches.flat().map(n=>n.id+' '+show(n)).concat(graphEdges(plan.graph).map(([from,to,reasons])=>from+' depends on '+to+' ('+[...reasons].join(', ')+')')).join('\n')+'\n');
         }else{
@@ -66,18 +69,31 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root)));
     const workers=effectiveWorkers(runtime,override);
     debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers);
-    const result=report(await observed('scripts.run',()=>runExecutionPlan(plan,async candidate=>{
-        if(options.showCommand)context.output(show(candidate)+'\n');
-        const stdout=new StringDecoder('utf8'),stderr=new StringDecoder('utf8');
-        try{return await dispatch(services.executors,candidate.action.executor,candidate.action,chunk=>{
-            if(chunk.channel==='stdout')context.output(stdout.write(Buffer.from(chunk.content)));
-            else services.error(stderr.write(Buffer.from(chunk.content)));
-        });}finally{context.output(stdout.end());services.error(stderr.end());}
-    },workers),outcome=>isValue(outcome)&&outcome.value.succeeded));
+    const root=join(workspace.root,'.laoban','sessions');
+    const store=services.sessionStores(root);
+    const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
+        {request,args,workers,directory:start},planDocument,async session=>{
+            debugMessage(context,'scripts',()=> 'Session: '+session.id);
+            const decoder=new StringDecoder('utf8');
+            const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));
+            const evidence=new Map<string,readonly string[]>();
+            const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
+                const result=await recorder.run(session,{id:candidate.id,path:logPath(candidate),directory:candidate.action.directory,
+                    exclusive:task.exclusive,...(options.showCommand?{header:show(candidate)+'\n'}:{})},
+                    sink=>dispatch(services.executors,candidate.action.executor,candidate.action,sink));
+                evidence.set(candidate.id,result.evidence);
+                return result.command;
+            },workers);
+            if(!services.scriptOutput)context.output(decoder.end());
+            return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
+        }),outcome=>isValue(outcome)&&outcome.value.succeeded));
+    const result=report(recorded.commands);
+    const recordingErrors=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     if(!result.succeeded){
         const problems=result.results.flatMap(r=>r.kind!=='failed'?[]:isErrors(r.outcome)
             ?r.outcome.errors.map(e=>r.id+': '+e):[r.id+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')]);
         const blocked=result.results.filter(r=>r.kind==='blocked').length;
-        report(errors(...problems,...(blocked?[blocked+' command(s) blocked by failed prerequisites']:[])));
+        report(errors(...problems,...(blocked?[blocked+' command(s) blocked by failed prerequisites']:[]),...recordingErrors));
     }
+    if(recordingErrors.length)report(errors(...recordingErrors));
 }

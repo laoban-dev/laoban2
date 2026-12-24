@@ -13,3 +13,5 @@ dist/
 .log
 
 .review-*/
+
+.log-*.tmp

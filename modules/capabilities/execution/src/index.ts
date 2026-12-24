@@ -7,7 +7,7 @@ import type {ExecutorSyntax} from 'laoban-script-config';
 export interface ExecutionRequest {readonly directory:string;readonly command:string}
 export type ExecutionResult = {readonly kind:'exited';readonly code:number}|{readonly kind:'completed'};
 export interface OutputChunk {readonly channel:'stdout'|'stderr';readonly content:Uint8Array}
-export type OutputSink=(chunk:OutputChunk)=>void;
+export type OutputSink=(chunk:OutputChunk)=>void|Promise<void>;
 export type Executor=(request:ExecutionRequest,sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>;
 export interface ExecutorRegistry {readonly executors:ReadonlyMap<string,Executor>;readonly syntax:ExecutorSyntax}
 export function createExecutorRegistry(entries:ReadonlyMap<string,Executor>):ErrorsOr<ExecutorRegistry>{

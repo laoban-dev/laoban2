@@ -1,0 +1,139 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {defaultSessionRecording,runSession,InstanceRecorder,Serial} from '../dist/index.js';
+import {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent} from '../dist/local.js';
+const value=value=>({value}),done=value({kind:'completed'}),summary={commands:{value:{succeeded:true},warnings:['work notice']},evidence:[]};
+const bytes=s=>Buffer.from(s),text=async path=>readFile(path,'utf8'),json=async path=>JSON.parse(await text(path));
+const session=(id,event=async()=>{})=>({id,event});
+const request=(id,directory,exclusive=false)=>({id,path:instanceLogPath(id,'alpha','project'),directory,exclusive});
+const payload=(sink,s,channel='stdout')=>sink({channel,content:bytes(s)});
+const clock=()=>new Date('2026-01-02T03:04:05Z');
+async function fixture(t){
+    const parent=await mkdtemp(join(tmpdir(),'laoban-session-'));t.after(()=>rm(parent,{recursive:true,force:true}));
+    const root=join(parent,'sessions'),directory=join(parent,'alpha');await mkdir(directory);
+    return {root,directory,store:localSessionStore(root),logs:localInstanceLogStore(root),parent};
+}
+test('Haskell all 16 recording combinations, real allocation even with all off, preserved plan and warnings',async t=>{
+    const {root,store}=await fixture(t);
+    assert.deepEqual(defaultSessionRecording,{metadata:true,plan:false,events:false,result:true});
+    const plan={nodes:['one'],edges:[]};
+    for(let mask=0;mask<16;mask++){
+        const flags=Object.fromEntries(Object.keys(defaultSessionRecording).map((key,i)=>[key,!!(mask&(1<<i))]));
+        let calls=0;
+        const result=(await runSession(store,flags,{name:'check'},plan,async s=>{
+            calls++;await s.event({kind:'started'});await s.event({kind:'completed'});return summary;
+        },clock)).value;
+        assert.equal(calls,1);assert.equal(result.succeeded,true);assert.deepEqual(result.commands,summary.commands);
+        const dir=join(root,result.session);
+        assert.deepEqual((await readdir(dir)).sort(),[['metadata','session.json'],['plan','plan.json'],['events','events.jsonl'],['result','result.json']].filter(([key])=>flags[key]).map(([,f])=>f).sort());
+        if(flags.plan)assert.deepEqual(await json(join(dir,'plan.json')),plan);
+        if(flags.events)assert.deepEqual((await text(join(dir,'events.jsonl'))).trim().split('\n').map(JSON.parse),[{kind:'started'},{kind:'completed'}]);
+        if(flags.result)assert.equal((await json(join(dir,'result.json'))).succeeded,true);
+    }
+});
+test('Haskell concurrent allocations, concurrent append events, isolated sessions and write-once documents',async t=>{
+    const {root,store}=await fixture(t);await assert.rejects(stat(root));
+    const ids=await Promise.all(Array.from({length:40},()=>store.allocate()));assert.equal(new Set(ids).size,40);
+    await Promise.all(ids.slice(0,2).flatMap(id=>Array.from({length:100},(_,i)=>store.appendEvent(id,{id,i}))));
+    for(const id of ids.slice(0,2)){
+        const events=(await text(join(root,id,'events.jsonl'))).trim().split('\n').map(JSON.parse);
+        assert.deepEqual(events,Array.from({length:100},(_,i)=>({id,i})));
+        await store.document(id,'plan.json',{old:true});await assert.rejects(store.document(id,'plan.json',{new:true}));
+        assert.deepEqual(await json(join(root,id,'plan.json')),{old:true});
+    }
+});
+test('Haskell initialisation prevents dispatch, finalisation failure and primary failure distinct',async()=>{
+    for(const failed of ['allocate','session.json','plan.json','result.json']){
+        let calls=0;
+        const store={allocate:async()=>{if(failed==='allocate')throw Error('allocation');return 'id';},document:async(_,name)=>{if(failed===name)throw Error('publication');},appendEvent:async()=>{}};
+        const result=await runSession(store,{metadata:true,plan:true,events:true,result:true},{},{},async()=>{
+            calls++;return {commands:{errors:['primary failure'],warnings:['primary warning']},evidence:['independent failure']};
+        });
+        if(failed==='result.json'){
+            assert.equal(calls,1);assert.equal(result.value.succeeded,false);
+            assert.deepEqual(result.value.commands,{errors:['primary failure'],warnings:['primary warning']});
+            assert.match(result.value.finalisation.errors[0],/publication/);assert.deepEqual(result.value.evidence,['independent failure']);
+        }else{assert.equal(calls,0);assert.ok(result.errors);}
+    }
+});
+test('Haskell incomplete session on unexpected exception and explicit unsuccessful evidence result',async t=>{
+    const {root,store}=await fixture(t);
+    await assert.rejects(runSession(store,defaultSessionRecording,{},{},async()=>{throw Error('interrupted');}),/interrupted/);
+    const [id]=await readdir(root);await assert.rejects(stat(join(root,id,'result.json')));
+    const r=(await runSession(store,defaultSessionRecording,{},{},async()=>({...summary,evidence:['disk full']}))).value;
+    assert.equal(r.succeeded,false);
+    const doc=await json(join(root,r.session,'result.json'));assert.equal(doc.commandsSucceeded,true);assert.equal(doc.evidenceSucceeded,false);assert.equal(doc.succeeded,false);
+});
+test('Haskell portable distinct identities, write-once combined raw bytes and replay, interruption preserves partial log',async t=>{
+    const {root,directory,store,logs}=await fixture(t),id=await store.allocate(),output=[];
+    const names=['a/b','a.b','a%2eb','A','a','CON','é','中','../escape','x'.repeat(600)];
+    assert.equal(new Set(names.map(portableComponent)).size,names.length);
+    const recorder=new InstanceRecorder(logs,b=>{output.push(Buffer.from(b));});
+    for(const name of names){
+        const req=request(name,directory);
+        const data=Buffer.from(name+' ✔\n');
+        const result=await recorder.run(session(id),req,async sink=>{
+            for(const byte of data)await sink({channel:'stdout',content:Buffer.from([byte])});
+            await payload(sink,'diagnostic\n','stderr');return done;
+        });
+        assert.deepEqual(result,{command:done,evidence:[]});
+        assert.equal(await text(join(root,id,req.path)),name+' ✔\ndiagnostic\n');
+        await assert.rejects(logs.acquire(id,req.path));
+    }
+    assert.equal(Buffer.concat(output).toString(),names.map(n=>n+' ✔\ndiagnostic\n').join(''));
+    const req=request('interrupted',directory);
+    await assert.rejects(recorder.run(session(id),req,async sink=>{await payload(sink,'before exception');throw Error('interrupted');}));
+    assert.equal(await text(join(root,id,req.path)),'before exception');
+});
+test('Haskell concurrent whole projections, missing source preserves previous log, aliases shared, next session resets independently',async t=>{
+    const {root,parent,directory,store,logs}=await fixture(t),id=await store.allocate(),other=join(parent,'beta');
+    await mkdir(other);await writeFile(join(directory,'.log'),'old');await writeFile(join(other,'.log'),'leave me');
+    await assert.rejects(logs.project(id,'logs/missing',directory));assert.equal(await text(join(directory,'.log')),'old');
+    const paths=Array.from({length:20},(_,i)=>instanceLogPath(String(i),'alpha','project'));
+    for(const [i,path] of paths.entries()){const log=await logs.acquire(id,path);await log.write(bytes(i+'\n'));await log.close();}
+    await Promise.all(paths.map(path=>logs.project(id,path,directory)));
+    assert.deepEqual((await text(join(directory,'.log'))).trim().split('\n').map(Number).sort((a,b)=>a-b),paths.map((_,i)=>i));
+    assert.equal(await text(join(other,'.log')),'leave me');
+    const next=await store.allocate(),path=paths[0],log=await logs.acquire(next,path);await log.write(bytes('new\n'));await log.close();
+    await logs.project(next,path,directory);await logs.project(next,path,join(directory,'..','alpha'));
+    assert.equal(await text(join(directory,'.log')),'new\nnew\n');await logs.project(next,path,other);
+    assert.equal(await text(join(other,'.log')),'new\n');
+    await assert.rejects(logs.acquire(id,'../../outside'));await assert.rejects(logs.acquire('../escape',path));
+});
+test('Haskell acquisition failures prevent dispatch; write, close, events, projection and replay failures independent of exit code',async()=>{
+    let called=0;
+    const denied=new InstanceRecorder({acquire:async()=>{throw Error('denied');}},()=>{});
+    const result=await denied.run(session('id'),request('a','dir'),async()=>{called++;return done;});
+    assert.equal(called,0);assert.ok(result.command.errors);assert.match(result.evidence[0],/denied/);
+    const attempts=[];
+    const bad=label=>async()=>{attempts.push(label);throw Error(label);};
+    const recorder=new InstanceRecorder({acquire:async()=>({write:bad('write'),close:bad('close'),replay:bad('replay')}),project:bad('projection')},()=>{});
+    const exit=value({kind:'exited',code:7});
+    const recorded=await recorder.run(session('id',bad('event')),request('b','dir'),async sink=>{await payload(sink,'data');return exit;});
+    assert.deepEqual(recorded.command,exit);assert.equal(recorded.evidence.length,6);
+    assert.deepEqual(attempts.sort(),['close','event','event','projection','replay','write']);
+});
+test('runtime exclusive streams immediately; ordinary replay waits for close; concurrent replay has no interleaving',async t=>{
+    const {directory,store,logs}=await fixture(t),id=await store.allocate(),out=[];
+    const recorder=new InstanceRecorder(logs,async b=>{await Promise.resolve();out.push(Buffer.from(b).toString());});
+    await recorder.run(session(id),request('exclusive',directory,true),async sink=>{
+        await payload(sink,'live');assert.deepEqual(out,['live']);return done;
+    });
+    assert.deepEqual(out,['live']);
+    let release;const gate=new Promise(r=>release=r);let started=0;
+    let bothResolve;const both=new Promise(r=>bothResolve=r);
+    const runs=['a','b'].map(name=>recorder.run(session(id),request(name,directory),async sink=>{
+        await payload(sink,name.repeat(150000));if(++started===2)bothResolve();await gate;return done;
+    }));
+    await both;assert.deepEqual(out,['live']);release();await Promise.all(runs);
+    const all=out.slice(1).join('');assert.ok(all==='a'.repeat(150000)+'b'.repeat(150000)||all==='b'.repeat(150000)+'a'.repeat(150000));
+});
+test('serial queue continues after a rejected publication',async()=>{
+    const serial=new Serial(),observed=[];
+    const failed=serial.run(async()=>{observed.push(1);throw Error('fail');});
+    const next=serial.run(async()=>{observed.push(2);return 3;});
+    await assert.rejects(failed);assert.equal(await next,3);assert.deepEqual(observed,[1,2]);
+});

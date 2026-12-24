@@ -2,10 +2,11 @@ import {isErrors,errors} from 'laoban-errors';
 import type {ErrorsOr} from 'laoban-errors';
 import type {ExecutionResult} from 'laoban-execution';
 import {runDag,validWorkerCount} from 'laoban-scheduler';
+import type {TaskContext} from 'laoban-scheduler';
 import {compareCandidates} from './plan.js';
 import type {ExecutionPlan,ReadyCandidate} from './plan.js';
 
-export type CommandVisitor=(candidate:ReadyCandidate,signal:AbortSignal)=>Promise<ErrorsOr<ExecutionResult>>;
+export type CommandVisitor=(candidate:ReadyCandidate,signal:AbortSignal,context:TaskContext)=>Promise<ErrorsOr<ExecutionResult>>;
 type CompletedResult={readonly id:string;readonly kind:'success'|'failed';readonly outcome:ErrorsOr<ExecutionResult>};
 export type TerminalResult = CompletedResult|{readonly id:string;readonly kind:'blocked';readonly prerequisites:readonly string[]};
 export interface RunResult {readonly results:readonly TerminalResult[];readonly skipped:number;readonly succeeded:boolean}
@@ -14,8 +15,8 @@ export interface RunResult {readonly results:readonly TerminalResult[];readonly 
 export async function runExecutionPlan(plan:ExecutionPlan,visit:CommandVisitor,workers=1,signal?:AbortSignal):Promise<ErrorsOr<RunResult>>{
     if(!validWorkerCount(workers))return errors('Worker count must be a positive safe integer');
     const compare=(a:string,b:string)=>compareCandidates(plan.graph.nodes.get(a)!,plan.graph.nodes.get(b)!);
-    const terminal=await runDag(plan.graph,{workers,compare,...(signal?{signal}:{})},async(id,candidate,abort)=>{
-        const outcome=await visit(candidate,abort);
+    const terminal=await runDag(plan.graph,{workers,compare,...(signal?{signal}:{})},async(id,candidate,abort,context)=>{
+        const outcome=await visit(candidate,abort,context);
         const failed=isErrors(outcome)||outcome.value.kind==='exited'&&outcome.value.code!==0;
         const result:CompletedResult={id,kind:failed?'failed':'success',outcome};
         return {result,disposition:failed&&candidate.action.stopOnError?'block':'release'};

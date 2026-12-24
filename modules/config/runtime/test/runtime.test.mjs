@@ -22,3 +22,7 @@ test('acquisition reads exactly workspace runtime file, missing safe, bad YAML/r
     assert.equal((await load('file','local:\n  workers: 6\n')).value.local.workers,6);assert.deepEqual(calls.splice(0),[expected,expected]);
     for(const [kind,source] of [['directory',''],['symlink',''],['file','local: ['],['file',''],['file','local: null'],['file',Error('cannot read')]])assert.ok((await load(kind,source)).errors);
 });
+test('Haskell recording flags default independently, strict boolean and unknown validation',()=>{
+    assert.deepEqual(parseRuntimeConfig({session:{plan:true,metadata:false}}).value.session,{metadata:false,plan:true,events:false,result:true});
+    for(const session of [null,[],{metadata:'true'},{plan:1},{events:null},{typo:true}])assert.ok(parseRuntimeConfig({session}).errors);
+});

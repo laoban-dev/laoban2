@@ -94,12 +94,12 @@ export function portableFileOperations(access:FileAccess):ReadonlyMap<string,Fil
         await access.remove(info.path,'file');return completed();
     });
     return new Map<string,FileOperation>([
-        ['pwd',async(root,args,sink)=>{if(args.length)return errors('pwd expects no arguments');text(sink,root+'\n');return completed();}],
+        ['pwd',async(root,args,sink)=>{if(args.length)return errors('pwd expects no arguments');await text(sink,root+'\n');return completed();}],
         ['listDir',async(root,args,sink)=>{
             if(args.length>1)return errors('listDir expects zero or one directory');
             const info=await target(access,root,args[0]??'.',true);if(isErrors(info))return info;
             if(info.value.kind!=='directory')return errors('Not a directory: '+info.value.path);
-            for(const name of (await access.list(info.value.path)).map(e=>e.name).sort())text(sink,name+'\n');
+            for(const name of (await access.list(info.value.path)).map(e=>e.name).sort())await text(sink,name+'\n');
             return completed();
         }],
         ['mkDir',unary('mkDir',async info=>{

@@ -75,3 +75,16 @@ test('caller abort wakes waiting workers and joins running work; no additional c
     const check=assert.rejects(p,/caller aborted/).then(()=>rejected=true);
     await Promise.resolve();assert.equal(rejected,false);clean.resolve();await check;assert.equal(visited,1);
 });
+test('runtime exclusivity: fork and join, delivered but unclaimed roots, and blocked branches',options,async()=>{
+    for(const workers of [1,2,8]){
+        const seen=new Map();
+        await runDag(graph(['root','a','b','end'],[['a','root'],['b','root'],['end','a'],['end','b']]),{workers},async(k,_,signal,ctx)=>{
+            seen.set(k,ctx.exclusive);return done();
+        });
+        assert.equal(seen.get('root'),true);assert.equal(seen.get('a'),false);assert.equal(seen.get('end'),true);
+        if(workers>1)assert.equal(seen.get('b'),false);
+    }
+    const seen=new Map();
+    await runDag(graph(['a','b','c'],[['b','a']]),{workers:1},async(k,_,signal,ctx)=>{seen.set(k,ctx.exclusive);return done(k==='a'?'hard':'ok');});
+    assert.deepEqual([...seen],[['a',false],['c',true]]);
+});

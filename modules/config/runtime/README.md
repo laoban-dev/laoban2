@@ -11,7 +11,7 @@ Default: one worker. The count must be a positive safe integer. An absent file, 
 
 The caller supplies its canonical workspace root and the existing LocalFileAccess port. Load exactly one optional file; do not search ancestors or read child projects' runtime settings. These settings are not inherited configuration contributions or template variables. The CLI validates the file even with an override, then chooses CLI override > file > default. Plan inspection and dry runs do not read it.
 
-The file is already ignored by Git. Session evidence settings are deferred until session implementation.
+The file is already ignored by Git. Session recording flags default independently: `session: {metadata: true, plan: false, events: false, result: true}`. Unknown keys and non-boolean settings fail validation. Mandatory instance logs are not disabled by these switches.
 
 ```sh
 pnpm --filter laoban-runtime-config test

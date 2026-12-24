@@ -5,19 +5,30 @@ import {errors,value,flatMapErrorsOr,makeErrorFromException} from 'laoban-errors
 import type {ErrorsOr} from 'laoban-errors';
 import {validWorkerCount} from 'laoban-scheduler';
 
-export interface RuntimeConfig {readonly local:{readonly workers:number}}
-export const defaultRuntimeConfig:RuntimeConfig=Object.freeze({local:Object.freeze({workers:1})});
+import {defaultSessionRecording} from 'laoban-session';
+import type {SessionRecording} from 'laoban-session';
+
+export interface RuntimeConfig {readonly local:{readonly workers:number};readonly session:SessionRecording}
+export const defaultRuntimeConfig:RuntimeConfig=Object.freeze({local:Object.freeze({workers:1}),session:defaultSessionRecording});
 export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
     if(!isDocumentObject(input))return errors('Expected runtime configuration object');
-    const unknown=Object.keys(input).filter(key=>key!=='local');
+    const unknown=Object.keys(input).filter(key=>key!=='local'&&key!=='session');
     if(unknown.length)return errors(...unknown.map(key=>'Unknown runtime configuration field: '+key));
-    if(!Object.hasOwn(input,'local'))return value(defaultRuntimeConfig);
-    if(!isDocumentObject(input.local))return errors('Expected local configuration object');
-    const fields=Object.keys(input.local).filter(key=>key!=='workers');
+    const local=Object.hasOwn(input,'local')?input.local:{};
+    if(!isDocumentObject(local))return errors('Expected local configuration object');
+    const fields=Object.keys(local).filter(key=>key!=='workers');
     if(fields.length)return errors(...fields.map(key=>'Unknown local configuration field: '+key));
-    if(!Object.hasOwn(input.local,'workers'))return value(defaultRuntimeConfig);
-    const count=input.local.workers;
-    return typeof count==='number'&&validWorkerCount(count)?value({local:{workers:count}}):errors('local.workers must be a positive safe integer');
+    const count=Object.hasOwn(local,'workers')?local.workers:1;
+    if(typeof count!=='number'||!validWorkerCount(count))return errors('local.workers must be a positive safe integer');
+    const recording=Object.hasOwn(input,'session')?input.session:{};
+    if(!isDocumentObject(recording))return errors('Expected session configuration object');
+    const session={...defaultSessionRecording};
+    for(const [key,setting] of Object.entries(recording)){
+        if(!Object.hasOwn(session,key))return errors('Unknown session configuration field: '+key);
+        if(typeof setting!=='boolean')return errors('session.'+key+' must be boolean');
+        session[key as keyof SessionRecording]=setting;
+    }
+    return value({local:{workers:count},session});
 }
 export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefined>{
     if(raw===undefined)return value(undefined);

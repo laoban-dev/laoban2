@@ -11,7 +11,8 @@ export interface SchedulerOptions<K extends string>{
     readonly compare?:KeyOrder<K>;
     readonly signal?:AbortSignal;
 }
-export type TaskVisitor<K,N,R>=(key:K,node:N,signal:AbortSignal)=>Promise<Completion<R>>;
+export interface TaskContext {readonly exclusive:boolean}
+export type TaskVisitor<K,N,R>=(key:K,node:N,signal:AbortSignal,context:TaskContext)=>Promise<Completion<R>>;
 
 /** Local pull worker pool. No generations, script policies or filesystem.
  * Expected failures are Completion values. Unexpected rejection stops new
@@ -31,6 +32,8 @@ export async function runDag<K extends string,N,E,R>(graph:LabelledGraph<K,N,E>,
         if(options.signal?.aborted)external();
         controller.signal.throwIfAborted();
         if(readiness.finished)return readiness.terminalStates();
+        // Counts include keys delivered to a waiting worker but not yet claimed.
+        let ready=readiness.roots.length,running=0;
         for(const key of readiness.roots)queue.add(key);
         const worker=async()=>{
             try{
@@ -39,10 +42,13 @@ export async function runDag<K extends string,N,E,R>(graph:LabelledGraph<K,N,E>,
                     if(key===undefined||controller.signal.aborted)return;
                     // A ready key can never be blocked: all its prerequisites
                     // have released it, including any ancestors.
-                    readiness.claim(key);
-                    const completion=await visit(key,graph.nodes.get(key)!,controller.signal);
+                    const exclusive=ready===1&&running===0;
+                    readiness.claim(key);ready--;running++;
+                    const completion=await visit(key,graph.nodes.get(key)!,controller.signal,{exclusive});
                     if(controller.signal.aborted)return;
-                    for(const next of readiness.complete(key,completion))queue.add(next);
+                    running--;
+                    const nextKeys=readiness.complete(key,completion);ready+=nextKeys.length;
+                    for(const next of nextKeys)queue.add(next);
                     if(readiness.finished)queue.close();
                 }
             }catch(error){stop(error);}

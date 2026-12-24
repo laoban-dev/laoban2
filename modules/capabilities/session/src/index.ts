@@ -1,1 +1,124 @@
-export {};
+import {createHash} from 'node:crypto';
+import type {ErrorsOr} from 'laoban-errors';
+import {errors,isErrors,value,makeErrorFromException} from 'laoban-errors';
+import type {ExecutionResult,OutputSink} from 'laoban-execution';
+
+export interface SessionRecording {readonly metadata:boolean;readonly plan:boolean;readonly events:boolean;readonly result:boolean}
+export const defaultSessionRecording:SessionRecording=Object.freeze({metadata:true,plan:false,events:false,result:true});
+export type DocumentName='session.json'|'plan.json'|'result.json';
+export interface SessionStore {
+    allocate():Promise<string>;
+    document(id:string,name:DocumentName,data:unknown):Promise<void>;
+    appendEvent(id:string,event:unknown):Promise<void>;
+}
+export interface Session {
+    readonly id:string;
+    event(event:unknown):Promise<void>;
+}
+export interface CommandSummary {readonly succeeded:boolean}
+export interface SessionWork<T extends CommandSummary> {readonly commands:ErrorsOr<T>;readonly evidence:readonly string[]}
+export interface SessionRun<T extends CommandSummary> extends SessionWork<T> {
+    readonly session:string;readonly finalisation:ErrorsOr<void>;readonly succeeded:boolean;
+}
+export const problem=(label:string,e:unknown)=>makeErrorFromException(label,e).errors;
+export async function runSession<T extends CommandSummary>(
+    store:SessionStore,recording:SessionRecording,invocation:unknown,plan:unknown,
+    work:(session:Session)=>Promise<SessionWork<T>>,now=()=>new Date()
+):Promise<ErrorsOr<SessionRun<T>>>{
+    let id:string;
+    try{
+        id=await store.allocate();
+        if(recording.metadata)await store.document(id,'session.json',{schema:1,session:id,started:now().toISOString(),invocation});
+        if(recording.plan)await store.document(id,'plan.json',plan);
+    }catch(e){return errors(...problem('Initialise session',e));}
+    // Unexpected exceptions deliberately escape: an incomplete session is not success.
+    const outcome=await work({id,event:async event=>{if(recording.events)await store.appendEvent(id,event);}});
+    const commandsSucceeded=!isErrors(outcome.commands)&&outcome.commands.value.succeeded;
+    const evidenceSucceeded=outcome.evidence.length===0;
+    let finalisation:ErrorsOr<void>=value(undefined);
+    try{
+        if(recording.result)await store.document(id,'result.json',{schema:1,session:id,completed:now().toISOString(),
+            commandsSucceeded,evidenceSucceeded,succeeded:commandsSucceeded&&evidenceSucceeded,...outcome});
+    }catch(e){finalisation=errors(...problem('Finalise session '+id,e));}
+    return value({...outcome,session:id,finalisation,succeeded:commandsSucceeded&&evidenceSucceeded&&!isErrors(finalisation)});
+}
+
+/** FIFO promise serialization; a failed operation does not poison later jobs. */
+export class Serial {
+    private tail:Promise<void>=Promise.resolve();
+    run<T>(work:()=>Promise<T>):Promise<T>{
+        const result=this.tail.then(work);
+        this.tail=result.then(()=>{},()=>{});
+        return result;
+    }
+}
+export type ByteOutput=(bytes:Uint8Array)=>void|Promise<void>;
+export interface InstanceLog {
+    write:ByteOutput;
+    close():Promise<void>;
+    replay(output:ByteOutput):Promise<void>;
+}
+export interface InstanceLogStore {
+    acquire(session:string,path:string):Promise<InstanceLog>;
+    project(session:string,path:string,directory:string):Promise<void>;
+}
+export interface InstanceRequest {
+    readonly id:string;readonly path:string;readonly directory:string;readonly exclusive:boolean;readonly header?:string;
+}
+export interface RecordedInstance {
+    readonly command:ErrorsOr<ExecutionResult>;readonly evidence:readonly string[];
+}
+/** Console publication and durable recording are distinct from command success.
+ * A mandatory log acquisition failure prevents dispatch; later failures do not
+ * change the command result or dependency routing. */
+export class InstanceRecorder {
+    private readonly console=new Serial();
+    constructor(private readonly store:InstanceLogStore,private readonly output:ByteOutput){}
+    async run(session:Session,request:InstanceRequest,dispatch:(sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>):Promise<RecordedInstance>{
+        const evidence:string[]=[];
+        const attempt=async(label:string,work:()=>void|Promise<void>)=>{
+            try{await work();return true;}catch(e){evidence.push(...problem(request.id+': '+label,e));return false;}
+        };
+        let log:InstanceLog;
+        try{log=await this.store.acquire(session.id,request.path);}
+        catch(e){
+            evidence.push(...problem(request.id+': Acquire instance log',e));
+            return {command:errors('Command not executed: mandatory instance log unavailable'),evidence};
+        }
+        const header=async()=>{if(request.header)await this.output(new TextEncoder().encode(request.header));};
+        const event=(kind:string,extra={})=>attempt('Publish '+kind+' event',()=>session.event({kind,instance:request.id,time:new Date().toISOString(),...extra}));
+        const execute=async()=>{
+            await event('started');
+            let logOk=true,consoleOk=true;
+            if(request.exclusive)consoleOk=await attempt('Show command',header);
+            let command:ErrorsOr<ExecutionResult>;
+            try{
+                command=await dispatch(async chunk=>{
+                    if(logOk)logOk=await attempt('Write instance log',()=>log.write(chunk.content));
+                    if(request.exclusive&&consoleOk)consoleOk=await attempt('Stream console',()=>this.output(chunk.content));
+                });
+            }finally{await attempt('Close instance log',()=>log.close());}
+            await event('completed',{command});
+            return command;
+        };
+        const command=request.exclusive?await this.console.run(execute):await execute();
+        // Projection and replay use the already closed log. Each is attempted
+        // independently, including for expected command failures.
+        await Promise.all([
+            attempt('Project directory log',()=>this.store.project(session.id,request.path,request.directory)),
+            ...(request.exclusive?[]:[this.console.run(async()=>{
+                await attempt('Show command',header);
+                await attempt('Replay console',()=>log.replay(this.output));
+            })])
+        ]);
+        return {command,evidence};
+    }
+}
+
+// Lowercase ASCII with an escaping alphabet, safe on case-insensitive Windows
+// filesystems (including reserved device names); long identities use a digest.
+export function portableComponent(raw:string):string{
+    const encoded=Array.from(Buffer.from(raw),b=>b>=97&&b<=122||b>=48&&b<=57||b===45||b===95?String.fromCharCode(b):'%'+b.toString(16).padStart(2,'0')).join('');
+    return encoded.length<=120?'id-'+encoded:'hash-'+createHash('sha256').update(raw).digest('hex');
+}
+export const instanceLogPath=(id:string,module:string|null,project:string)=>'logs/'+(module===null?'project-'+portableComponent(project):'module-'+portableComponent(module))+'/'+portableComponent(id)+'.log';

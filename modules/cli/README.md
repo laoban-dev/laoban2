@@ -26,7 +26,7 @@ Global options can precede or follow a command:
 
 Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visited`, `files.directories.ignored`, `files.ignored`. The failure counter appears only if incremented. Directory counts describe walker decisions, not files inside pruned subtrees. Profile stages: `zip.total`, `zip.write`, `files.walk`, `files.read`, `files.read.file`. Timings are cumulative and nested; do not add them to calculate wall-clock time.
 
-Observations are per invocation and printed after the command even when it fails. Without options the archive path remains the sole normal output. Parser errors and help are handled before running command actions. The current implementation is runtime instrumentation, not persisted per-commit project quality metrics or session logs.
+Observations are per invocation and printed after the command even when it fails. Without options the archive path remains the sole normal output. Parser errors and help are handled before running command actions. The current implementation is runtime instrumentation, not persisted per-commit project quality metrics or durable status/profile histories.
 
 Use `pnpm --filter laoban-cli test` after building.
 
@@ -123,7 +123,7 @@ From inside a module, the default selection is the innermost containing module. 
 - `--json`: structured plan output, including stable invocation-local IDs, nodes, edges and (for normalised plans) skipped candidates and generations.
 - `--show-command/-s`: print directory and resolved command before running it.
 
-Planning finishes before execution. Real execution uses a local pull worker pool (one worker by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Errors, warnings and child stderr go to stderr. Output is streamed; stdin is closed.
+Planning finishes before execution. Real execution uses a local pull worker pool (one worker by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
 
 Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session log/status persistence, make/change selection and recursive project composition are intentionally deferred. Active `make: true` is rejected rather than silently running the wrong plan.
 
@@ -146,4 +146,8 @@ local:
 
 The CLI wins over a valid file, which wins over the serial default (one worker). Invalid counts and malformed files fail before executing commands, even with a CLI override. Dry runs and graph views do not load machine-local settings; explicitly supplied worker options are still validated. The configuration is read only at the invocation workspace root, not inherited or exposed to templates. It is already excluded from Git.
 
-The number is a maximum, not a commitment to start that many simultaneous commands. Workers pull dependency-ready work immediately, independent of generations. Parallel stdout/stderr can interleave between instances until session log/replay is implemented; use `-w 1` for serial console output. Worker count changes execution concurrency, not the plan. Existing `scripts` observations include runtime configuration acquisition and total execution time; no new observation system is needed.
+The number is a maximum, not a commitment to start that many simultaneous commands. Workers pull dependency-ready work immediately, independent of generations. Runtime-exclusive tasks stream live; other tasks replay complete logs to stdout without instance interleaving. Worker count changes execution concurrency, not the plan. Existing `scripts` observations include runtime configuration acquisition and total execution time; no new observation system is needed.
+
+### Session logs
+
+Real invocations record under `.laoban/sessions/<id>/`. By default `session.json`, `result.json` and one authoritative log per dispatched instance are written. Optional machine-local `session.plan` and `session.events` record the normalised plan and JSONL events. Each completed instance also projects its log into the working directory’s `.log`: first publication replaces, subsequent ones append. Use `--debug --focus scripts` to locate the session ID. Normalised JSON planning includes expected log paths without writing files. See [session recording](../capabilities/session/README.md).

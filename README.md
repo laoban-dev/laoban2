@@ -120,3 +120,7 @@ local:
 ```
 
 Without configuration the default is one worker. CLI overrides a valid file. Workers pull ready nodes as soon as their prerequisites complete; generations are for inspection, not execution barriers. See [scheduler](modules/utils/scheduler/README.md) and [runtime config](modules/config/runtime/README.md).
+
+### Session output
+
+Real scripts allocate one session in `.laoban/sessions/` and capture one log per concrete instance. Runtime-exclusive tasks stream live, other tasks replay their closed logs on completion. Each working directory receives a convenience `.log` for its latest invocation. See [session recording](modules/capabilities/session/README.md) for machine-local configuration and guarantees.

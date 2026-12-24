@@ -28,3 +28,5 @@ These are build operations, not a security sandbox: concurrent filesystem mutati
 ```sh
 pnpm --filter laoban-execution test
 ```
+
+Output sinks may return a promise. Native shell drains both output pipes concurrently, serialises sink calls and awaits publication, keeping pending chunks bounded by stream buffering. File reads await each sink call too. Executors must await sink publication and not dispatch further output after return. The session recorder handles recording errors separately from command exit status.

@@ -28,3 +28,5 @@ Adapted from Haskell ReadinessSpec and ConcurrencySpec: all legal interleavings 
 ```sh
 pnpm --filter laoban-scheduler test
 ```
+
+The visitor receives a fourth argument, `{exclusive: boolean}`. The scheduler computes this synchronously before claim from ready (including delivered but unclaimed keys) and running counters. It is true exactly when this is the only ready key and there are no running visitors; it stays exclusive until completion. It is independent of script singleton metadata or generations.
