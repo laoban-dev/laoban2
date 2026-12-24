@@ -46,9 +46,12 @@ export function compileSessionQuery(options:SessionHistoryOptions):ErrorsOr<{cou
     if(options.dirty&&options.clean)return errors('Choose --dirty or --clean');
     if(options.session!==undefined&&!validObservationSession(options.session))return errors('Invalid session identifier');
     if(options.commit!==undefined&&!/^[0-9a-f]{1,64}$/i.test(options.commit))return errors('Expected hexadecimal commit SHA or prefix');
+    let command:RegExp|undefined;
+    try{command=options.command===undefined?undefined:new RegExp(options.command);}
+    catch(e){return errors('--command: invalid regex: '+(e instanceof Error?e.message:String(e)));}
     const match=(row:SessionHistoryRow)=>{
         const git=row.git?.kind==='repository'?row.git:undefined;
-        return (options.command===undefined||row.command===options.command)&&
+        return (command===undefined||row.commandLine!==null&&command.test(row.commandLine))&&
             (status===undefined||row.status===status)&&
             (options.session===undefined||row.session===options.session)&&
             (!options.dirty||git?.dirty===true)&&(!options.clean||git?.dirty===false)&&

@@ -195,7 +195,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             {flags:'--directory <directory>',description:'Start workspace discovery here'},
             {flags:'--last <count>',description:'Maximum matching sessions (default: 10)'},
             {flags:'--all',description:'Show all matching sessions'},
-            {flags:'--command <name>',description:'Exact command name'},
+            {flags:'--command <pattern>',description:'Filter displayed command (case-sensitive regex)'},
             {flags:'--status <status>',description:'passed, failed or unknown'},
             {flags:'--failed',description:'Only failed sessions'},
             {flags:'--successful',description:'Only successful sessions'},

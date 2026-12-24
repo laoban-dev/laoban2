@@ -273,7 +273,8 @@ historical information; the metrics header and footer say `Git: not recorded`.
 ```powershell
 pnpm laoban admin sessions
 pnpm laoban admin sessions --last 20
-pnpm laoban admin sessions --command check --failed
+pnpm laoban admin sessions --command "^check" --failed
+pnpm laoban admin sessions --command "^check --build$"
 pnpm laoban admin sessions --dirty --all
 pnpm laoban admin sessions --clean --successful
 pnpm laoban admin sessions --message "test runner"
@@ -282,8 +283,11 @@ pnpm laoban admin sessions --session 2026-12-24-012-check
 ```
 
 The default is the latest ten matching sessions, newest first. The command
-name filter is exact; command display includes recorded arguments, mode and
-explicit selection flags where available. Message filtering searches the
+filter is a case-sensitive regular expression over the displayed command,
+including recorded arguments, mode and
+explicit selection flags where available. Use `^check$` to match the exact
+command display, or `^check\b` for a command with or without arguments.
+Message filtering searches the
 whole commit message case-insensitively; the table shows the subject. Dirty
 means uncommitted changes, blank means known clean and `?` means unknown.
 Status is the session's final overall result (including failures recording
