@@ -162,6 +162,20 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         'pnpm --filter "./modules/independent" --fail-if-no-match -r --if-present run test'
     ]);
     assert.equal(inspect('-m','^hello$').nodes.length,0);
+    // domain depends on utilities; hello consumes both. Updating domain must
+    // select domain + hello, not utilities or the independent module.
+    git('add','.');git('commit','-qm','independent changed');
+    await writeFile(join(demo,'modules','domain','changed.txt'),'dirty');
+    const affected=inspect();
+    assert.deepEqual(affected.impact,{changed:['domain'],affected:['domain','hello'],reason:'working-tree'});
+    const filter='pnpm --filter "./modules/domain" --filter "./modules/hello" --fail-if-no-match';
+    assert.deepEqual(affected.nodes.map(n=>n.action.command),[filter+' -r run build',filter+' -r --if-present run test']);
+    assert.deepEqual(inspect('-m','^hello$').nodes.map(n=>n.action.command),[
+        'pnpm --filter "./modules/hello" --fail-if-no-match -r run build',
+        'pnpm --filter "./modules/hello" --fail-if-no-match -r --if-present run test'
+    ]);
+    assert.equal(inspect('-m','^utilities$').nodes.length,0);
+    assert.deepEqual(inspect('--build').nodes.map(n=>n.action.command),['pnpm -r run build','pnpm -r --if-present run test']);
     // A narrowed selection for a directory containing a glob or shell
     // metacharacter must fail, not widen the native command.
     const unsafe=join(demo,'modules','bad&name');

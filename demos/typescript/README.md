@@ -70,8 +70,8 @@ test; test alone requires compiled artifacts. Completed concrete commands
 capture session logs in the workspace; durable status/profile histories
 are deferred.
 
-`laoban check --make` (default) compiles and tests changed modules, their consumers
-and their prerequisites. `laoban check --build` compiles and tests all selected modules.
+`laoban check --make` (default) compiles and tests changed modules and their transitive consumers.
+Unchanged prerequisites are excluded; use build mode when their artifacts are missing. `laoban check --build` compiles and tests all selected modules.
 If Git has no usable baseline, make validates the full selection. For example,
 `laoban check --build -m '^hello$' --plan normalised` compiles and tests just
 hello; its dependencies must already be available. Module-scoped removal retains

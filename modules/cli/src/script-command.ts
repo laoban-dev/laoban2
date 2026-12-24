@@ -41,13 +41,13 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     // links are invalid. Fail open to full validation, not to an empty plan.
     const impact=report(isErrors(impactResult)?moduleImpact(workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
     debugMessage(context,'scripts',()=>impact.fullValidation
-        ? 'Impact: Full validation ('+impact.reason+'); '+impact.required.length+' workspace modules required'+
+        ? 'Impact: Full validation ('+impact.reason+'); '+impact.affected.length+' workspace modules required'+
             (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
-        : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected, '+impact.required.length+' required');
+        : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected');
 
     const expanded=report(await observed('scripts.expand',async()=>expandWorkspaceRequest(workspace,request,args,
         (identity,module)=>matchesOwnedModule(selection,identity,module)&&(!current||relative(current,moduleDirectoryAbsolute(identity,module))===''),
-        {platform:services.platform(),intent,impactedModules:new Set(impact.required)})));
+        {platform:services.platform(),intent,impactedModules:new Set(impact.affected),changedModules:impact.changed===null?null:new Set(impact.changed)})));
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'

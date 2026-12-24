@@ -1,5 +1,5 @@
 import {relative, isAbsolute, sep} from 'node:path';
-import {dependencyClosure, dependantClosure, buildGraph, graphEdges} from '@laoban/graph';
+import {dependantClosure, buildGraph, graphEdges} from '@laoban/graph';
 import {flatMapErrorsOr, mapErrorsOr, value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {buildModuleGraph} from './module-graph';
@@ -15,7 +15,6 @@ export interface ModuleImpact {
     readonly changed:readonly string[]|null;
     readonly fullValidation?:true;
     readonly affected:readonly string[];
-    readonly required:readonly string[];
     readonly reason:string;
 }
 const sorted=(names:Iterable<string>)=>[...new Set(names)].sort();
@@ -23,13 +22,13 @@ const contains=(directory:string,path:string)=>directory==='.'||path.startsWith(
 const shared=(path:string)=>path.startsWith('.laoban/')||['package.json','pnpm-lock.yaml','pnpm-workspace.yaml','tsconfig.json','tsconfig.base.json','.npmrc','.gitignore'].includes(path);
 
 /** Attribute to the innermost owner. Unknown/deleted modules and shared inputs
- * invalidate the project conservatively. Ripple to consumers first, then add
- * prerequisites; do not ripple from those newly added prerequisites. */
+ * invalidate the project conservatively. Ripple only to consumers; unchanged
+ * prerequisites are not impacted. */
 export function moduleImpact(root:string, members:readonly OwnedModule[], changes:ChangeSet):ErrorsOr<ModuleImpact> {
     const all=sorted(members.map(m=>m.module.name));
-    const full=(reason:string,changed:readonly string[]|null=null):ErrorsOr<ModuleImpact>=>value({changed,affected:all,required:all,reason,fullValidation:true});
+    const full=(reason:string,changed:readonly string[]|null=null):ErrorsOr<ModuleImpact>=>value({changed,affected:all,reason,fullValidation:true});
     if(changes.kind==='all')return full(changes.reason);
-    if(!changes.paths.length)return value({changed:[],affected:[],required:[],reason:changes.baseline});
+    if(!changes.paths.length)return value({changed:[],affected:[],reason:changes.baseline});
     const directories=members.map(m=>({name:m.module.name,file:m.module.file,
         directory:relative(root,moduleDirectoryAbsolute(m.project,m.module)).split(sep).join('/')||'.'}))
         .sort((a,b)=>b.directory.length-a.directory.length);
@@ -51,7 +50,6 @@ export function moduleImpact(root:string, members:readonly OwnedModule[], change
     return flatMapErrorsOr(buildModuleGraph(members),graph=>
         mapErrorsOr(buildGraph([...graph.nodes],graphEdges(graph).filter(([, , kinds])=>kinds.has('links')||kinds.has('devLinks'))),ripple=>{
             const affected=dependantClosure(ripple,[...changed])!;
-            const required=dependencyClosure(ripple,[...affected])!;
-            return {changed:sorted(changed),affected:sorted(affected),required:sorted(required),reason:changes.baseline};
+            return {changed:sorted(changed),affected:sorted(affected),reason:changes.baseline};
         }));
 }

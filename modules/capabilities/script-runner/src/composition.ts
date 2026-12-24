@@ -33,7 +33,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
+export interface CompositionOptions {readonly platform:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -57,7 +57,7 @@ const leaf=(candidate:Candidate):Chunk=>{
     return {candidates:[candidate],edges:[],entries:boundaries,exits:boundaries};
 };
 // The actual child membership is derived after grouping, never a key.
-const derivedGroupKeys=new Set(['selectedModuleNames','impactedModuleNames','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules']);
+const derivedGroupKeys=new Set(['selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules']);
 const programCompatibility=(variables:DocumentObject)=>Object.fromEntries(Object.entries(variables).filter(([key])=>!derivedGroupKeys.has(key)));
 function sameGroup(a:ResolvedMember,b:ResolvedMember):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
@@ -83,16 +83,20 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     });
     const dictionary=(group:Group,member:ScriptMember,scope:Scope):DocumentObject=>{
         const impacted=group.members.filter(m=>options.impactedModules?.has(m.name)??true);
+        const directories=(members:readonly ScriptMember[])=>members.map(m=>relative(m.projectDirectory,m.directory).split(sep).join('/')||'.');
+        const changed=options.changedModules;
         const validation=intent.mode==='build'?group.members:impacted;
         const projectModules=options.projectModuleNames?.get(member.projectDirectory);
         const allValidationModules=projectModules!==undefined&&validation.length>0&&
             validation.length===projectModules.size&&validation.every(m=>projectModules.has(m.name));
         return mergeVariables(scope==='workspace'?member.programVariables:member.variables,{
             selectedModuleNames:group.members.map(m=>m.name),
+            changedModuleNames:changed==null?null:group.members.filter(m=>changed.has(m.name)).map(m=>m.name),
             impactedModuleNames:impacted.map(m=>m.name),
+            impactedModuleDirectories:directories(impacted),
             validationModuleNames:validation.map(m=>m.name),
             hasValidationModules:validation.length>0,allValidationModules,
-            validationModuleDirectories:validation.map(m=>relative(m.projectDirectory,m.directory).split(sep).join('/')||'.')
+            validationModuleDirectories:directories(validation)
         });
     };
     const skipped=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,reason:SkipReason,reference:boolean)=>

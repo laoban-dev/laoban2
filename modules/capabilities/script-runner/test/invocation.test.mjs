@@ -162,6 +162,19 @@ test('global validation knowledge is group-local, mode-aware and safe for native
 
 });
 
+test('changed and impacted variables are authoritative, group-local and distinct from build selection',()=>{
+    const command='global:echo ${changedModuleNames|join(",")}:${impactedModuleNames|join(",")}:${impactedModuleDirectories|join(",")}:${validationModuleDirectories|join(",")}';
+    const scripts={main:fragment(command)};
+    const ms=['a','b','c'].map(name=>({...member(name,scripts),programVariables:{changedModuleNames:[name],impactedModuleDirectories:['bogus']}}));
+    const options={platform:'linux',changedModules:new Set(['b']),impactedModules:new Set(['b','c'])};
+    const commands=(members,overrides={})=>valueOrThrow(expandScriptComposition('main',members,{...options,...overrides})).candidates.map(c=>c.action.command);
+    assert.deepEqual(commands(ms),['echo b:b,c:b,c:b,c']);
+    assert.deepEqual(commands([ms[2]]),['echo :c:c:c']);
+    assert.deepEqual(commands(ms,{intent:{mode:'build',clean:false}}),['echo b:b,c:b,c:a,b,c']);
+    const unknown={main:fragment('global:echo ${changedModuleNames ? "known" : "unknown"}')};
+    assert.equal(valueOrThrow(expandScriptComposition('main',[member('a',unknown)],{...options,changedModules:null})).candidates[0].action.command,'echo unknown');
+});
+
 test('unfiltered native validation requires the whole project in one concrete group',()=>{
     const command='global:validate ${allValidationModules ? "all" : validationModuleNames|join(",")}';
     const scripts={main:fragment({command,guard:'${hasValidationModules}'})};
