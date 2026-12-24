@@ -26,6 +26,31 @@ test('generic metrics presentation keeps missing values blank and preserves mach
     assert.match(renderMetrics('/root',{},'none',records,[]),/No recorded metrics/);
 });
 
+test('metrics table right-aligns dynamic numeric columns, missing cells, durations and totals',()=>{
+    const session='2026-12-24-001-check';
+    const a={...old,session,instance:'a',metrics:{tests:7,passed:6,failed:1,score:-1.25}};
+    const b={...old,session,instance:'b',directory:'modules/b',attribution:{...old.attribution,module:'b'},metrics:{tests:120,passed:120,score:3}};
+    const execution={...old,session,instance:'exec',directory:'.',attribution:{...old.attribution,module:null},metrics:undefined};
+    const [,header,...lines]=renderMetrics('/root',{},session,[a,b,execution],[
+        {...a,durationNs:9000000},{...b,durationNs:12340000000},{...execution,durationNs:20000000000}
+    ]).trimEnd().split('\n');
+    const row=directory=>lines.find(line=>line.startsWith(directory));
+    const right=(line,column,value)=>{
+        const end=header.indexOf(column)+column.length;
+        assert.equal(line.slice(end-value.length,end),value,column+' on '+line);
+    };
+    for(const [directory,tests,passed,score,duration] of [
+        ['modules/a','7','6','-1.25','9.00ms'],['modules/b','120','120','3','12.34s'],
+        ['TOTAL','127','126','1.75','12.35s']
+    ]){
+        const line=row(directory);assert.ok(line);
+        right(line,'tests',tests);right(line,'passed',passed);right(line,'score',score);right(line,'TIME',duration);
+    }
+    right(row('modules/a'),'failed','1');right(row('TOTAL'),'failed','1');
+    right(row('modules/b'),'failed','      ');
+    right(row('.'),'tests','     ');right(row('.'),'TIME','20.00s');
+});
+
 test('real make check renders declarative summary from its own session after failed tests; admin is read only',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-metric-summary-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const local=join(root,'.laoban');await mkdir(local);

@@ -51,10 +51,10 @@ export function selectObservations<T extends Observation>(options:HistoryOptions
 }
 const json=(document:unknown)=>JSON.stringify(document)+'\n';
 // Untrusted history text must not introduce terminal controls or extra rows.
-export function historyTable(rows:readonly (readonly string[])[]):string{
+export function historyTable(rows:readonly (readonly string[])[],rightAlign:(column:number)=>boolean=()=>false):string{
     const cleaned=rows.map(row=>row.map(cell=>cell.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ')));
     const widths=(cleaned[0]??[]).map((_,i)=>cleaned.reduce((w,row)=>Math.max(w,row[i]?.length??0),0));
-    return cleaned.map(row=>row.map((cell,i)=>cell.padEnd(widths[i]!)).join('  ').trimEnd()).join('\n')+'\n';
+    return cleaned.map(row=>row.map((cell,i)=>rightAlign(i)?cell.padStart(widths[i]!):cell.padEnd(widths[i]!)).join('  ').trimEnd()).join('\n')+'\n';
 }
 const utc=(time:string)=>time.slice(0,19).replace('T',' ');
 const recordsOf=<T>(series:HistorySeries<T>)=>series.flatMap(e=>e.samples.flatMap(s=>s.records));
@@ -126,11 +126,12 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
     });
     const cells=(metrics:Readonly<Record<string,number>>)=>columns.map(k=>Object.hasOwn(metrics,k)?String(metrics[k]):'');
     const time=(ns:bigint|null)=>ns===null?'':formatHistoryDuration(ns);
+    const labels=['DIRECTORY','SCRIPT','SCOPE','KIND','STATUS'];
     return 'Session: '+session+'\n'+historyTable([
-        ['DIRECTORY','SCRIPT','SCOPE','KIND','STATUS',...columns,'TIME'],
+        [...labels,...columns,'TIME'],
         ...rows.map(r=>[r.directory,r.script,r.scope,r.kind,r.succeeded?'passed':'failed',...cells(r.metrics),time(r.durationNs)]),
         ...totals.map(r=>['TOTAL ('+r.rows+')',r.script,r.scope,'cumulative','',...cells(r.metrics),time(r.durationNs)])
-    ]);
+    ],column=>column>=labels.length);
 }
 
 /** Read-only boundary: nearest .laoban marker, no YAML/current module loading. */
