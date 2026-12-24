@@ -1,8 +1,12 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Command, CommanderError } from 'commander';
-import { composeCommands, invokeMemoryAction, memoryCommand, memoryCli } from 'laoban-cli-transport';
-import { commanderCli } from '../dist/index.js';
+const { composeCommands, invokeMemoryAction, memoryCommand, memoryCli }=require('laoban-cli-transport');
+
+const { commanderCli }=require('../src/index');
+
 const nativeRoot = () => new Command().name('application').exitOverride().configureOutput({ writeOut: () => { }, writeErr: () => { } });
 const run = (root, args) => root.parseAsync(args, { from: 'user' });
 // Exactly the same contribution can be used by either instance.

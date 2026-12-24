@@ -1,7 +1,7 @@
 import type {DirectoryEntry, ReadDirectoryEntries, ReadTextFile} from 'laoban-filesystem';
-import {parseIgnoreRules, parseKeepRules, ruleMatches, ruleCouldMatchBelow, matchesPattern} from './git-ignore.js';
-import type {IgnoreRule, RuleAction} from './git-ignore.js';
-export * from './git-ignore.js';
+import {parseIgnoreRules, parseKeepRules, ruleMatches, ruleCouldMatchBelow, matchesPattern} from './git-ignore';
+import type {IgnoreRule, RuleAction} from './git-ignore';
+export * from './git-ignore';
 
 /** Core walker sees only portable paths relative to an injected root. */
 export interface DirectoryContents { readonly files: readonly string[]; readonly directories: readonly string[] }

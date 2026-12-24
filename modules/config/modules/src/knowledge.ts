@@ -5,13 +5,13 @@ import {includedContributions, orderedContributions, selectOrderedContributions,
 import type {CanonicalConfiguration, CanonicalContribution, ContributionSelection, DocumentObject, DocumentValue, OrderedContribution} from 'laoban-config-discovery';
 import {standardExecutorSyntax} from 'laoban-script-config';
 import type {ExecutorSyntax, Scripts} from 'laoban-script-config';
-import {groupComponents, componentLanguages} from './components.js';
-import type {Component, ComponentDefinitions} from './components.js';
-import {validateModuleNames} from './discovery.js';
-import type {ModuleInfo} from './discovery.js';
-import type {ProjectFragment, ProjectIdentity} from './project.js';
-import {matchesOwnedModule} from './selection.js';
-import type {ModuleSelection} from './selection.js';
+import {groupComponents, componentLanguages} from './components';
+import type {Component, ComponentDefinitions} from './components';
+import {validateModuleNames} from './discovery';
+import type {ModuleInfo} from './discovery';
+import type {ProjectFragment, ProjectIdentity} from './project';
+import {matchesOwnedModule} from './selection';
+import type {ModuleSelection} from './selection';
 
 /** Right-biased union, atomic at each key. Explicit null/false/objects replace,
  * unlike a recursive merge or a truthiness-based default. Identity is {}. */

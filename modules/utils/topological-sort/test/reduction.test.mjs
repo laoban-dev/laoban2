@@ -1,7 +1,9 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {buildGraph,graphEdges,dependencyClosure,dependantClosure} from 'laoban-graph'
-import {cyclicComponents,reduceAcyclicGraph} from '../dist/index.js'
+const {buildGraph,graphEdges,dependencyClosure,dependantClosure}=require('laoban-graph');
+const {cyclicComponents,reduceAcyclicGraph}=require('../src/index');
 const ok=result=>{assert.ok('value' in result,JSON.stringify(result));return result.value}
 const graph=(keys,edges)=>ok(buildGraph(keys.map(key=>[key,{name:key}]),edges))
 test('Haskell transitive reduction removes redundant edges and retains original labels/payloads',()=>{

@@ -1,9 +1,9 @@
 import type {LabelledGraph} from 'laoban-graph';
-import {Readiness} from './readiness.js';
-import type {Completion,KeyOrder,TerminalState} from './readiness.js';
-import {WorkQueue} from './queue.js';
-export * from './readiness.js';
-export * from './queue.js';
+import {Readiness} from './readiness';
+import type {Completion,KeyOrder,TerminalState} from './readiness';
+import {WorkQueue} from './queue';
+export * from './readiness';
+export * from './queue';
 
 export const validWorkerCount=(count:number):boolean=>Number.isSafeInteger(count)&&count>0;
 export interface SchedulerOptions<K extends string>{

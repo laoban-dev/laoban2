@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: collections/records/src/record.utils.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { invertObject } from "../dist/record.utils.js";
+const { invertObject }=require("../src/record.utils");
+
 describe("invertObject", () => {
     it("should invert an object with string values", () => {
         const input = { a: "1", b: "2" };

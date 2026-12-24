@@ -1,11 +1,16 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,mkdir,rm,symlink,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {value,valueOrThrow} from 'laoban-errors';
-import {createExecutorRegistry,dispatch,fileArguments,relativeParts} from '../dist/index.js';
-import {nativeExecutors} from '../dist/local.js';
+const {value,valueOrThrow}=require('laoban-errors');
+
+const {createExecutorRegistry,dispatch,fileArguments,relativeParts}=require('../src/index');
+
+const {nativeExecutors}=require('../src/local');
+
 test('file argument grammar',()=>{
     assert.deepEqual(valueOrThrow(fileArguments("(a b, 'a,b', \"a\"\"b\", c\\d)")),['a b','a,b','a"b','c\\d']);
     for(const invalid of ['a','(a,)','(,a)','("foo)','("a"b)','(a(b))'])assert.ok(fileArguments(invalid).errors,invalid);

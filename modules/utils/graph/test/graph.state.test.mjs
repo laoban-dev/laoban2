@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: graphs/graph/src/graph.state.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { makeNodeExecutionState } from '../dist/graph.state.js';
+const { makeNodeExecutionState }=require('../src/graph.state');
+
 it('preserves inactive outcomes and resets the execution list', () => {
     const first = makeNodeExecutionState(['a', 'b']);
     first.record('a', true);

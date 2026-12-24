@@ -1,8 +1,12 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Haskell ConcurrencySpec: controlled gates, no timing-based ordering claims.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildGraph} from 'laoban-graph';
-import {runDag,WorkQueue,validWorkerCount} from '../dist/index.js';
+const {buildGraph}=require('laoban-graph');
+
+const {runDag,WorkQueue,validWorkerCount}=require('../src/index');
+
 const graph=(nodes,edges=[])=>buildGraph(nodes.map(k=>[k,k]),edges.map(([a,b])=>[a,b,true])).value;
 const done=(result='success')=>({disposition:result==='hard'?'block':'release',result});
 const gate=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};

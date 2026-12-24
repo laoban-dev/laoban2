@@ -1,10 +1,15 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Haskell DagSpec: natural exclusivity means comparability, not a one-node
 // generation. Independent pairwise reachability oracle.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {valueOrThrow as ok} from 'laoban-errors';
-import {buildGraph,dependencyClosure} from 'laoban-graph';
-import {exclusiveVertices,reduceAcyclicGraph} from '../dist/index.js';
+const {valueOrThrow:ok}=require('laoban-errors');
+
+const {buildGraph,dependencyClosure}=require('laoban-graph');
+
+const {exclusiveVertices,reduceAcyclicGraph}=require('../src/index');
+
 const graph=(names,edges)=>ok(buildGraph(names.map(n=>[n,n]),edges.map(([a,b])=>[a,b,true])));
 const sorted=set=>[...set].sort();
 test('Haskell natural exclusivity: one-node generation is insufficient, reduction invariant, empty and isolated',()=>{

@@ -3,8 +3,8 @@ import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, flattenArrayOfErrorsOr
 import type {ErrorsOr} from 'laoban-errors';
 import {isDocumentObject} from 'laoban-config-discovery';
 import type {DocumentObject, DocumentValue} from 'laoban-config-discovery';
-import {nonBlank, parseModuleDependencies} from './dependencies.js';
-import type {ModuleDependencies, ModuleName} from './dependencies.js';
+import {nonBlank, parseModuleDependencies} from './dependencies';
+import type {ModuleDependencies, ModuleName} from './dependencies';
 
 export const moduleDetailsName = 'module.laoban.yaml';
 export interface ModuleSource {

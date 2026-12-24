@@ -1,10 +1,13 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import {
+const {
     value, errors, mapErrorsOr, flatMapErrorsOr, mapErrorsOrK,
     flatMapErrorsOrK, flattenArrayOfErrorsOr, partitionNameAndErrorsOr,
     isErrors, isValue, valueOrThrow, makeErrorFromException, ErrorsException
-} from '../dist/index.js';
+}=require('../src/index');
+
 
 const ok = {value: 4, warnings: ['first']};
 const warned = (value, warnings) => ({value, warnings});

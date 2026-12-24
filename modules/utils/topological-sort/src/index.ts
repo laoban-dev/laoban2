@@ -1,4 +1,4 @@
-export * from './topological.sort.js'
+export * from './topological.sort'
 
-export * from './reduction.js'
-export * from './exclusive.js'
+export * from './reduction'
+export * from './exclusive'

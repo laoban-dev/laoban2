@@ -1,6 +1,8 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {buildGraph,buildGraphWith,graphFromDependencies,graphEdges,dependenciesOf,dependantsOf,reverseGraph,dependencyClosure,dependantClosure,graphKeyTypeclass} from '../dist/index.js'
+const {buildGraph,buildGraphWith,graphFromDependencies,graphEdges,dependenciesOf,dependantsOf,reverseGraph,dependencyClosure,dependantClosure,graphKeyTypeclass}=require('../src/index');
 const ok = result => {assert.ok('value' in result,JSON.stringify(result));return result.value}
 const vertices = [['c',{name:'C'}],['a',{name:'A'}],['b',{name:'B'}],['isolated',{name:'I'}]]
 const edges = [['b','c','bc'],['a','b','ab'],['a','c','ac']]

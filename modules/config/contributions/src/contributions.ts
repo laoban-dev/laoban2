@@ -8,9 +8,9 @@ import type {DiscoveredGraph,FragmentSource} from 'laoban-graph'
 import {reduceAcyclicGraph} from 'laoban-topological-sort'
 import {parseGuard,compileGuard,parseScriptFragments,validateScriptFragments,mergeScriptFragments,resolveScripts,standardExecutorSyntax} from 'laoban-script-config'
 import type {Guard,CompiledGuard,ScriptFragments,ExecutorSyntax,Scripts} from 'laoban-script-config'
-import {isDocumentObject,readLocalDocument} from './documents.js'
-import type {DocumentValue,DocumentObject} from './documents.js'
-import type {LocalFileAccess} from './workspace.js'
+import {isDocumentObject,readLocalDocument} from './documents'
+import type {DocumentValue,DocumentObject} from './documents'
+import type {LocalFileAccess} from './workspace'
 
 export function configurationReferences(v:DocumentValue):ErrorsOr<readonly string[]>{
     if(!isDocumentObject(v))return errors('expected configuration object')

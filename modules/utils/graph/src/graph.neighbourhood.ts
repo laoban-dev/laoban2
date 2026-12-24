@@ -1,4 +1,4 @@
-import {downstreamDependencyClosure, upstreamDependencyClosure, type DependsOnTC} from './dependency.closure.js'
+import {downstreamDependencyClosure, upstreamDependencyClosure, type DependsOnTC} from './dependency.closure'
 
 export function graphNeighbourhood<Node>(nodes: readonly Node[], roots: readonly Node[], tc: DependsOnTC<Node>) {
     const upstream = new Set(upstreamDependencyClosure(roots, tc, () => true))

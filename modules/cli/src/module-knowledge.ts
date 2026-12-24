@@ -5,8 +5,8 @@ import {isValue, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors';
 import type {ErrorsOr} from 'laoban-errors';
 import {debugMessage, withMetrics, withProfiling} from 'laoban-observability';
 import type {ExecutionContext, Output} from 'laoban-observability';
-import type {ListingOptions} from './module-listing.js';
-import {reportOutcome} from './diagnostics.js';
+import type {ListingOptions} from './module-listing';
+import {reportOutcome} from './diagnostics';
 
 export type LoadWorkspace = (directory: string) => Promise<ErrorsOr<LoadedWorkspace>>;
 export interface VariablesOptions extends ListingOptions {readonly full?: boolean}

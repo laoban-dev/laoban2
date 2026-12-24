@@ -84,7 +84,7 @@ laoban run 'file:cat(module.laoban.yaml)' -m '^hello$'
 
 `removeArtifacts` deletes each selected module's `dist` directory.
 
-During Laoban development, use the auto-building launcher from the Laoban repository root rather than an installed executable:
+During Laoban development, use the source-based launcher from the Laoban repository root rather than an installed executable:
 
 ```powershell
 pnpm run laoban init --demo typescript --directory ../example

@@ -2,8 +2,8 @@ import {errors, value, mapErrorsOr, flattenArrayOfErrorsOr} from 'laoban-errors'
 import type {ErrorsOr} from 'laoban-errors';
 import {isDocumentObject} from 'laoban-config-discovery';
 import type {DocumentObject, DocumentValue} from 'laoban-config-discovery';
-import {compareText, compareModules} from './discovery.js';
-import type {ModuleInfo} from './discovery.js';
+import {compareText, compareModules} from './discovery';
+import type {ModuleInfo} from './discovery';
 
 export interface ComponentDefinition {readonly description: string | null; readonly authored: DocumentObject}
 export type ComponentDefinitions = ReadonlyMap<string, ComponentDefinition>;

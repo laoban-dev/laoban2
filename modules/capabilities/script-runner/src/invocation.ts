@@ -3,10 +3,10 @@ import type {ErrorsOr} from 'laoban-errors';
 import {moduleContextsMatching, buildModuleGraph,ownedModules} from 'laoban-module-discovery';
 import type {LoadedWorkspace,ModulePredicate,ModuleContext,ModuleGraph,LinkKind} from 'laoban-module-discovery';
 import {dependencyClosure} from 'laoban-graph';
-import {expandScriptComposition,scriptMemberFromContext} from './composition.js';
-import type {ScriptRequest,CompositionOptions} from './composition.js';
-import {edge,occurrence,restrictExpansion} from './plan.js';
-import type {Candidate,Expansion,CandidateEdge} from './plan.js';
+import {expandScriptComposition,scriptMemberFromContext} from './composition';
+import type {ScriptRequest,CompositionOptions} from './composition';
+import {edge,occurrence,restrictExpansion} from './plan';
+import type {Candidate,Expansion,CandidateEdge} from './plan';
 
 const orderedSeeds=(expanded:Expansion)=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&c.target.module!==null?[c.target.module]:[]))];
 const slot=(candidate:Candidate,name:string)=>JSON.stringify([occurrence(candidate),name]);

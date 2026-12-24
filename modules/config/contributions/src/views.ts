@@ -1,6 +1,6 @@
 import type {DiscoveredGraph} from 'laoban-graph'
-import type {CanonicalConfiguration,CanonicalContribution,ContributionSelection} from './contributions.js'
-import {mergeContributions} from './contributions.js'
+import type {CanonicalConfiguration,CanonicalContribution,ContributionSelection} from './contributions'
+import {mergeContributions} from './contributions'
 import type {Scripts} from 'laoban-script-config'
 type Label=(name:string)=>string
 const references=(label:Label,refs:readonly {reference:string;resolved:string}[])=>refs.map(r=>({reference:r.reference,resolved:label(r.resolved)}))

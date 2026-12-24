@@ -1,7 +1,11 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { composeCommands } from '../dist/index.js';
-import { memoryCli, memoryCommand, invokeMemoryAction } from '../dist/index.js';
+const { composeCommands }=require('../src/index');
+
+const { memoryCli, memoryCommand, invokeMemoryAction }=require('../src/index');
+
 const group = (cli, name) => root => {
     cli.description(cli.command(root, name), `Inspect ${name}`);
     return root;
@@ -78,7 +82,7 @@ test('records help, strict argument policy and repeatable option definitions', (
 });
 
 test('declarative registration preserves the entire definition and the real action',async()=>{
-    const {registerCommand}=await import('../dist/index.js');
+    const {registerCommand}=require('../src/index');
     const root=memoryCommand('app'), calls=[];
     const child=registerCommand(memoryCli,root,{
         name:'build',aliases:['b'],description:'Build things',arguments:[{syntax:'<name>'}],

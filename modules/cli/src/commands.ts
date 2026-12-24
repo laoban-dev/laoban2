@@ -1,29 +1,29 @@
 import {localFileAccess} from 'laoban-config-discovery/local';
 import type {LocalFileAccess} from 'laoban-config-discovery';
-import {inspectConfig} from './config-command.js';
-import type {ConfigOptions} from './config-command.js';
+import {inspectConfig} from './config-command';
+import type {ConfigOptions} from './config-command';
 import {registerCommand} from 'laoban-cli-transport';
 import type {CliTypeclass} from 'laoban-cli-transport';
 import type {Output, ExecutionContext} from 'laoban-observability';
-import {observationSystems, runWithObservability} from './observability.js';
-import type {GlobalOptions} from './observability.js';
+import {observationSystems, runWithObservability} from './observability';
+import type {GlobalOptions} from './observability';
 import {discoverLocalProject, loadLocalWorkspace} from 'laoban-module-discovery/local';
-import {inspectModuleGraph} from './module-graph.js';
-import type {ModuleGraphOptions} from './module-graph.js';
-import {listModules} from './module-listing.js';
-import type {ListingOptions, LoadProject} from './module-listing.js';
-import {inspectModuleKnowledge} from './module-knowledge.js';
-import type {LoadWorkspace, VariablesOptions} from './module-knowledge.js';
+import {inspectModuleGraph} from './module-graph';
+import type {ModuleGraphOptions} from './module-graph';
+import {listModules} from './module-listing';
+import type {ListingOptions, LoadProject} from './module-listing';
+import {inspectModuleKnowledge} from './module-knowledge';
+import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
 import {nativeExecutors} from 'laoban-execution/local';
 import type {ExecutorRegistry} from 'laoban-execution';
 import type {ByteOutput,SessionStore,InstanceLogStore} from 'laoban-session';
 import {localSessionStore,localInstanceLogStore} from 'laoban-session/local';
-import {invokeScript} from './script-command.js';
-import type {ScriptOptions} from './script-command.js';
-import {zipCommand} from './zip-command.js';
-import {initCommand} from './init-command.js';
-import type {InitOptions,InitServices} from './init-command.js';
-import {directoryDemoSource,embeddedDemoSource,installLocal} from 'laoban-init/local';
+import {invokeScript} from './script-command';
+import type {ScriptOptions} from './script-command';
+import {zipCommand} from './zip-command';
+import {initCommand} from './init-command';
+import type {InitOptions,InitServices} from './init-command';
+import {directoryDemoSource,defaultDemoSource,installLocal} from 'laoban-init/local';
 
 export interface CommandServices {
     readonly executors: ExecutorRegistry;
@@ -153,6 +153,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?embeddedDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

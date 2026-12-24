@@ -1,16 +1,23 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, rm, realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, dirname, resolve} from 'node:path';
-import {valueOrThrow as ok} from 'laoban-errors';
-import {executorSyntax} from 'laoban-script-config';
-import {defaultFunctions} from 'laoban-template';
-import {
+const {valueOrThrow:ok}=require('laoban-errors');
+
+const {executorSyntax}=require('laoban-script-config');
+
+const {defaultFunctions}=require('laoban-template');
+
+const {
     mergeVariables, loadWorkspace, moduleContexts, moduleContextsMatching, projectModuleContexts,
     importantVariables, contextProgramVariables, currentModuleDirectory, resolveModuleScripts, compileSelection, normalPath
-} from '../dist/index.js';
-import {loadLocalWorkspace, discoverLocalProject} from '../dist/local.js';
+}=require('../src/index');
+
+const {loadLocalWorkspace, discoverLocalProject}=require('../src/local');
+
 const all = ok(compileSelection({}));
 const select = options => ok(compileSelection(options));
 const marker = s => '$'+'{'+s+'}';
@@ -153,8 +160,8 @@ test('independent guard failures and warnings accumulate only for selected modul
     await write('.laoban/laoban.yaml',{inheritedBy:marker('module|fail')});
     const functions=new Map(defaultFunctions);
     functions.set('fail',()=>({value:(_d,m)=>({errors:['boom '+m.name],warnings:['warning '+m.name]})}));
-    const {localFileAccess}=await import('laoban-config-discovery/local');
-    const {localModuleSource}=await import('../dist/local.js');
+    const {localFileAccess}=require('laoban-config-discovery/local');
+    const {localModuleSource}=require('../src/local');
     const workspace=ok(await loadWorkspace(localFileAccess,localModuleSource(),root,undefined,functions));
     const result=moduleContexts(select({module:'^(hs-module|ts-module)$'}),workspace);
     assert.equal(result.errors.length,2);failed(result,/hs.*boom hs-module/);failed(result,/ts.*boom ts-module/);

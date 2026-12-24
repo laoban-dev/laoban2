@@ -1,5 +1,5 @@
-import type {CliAction, CliArgumentValue, CliOptionSettings, CliTypeclass} from './cli.js'
-import {copyOptionDefault, validateCommandNames} from './cli.js'
+import type {CliAction, CliArgumentValue, CliOptionSettings, CliTypeclass} from './cli'
+import {copyOptionDefault, validateCommandNames} from './cli'
 
 /** A recording instance, not a parser. Tests supply already parsed values. */
 export interface MemoryCommand {

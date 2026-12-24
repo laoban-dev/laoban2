@@ -1,11 +1,15 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, rm, symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {allFiles, matchingFileName, matchingPattern, walkDirectory, directoryContentsForWalking, gitFilter, laobanFilter, emptyRules, observeDirectoryStrategy} from '../dist/index.js';
-import {walkAllFiles, walkGitFiles, walkProjectFiles} from '../dist/local.js';
+const {allFiles, matchingFileName, matchingPattern, walkDirectory, directoryContentsForWalking, gitFilter, laobanFilter, emptyRules, observeDirectoryStrategy}=require('../src/index');
+
+const {walkAllFiles, walkGitFiles, walkProjectFiles}=require('../src/local');
+
 const contents = (files, directories = []) => ({files, directories});
 const lookup = o => async p => {
     assert.ok(Object.hasOwn(o, p), 'unexpected access: ' + p);

@@ -19,7 +19,7 @@ const config = await findConfigFile(localFileAccess, process.cwd());
 // Both results use ErrorsOr, not thrown expected errors.
 ```
 
-Run tests after building:
+Run source tests:
 
 ```sh
 pnpm --filter laoban-config-discovery test

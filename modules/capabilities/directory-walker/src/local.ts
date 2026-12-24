@@ -1,8 +1,8 @@
 import {realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {readLocalDirectoryEntries, readLocalTextFile} from 'laoban-filesystem/local';
-import {allFiles, emptyRules, gitFilter, laobanFilter, noFilter, projectDefaults, readDirectoryForWalking, walkDirectory} from './index.js';
-import type {DirectoryStrategy, FileSelector, FilterRules} from './index.js';
+import {allFiles, emptyRules, gitFilter, laobanFilter, noFilter, projectDefaults, readDirectoryForWalking, walkDirectory} from './index';
+import type {DirectoryStrategy, FileSelector, FilterRules} from './index';
 
 async function localReaders(root: string) {
     const canonical = await realpath(root);

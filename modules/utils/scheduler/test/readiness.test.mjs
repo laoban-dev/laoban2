@@ -1,10 +1,15 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Haskell ReadinessSpec: independent transition oracle, all legal
 // interleavings on three vertices, deterministic random DAGs and reduction.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildGraph} from 'laoban-graph';
-import {reduceAcyclicGraph} from 'laoban-topological-sort';
-import {Readiness} from '../dist/index.js';
+const {buildGraph}=require('laoban-graph');
+
+const {reduceAcyclicGraph}=require('laoban-topological-sort');
+
+const {Readiness}=require('../src/index');
+
 const graph=(keys,edges)=>buildGraph(keys.map(k=>[k,k]),edges.map(([a,b])=>[a,b,true])).value;
 const outcome=result=>({disposition:result==='hard'?'block':'release',result});
 const values=['success','soft','hard'];

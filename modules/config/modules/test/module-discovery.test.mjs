@@ -1,14 +1,19 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {valueOrThrow} from 'laoban-errors';
-import {
+const {valueOrThrow}=require('laoban-errors');
+
+const {
     parseModule, dependencyLabels, discoverModules, parseProject, parseComponentDefinitions, groupComponents, componentLanguages,
     compileSelection, matchesOwnedModule, projectView, validateModuleNames
-} from '../dist/index.js';
-import {localModuleSource,discoverLocalProject} from '../dist/local.js';
+}=require('../src/index');
+
+const {localModuleSource,discoverLocalProject}=require('../src/local');
+
 const ok=valueOrThrow;
 const failed=(result,pattern)=>assert.match(result.errors?.join('\n')??'',pattern);
 const parse=(doc,file='module.laoban.yaml')=>ok(parseModule(file,doc));

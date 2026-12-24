@@ -1,8 +1,8 @@
 import {buildGraph} from 'laoban-graph'
 import type {GraphEdge, LabelledGraph} from 'laoban-graph'
 import type {ErrorsOr} from 'laoban-errors'
-import {buildDependencyIndex, findCyclicComponents, sortGenerations} from './topological.sort.js'
-import type {Dependencies} from './topological.sort.js'
+import {buildDependencyIndex, findCyclicComponents, sortGenerations} from './topological.sort'
+import type {Dependencies} from './topological.sort'
 
 const compare = (a:string,b:string) => a < b ? -1 : a > b ? 1 : 0
 const topology = <K extends string,N,E>(graph: LabelledGraph<K,N,E>): Dependencies<K> =>

@@ -1,6 +1,9 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {archiveProjectFiles, archiveProjectFilesWith, createProjectZip, observedArchiveWriter, unobservedArchiveStages} from '../dist/index.js';
+const {archiveProjectFiles, archiveProjectFilesWith, createProjectZip, observedArchiveWriter, unobservedArchiveStages}=require('../src/index');
+
 const bytes = new Uint8Array([1,2,3]);
 const modifiedAt = new Date('2026-01-01T00:00:00Z');
 const paths = ['source.hs','fixture.zip','a/.env','a/.log','a.exe','a/.stack-work/build/A.hi','node_modules/example/index.js'];

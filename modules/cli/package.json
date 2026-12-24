@@ -2,7 +2,7 @@
   "name": "laoban-cli",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
+  "type": "commonjs",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "tsc -b && node ../capabilities/init/scripts/package-demos.mjs",
-    "test": "node --test"
+    "test": "node --require ../../scripts/register-workspace-sources.cjs --test"
   },
   "dependencies": {
     "laoban-config-discovery": "workspace:*",

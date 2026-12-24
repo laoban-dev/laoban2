@@ -1,6 +1,6 @@
 import type {ErrorsOr} from 'laoban-errors'
-import {upstreamDependencyClosure} from './dependency.closure.js'
-import type {NamedGraphTC} from './graphs.js'
+import {upstreamDependencyClosure} from './dependency.closure'
+import type {NamedGraphTC} from './graphs'
 
 export type Adjacency<K extends string, E> = ReadonlyMap<K, ReadonlyMap<K, E>>
 export type GraphEdge<K extends string, E> = readonly [source: K, target: K, label: E]

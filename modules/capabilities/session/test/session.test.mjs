@@ -1,10 +1,14 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {defaultSessionRecording,runSession,InstanceRecorder,Serial} from '../dist/index.js';
-import {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent} from '../dist/local.js';
+const {defaultSessionRecording,runSession,InstanceRecorder,Serial}=require('../src/index');
+
+const {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent}=require('../src/local');
+
 const value=value=>({value}),done=value({kind:'completed'}),summary={commands:{value:{succeeded:true},warnings:['work notice']},evidence:[]};
 const bytes=s=>Buffer.from(s),text=async path=>readFile(path,'utf8'),json=async path=>JSON.parse(await text(path));
 const session=(id,event=async()=>{})=>({id,event});

@@ -1,56 +1,55 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,stat,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-
-// Real project-reference compiler in a small disposable fixture, so these
-// regression tests never corrupt the running monorepo's generated code.
-const helper=new URL('../../../scripts/build-workspace.mjs',import.meta.url).href;
-const launchCode=`import {runDevelopmentCli} from ${JSON.stringify(helper)}; const [root,...args]=process.argv.slice(1);process.exitCode=runDevelopmentCli(args,{root,cwd:root});`;
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const preload=fileURLToPath(new URL('../../../scripts/register-workspace-sources.cjs',import.meta.url));
+const {workspaces,workspaceSourceResolver}=require('../../../scripts/workspace-sources.cjs');
 async function fixture(t){
-    const root=await mkdtemp(join(tmpdir(),'laoban development launcher '));t.after(()=>rm(root,{recursive:true,force:true}));
-    const write=async(file,text)=>{const path=join(root,file);await mkdir(dirname(path),{recursive:true});await writeFile(path,text);};
-    await write('package.json',JSON.stringify({type:'module'}));
-    await write('tsconfig.json',JSON.stringify({files:[],references:[{path:'modules/cli'}]}));
-    await write('modules/cli/tsconfig.json',JSON.stringify({compilerOptions:{target:'ES2022',module:'NodeNext',composite:true,rootDir:'src',outDir:'dist',tsBuildInfoFile:'dist/.tsbuildinfo',types:[]},include:['src/**/*.ts']}));
-    const source=(version,extra='')=>`declare const process:{argv:string[];cwd():string;exitCode:number};const version:string=${JSON.stringify(version)};${extra}console.log(JSON.stringify({version,args:process.argv.slice(2),cwd:process.cwd()}));process.exitCode=7;`;
-    const packer="import {mkdir,writeFile,access} from 'node:fs/promises';await access('modules/cli/dist/index.js');await mkdir('modules/capabilities/init/dist/demos',{recursive:true});await writeFile('modules/capabilities/init/dist/demos/index.json','{}');if(!process.argv.includes('--quiet'))console.log('package noise');";
-    await write('modules/capabilities/init/scripts/package-demos.mjs',packer);
-    const update=(version,extra)=>write('modules/cli/src/index.ts',source(version,extra));
-    await update('first');
-    const run=(...args)=>spawnSync(process.execPath,['--input-type=module','-e',launchCode,'--',root,...args],{encoding:'utf8',timeout:30000});
-    const compiled=join(root,'modules/cli/dist/index.js'),catalogue=join(root,'modules/capabilities/init/dist/demos/index.json');
-    return {root,write,update,run,compiled,catalogue};
+    const root=await mkdtemp(join(tmpdir(),'laoban source workspace '));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const write=async(file,text)=>{const dest=join(root,file);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,text);};
+    const pkg=(name)=>JSON.stringify({name,type:'commonjs',exports:{'.':{types:'./dist/index.d.ts',default:'./dist/index.js'},'./local':{default:'./dist/local.js'}}});
+    await write('modules/utils/sample/package.json',pkg('laoban-fixture-sample'));
+    await write('modules/utils/sample/src/index.ts',"export {message} from './local';");
+    await write('modules/utils/sample/src/local.ts',"export const message:string='fresh';");
+    await write('modules/cli/package.json',pkg('laoban-fixture-cli'));
+    await write('modules/cli/src/index.ts',"import {message} from 'laoban-fixture-sample'; import {message as local} from 'laoban-fixture-sample/local'; console.log(JSON.stringify({message,local,args:process.argv.slice(2),cwd:process.cwd()}));process.exitCode=7;");
+    const cli=join(root,'modules/cli/src/index.ts');
+    const code="const [root,entry,...args]=process.argv.slice(1);require("+JSON.stringify(preload)+").registerWorkspaceSources(root);process.argv=[process.execPath,entry,...args];require(entry);";
+    const run=(...args)=>spawnSync(process.execPath,['--require',preload,'-e',code,'--',root,cli,...args],{cwd:root,encoding:'utf8',timeout:20000});
+    return {root,write,run};
 }
-test('developer launcher bootstraps deleted dist, checks changed sources, recreates catalogue, preserves args and CLI exit status', {timeout:60000},async t=>{
-    const {root,run,update,compiled,catalogue}=await fixture(t);
-    await assert.rejects(stat(compiled));await assert.rejects(stat(catalogue));
-    const args=['compile','--module','name with spaces','quote "inside"'];
-    for(const version of ['first','second']){
-        if(version==='second')await update(version);
-        const result=run(...args);assert.equal(result.status,7,result.stderr||result.error?.message);
-        assert.equal(result.stderr,'');assert.deepEqual(JSON.parse(result.stdout),{version,args,cwd:root});
-        assert.equal(await readFile(catalogue,'utf8'),'{}');
-    }
-    // Unchanged incremental build leaves the compiled CLI untouched.
-    const old=(await stat(compiled)).mtimeMs;
-    const repeat=run(...args);assert.equal(repeat.status,7,repeat.stderr);
-    assert.equal((await stat(compiled)).mtimeMs,old);
-    await rm(dirname(compiled),{recursive:true});await rm(dirname(catalogue),{recursive:true});
-    const restored=run(...args);assert.equal(restored.status,7,restored.stderr);
-    assert.deepEqual(JSON.parse(restored.stdout),{version:'second',args,cwd:root});
-    assert.equal(await readFile(catalogue,'utf8'),'{}');
+test('COBOL-TS source discovery: nested packages, exported subpaths, generated package exclusion and duplicate rejection',async t=>{
+    const {root,write}=await fixture(t);
+    await write('modules/utils/sample/dist/package.json',JSON.stringify({name:'laoban-fixture-sample'}));
+    await write('modules/utils/sample/node_modules/fake/package.json',JSON.stringify({name:'laoban-fixture-sample'}));
+    const packages=[...workspaces(join(root,'modules'))],resolve=workspaceSourceResolver(packages);
+    assert.equal(packages.length,2);
+    assert.equal(resolve('laoban-fixture-sample'),join(root,'modules/utils/sample/src/index.ts'));
+    assert.equal(resolve('laoban-fixture-sample/local'),join(root,'modules/utils/sample/src/local.ts'));
+    assert.equal(resolve('node:fs'),undefined);
+    assert.throws(()=>resolve('laoban-fixture-sample/private'),/not exported/);
+    assert.throws(()=>workspaceSourceResolver([...packages,packages[0]]),/Duplicate workspace name/);
 });
-test('developer launcher refuses to run stale CLI after compiler or asset packaging failure', {timeout:60000},async t=>{
-    const {run,update,write,compiled}=await fixture(t);
-    assert.equal(run().status,7);
-    await update('bad','const broken:number="not numeric";');
-    const failed=run();assert.notEqual(failed.status,0);assert.notEqual(failed.status,7);
-    assert.equal(failed.stdout,'');assert.match(failed.stderr,/not assignable|TS2322/);
-    assert.ok((await stat(compiled)).isFile()); // Stale output exists but was NOT executed.
-    await update('fixed');
-    await write('modules/capabilities/init/scripts/package-demos.mjs',"console.error('packaging failed');process.exitCode=17;");
-    const packaging=run();assert.equal(packaging.status,17);assert.equal(packaging.stdout,'');assert.match(packaging.stderr,/packaging failed/);
+test('source execution without dist, fresh edits beat stale artifacts, no fallback on missing source, arguments and exit preserved',async t=>{
+    const {root,write,run}=await fixture(t),args=['compile','--module','name with spaces','quote "inside"'];
+    const dist=join(root,'modules/utils/sample/dist');
+    await assert.rejects(stat(dist));
+    const expect=(message)=>{
+        const r=run(...args);assert.equal(r.status,7,r.stderr||r.error?.message);
+        assert.equal(r.stderr,'');assert.deepEqual(JSON.parse(r.stdout),{message,local:message,args,cwd:root});
+    };
+    expect('fresh');await assert.rejects(stat(dist));
+    await write('modules/utils/sample/dist/index.js',"exports.message='STALE';");
+    await write('modules/utils/sample/dist/local.js',"exports.message='STALE';");
+    await write('modules/utils/sample/src/local.ts',"export const message:string='changed';");
+    expect('changed');
+    await rm(join(root,'modules/utils/sample/src/local.ts'));
+    const missing=run();assert.notEqual(missing.status,0);assert.notEqual(missing.status,7);
+    assert.equal(missing.stdout,'');assert.match(missing.stderr,/source entry missing|Cannot find module/);
 });

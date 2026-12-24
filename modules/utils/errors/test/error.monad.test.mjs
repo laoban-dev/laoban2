@@ -1,8 +1,11 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: diagnostics/errors/src/error.monad.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
 // tests/error.monad.test.ts
-import { errorObjectOrThrow, ErrorsException, errorsOrThrow, flatMapErrorsOr, flatMapErrorsOrK, isErrors, isValue, makeErrorFromException, mapErrorsOr, mapErrorsOrK, partitionNameAndErrorsOr, recover, valueOrDefault, valueOrThrow } from "../dist/error.monad.js";
+const { errorObjectOrThrow, ErrorsException, errorsOrThrow, flatMapErrorsOr, flatMapErrorsOrK, isErrors, isValue, makeErrorFromException, mapErrorsOr, mapErrorsOrK, partitionNameAndErrorsOr, recover, valueOrDefault, valueOrThrow }=require("../src/error.monad");
+
 // adjust path as needed
 // Helpers for constructing test data
 const createValue = (value) => ({ value });

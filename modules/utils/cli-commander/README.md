@@ -22,6 +22,6 @@ await root.parseAsync(['hello'], {from: 'user'})
 
 Portable contributions use the same typeclass with no Commander import. Use `parseAsync` so action rejections reach the host.
 
-Run tests after building: `pnpm --filter laoban-cli-commander test`.
+Run source tests: `pnpm --filter laoban-cli-commander test`.
 
 `runCommander` takes a portable registration function, user argv and injected output/error sinks. It shows help for empty argv, translates native parser/help exits to a numeric status, and propagates application errors. No Commander object escapes to the application command definitions.

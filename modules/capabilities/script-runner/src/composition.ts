@@ -9,11 +9,11 @@ import {resolveScript} from 'laoban-script-config';
 import type {ScriptFragments,Script,Step,ExecutorSyntax,Scope} from 'laoban-script-config';
 import {defaultFunctions} from 'laoban-template';
 import type {TemplateFunction} from 'laoban-template';
-import {eligibility,renderRequired,resolveRequest} from './preparation.js';
-import {edge} from './plan.js';
-import {defaultInvocationIntent} from './intent.js';
-import type {InvocationIntent} from './intent.js';
-import type {Candidate,CandidateEdge,CallSite,Expansion,SkipReason} from './plan.js';
+import {eligibility,renderRequired,resolveRequest} from './preparation';
+import {edge} from './plan';
+import {defaultInvocationIntent} from './intent';
+import type {InvocationIntent} from './intent';
+import type {Candidate,CandidateEdge,CallSite,Expansion,SkipReason} from './plan';
 
 export interface ScriptMember {
     readonly name:string; readonly projectDirectory:string; readonly directory:string;

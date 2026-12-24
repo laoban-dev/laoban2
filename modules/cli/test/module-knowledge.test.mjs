@@ -1,3 +1,6 @@
+const sourcePreload=['--require',fileURLToPath(new URL('../../../scripts/register-workspace-sources.cjs',import.meta.url))];
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, rm, realpath, access} from 'node:fs/promises';
@@ -5,12 +8,16 @@ import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {memoryCommand,memoryCli,invokeMemoryAction} from 'laoban-cli-transport';
-import {newMemoryOutput} from 'laoban-observability';
-import {loadWorkspace} from 'laoban-module-discovery';
-import {valueOrThrow as ok} from 'laoban-errors';
-const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
-const run=(cwd,...args)=>spawnSync(process.execPath,[cli,'admin',...args],{cwd,encoding:'utf8'});
+const {memoryCommand,memoryCli,invokeMemoryAction}=require('laoban-cli-transport');
+
+const {newMemoryOutput}=require('laoban-observability');
+
+const {loadWorkspace}=require('laoban-module-discovery');
+
+const {valueOrThrow:ok}=require('laoban-errors');
+
+const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
+const run=(cwd,...args)=>spawnSync(process.execPath,[...sourcePreload,cli,'admin',...args],{cwd,encoding:'utf8'});
 const json=result=>{assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout)};
 const marker=s=>'$'+'{'+s+'}';
 const slash=path=>path.replace(/\\/g,'/');
@@ -87,7 +94,7 @@ test('declarative variables and scripts command uses memory CLI and injected pre
         canonicalPath:async p=>p,readBytes:async()=>new TextEncoder().encode(JSON.stringify({scripts:{x:{description:'X',script:'echo x'}}}))};
     const modules={findModuleFiles:async()=>({value:['a/module.laoban.yaml']}),readModuleDocument:async()=>({value:{name:'a'}})};
     const workspace=ok(await loadWorkspace(files,modules,directory)), root=memoryCommand('laoban'), output=newMemoryOutput(), error=newMemoryOutput();
-    const {registerCommands}=await import('../dist/commands.js');
+    const {registerCommands}=require('../src/commands');
     registerCommands(memoryCli,root,{cwd:()=>directory,output:output.write,error:error.write,loadProject:async()=>{throw Error('not metadata')},
         configFiles:files,zip:async()=>{throw Error('not zip')},loadWorkspace:async dir=>{calls.push(dir);return {value:workspace}}});
     const admin=root.children.find(c=>c.name==='admin');

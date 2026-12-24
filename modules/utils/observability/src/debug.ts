@@ -1,4 +1,4 @@
-import type {Output} from './output.js';
+import type {Output} from './output';
 export type Debugging = (system: string) => boolean;
 export const noDebugging: Debugging = () => false;
 export function debug(enabled: Debugging, write: Output, system: string, message: () => string): void {

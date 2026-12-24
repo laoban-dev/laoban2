@@ -3,7 +3,6 @@
 Application composition and command-line presentation. Commander is isolated in the `laoban-cli-commander` adapter. The application registers portable command descriptions and handlers with the `laoban-cli-transport` port. Only the executable selects the actual adapter. The same command registration can be tested using the memory adapter.
 
 ```sh
-pnpm run build
 pnpm run laoban --help
 pnpm run laoban zip --help
 pnpm run laoban zip
@@ -28,7 +27,7 @@ Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visi
 
 Observations are per invocation and printed after the command even when it fails. Without options the archive path remains the sole normal output. Parser errors and help are handled before running command actions. The current implementation is runtime instrumentation, not persisted per-commit project quality metrics or durable status/profile histories.
 
-Use `pnpm --filter laoban-cli test` after building.
+Use `pnpm --filter laoban-cli test` without building.
 
 ## Module and component inspection
 
@@ -128,7 +127,7 @@ Planning finishes before execution. Real execution uses a local pull worker pool
 
 Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session logs are persisted (see below); durable status/profile histories, Git impact selection and recursive project composition are deferred. An active module-scoped `make: true` step is rejected in make mode rather than silently running the wrong plan; build bypasses that restriction. Workspace-scoped steps must not use that shorthand.
 
-TypeScript's compile and test are workspace-scoped native pnpm operations. Check runs them in succession, and tests consume emitted artifacts. Until impact/package targeting is implemented, both modes run the same aggregate commands. A module/component selector controls applicable groups, not the packages that pnpm builds or tests; dry-run shows the workspace root and actual command. `--build` does not change Laoban selection. JSON plans and session invocation metadata include the resolved `options`.
+TypeScript's compile and test are workspace-scoped native pnpm operations. Check runs them in succession. Laoban’s own tests run against source; the standalone demo consumes its emitted artifacts. Until impact/package targeting is implemented, both modes run the same aggregate commands. A module/component selector controls applicable groups, not the packages that pnpm builds or tests; dry-run shows the workspace root and actual command. `--build` does not change Laoban selection. JSON plans and session invocation metadata include the resolved `options`.
 
 The expanded plan view also respects `--no-reduction`; reduction of that view is diagnostic only and never feeds execution. Normalised JSON plans include `singletons`, the IDs of all effectively exclusive runnable nodes, independently of their authored `singleton` flags. Guard skip provenance remains available in `skipped`.
 
@@ -170,4 +169,4 @@ Default target is the current directory and default demo is `standard`. The Type
 
 ### Development launcher
 
-From the repository root, `pnpm run laoban ...` checks the TypeScript project references and the packaged demo catalogue before every invocation. Missing dist directories are recreated automatically; incremental compilation skips up-to-date projects. A failed compile/package step prevents launching old output. Arguments, caller directory, CLI stdout/stderr and exit status are preserved. Installed/compiled CLI entrypoints remain build-independent. With `--debug --focus scripts`, the maximum worker message identifies CPU default, machine-local config, or CLI override.
+From the repository root, `pnpm run laoban ...` executes TypeScript directly in transpile-only mode using the shared workspace source registration. It needs no dist directories, does not build or package demos, and never falls back to stale compiled workspace modules. Source init reads the live demos; compiled init reads the packaged catalogue. `pnpm test` also runs on source; `pnpm run build` separately type-checks and emits CommonJS. Arguments, caller directory, CLI stdout/stderr and exit status are preserved. Installed/compiled CLI entrypoints use the production exports without source registration. With `--debug --focus scripts`, the maximum worker message identifies CPU default, machine-local config, or CLI override.

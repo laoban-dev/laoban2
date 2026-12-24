@@ -1,12 +1,18 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Adapted from Haskell CompositionSpec and ExecutionGraphSpec; use the public
 // TypeScript planner and compare graph relations, not implementation order.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-import {parseScriptFragments,standardExecutorSyntax} from 'laoban-script-config';
-import {valueOrThrow as ok,value} from 'laoban-errors';
-import {dependencyClosure,graphEdges} from 'laoban-graph';
-import {expandScriptComposition,normaliseExecutionPlan,restrictExpansion,wireModuleLinks,wireSingletonBarriers,edge,runExecutionPlan} from '../dist/index.js';
+const {parseScriptFragments,standardExecutorSyntax}=require('laoban-script-config');
+
+const {valueOrThrow:ok,value}=require('laoban-errors');
+
+const {dependencyClosure,graphEdges}=require('laoban-graph');
+
+const {expandScriptComposition,normaliseExecutionPlan,restrictExpansion,wireModuleLinks,wireSingletonBarriers,edge,runExecutionPlan}=require('../src/index');
+
 const names=['alpha','beta','gamma'],root=resolve('fixture');
 const def=(script,options={})=>({description:'test',script,...options});
 const step=(name,command,dependsOn=[],options={})=>({name,command,dependsOn,...options});

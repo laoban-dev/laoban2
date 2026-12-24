@@ -1,9 +1,15 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {memoryCli,memoryCommand,invokeMemoryAction} from 'laoban-cli-transport';
-import {registerCommands} from '../dist/commands.js';
-import {runWithObservability} from '../dist/observability.js';
-import {increment,newMemoryOutput,withProfiling} from 'laoban-observability';
+const {memoryCli,memoryCommand,invokeMemoryAction}=require('laoban-cli-transport');
+
+const {registerCommands}=require('../src/commands');
+
+const {runWithObservability}=require('../src/observability');
+
+const {increment,newMemoryOutput,withProfiling}=require('laoban-observability');
+
 
 test('actual application command description and handler tested without Commander or filesystem',async()=>{
     const root=memoryCommand('laoban',{metrics:true,focus:'zip'}), calls=[], output=newMemoryOutput();

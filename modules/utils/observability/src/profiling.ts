@@ -1,6 +1,6 @@
-import {newInMemoryMetrics, record, summariseSamples} from './metrics.js';
-import type {Metrics, SampleSummary} from './metrics.js';
-import type {Output} from './output.js';
+import {newInMemoryMetrics, record, summariseSamples} from './metrics';
+import type {Metrics, SampleSummary} from './metrics';
+import type {Output} from './output';
 export interface Clock {
     readonly currentTime: () => Date;
     readonly monotonicNanoseconds: () => number;

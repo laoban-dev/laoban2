@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: graphs/topological-sort/src/example.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { topologicalSort } from '../dist/topological.sort.js';
+const { topologicalSort }=require('../src/topological.sort');
+
 function normalise(result) {
     return 'errors' in result
         ? result

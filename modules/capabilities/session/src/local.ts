@@ -3,9 +3,9 @@ import {createReadStream,createWriteStream} from 'node:fs';
 import {mkdir,mkdtemp,writeFile,appendFile,open,realpath,lstat,rename,rm,copyFile} from 'node:fs/promises';
 import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
-import {Serial} from './index.js';
-export {portableComponent,instanceLogPath} from './index.js';
-import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index.js';
+import {Serial} from './index';
+export {portableComponent,instanceLogPath} from './index';
+import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index';
 
 function child(root:string,path:string):string{
     const target=join(root,path),rel=relative(root,target);

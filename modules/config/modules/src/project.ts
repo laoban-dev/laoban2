@@ -3,11 +3,11 @@ import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr, makeError
 import type {ErrorsOr} from 'laoban-errors';
 import {findWorkspaceRoot, workspaceMarker, readLocalDocument, isDocumentObject} from 'laoban-config-discovery';
 import type {LocalFileAccess, DocumentValue} from 'laoban-config-discovery';
-import {nonBlank} from './dependencies.js';
-import {parseComponentDefinitions} from './components.js';
-import type {ComponentDefinitions} from './components.js';
-import {discoverModules, validateModuleNames} from './discovery.js';
-import type {ModuleSource, ModuleInfo} from './discovery.js';
+import {nonBlank} from './dependencies';
+import {parseComponentDefinitions} from './components';
+import type {ComponentDefinitions} from './components';
+import {discoverModules, validateModuleNames} from './discovery';
+import type {ModuleSource, ModuleInfo} from './discovery';
 
 export interface ProjectIdentity {readonly name: string; readonly description: string | null; readonly directory: string}
 export interface ProjectDefinition {readonly identity: ProjectIdentity; readonly references: readonly string[]}

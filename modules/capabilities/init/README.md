@@ -14,7 +14,7 @@ pnpm run laoban init --demo typescript --directory ../example
 
 After compiling the packages, the build runs `scripts/package-demos.mjs`. It uses the existing directory walker, ZIP acquisition adapter, validated installer plan and ZIP encoder. It produces reproducible file-only ZIPs with fixed member timestamps in `dist/demos/`, plus `index.json` containing catalogue names and archive SHA-256 digests. Rebuilding replaces the generated catalogue, including after all dist directories are removed. The init module and CLI package build scripts also package the demos. Raw `tsc -b` builds code only; use the pnpm build commands to package assets.
 
-The normal runtime source locates the generated catalogue relative to its own compiled module, not the current directory or the repository source. It checks the digest before decoding. These are trusted build artefacts, not arbitrary user-supplied ZIPs; the digest detects mismatched/corrupt artefacts, not malicious replacement of the entire catalogue. The installer validates decoded paths independently.
+The compiled runtime locates the generated catalogue relative to its own compiled module, not the current directory or the repository source. The development source runtime selects the live repository demo directory instead. The catalogue packer is also exercised by source tests using a temporary destination outside the repository. It checks the digest before decoding. These are trusted build artefacts, not arbitrary user-supplied ZIPs; the digest detects mismatched/corrupt artefacts, not malicious replacement of the entire catalogue. The installer validates decoded paths independently.
 
 `--demo-root DIRECTORY` uses the live directory source, allowing developers to edit a demo and immediately install it without repackaging. Both sources obey the same plan/installer contract. The directory walker honours Git ignores and explicit `.laobanKeep` rules: authored config and its example are included, while the machine-local config and session/operational evidence are excluded.
 
@@ -34,7 +34,6 @@ The packaged TypeScript example uses pnpm and contains actual modules and tests.
 Adapted from Haskell InitSpec: name/path matrices, late conflict preflight with memory and native destinations, default/force, link refusal, directory filtering and live edits. Additional coverage compares generated ZIP members against live template bytes, rejects corrupt packages, and drives the real CLI.
 
 ```powershell
-pnpm run build
 pnpm --filter laoban-init test
 pnpm --filter laoban-cli test
 ```

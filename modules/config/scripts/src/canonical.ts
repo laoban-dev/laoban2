@@ -4,8 +4,8 @@ import {errors,value,isErrors,flattenArrayOfErrorsOr,mapErrorsOr} from 'laoban-e
 import type {ErrorsOr} from 'laoban-errors'
 import {buildGraph} from 'laoban-graph'
 import {cyclicComponents} from 'laoban-topological-sort'
-import type {Guard,Scope,ScriptFragment,ScriptFragments,StepOptions} from './fragment.js'
-import {compileGuard} from './guard.js'
+import type {Guard,Scope,ScriptFragment,ScriptFragments,StepOptions} from './fragment'
+import {compileGuard} from './guard'
 
 export type ExecutorSyntax=ReadonlyMap<string,{scope:Scope;executor:string}>
 export function executorSyntax(registered:readonly string[]=[]):ErrorsOr<ExecutorSyntax>{

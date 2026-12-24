@@ -2,15 +2,15 @@
   "name": "laoban2",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
+  "type": "commonjs",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.15"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "test": "pnpm run build && pnpm -r --if-present run test",
-    "check": "pnpm test",
-    "laoban": "node scripts/laoban.mjs"
+    "build": "tsc -b && node modules/capabilities/init/scripts/package-demos.mjs",
+    "test": "pnpm -r --if-present run test",
+    "check": "pnpm run build && pnpm test",
+    "laoban": "node --require ./scripts/register-workspace-sources.cjs modules/cli/src/index.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

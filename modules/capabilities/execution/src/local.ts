@@ -3,10 +3,10 @@ import {createReadStream,constants} from 'node:fs';
 import {mkdir,rmdir,unlink,copyFile,open} from 'node:fs/promises';
 import {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries} from 'laoban-filesystem/local';
 import {errors,value,makeErrorFromException,valueOrThrow} from 'laoban-errors';
-import {createExecutorRegistry,shellExecutor} from './index.js';
-import {fileExecutor} from './file.js';
-import type {FileAccess} from './file.js';
-import type {ShellRunner,Executor,OutputSink,ExecutionResult} from './index.js';
+import {createExecutorRegistry,shellExecutor} from './index';
+import {fileExecutor} from './file';
+import type {FileAccess} from './file';
+import type {ShellRunner,Executor,OutputSink,ExecutionResult} from './index';
 import type {ErrorsOr} from 'laoban-errors';
 
 /** Use the host shell with explicit child cwd, closed stdin, both output

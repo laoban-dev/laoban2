@@ -1,3 +1,6 @@
+const sourcePreload=['--require',fileURLToPath(new URL('../../../scripts/register-workspace-sources.cjs',import.meta.url))];
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -5,11 +8,11 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {registerCommands} from '../dist/commands.js'
-import {memoryCommand,memoryCli,invokeMemoryAction} from 'laoban-cli-transport'
-import {newMemoryOutput} from 'laoban-observability'
-const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url))
-const run=(cwd,...args)=>spawnSync(process.execPath,[cli,'config',...args],{cwd,encoding:'utf8'})
+const {registerCommands}=require('../src/commands');
+const {memoryCommand,memoryCli,invokeMemoryAction}=require('laoban-cli-transport');
+const {newMemoryOutput}=require('laoban-observability');
+const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url))
+const run=(cwd,...args)=>spawnSync(process.execPath,[...sourcePreload,cli,'config',...args],{cwd,encoding:'utf8'})
 const json=result=>{assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout)}
 const fixture=async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-config-cli-'));t.after(()=>rm(root,{recursive:true,force:true}))

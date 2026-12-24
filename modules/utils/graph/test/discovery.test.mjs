@@ -1,7 +1,9 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {discoverAll,dependencyOrder,traverseFragments,renderTree} from '../dist/index.js'
-import {valueOrThrow as ok} from 'laoban-errors'
+const {discoverAll,dependencyOrder,traverseFragments,renderTree}=require('../src/index');
+const {valueOrThrow:ok}=require('laoban-errors');
 const setup=data=>{
     const reads=[]
     const source={fetch:async name=>{reads.push(name);return Object.hasOwn(data,name)?{value:data[name]}:{errors:['missing '+name]}},

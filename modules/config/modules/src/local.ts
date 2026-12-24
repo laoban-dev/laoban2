@@ -1,4 +1,4 @@
-import {loadWorkspace} from './load-workspace.js';
+import {loadWorkspace} from './load-workspace';
 import {standardExecutorSyntax} from 'laoban-script-config';
 import type {ExecutorSyntax} from 'laoban-script-config';
 import {join} from 'node:path';
@@ -8,9 +8,9 @@ import {makeErrorFromException, value} from 'laoban-errors';
 import {readLocalDocument, workspaceMarker} from 'laoban-config-discovery';
 import type {LocalFileAccess} from 'laoban-config-discovery';
 import {localFileAccess} from 'laoban-config-discovery/local';
-import {moduleDetailsName} from './discovery.js';
-import type {ModuleSource} from './discovery.js';
-import {discoverProject} from './project.js';
+import {moduleDetailsName} from './discovery';
+import type {ModuleSource} from './discovery';
+import {discoverProject} from './project';
 
 export function localModuleSource(files: LocalFileAccess = localFileAccess): ModuleSource {
     return {

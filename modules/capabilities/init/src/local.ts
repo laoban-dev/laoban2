@@ -1,16 +1,18 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,writeFile,rename,rm,readFile,realpath} from 'node:fs/promises';
-import {join,resolve,dirname,parse} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {join,resolve,dirname,parse,basename} from 'node:path';
 import {listProjectFiles} from 'laoban-directory-walker/local';
 import {inspectLocalPath,readLocalDirectoryEntries} from 'laoban-filesystem/local';
 import {localFiles,decodeArchive} from 'laoban-zip-io';
 import {errors,value,makeErrorFromException} from 'laoban-errors';
 import type {ErrorsOr} from 'laoban-errors';
-import {install,validDemoName} from './index.js';
-import type {DemoSource,Destination,InstallationPlan,ExistingFilePolicy} from './index.js';
+import {install,validDemoName} from './index';
+import type {DemoSource,Destination,InstallationPlan,ExistingFilePolicy} from './index';
 
-export const embeddedCatalogueDirectory=fileURLToPath(new URL('./demos/',import.meta.url));
+export const embeddedCatalogueDirectory=join(__dirname,'demos');
+export function defaultDemoSource():DemoSource{
+    return basename(__dirname)==='src'?directoryDemoSource(resolve(__dirname,'../../../../demos')):embeddedDemoSource();
+}
 const byName=(a:string,b:string)=>a<b?-1:a>b?1:0;
 export const digest=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 export function directoryDemoSource(root:string):DemoSource{

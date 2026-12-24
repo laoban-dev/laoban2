@@ -1,1 +1,1 @@
-export * from './cli.commander.js';
+export * from './cli.commander';

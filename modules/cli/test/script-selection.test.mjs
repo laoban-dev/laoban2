@@ -1,3 +1,4 @@
+const sourcePreload=['--require',fileURLToPath(new URL('../../../scripts/register-workspace-sources.cjs',import.meta.url))];
 // Behavioural ports from Haskell CliSpec (testScriptCommands/testPlanViews).
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
+const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
 const def=script=>({description:'test',script});
 const step=(name,command,dependsOn=[],options={})=>({name,command,dependsOn,...options});
 async function fixture(t){
@@ -28,7 +29,7 @@ async function fixture(t){
         const dir=join(root,'modules',name);await mkdir(dir,{recursive:true});
         await writeFile(join(dir,'module.laoban.yaml'),JSON.stringify({name,component,links,enabled}));
     }
-    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,encoding:'utf8'});
+    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{cwd:root,encoding:'utf8'});
     const success=(...args)=>{const r=run(...args);assert.equal(r.status,0,r.stderr);return r;};
     const inspect=(script,...args)=>JSON.parse(success(script,...args,'--json').stdout);
     return {root,run,success,inspect};

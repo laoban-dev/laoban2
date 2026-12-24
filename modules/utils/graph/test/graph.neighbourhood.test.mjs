@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: graphs/graph/src/graph.neighbourhood.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { graphNeighbourhood } from '../dist/index.js';
+const { graphNeighbourhood }=require('../src/index');
+
 test('generic graph neighbourhood preserves source order and includes shared roots once', () => {
     const a = { name: 'a', deps: [] };
     const b = { name: 'b', deps: [a] };

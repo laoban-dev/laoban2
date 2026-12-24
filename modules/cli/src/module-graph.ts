@@ -5,8 +5,8 @@ import {cyclicComponents,reduceAcyclicGraph} from 'laoban-topological-sort'
 import {debugMessage,withMetrics,withProfiling} from 'laoban-observability'
 import type {ExecutionContext,Output} from 'laoban-observability'
 import {isValue} from 'laoban-errors'
-import type {ListingOptions,LoadProject} from './module-listing.js'
-import {reportOutcome} from './diagnostics.js'
+import type {ListingOptions,LoadProject} from './module-listing'
+import {reportOutcome} from './diagnostics'
 
 /** Commander normalizes --no-reduction to reduction=false. */
 export interface ModuleGraphOptions extends ListingOptions {readonly reduction?: boolean}

@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: collections/records/src/combine.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { deepCombineObjects, deepCombineTwoObject } from "../dist/combine.js";
+const { deepCombineObjects, deepCombineTwoObject }=require("../src/combine");
+
 describe("deepCombineTwoObject", () => {
     test("merges flat objects (t2 wins where defined)", () => {
         const obj1 = { a: 1, b: 2 };

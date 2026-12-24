@@ -12,9 +12,9 @@ import {dispatch} from 'laoban-execution';
 import {InstanceRecorder,runSession,instanceLogPath} from 'laoban-session';
 import {debugMessage,withMetrics,withProfiling} from 'laoban-observability';
 import type {ExecutionContext} from 'laoban-observability';
-import type {ListingOptions} from './module-listing.js';
-import type {CommandServices} from './commands.js';
-import {reportOutcome} from './diagnostics.js';
+import type {ListingOptions} from './module-listing';
+import type {CommandServices} from './commands';
+import {reportOutcome} from './diagnostics';
 
 export interface ScriptOptions extends ListingOptions {
     all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;

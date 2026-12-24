@@ -1,2 +1,2 @@
-export * from './error.monad.js'
-export * from './error.report.js'
+export * from './error.monad'
+export * from './error.report'

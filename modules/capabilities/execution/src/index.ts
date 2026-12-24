@@ -31,4 +31,4 @@ export function shellExecutor(check:CheckDirectory,run:ShellRunner):Executor{
         return run(request,sink);
     };
 }
-export * from './file.js';
+export * from './file';

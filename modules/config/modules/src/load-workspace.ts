@@ -7,10 +7,10 @@ import {standardExecutorSyntax} from 'laoban-script-config';
 import type {ExecutorSyntax} from 'laoban-script-config';
 import {defaultFunctions} from 'laoban-template';
 import type {TemplateFunction} from 'laoban-template';
-import {parseProject, acquireProjectFragment} from './project.js';
-import type {ModuleSource} from './discovery.js';
-import {prepareWorkspace} from './knowledge.js';
-import type {LoadedWorkspace} from './knowledge.js';
+import {parseProject, acquireProjectFragment} from './project';
+import type {ModuleSource} from './discovery';
+import {prepareWorkspace} from './knowledge';
+import type {LoadedWorkspace} from './knowledge';
 
 /** Strict acquisition for interpretation. The root is decoded once: its authored
  * value supplies project identity; the same acquired graph supplies canonical

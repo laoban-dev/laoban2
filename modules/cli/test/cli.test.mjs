@@ -1,10 +1,11 @@
+const sourcePreload=['--require',fileURLToPath(new URL('../../../scripts/register-workspace-sources.cjs',import.meta.url))];
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-test("compiled CLI starts", () => {
-  const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
-  assert.match(execFileSync(process.execPath, [cli], {encoding: "utf8"}), /Usage: laoban/);
+test("source CLI starts", () => {
+  const cli = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+  assert.match(execFileSync(process.execPath, [...sourcePreload,cli], {encoding: "utf8"}), /Usage: laoban/);
 });
 
 import {mkdtemp, writeFile, mkdir, readFile, rm} from 'node:fs/promises';
@@ -21,9 +22,9 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
     await writeFile(join(root,'.laoban','config.yaml'),'private');
     await writeFile(join(root,'modules','a.ts'),'export {}');
     await writeFile(join(root,'modules','private.log'),'not included');
-    const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
-    const first=execFileSync(process.execPath,[cli,'zip','--directory',join(root,'modules')],{encoding:'utf8'}).trim();
-    const second=execFileSync(process.execPath,[cli,'zip'],{cwd:join(root,'modules'),encoding:'utf8'}).trim();
+    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
+    const first=execFileSync(process.execPath,[...sourcePreload,cli,'zip','--directory',join(root,'modules')],{encoding:'utf8'}).trim();
+    const second=execFileSync(process.execPath,[...sourcePreload,cli,'zip'],{cwd:join(root,'modules'),encoding:'utf8'}).trim();
     assert.match(basename(first),/-001\.zip$/);assert.match(basename(second),/-002\.zip$/);
     const archive=unzipSync(await readFile(second));
     assert.deepEqual(Object.keys(archive).sort(),['.gitignore','.laoban/laoban.yaml','.laobanKeep','modules/a.ts'].sort());
@@ -31,8 +32,8 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
 });
 
 test('global help and nested command help describe observations; bad syntax exits nonzero', () => {
-    const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
-    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8'});
+    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
+    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{encoding:'utf8'});
     for(const args of [['--help'],['zip','--help'],['admin','systems','--help']]){
         const result=run(...args);assert.equal(result.status,0);assert.match(result.stdout,/--metrics/);assert.match(result.stdout,/--profile/);assert.match(result.stdout,/--focus/);assert.equal(result.stderr,'');
     }
@@ -48,8 +49,8 @@ test('actual ZIP reports metrics and profile; focus independent of enablement an
     await writeFile(join(root,'.gitignore'),'*.zip\n*.log\n');
     await writeFile(join(root,'a.txt'),'include');
     await writeFile(join(root,'b.log'),'ignore');
-    const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
-    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,encoding:'utf8'});
+    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
+    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{cwd:root,encoding:'utf8'});
     const all=run('--metrics','zip','--profile','--debug');
     assert.equal(all.status,0,all.stderr);assert.match(all.stdout,/\[zip\]/);assert.match(all.stdout,/\[files\]/);
     assert.match(all.stdout,/zip: 1\n/);assert.match(all.stdout,/zip.files.zipped: 2\n/);assert.match(all.stdout,/files.ignored: 1\n/);
@@ -63,8 +64,8 @@ test('actual ZIP reports metrics and profile; focus independent of enablement an
 
 test('ZIP failure is not swallowed and still reports attempt, failure and duration', async t => {
     const root=await mkdtemp(join(tmpdir(),'laoban-no-git-'));t.after(()=>rm(root,{recursive:true,force:true}));
-    const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
-    const result=spawnSync(process.execPath,[cli,'zip','--directory',join(root,'does-not-exist'),'--metrics','--profile'],{encoding:'utf8'});
+    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
+    const result=spawnSync(process.execPath,[...sourcePreload,cli,'zip','--directory',join(root,'does-not-exist'),'--metrics','--profile'],{encoding:'utf8'});
     assert.notEqual(result.status,0);assert.ok(result.stderr);assert.match(result.stdout,/zip: 1\n/);assert.match(result.stdout,/zip.failure: 1\n/);assert.match(result.stdout,/zip.total/);assert.doesNotMatch(result.stdout,/zip.files.zipped/);
 });
 
@@ -101,8 +102,8 @@ scripts:
     for(const name of ['a','b']){
         await mkdir(join(root,name));await writeFile(join(root,name,'module.laoban.yaml'),'name: '+name+'\n');
     }
-    const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
-    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,encoding:'utf8'});
+    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
+    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{cwd:root,encoding:'utf8'});
     const dry=run('check','--dry-run','--json');assert.equal(dry.status,0,dry.stderr);
     const plan=JSON.parse(dry.stdout);assert.equal(plan.nodes.length,4);assert.equal(plan.skipped.length,2);
     const {stat}=await import('node:fs/promises');
@@ -124,11 +125,11 @@ scripts:
 });
 
 test('TypeScript demo delegates compilation and testing to native workspace commands',()=>{
-    const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
+    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
     const demo=fileURLToPath(new URL('../../../demos/typescript/',import.meta.url));
     for(const select of [[],['-m','^hello$']]){
         const plan=(...args)=>{
-            const r=spawnSync(process.execPath,[cli,'check','--directory',demo,...select,...args,'--dry-run','--json'],{encoding:'utf8'});
+            const r=spawnSync(process.execPath,[...sourcePreload,cli,'check','--directory',demo,...select,...args,'--dry-run','--json'],{encoding:'utf8'});
             assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
         };
         const p=plan();assert.deepEqual(p,plan('--make'));

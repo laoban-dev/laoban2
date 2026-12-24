@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: graphs/graph/src/dependency.closure.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { downstreamDependencyClosure, upstreamDependencyClosure } from '../dist/dependency.closure.js';
+const { downstreamDependencyClosure, upstreamDependencyClosure }=require('../src/dependency.closure');
+
 const input = { id: 'input' };
 const window = { id: 'window' };
 const minimum = { id: 'minimum', dependsOn: ['bogus'], mustBeBefore: ['unrelated'] };

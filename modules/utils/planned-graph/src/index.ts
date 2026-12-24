@@ -1,1 +1,1 @@
-export * from './planned.graph.js'
+export * from './planned.graph'

@@ -1,3 +1,5 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, readFile, rm, utimes, readdir} from 'node:fs/promises';
@@ -5,8 +7,10 @@ import {tmpdir} from 'node:os';
 import {join, dirname, basename} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {unzipSync} from 'fflate';
-import {createProjectZip} from 'laoban-zip';
-import {gitProjectRoot, localFiles, zipWriter, memberParts,nextArchiveName} from '../dist/index.js';
+const {createProjectZip}=require('laoban-zip');
+
+const {gitProjectRoot, localFiles, zipWriter, memberParts,nextArchiveName}=require('../src/index');
+
 const fixed = new Date('2026-01-01T00:00:00Z');
 test('real ZIP from nested directory: exact selected bytes, numbered naming, timestamp, and next day',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-zip-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -45,7 +49,7 @@ test('duplicate names and missing selected files do not publish; empty archive i
 });
 
 test('reusable archive bytes round trip; reader rejects truncated data, expansion limits and unsafe names',async()=>{
-    const {encodeArchive,decodeArchive}=await import('../dist/index.js');
+    const {encodeArchive,decodeArchive}=require('../src/index');
     const files=[{path:'a/file.txt',bytes:Buffer.from('hello'),modifiedAt:new Date(2000,0,1)},
         {path:'binary',bytes:new Uint8Array([0,255,1]),modifiedAt:new Date(2000,0,1)}];
     const archive=await encodeArchive(files),decoded=decodeArchive(archive);

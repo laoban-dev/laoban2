@@ -1,3 +1,3 @@
-export * from './cli.js';
-export * from './cli.memory.js';
-export * from './cli.normalise.js';
+export * from './cli';
+export * from './cli.memory';
+export * from './cli.normalise';

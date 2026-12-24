@@ -1,6 +1,6 @@
 import {lstat, stat, realpath, readdir, readFile} from 'node:fs/promises';
 import type {Dirent, Stats} from 'node:fs';
-import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile} from './index.js';
+import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile} from './index';
 
 function kind(entry: Dirent | Stats): EntryKind {
     if (entry.isSymbolicLink()) return 'symlink';

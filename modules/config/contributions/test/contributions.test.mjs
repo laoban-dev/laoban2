@@ -1,13 +1,15 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtemp,mkdir,writeFile,rm,symlink,realpath} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,dirname} from 'node:path'
-import {discoverConfiguration,canonicaliseConfiguration,canonicaliseContribution,selectContributions,mergeContributions,resolveSelectedScripts,canonicalView,authoredView,treeData,reducedEdges,configurationReferences} from '../dist/index.js'
-import {localFileAccess} from '../dist/local.js'
-import {valueOrThrow as ok} from 'laoban-errors'
-import {standardExecutorSyntax} from 'laoban-script-config'
-import {defaultFunctions} from 'laoban-template'
+const {discoverConfiguration,canonicaliseConfiguration,canonicaliseContribution,selectContributions,mergeContributions,resolveSelectedScripts,canonicalView,authoredView,treeData,reducedEdges,configurationReferences}=require('../src/index');
+const {localFileAccess}=require('../src/local');
+const {valueOrThrow:ok}=require('laoban-errors');
+const {standardExecutorSyntax}=require('laoban-script-config');
+const {defaultFunctions}=require('laoban-template');
 const marker=s=>'$'+'{'+s+'}'
 const fixture=async(t,files)=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-config-'));t.after(()=>rm(root,{recursive:true,force:true}))

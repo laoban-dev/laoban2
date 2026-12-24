@@ -1,11 +1,11 @@
-import {consoleOutput} from './output.js';
-import type {Output} from './output.js';
-import {debug, noDebugging} from './debug.js';
-import type {Debugging} from './debug.js';
-import {noMetrics} from './metrics.js';
-import type {Metrics} from './metrics.js';
-import {systemClock, noProfiling} from './profiling.js';
-import type {Clock, Profiling} from './profiling.js';
+import {consoleOutput} from './output';
+import type {Output} from './output';
+import {debug, noDebugging} from './debug';
+import type {Debugging} from './debug';
+import {noMetrics} from './metrics';
+import type {Metrics} from './metrics';
+import {systemClock, noProfiling} from './profiling';
+import type {Clock, Profiling} from './profiling';
 
 export interface ExecutionContext {
     readonly output: Output;

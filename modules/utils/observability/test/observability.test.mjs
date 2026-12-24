@@ -1,11 +1,14 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {
+const {
     parseFocus, isFocused, selectFocused, newMemoryOutput, noDebugging, debug, withDebugLogging,
     newInMemoryMetrics, noMetrics, increment, record, withMetrics, summariseSamples, formatMetrics,
     noProfiling, newInMemoryProfiling, profileToOutput, profileToMetrics, withProfiling, formatProfileSummary,
     defaultExecutionContext, withOutput, debugMessage, logMessage
-} from '../dist/index.js';
+}=require('../src/index');
+
 
 const fail = () => {throw new Error('must not be called')};
 const identity = async x => x;

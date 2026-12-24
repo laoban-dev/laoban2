@@ -1,9 +1,11 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {dependenciesOf,dependantsOf,dependencyClosure,dependantClosure,graphEdges} from 'laoban-graph'
-import {parseModule,ownedModules,buildModuleGraph,modulesForProject,moduleLocation,workspaceModuleGraph} from '../dist/index.js'
-import {valueOrThrow} from 'laoban-errors'
+const {dependenciesOf,dependantsOf,dependencyClosure,dependantClosure,graphEdges}=require('laoban-graph');
+const {parseModule,ownedModules,buildModuleGraph,modulesForProject,moduleLocation,workspaceModuleGraph}=require('../src/index');
+const {valueOrThrow}=require('laoban-errors');
 const ok=valueOrThrow
 const owned=(key,file,name,fields={})=>ownedModules(key,{name:'same-project-name',description:null,directory:join('workspace',key)},[ok(parseModule(file,{name,...fields}))])[0]
 const members=()=>[owned('left','a/module.laoban.yaml','a',{links:['b','b'],devLinks:['b','c']}),owned('right','module.laoban.yaml','b',{peerLinks:['c']}),owned('right','c/module.laoban.yaml','c'),owned('left','isolated/module.laoban.yaml','isolated')]

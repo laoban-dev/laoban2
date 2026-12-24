@@ -27,7 +27,7 @@ await invokeMemoryAction(hello)
 
 The recording instance exercises registration and handlers, not option parsing. Test parsing against the actual selected adapter as well.
 
-Run tests after building: `pnpm --filter laoban-cli-transport test`.
+Run source tests: `pnpm --filter laoban-cli-transport test`.
 
 ## Declarative commands
 

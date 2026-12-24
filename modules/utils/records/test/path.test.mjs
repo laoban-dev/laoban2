@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: collections/records/src/path.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { getAllConfigPaths, pathToValue } from "../dist/path.js";
+const { getAllConfigPaths, pathToValue }=require("../src/path");
+
 describe('pathToValue', () => {
     test('retrieves nested value', () => {
         const data = { a: { b: { c: 42 } } };

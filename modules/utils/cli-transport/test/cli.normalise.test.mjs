@@ -1,6 +1,9 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import { test } from 'node:test';
 import { expect } from 'expect';
-import { defaultedValue, normaliseOptions, optionalValue } from '../dist/index.js';
+const { defaultedValue, normaliseOptions, optionalValue }=require('../src/index');
+
 test('normalisation preserves explicit values and leaves validation to the caller', () => {
     const number = optionalValue(Number);
     expect(number(undefined)).toBeUndefined();

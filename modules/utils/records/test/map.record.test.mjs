@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: collections/records/src/map.record.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { mapRecord } from "../dist/map.record.js";
+const { mapRecord }=require("../src/map.record");
+
 describe('mapRecord', () => {
     test('maps over non-empty record', () => {
         const input = { a: 1, b: 2, c: 3 };

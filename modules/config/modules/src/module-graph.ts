@@ -2,11 +2,11 @@ import {join,normalize} from 'node:path'
 import {graphFromDependencies} from 'laoban-graph'
 import type {HasDependencies,LabelledGraph} from 'laoban-graph'
 import type {ErrorsOr} from 'laoban-errors'
-import {dependencyLabels,linkKinds} from './dependencies.js'
-import type {LinkKind,ModuleName} from './dependencies.js'
-import {compareText,duplicateModuleNameErrors} from './discovery.js'
-import type {ModuleInfo} from './discovery.js'
-import type {ProjectFragment,ProjectIdentity} from './project.js'
+import {dependencyLabels,linkKinds} from './dependencies'
+import type {LinkKind,ModuleName} from './dependencies'
+import {compareText,duplicateModuleNameErrors} from './discovery'
+import type {ModuleInfo} from './discovery'
+import type {ProjectFragment,ProjectIdentity} from './project'
 
 /** Ownership is payload rather than part of module identity. The project key
  * need not be the friendly project name. */

@@ -2,7 +2,7 @@
   "name": "laoban-zip",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
+  "type": "commonjs",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -11,6 +11,6 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "test": "node --test"
+    "test": "node --require ../../../scripts/register-workspace-sources.cjs --test"
   }
 }

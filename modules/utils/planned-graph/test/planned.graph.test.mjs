@@ -1,7 +1,10 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: graphs/planned_graph/src/planned.graph.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
-import { makePlannedGraph } from '../dist/planned.graph.js';
+const { makePlannedGraph }=require('../src/planned.graph');
+
 const graph = {
     name: (node) => node.name,
     displayString: (node) => node.description ?? node.name,

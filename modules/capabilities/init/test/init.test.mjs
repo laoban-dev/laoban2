@@ -1,3 +1,5 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 // Ported from Haskell InitSpec: names, plans, memory preflight, directory
 // selection, live edits, native install and force. Plus built-in ZIP catalogue.
 import {test} from 'node:test';
@@ -6,8 +8,10 @@ import {mkdtemp,mkdir,writeFile,readFile,rm,stat,readdir,symlink,cp} from 'node:
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {validDemoName,planInstallation,initialisationPlan,install,initialise} from '../dist/index.js';
-import {directoryDemoSource,embeddedDemoSource,installLocal,embeddedCatalogueDirectory} from '../dist/local.js';
+const {validDemoName,planInstallation,initialisationPlan,install,initialise}=require('../src/index');
+
+const {directoryDemoSource,embeddedDemoSource,installLocal,digest,defaultDemoSource}=require('../src/local');
+
 const file=(path,contents)=>({path,bytes:Buffer.from(contents),modifiedAt:new Date(2000,0,1)});
 const config=file('.laoban/laoban.yaml','parents: []\n');
 const good=[file('src/main.ts','hello'),config];
@@ -95,7 +99,12 @@ test('Haskell linked parent and target refused; outside directory untouched',asy
     assert.deepEqual(await readdir(outside),[]);await assert.rejects(stat(join(target,'.laoban')));
 });
 test('packaged sources match live selected bytes, no machine config or generated artifacts, digest checks before install',async t=>{
-    const root=await fixture(t),live=directoryDemoSource(fileURLToPath(new URL('../../../../demos/',import.meta.url))),embedded=embeddedDemoSource();
+    const root=await fixture(t),live=directoryDemoSource(fileURLToPath(new URL('../../../../demos/',import.meta.url)));
+    const catalogue=join(root,'catalogue');
+    const {packCatalogue}=await import('../scripts/pack-catalogue.mjs');
+    await packCatalogue(live,catalogue,{valueOrThrow:require('laoban-errors').valueOrThrow,encodeArchive:require('laoban-zip-io').encodeArchive,initialisationPlan,digest});
+    const embedded=embeddedDemoSource(catalogue);
+    assert.deepEqual((await defaultDemoSource().listDemos()).value,['standard','typescript']);
     assert.deepEqual((await embedded.listDemos()).value,['standard','typescript']);
     for(const name of ['standard','typescript']){
         const a=(await initialisationPlan(live,name)).value,b=(await initialisationPlan(embedded,name)).value;
@@ -104,7 +113,7 @@ test('packaged sources match live selected bytes, no machine config or generated
         assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
         assert.ok(!b.files.some(f=>f.path==='.laoban/config.yaml'||f.path.split('/').includes('node_modules')||f.path.split('/').includes('dist')));
     }
-    const copied=join(root,'packaged');await cp(embeddedCatalogueDirectory,copied,{recursive:true});
+    const copied=join(root,'packaged');await cp(catalogue,copied,{recursive:true});
     const standalone=embeddedDemoSource(copied);assert.ok((await standalone.loadDemo('typescript')).value);
     await writeFile(join(copied,'typescript.zip'),'corrupt');
     assert.match((await standalone.loadDemo('typescript')).errors[0],/checksum/);

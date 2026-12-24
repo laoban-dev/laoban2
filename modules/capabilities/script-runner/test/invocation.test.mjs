@@ -1,10 +1,16 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-import {parseScriptFragments,standardExecutorSyntax} from 'laoban-script-config';
-import {valueOrThrow,value,errors} from 'laoban-errors';
-import {dependencyClosure} from 'laoban-graph';
-import {expandScriptComposition,normaliseExecutionPlan,runExecutionPlan,edge,withArguments,wireModuleLinks,resolveInvocationIntent} from '../dist/index.js';
+const {parseScriptFragments,standardExecutorSyntax}=require('laoban-script-config');
+
+const {valueOrThrow,value,errors}=require('laoban-errors');
+
+const {dependencyClosure}=require('laoban-graph');
+
+const {expandScriptComposition,normaliseExecutionPlan,runExecutionPlan,edge,withArguments,wireModuleLinks,resolveInvocationIntent}=require('../src/index');
+
 const root=resolve('fixture');
 const fragment=(script,options={})=>({description:'test',script,...options});
 const member=(name,scripts,variables={})=>({name,projectDirectory:root,directory:resolve(root,name),variables:{moduleName:name,...variables},programVariables:{},contributionNames:['common'],scripts:valueOrThrow(parseScriptFragments('fixture',scripts)),syntax:standardExecutorSyntax});

@@ -1,8 +1,11 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {availableParallelism} from 'node:os';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolve,join} from 'node:path';
-import {parseRuntimeConfig,parseWorkerOverride,loadRuntimeConfig,effectiveWorkers,defaultRuntimeConfig,selectWorkers} from '../dist/index.js';
+const {parseRuntimeConfig,parseWorkerOverride,loadRuntimeConfig,effectiveWorkers,defaultRuntimeConfig,selectWorkers}=require('../src/index');
+
 test('Haskell runtime config defaults, positive safe integer count, local envelope and strict validation',()=>{
     for(const input of [{},{local:{}}])assert.deepEqual(parseRuntimeConfig(input).value,defaultRuntimeConfig);
     assert.equal(parseRuntimeConfig({local:{workers:6}}).value.local.workers,6);

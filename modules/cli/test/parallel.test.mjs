@@ -1,3 +1,4 @@
+const sourcePreload=['--require',fileURLToPath(new URL('../../../scripts/register-workspace-sources.cjs',import.meta.url))];
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,stat,readFile} from 'node:fs/promises';
@@ -5,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
+const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
 async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-parallel-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));
@@ -37,7 +38,7 @@ if(name==='a'){
  fs.writeFileSync(marker(name),'done');console.log(name);
 }`);
     const config=join(root,'.laoban','config.yaml');
-    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,encoding:'utf8',timeout:20000});
+    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{cwd:root,encoding:'utf8',timeout:20000});
     return {root,config,run};
 }
 test('real CLI reads local worker count and CLI override; dependent process completes before unrelated slow process',async t=>{
@@ -139,7 +140,7 @@ test('real CLI streams a runtime-exclusive task before it exits, without duplica
     const {root}=await fixture(t),{spawn}=await import('node:child_process');
     const flag=join(root,'release');
     await writeFile(join(root,'live.cjs'),"const fs=require('node:fs');console.log('live-ready');const until=Date.now()+8000;const t=setInterval(()=>{if(fs.existsSync('../../release')){clearInterval(t);console.log('finished');}else if(Date.now()>until){clearInterval(t);process.exitCode=9;}},15);");
-    const child=spawn(process.execPath,[cli,'run','node ../../live.cjs','-m','^a$','-w','4'],{cwd:root,stdio:['ignore','pipe','pipe']});
+    const child=spawn(process.execPath,[...sourcePreload,cli,'run','node ../../live.cjs','-m','^a$','-w','4'],{cwd:root,stdio:['ignore','pipe','pipe']});
     t.after(()=>child.kill());
     let output='',error='',released=false;
     const ended=new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',resolve);});

@@ -1,9 +1,12 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, symlink, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {readLocalDirectoryEntries, readLocalTextFile, readLocalBinaryFile, inspectLocalPath} from '../dist/local.js';
+const {readLocalDirectoryEntries, readLocalTextFile, readLocalBinaryFile, inspectLocalPath}=require('../src/local');
+
 test('native filesystem observations retain hidden names and distinguish missing paths', async t => {
     const root = await mkdtemp(join(tmpdir(),'laoban-fs-')); t.after(()=>rm(root,{recursive:true,force:true}));
     for (const d of ['.cache','src']) await mkdir(join(root,d));

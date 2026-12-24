@@ -1,6 +1,9 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseIgnoreRules, parseKeepRules, ruleMatches, ruleCouldMatchBelow, matchesPattern} from '../dist/index.js';
+const {parseIgnoreRules, parseKeepRules, ruleMatches, ruleCouldMatchBelow, matchesPattern}=require('../src/index');
+
 const cases = [
     // All Haskell GitIgnoreSpec examples.
     ['comment and CRLF', '# comment\r\n*.log\r\n', false, 'nested/debug.log', 'ignore'],

@@ -1,3 +1,3 @@
-export * from './fragment.js'
-export * from './guard.js'
-export * from './canonical.js'
+export * from './fragment'
+export * from './guard'
+export * from './canonical'

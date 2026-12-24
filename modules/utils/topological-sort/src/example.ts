@@ -1,5 +1,5 @@
 import type {GraphTC} from 'laoban-graph'
-import {topologicalSort} from './topological.sort.js'
+import {topologicalSort} from './topological.sort'
 
 interface Calculation {
     name: string

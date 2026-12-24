@@ -1,9 +1,9 @@
 import {errors, value, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors';
 import type {ErrorsOr} from 'laoban-errors';
-import type {ModuleInfo} from './discovery.js';
-import type {ProjectIdentity, ProjectFragment} from './project.js';
-import {groupComponents} from './components.js';
-import type {Component} from './components.js';
+import type {ModuleInfo} from './discovery';
+import type {ProjectIdentity, ProjectFragment} from './project';
+import {groupComponents} from './components';
+import type {Component} from './components';
 
 export interface SelectionOptions {readonly module?: string; readonly component?: string; readonly project?: string; readonly folder?: string}
 export type ModuleSelection = Readonly<Record<keyof SelectionOptions, RegExp | undefined>>;

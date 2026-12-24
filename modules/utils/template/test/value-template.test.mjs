@@ -1,7 +1,9 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {compileValueTemplate,compileTextTemplate,defaultFunctions,truthy} from '../dist/index.js'
-import {valueOrThrow} from 'laoban-errors'
+const {compileValueTemplate,compileTextTemplate,defaultFunctions,truthy}=require('../src/index');
+const {valueOrThrow}=require('laoban-errors');
 const run=(source,d={},functions=defaultFunctions)=>valueOrThrow(valueOrThrow(compileValueTemplate(source,functions))(d))
 const marker=s=>'$'+'{'+s+'}'
 test('Haskell typed template: whole placeholder retains native values, absence differs from null',()=>{

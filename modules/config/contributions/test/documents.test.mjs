@@ -1,11 +1,16 @@
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {decodeDocument,findWorkspaceRoot,findConfigFile,readLocalDocument} from '../dist/index.js';
-import {localFileAccess} from '../dist/local.js';
-import {valueOrThrow} from 'laoban-errors';
+const {decodeDocument,findWorkspaceRoot,findConfigFile,readLocalDocument}=require('../src/index');
+
+const {localFileAccess}=require('../src/local');
+
+const {valueOrThrow}=require('laoban-errors');
+
 
 const bytes = text => new TextEncoder().encode(text);
 const decode = (file,text) => decodeDocument(file,bytes(text));

@@ -3,8 +3,8 @@ import type {ErrorsOr} from 'laoban-errors';
 import type {ExecutionResult} from 'laoban-execution';
 import {runDag,validWorkerCount} from 'laoban-scheduler';
 import type {TaskContext} from 'laoban-scheduler';
-import {compareCandidates} from './plan.js';
-import type {ExecutionPlan,ReadyCandidate} from './plan.js';
+import {compareCandidates} from './plan';
+import type {ExecutionPlan,ReadyCandidate} from './plan';
 
 export type CommandVisitor=(candidate:ReadyCandidate,signal:AbortSignal,context:TaskContext)=>Promise<ErrorsOr<ExecutionResult>>;
 type CompletedResult={readonly id:string;readonly kind:'success'|'failed';readonly outcome:ErrorsOr<ExecutionResult>};
