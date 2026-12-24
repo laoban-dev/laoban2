@@ -289,6 +289,15 @@ importers:
         specifier: workspace:*
         version: link:../errors
 
+  modules/utils/jq-lite:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@laoban/records':
+        specifier: workspace:*
+        version: link:../records
+
   modules/utils/observability: {}
 
   modules/utils/planned-graph:
@@ -319,6 +328,9 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
+      '@laoban/records':
+        specifier: workspace:*
+        version: link:../records
 
   modules/utils/topological-sort:
     dependencies:

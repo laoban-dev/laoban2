@@ -1,7 +1,9 @@
 import {errors,value,flatMapErrorsOr,flattenArrayOfErrorsOr,mapErrorsOr} from '@laoban/errors'
 import type {ErrorsOr} from '@laoban/errors'
 
-export type JsonValue = null | boolean | number | string | JsonValue[] | {readonly [key:string]:JsonValue}
+import type {JsonValue} from '@laoban/records'
+import {isJsonObject,ownJsonProperty} from '@laoban/records'
+export type {JsonValue} from '@laoban/records'
 /** Private evaluation knowledge is threaded through nested templates, not stored
  * in the dictionary or a global mutable cache. */
 interface EvaluationState {
@@ -15,14 +17,14 @@ export type TemplateFunction = (args:readonly JsonValue[],functions?:ReadonlyMap
 export const truthy = (v:JsonValue|undefined):boolean => v!==undefined && v!==null && v!==false && v!==0 && v!==''
 export const valueText = (v:JsonValue):string => typeof v==='string'?v:JSON.stringify(v)
 
-const isObject=(v:JsonValue|undefined):v is {readonly [key:string]:JsonValue}=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+const isObject=isJsonObject
 function readPath(dictionary:JsonValue|undefined,keys:readonly string[]):JsonValue|undefined {
     let result=dictionary
     for(const key of keys){
         if(Array.isArray(result)) {
             if(!/^[0-9]+$/.test(key))return undefined
             result=result[Number(key)]
-        } else if(isObject(result)&&Object.hasOwn(result,key))result=result[key]
+        } else if(isObject(result))result=ownJsonProperty(result,key)
         else return undefined
     }
     return result

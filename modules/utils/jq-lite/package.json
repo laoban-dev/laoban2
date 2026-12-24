@@ -1,0 +1,21 @@
+{
+  "name": "@laoban/jq-lite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test"
+  },
+  "dependencies": {
+    "@laoban/errors": "workspace:*",
+    "@laoban/records": "workspace:*"
+  }
+}

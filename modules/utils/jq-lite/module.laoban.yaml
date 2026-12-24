@@ -1,0 +1,7 @@
+name: '@laoban/jq-lite'
+description: Pure compiled JSON queries and object transformations
+language: typescript
+component: foundation
+links:
+- '@laoban/errors'
+- '@laoban/records'

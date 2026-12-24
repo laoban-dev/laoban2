@@ -21,7 +21,8 @@ The root test command runs all workspace Node test suites against source without
 ## Foundation
 
 - [ErrorsOr](modules/utils/errors/README.md): expected failures and composable warnings.
-- [Records](modules/utils/records/README.md): object combination and paths.
+- [Records](modules/utils/records/README.md): object combination, paths and shared JSON types.
+- [JQ-lite](modules/utils/jq-lite/README.md): pure compiled JSON queries and keyed object transformations.
 - [Graph](modules/utils/graph/README.md): graph contracts and dependency closures.
 - [Topological sort](modules/utils/topological-sort/README.md): dependency generations and cycle diagnostics.
 - [Observability](modules/utils/observability/README.md): injected output, focus, metrics and monotonic profiling.
