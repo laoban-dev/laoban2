@@ -81,7 +81,7 @@ scripts:
       - command: 'global:${releaseCli} check --build'
         singleton: true
       - command: 'npm-prepare:${version}'
-        guard: {value: '${module.publish}', default: false, equals: true}
+        guard: {value: '${module.publish}', default: true, equals: true}
         linksOrder: true
 
   publishPackages:
@@ -89,7 +89,7 @@ scripts:
     script:
       command: npm-publish:pnpm publish --ignore-scripts
       status: true
-      guard: {value: '${module.publish}', default: false, equals: true}
+      guard: {value: '${module.publish}', default: true, equals: true}
       linksOrder: true
 
   cleanupRelease:

@@ -4,3 +4,4 @@ component: example
 description: Greeting application using the shared libraries
 demo: true
 links: ["@demo/domain", "@demo/utilities"]
+publish: false

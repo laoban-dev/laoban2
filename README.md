@@ -329,7 +329,7 @@ not compile again. TypeScript and React remove dist after a successful tag
 push. `preparePublish --build` is independently useful for inspecting or
 packing artifacts without publishing or committing. `publishPackages` is
 the low-level upload hook, not the full release command.
-For each explicitly publish-enabled module, `npm-prepare:${version}` writes
+For each publish-enabled module, `npm-prepare:${version}` writes
 an independent manifest to dist/package.json, copies module documentation,
 and validates concrete compiled entry points. `workspace:*` becomes the exact
 release version; `workspace:^` and `workspace:~` become release-version ranges.
@@ -344,8 +344,11 @@ For pnpm, module-level development manifests and the lockfile remain stable
 across future version bumps.
 
 `publishPackages` invokes native `pnpm publish --ignore-scripts`
-in dependency order. `publish: true` in module metadata opts a module in;
-the development package must also be non-private. The npm tag remains
+in dependency order. Publication defaults to enabled: omit `publish` or set
+`publish: true` in module metadata. Set `publish: false` for test-only or
+experimental modules; they still participate in full compilation and testing.
+Enabled packages must also be non-private. The init examples explicitly
+set `publish: false` and keep their manifests private. The npm tag remains
 `next` for Laoban itself until deliberately changed. `preparePublish` does
 not publish or require credentials. Dry runs never read a token or contact
 the registry. Git checks remain enabled. Publication is explicit and may

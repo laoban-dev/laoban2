@@ -4,3 +4,4 @@ component: shared
 description: Greeting domain logic
 demo: true
 links: ["@demo/utilities"]
+publish: false

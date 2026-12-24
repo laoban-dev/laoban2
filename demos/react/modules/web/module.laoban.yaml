@@ -1,3 +1,4 @@
 name: web
 template: react
 description: Demo react module
+publish: false

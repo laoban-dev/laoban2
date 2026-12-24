@@ -21,7 +21,7 @@ approval prompt is necessary with pnpm 11.
 ## Publishing
 
 The language-specific `publish` script is available, but this example is
-private and publication is disabled by default. To opt in for a real package,
+private and explicitly marked `publish: false`. To opt in for a real package,
 choose a package name you are authorised to publish, set a suitable version,
 and add to its module metadata:
 
@@ -52,4 +52,5 @@ Review `git status`: `laoban publish` stages all non-ignored changes.
 `laoban publish --dry-run` previews the lifecycle; `laoban preparePublish
 --build --dry-run` and `laoban publishPackages --build --dry-run` show the
 language-specific plans. No Git or registry commands run during previews.
-The default example packages are private and not publish-enabled.
+Publication normally defaults to true; example modules explicitly set
+`publish: false` and are private.
