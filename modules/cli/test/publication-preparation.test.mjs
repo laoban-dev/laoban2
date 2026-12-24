@@ -27,7 +27,7 @@ test('preparation checks the full workspace once, then prepares manifests; publi
     const verify=planFor('verifyPublish','--build');
     assert.deepEqual(verify.nodes.map(n=>n.target.module).sort(),pub.map(n=>n.target.module).sort());
     for(const n of verify.nodes){
-        assert.equal(n.action.command,'npm view "'+n.target.module+'@'+version+'" version --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000');
+        assert.equal(n.action.command,'npm view "'+n.target.module+'@'+version+'" _id --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000');
         assert.equal(n.action.status,true);assert.equal(n.action.stopOnError,true);
     }
     const cleanup=planFor('cleanupRelease','--build');

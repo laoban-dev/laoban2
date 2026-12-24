@@ -16,8 +16,8 @@ test('real npm view checks fresh registry data, records status and honours publi
     const server=createServer((req,res)=>{
         const name=decodeURIComponent(req.url.slice(1));
         const count=(queried.get(name)??0)+1;queried.set(name,count);
-        const versions={[old]:{name,version:old}};
-        if(name===names[0]&&count>=2)versions[version]={name,version};
+        const versions={[old]:{name,version:old,_id:name+'@'+old}};
+        if(name===names[0]&&count>=2)versions[version]={name,version,_id:name+'@'+version};
         res.setHeader('Content-Type','application/json');
         res.setHeader('Cache-Control','no-store');
         res.end(JSON.stringify({name,'dist-tags':{latest:old},versions}));
@@ -53,10 +53,12 @@ test('real npm view checks fresh registry data, records status and honours publi
     // Independent verification can be rerun without publishing or mutating Git.
     const second=await runCli(root,['verifyPublish','--build','--module','^@fixture/visible$']);
     assert.equal(second.status,0,second.stderr+'\n'+second.stdout);
+    const packageLines=text=>text.trim().split(/\r?\n/).filter(line=>!line.startsWith('npm warn '));
+    assert.deepEqual(packageLines(second.stdout),[names[0]+'@'+version]);
     assert.equal(queried.get(names[0]),2);assert.equal(queried.get(names[1]),1);
     const next=await runCli(root,['admin','status','--script','verifyPublish','--full','--json']);
     const visible=JSON.parse(next.stdout).records.find(r=>r.directory==='visible');
     assert.equal(visible.succeeded,true);
     const log=await readFile(join(root,'.laoban/sessions',visible.session,visible.logPath),'utf8');
-    assert.match(log,/2\.0\.0-alpha\.2/);
+    assert.deepEqual(packageLines(log),[names[0]+'@'+version]);
 });
