@@ -3,3 +3,5 @@
 /.laoban/components.yaml
 
 /.laoban/config.example.yaml
+
+/.laoban/templates/**

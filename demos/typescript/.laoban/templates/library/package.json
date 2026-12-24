@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
+    "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

@@ -21,6 +21,7 @@ export const mergeVariables = (older: DocumentObject, newer: DocumentObject): Do
 export interface ProjectContext {
     readonly key: string;
     readonly templates?: TemplateCatalog;
+    readonly templateOverrides?: ReadonlyMap<string,TemplateCatalog>;
     readonly identity: ProjectIdentity;
     readonly contributions: readonly OrderedContribution[];
     readonly modules: readonly ModuleInfo[];
@@ -37,15 +38,16 @@ export interface LoadedWorkspace {
     readonly projects: readonly [ProjectContext];
 }
 export function prepareWorkspace(project: ProjectFragment, canonical: CanonicalConfiguration,
-                                 executorSyntax: ExecutorSyntax = standardExecutorSyntax, templates?: TemplateCatalog): ErrorsOr<LoadedWorkspace> {
+                                 executorSyntax: ExecutorSyntax = standardExecutorSyntax, templates?: TemplateCatalog, overrides:ReadonlyMap<string,TemplateCatalog>=new Map()): ErrorsOr<LoadedWorkspace> {
     const identity = project.definition.identity;
     return flatMapErrorsOr(validateModuleNames(identity.directory, project.modules), authored =>
-        mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, templates))), modules => ({
+        mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, typeof module.authored.templates==='string'?overrides.get(module.authored.templates):templates))), modules => ({
         [prepared]: true, root: identity.directory, projects: [{
             key: identity.directory, identity, contributions: orderedContributions(canonical),
             modules, componentDefinitions: project.componentDefinitions,
             components: groupComponents(project.componentDefinitions, modules), executorSyntax,
-            ...(templates===undefined?{}:{templates})
+            ...(templates===undefined?{}:{templates}),
+            ...(overrides.size?{templateOverrides:overrides}:{})
         }]
     })));
 }
@@ -53,7 +55,8 @@ export function prepareWorkspace(project: ProjectFragment, canonical: CanonicalC
 /** Effective language must be known before component grouping and guard evaluation. */
 export function resolveModuleTemplate(module:ModuleInfo, catalog:TemplateCatalog|undefined):ErrorsOr<ModuleInfo>{
     const name=module.authored.template;
-    if(catalog===undefined || typeof name!=='string')return value(module);
+    if(typeof name!=='string')return value(module);
+    if(catalog===undefined)return typeof module.authored.templates==='string'?errors(module.file+': missing template override catalogue'):value(module);
     const effectiveTemplate=catalog.effective.get(name);
     if(!effectiveTemplate)return errors(module.file+': unknown template '+name);
     if(module.language!==null && effectiveTemplate.language!==undefined && module.language!==effectiveTemplate.language)

@@ -32,6 +32,8 @@ export function parseModule(file: string, document: DocumentValue): ErrorsOr<Mod
     const {name, language, component, description} = document;
     if (!nonBlank(name)) return errors(file + ': $.name: expected a non-empty module name');
     if (Object.hasOwn(document, 'template') && !nonBlank(document.template)) return errors(file + ': $.template: expected a non-empty string');
+    if (Object.hasOwn(document, 'templates') && !Array.isArray(document.templates) && !nonBlank(document.templates)) return errors(file + ': $.templates: expected a non-empty folder path');
+    if (typeof document.templates==='string' && !nonBlank(document.template)) return errors(file + ': $.templates requires template');
     if (Object.hasOwn(document, 'language') && !nonBlank(language)) return errors(file + ': $.language: expected a non-empty string');
     if (Object.hasOwn(document, 'component') && !nonBlank(component)) return errors(file + ': $.component: expected a non-empty string');
     if (Object.hasOwn(document, 'description') && typeof description !== 'string') return errors(file + ': $.description: expected a string');

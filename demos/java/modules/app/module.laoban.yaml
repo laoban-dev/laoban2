@@ -1,0 +1,3 @@
+name: app
+template: maven
+description: Demo java module

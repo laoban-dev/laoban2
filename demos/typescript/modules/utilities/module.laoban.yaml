@@ -1,5 +1,5 @@
-name: utilities
-language: typescript
+name: "@demo/utilities"
+template: library
 component: shared
 description: Reusable text utilities
 demo: true

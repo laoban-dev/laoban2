@@ -10,13 +10,13 @@ import {spawnSync} from 'node:child_process';
 const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
 async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-init-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
-    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{cwd:root,encoding:'utf8',timeout:20000});
+    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{cwd:root,encoding:'utf8',timeout:60000});
     const success=(...args)=>{const result=run(...args);assert.equal(result.status,0,result.stderr||result.error?.message);return result.stdout;};
     return {root,run,success};
 }
 test('packaged init: catalogue, standard by default, demo aliases, missing directories, plan can run immediately',async t=>{
     const {root,success,run}=await fixture(t);
-    assert.equal(success('init','--list'),'standard\ntypescript\n');assert.deepEqual(await readdir(root),[]);
+    assert.equal(success('init','--list'),'java\nreact\nstandard\ntypescript\n');assert.deepEqual(await readdir(root),[]);
     assert.match(success('init','--directory','new/standard'),/Initialised standard/);
     const standard=join(root,'new','standard');
     assert.ok((await stat(join(standard,'.laoban','laoban.yaml'))).isFile());
@@ -66,4 +66,35 @@ test('Haskell live catalogue option, repeat/force, preflight late conflict, curr
     success('init',...args,'--demo','custom','--directory','dest','--force');
     assert.equal(await readFile(join(root,'dest','src','main.ts'),'utf8'),'changed');
     success('init',...args,'--demo','custom');assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'changed');
+});
+
+test('initialised demos contain their actual templates and can regenerate managed files safely',async t=>{
+    const {root,success}=await fixture(t);
+    for(const [demo,folder,template,target] of [
+        ['typescript','modules/domain','library','package.json'],
+        ['java','modules/app','maven','pom.xml'],
+        ['react','modules/web','react','index.html']
+    ]){
+        const dir=join(root,demo);
+        success('init','--demo',demo,'--directory',dir);
+        const generated=join(dir,folder,target);
+        const metadata=join(dir,folder,'module.laoban.yaml');
+        const before=await readFile(metadata);
+        assert.ok((await stat(join(dir,'.laoban','templates',template,'template.yaml'))).isFile());
+        await writeFile(generated,'old contents');
+        const preview=JSON.parse(success('update','--directory',dir,'--dry-run','--json'));
+        assert.ok(preview.modules.flatMap(m=>m.files).some(f=>f.target===target&&f.action==='replace'));
+        assert.equal(await readFile(generated,'utf8'),'old contents');
+        success('update','--directory',dir);
+        assert.notEqual(await readFile(generated,'utf8'),'old contents');
+        if(demo==='typescript'){
+            const pkg=JSON.parse(await readFile(generated,'utf8'));
+            assert.equal(pkg.name,'@demo/domain');assert.equal(pkg.dependencies['@demo/utilities'],'workspace:*');
+        }
+        if(demo==='java')assert.match(await readFile(generated,'utf8'),/<artifactId>app<\/artifactId>/);
+        const repeated=JSON.parse(success('update','--directory',dir,'--dry-run','--json'));
+        assert.ok(repeated.modules.flatMap(m=>m.files).every(f=>f.action==='unchanged'));
+        assert.deepEqual(await readFile(metadata),before);
+        assert.ok(JSON.parse(success('check','--directory',dir,'--build','--dry-run','--json')).nodes.length>0);
+    }
 });

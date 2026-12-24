@@ -5,3 +5,5 @@
 /.laoban/config.example.yaml
 
 /.laoban/reporters/**
+
+/.laoban/templates/**

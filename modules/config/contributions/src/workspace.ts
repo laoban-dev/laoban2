@@ -1,13 +1,14 @@
 import {dirname, join} from 'node:path';
 import {errors, value, makeErrorFromException, flatMapErrorsOrK, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import type {CanonicalPath, InspectPath, ReadBinaryFile} from '@laoban/filesystem';
+import type {CanonicalPath, InspectPath, ReadBinaryFile, ReadDirectoryEntries} from '@laoban/filesystem';
 
 export interface LocalFileAccess {
     readonly canonicalPath: CanonicalPath;
     readonly inspect: InspectPath;
     /** Non-following entry inspection for template sources; legacy ports may supply inspect with the same semantics. */
     readonly inspectEntry?: InspectPath;
+    readonly readDirectoryEntries?: ReadDirectoryEntries;
     readonly readBytes: ReadBinaryFile;
 }
 export const workspaceMarker = (directory: string): string => join(directory, '.laoban');

@@ -1,0 +1,5 @@
+parent: library
+files:
+  - file: application.json
+    target: package.json
+    parse: json

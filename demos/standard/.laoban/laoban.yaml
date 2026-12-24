@@ -1,4 +1,5 @@
 # Project-owned configuration. Add local parents here; leave bundles unchanged.
 description: A new Laoban project
+templates: templates
 parents:
   - bundles/common

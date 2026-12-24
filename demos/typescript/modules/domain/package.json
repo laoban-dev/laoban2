@@ -1,5 +1,13 @@
 {
   "name": "@demo/domain",
+  "description": "Greeting domain logic",
+  "dependencies": {
+    "@demo/utilities": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "peerDependencies": {},
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -12,11 +20,5 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
-  },
-  "dependencies": {
-    "@demo/utilities": "workspace:*"
-  },
-  "devDependencies": {
-    "typescript": "6.0.3"
   }
 }

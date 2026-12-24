@@ -58,7 +58,10 @@ export async function inspectTemplates(context:ExecutionContext,errorOutput:Outp
         name:project.identity.name,
         templates:[...(project.templates?.definitions??new Map())].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([name,definition])=>({
             name,definition,effective:project.templates!.effective.get(name)
-        }))
+        })),
+        ...(project.templateOverrides===undefined?{}:{overrides:[...project.templateOverrides].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([folder,catalog])=>({
+            folder,templates:[...catalog.definitions].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([name,definition])=>({name,definition,effective:catalog.effective.get(name)}))
+        }))})
     }));
     const view={root:normalPath(workspace.root),projects};
     context.output(options.json?JSON.stringify(view)+'\n':stringify(view));

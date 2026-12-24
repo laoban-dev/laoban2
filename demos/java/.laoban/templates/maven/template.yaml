@@ -1,0 +1,4 @@
+language: java
+files:
+  - file: pom.xml
+    template: dollarsBrace

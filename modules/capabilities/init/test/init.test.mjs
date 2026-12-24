@@ -105,13 +105,14 @@ test('packaged sources match live selected bytes, no machine config or generated
     const {packCatalogue}=await import('../scripts/pack-catalogue.mjs');
     await packCatalogue(live,catalogue,{valueOrThrow:require('@laoban/errors').valueOrThrow,encodeArchive:require('@laoban/zip-io').encodeArchive,initialisationPlan,digest});
     const embedded=embeddedDemoSource(catalogue);
-    assert.deepEqual((await defaultDemoSource().listDemos()).value,['standard','typescript']);
-    assert.deepEqual((await embedded.listDemos()).value,['standard','typescript']);
-    for(const name of ['standard','typescript']){
+    assert.deepEqual((await defaultDemoSource().listDemos()).value,['java','react','standard','typescript']);
+    assert.deepEqual((await embedded.listDemos()).value,['java','react','standard','typescript']);
+    for(const name of ['java','react','standard','typescript']){
         const a=(await initialisationPlan(live,name)).value,b=(await initialisationPlan(embedded,name)).value;
         assert.deepEqual(b.files.map(f=>f.path),a.files.map(f=>f.path));
         for(const [i,f] of b.files.entries())assert.deepEqual(f.bytes,a.files[i].bytes,f.path);
-        assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
+        assert.ok(b.files.some(f=>f.path.startsWith('.laoban/templates/')&&f.path.endsWith('/template.yaml')));
+        if(name==='standard'||name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
         if(name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/reporters/node-test-json.mjs'));
         assert.ok(!b.files.some(f=>f.path==='.laoban/config.yaml'||f.path.split('/').includes('node_modules')||f.path.split('/').includes('dist')));
     }

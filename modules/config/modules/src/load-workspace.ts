@@ -1,14 +1,15 @@
 import {join} from 'node:path';
-import {flatMapErrorsOrK} from '@laoban/errors';
+import {flatMapErrorsOrK,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
-import {loadTemplateCatalog} from '@laoban/template-config';
+import {loadTemplateCatalog,loadFolderTemplateCatalog} from '@laoban/template-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {defaultFunctions} from '@laoban/template';
 import type {TemplateFunction} from '@laoban/template';
 import {parseProject, acquireProjectFragment} from './project';
+import type {TemplateCatalog} from '@laoban/template-config';
 import type {ModuleSource} from './discovery';
 import {prepareWorkspace} from './knowledge';
 import type {LoadedWorkspace} from './knowledge';
@@ -24,6 +25,15 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
             flatMapErrorsOrK(canonicaliseConfiguration(graph, syntax, functions), async canonical =>
                 flatMapErrorsOrK(parseProject(root, graph.fragments.get(graph.root)!.value), async definition =>
                     flatMapErrorsOrK(await acquireProjectFragment(files, modules, definition), async project =>
-                        flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical)), async templates =>
-                            prepareWorkspace(project, canonical, syntax, templates)))))));
+                        flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical)), async templates => {
+                            const overrides=new Map<string,TemplateCatalog>();
+                            for(const module of project.modules){
+                                const folder=module.authored.templates;
+                                if(typeof folder!=='string'||overrides.has(folder))continue;
+                                const result=await loadFolderTemplateCatalog(files,root,folder);
+                                if(isErrors(result))return result;
+                                overrides.set(folder,result.value);
+                            }
+                            return prepareWorkspace(project, canonical, syntax, templates,overrides);
+                        }))))));
 }

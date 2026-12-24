@@ -49,3 +49,33 @@ test('late preflight conflict prevents writes in earlier selected module; dry ru
         assert.match(r.stderr,/ordinary file/);await assert.rejects(access(join(root,'a','managed.txt')));
     }
 });
+
+test('folder templates own nested and newly added files, module catalogue overrides, and leave authored source alone',async t=>{
+    const {root,write}=await fixture(t);
+    await write('.laoban/laoban.yaml',{name:'example',templates:'folders'});
+    await write('.laoban/folders/base/template.yaml',{language:'typescript',files:[{file:'package.json',parse:'json'}]});
+    await write('.laoban/folders/base/package.json',{private:true});
+    await write('.laoban/folders/base/nested/managed.txt','default');
+    await write('.laoban/alternate/base/template.yaml',{language:'typescript'});
+    await write('.laoban/alternate/base/nested/managed.txt','override');
+    await write('b/module.laoban.yaml',{name:'b',template:'base',templates:'.laoban/alternate'});
+    await write('a/src/index.ts','authored source');
+    const preview=json(run(root,'--dry-run','--json'));
+    assert.equal(preview.modules.find(m=>m.name==='a').files.length,2);
+    assert.equal(preview.modules.find(m=>m.name==='b').files.length,1);
+    await assert.rejects(access(join(root,'a','nested')));
+    json(run(root,'--json'));
+    assert.equal(await readFile(join(root,'a','nested','managed.txt'),'utf8'),'default');
+    assert.equal(await readFile(join(root,'b','nested','managed.txt'),'utf8'),'override');
+    assert.equal(JSON.parse(await readFile(join(root,'a','package.json'),'utf8')).name,'a');
+    assert.equal(await readFile(join(root,'a','src','index.ts'),'utf8'),'authored source');
+    await assert.rejects(access(join(root,'a','template.yaml')));
+    await write('.laoban/folders/base/nested/new.txt','new managed file');
+    await write('.laoban/folders/base/nested/managed.txt','changed');
+    const subsequent=json(run(root,'--json'));
+    assert.ok(subsequent.modules.find(m=>m.name==='a').files.some(f=>f.target==='nested/new.txt'&&f.action==='create'));
+    assert.equal(await readFile(join(root,'a','nested','managed.txt'),'utf8'),'changed');
+    assert.equal(await readFile(join(root,'b','nested','managed.txt'),'utf8'),'override');
+    await write('b/module.laoban.yaml',{name:'b',template:'missing',templates:'.laoban/alternate'});
+    assert.notEqual(run(root,'--json').status,0);
+});

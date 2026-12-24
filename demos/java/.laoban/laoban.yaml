@@ -1,0 +1,16 @@
+name: java-demo
+description: A small java example with managed configuration
+templates: templates
+scripts:
+  compile:
+    description: Compile the project
+    script: mvn compile
+  test:
+    description: Run tests
+    status: true
+    script: mvn test
+  check:
+    description: Compile and test
+    script:
+      - script:compile
+      - script:test

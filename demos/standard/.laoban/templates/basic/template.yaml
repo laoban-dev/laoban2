@@ -1,0 +1,4 @@
+language: text
+files:
+  - file: README.md
+    template: dollarsBrace

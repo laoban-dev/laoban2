@@ -1,6 +1,6 @@
-name: hello
-language: typescript
+name: "@demo/hello"
+template: application
 component: example
 description: Greeting application using the shared libraries
 demo: true
-links: [domain, utilities]
+links: ["@demo/domain", "@demo/utilities"]

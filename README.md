@@ -97,8 +97,12 @@ These commands build the actual evaluation dictionary for each selected module f
 
 ## Named file templates and generation
 
-Register templates in the workspace configuration and select them with
-`template: name` in module metadata. Single-parent inheritance is additive;
+Set `templates: templates` in `.laoban/laoban.yaml` to discover named folders
+under `.laoban/templates/`. Select one with `template: name` in module metadata.
+Every ordinary file is managed by default, except the optional root
+`template.yaml` descriptor. A module can override the catalogue via a
+workspace-relative `templates: .laoban/alternate-templates` path.
+Explicit name-to-file registrations remain supported. Single-parent inheritance is additive;
 the effective language is resolved before existing language guards.
 
 ```sh
@@ -177,11 +181,13 @@ Real scripts allocate one session in `.laoban/sessions/` and capture one log per
 pnpm run laoban init --list
 pnpm run laoban init --directory ../my-project
 pnpm run laoban init --demo typescript --directory ../my-demo
+pnpm run laoban update --directory ../my-demo --dry-run
+pnpm run laoban update --directory ../my-demo
 pnpm --dir ../my-demo install
 pnpm run laoban check --directory ../my-demo
 ```
 
-The source projects live in `demos/`. Builds package them as ZIPs plus a catalogue in `modules/capabilities/init/dist/demos/`. Development initialisation reads live demos; the compiled CLI reads the packaged files. Neither executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).
+The source projects live in `demos/` (standard, typescript, java and react). Each contains its own managed template catalogue. Add a directory to add an init example; there is no per-demo CLI registration. Builds package them as ZIPs plus a catalogue in `modules/capabilities/init/dist/demos/`. Development initialisation reads live demos; the compiled CLI reads the packaged files. Neither executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).
 
 ## Cleanup
 

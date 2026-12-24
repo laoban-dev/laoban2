@@ -158,27 +158,70 @@ export async function readTemplateBytes(files:LocalFileAccess,base:string,path:s
         }catch(e){return makeErrorFromException('Read template '+path,e);}
     });
 }
-/** Undefined means legacy configuration with no template registry at all. */
-export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly OrderedContribution[]):Promise<ErrorsOr<TemplateCatalog|undefined>>{
-    const registrations=new Map<string,{base:string;path:string}>();
-    let declared=false;
-    for(const [source,c] of ordered){
-        if(!Object.hasOwn(c.otherFields,'templates'))continue;
-        declared=true;
-        if(c.inheritedBy!==undefined)return errors(source+': templates cannot be registered by a guarded contribution');
-        const entries=c.otherFields.templates;
-        if(!isDocumentObject(entries))return errors(source+': templates must be a name-to-file object');
-        for(const [name,path] of Object.entries(entries)){
-            if(!nonBlank(name)||!nonBlank(path))return errors(source+': invalid template registration '+name);
-            const checked=portablePath(path);if(isErrors(checked))return at(source,checked);
-            registrations.set(name,{base:dirname(source),path});
+/** Folder mode recursively manages ordinary files at their existing relative paths.
+ * Explicit declarations override discovery for their source files, including
+ * initialisation sources; the descriptor itself is never copied. */
+async function folderTemplate(files:LocalFileAccess,name:string,base:string):Promise<ErrorsOr<TemplateDefinition>>{
+    const declaration=join(base,'template.yaml');
+    const inspect=files.inspectEntry??files.inspect;
+    const list=files.readDirectoryEntries;
+    if(!list)return errors('Folder templates require directory listing support');
+    try{
+        const kind=await inspect(declaration);
+        if(kind!==undefined&&kind!=='file')return errors('Expected ordinary template descriptor: '+declaration);
+        const document=kind===undefined?value({} as DocumentValue):
+            flatMapErrorsOr(await readTemplateBytes(files,base,'template.yaml'),bytes=>decodeDocument(declaration,bytes));
+        const parsed=flatMapErrorsOr(document,d=>parseTemplate(name,declaration,d));
+        if(isErrors(parsed))return parsed;
+        const explicit=new Set([...parsed.value.files,...parsed.value.initialise.flatMap(g=>g.files)].map(f=>f.sourcePath));
+        const implicit:string[]=[];
+        async function walk(dir:string,prefix:string):Promise<void>{
+            for(const entry of [...await list!(dir)].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
+                const path=prefix+entry.name;
+                if(path==='template.yaml')continue;
+                const check=portablePath(path,true);
+                if(isErrors(check))throw Error(check.errors.join('; '));
+                const child=join(dir,entry.name);
+                const actual=await inspect(child);
+                if(actual==='directory')await walk(child,path+'/');
+                else if(actual==='file'){if(!explicit.has(path))implicit.push(path);}
+                else throw Error('Expected ordinary template entry: '+child);
+            }
         }
-    }
-    if(!declared)return value(undefined);
+        await walk(base,'');
+        return mapErrorsOr(parseFiles(declaration,implicit),fs=>({...parsed.value,files:[...parsed.value.files,...fs]}));
+    }catch(e){return makeErrorFromException('Discover template '+name,e);}
+}
+type Registration={base:string;path:string;folder?:true};
+async function folderRegistrations(files:LocalFileAccess,base:string,path:string):Promise<ErrorsOr<ReadonlyMap<string,Registration>>>{
+    const checked=portablePath(path);if(isErrors(checked))return checked;
+    if(!files.readDirectoryEntries)return errors('Folder templates require directory listing support');
+    try{
+        const inspect=files.inspectEntry??files.inspect;
+        let directory=base;
+        for(const part of path.split('/')){
+            directory=join(directory,part);
+            if(await inspect(directory)!=='directory')return errors('Expected non-linked template directory: '+directory);
+        }
+        const found=new Map<string,Registration>(),seen=new Set<string>();
+        for(const entry of [...await files.readDirectoryEntries(directory)].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
+            const child=join(directory,entry.name);
+            if(entry.kind==='file')continue; // catalogue-level README etc.
+            if(entry.kind!=='directory'||await inspect(child)!=='directory')return errors('Expected non-linked template directory: '+child);
+            const valid=portablePath(entry.name,true);if(isErrors(valid))return valid;
+            if(seen.has(entry.name.toLowerCase()))return errors('Ambiguous template name: '+entry.name);
+            seen.add(entry.name.toLowerCase());
+            found.set(entry.name,{base:directory,path:entry.name,folder:true});
+        }
+        return value(found);
+    }catch(e){return makeErrorFromException('Discover template folder '+path,e);}
+}
+async function resolveRegistrations(files:LocalFileAccess,registrations:ReadonlyMap<string,Registration>):Promise<ErrorsOr<TemplateCatalog>>{
     const cache=new Map<string,ErrorsOr<DocumentValue>>();
     const results:ErrorsOr<TemplateDefinition>[]=[];
-    for(const [name,{base,path}] of registrations){
+    for(const [name,{base,path,folder}] of registrations){
         const file=join(base,...path.split('/'));
+        if(folder){results.push(await folderTemplate(files,name,file));continue;}
         let document=cache.get(file);
         if(!document){
             document=flatMapErrorsOr(await readTemplateBytes(files,base,path),bytes=>decodeDocument(file,bytes));
@@ -187,4 +230,31 @@ export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly
         results.push(flatMapErrorsOr(document,d=>parseTemplate(name,file,d)));
     }
     return flatMapErrorsOr(flattenArrayOfErrorsOr(results),defs=>resolveTemplates(new Map(defs.map(d=>[d.name,d]))));
+}
+export async function loadFolderTemplateCatalog(files:LocalFileAccess,base:string,path:string):Promise<ErrorsOr<TemplateCatalog>>{
+    return flatMapErrorsOrK(await folderRegistrations(files,base,path),registrations=>resolveRegistrations(files,registrations));
+}
+/** Undefined means legacy configuration with no template registry at all. */
+export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly OrderedContribution[]):Promise<ErrorsOr<TemplateCatalog|undefined>>{
+    const registrations=new Map<string,Registration>();
+    let declared=false;
+    for(const [source,c] of ordered){
+        if(!Object.hasOwn(c.otherFields,'templates'))continue;
+        declared=true;
+        if(c.inheritedBy!==undefined)return errors(source+': templates cannot be registered by a guarded contribution');
+        const entries=c.otherFields.templates;
+        if(typeof entries==='string'){
+            const found=await folderRegistrations(files,dirname(source),entries);
+            if(isErrors(found))return at(source,found);
+            for(const [name,registration] of found.value)registrations.set(name,registration);
+            continue;
+        }
+        if(!isDocumentObject(entries))return errors(source+': templates must be a folder path or name-to-file object');
+        for(const [name,path] of Object.entries(entries)){
+            if(!nonBlank(name)||!nonBlank(path))return errors(source+': invalid template registration '+name);
+            const checked=portablePath(path);if(isErrors(checked))return at(source,checked);
+            registrations.set(name,{base:dirname(source),path});
+        }
+    }
+    return declared?resolveRegistrations(files,registrations):value(undefined);
 }

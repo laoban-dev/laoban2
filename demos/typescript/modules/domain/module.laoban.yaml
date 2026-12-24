@@ -1,6 +1,6 @@
-name: domain
-language: typescript
+name: "@demo/domain"
+template: library
 component: shared
 description: Greeting domain logic
 demo: true
-links: [utilities]
+links: ["@demo/utilities"]

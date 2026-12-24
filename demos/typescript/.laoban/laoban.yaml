@@ -1,5 +1,6 @@
 name: typescript-demo
 description: A small multi-module TypeScript project with internal dependencies
+templates: templates
 parents:
   - bundles/common
   - bundles/typescript

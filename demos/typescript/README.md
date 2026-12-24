@@ -23,7 +23,7 @@ match its internal pnpm dependencies. All three modules declare `demo: true`.
 laoban admin modules
 laoban admin components
 laoban admin module-graph
-laoban admin module-graph -m '^hello$'
+laoban admin module-graph -m '^@demo/hello$'
 laoban admin module-graph --json
 laoban admin variables -c '^shared$'
 laoban config tree
@@ -32,7 +32,11 @@ laoban config view --stage effective --context modules/hello/module.laoban.yaml
 
 The project description and component descriptions are in
 `.laoban/laoban.yaml` and `.laoban/components.yaml` respectively. Each
-module owns its component membership, language and dependency declarations.
+module owns its component membership, template and dependency declarations.
+
+The templates live in `.laoban/templates`. Run `laoban update --dry-run`
+then `laoban update` to regenerate the managed package.json and tsconfig.json
+from the templates and module metadata. Source and tests are not managed.
 The example intentionally has cross-component dependencies: the application
 belongs to `example`, while the libraries belong to `shared`.
 
@@ -74,14 +78,14 @@ record durable workspace status and profile observations. Inspect them using
 `laoban check --make` (default) compiles and tests changed modules and their transitive consumers.
 Unchanged prerequisites are excluded; use build mode when their artifacts are missing. `laoban check --build` compiles and tests all selected modules.
 If Git has no usable baseline, make validates the full selection. For example,
-`laoban check --build -m '^hello$' --plan normalised` compiles and tests just
+`laoban check --build -m '^@demo/hello$' --plan normalised` compiles and tests just
 hello; its dependencies must already be available. Module-scoped removal retains
 ordinary module selection.
 
 ```powershell
 laoban removeArtifacts
 laoban check -w 4 -s
-laoban run 'file:cat(module.laoban.yaml)' -m '^hello$'
+laoban run 'file:cat(module.laoban.yaml)' -m '^@demo/hello$'
 ```
 
 `removeArtifacts` deletes each selected module's `dist` directory.

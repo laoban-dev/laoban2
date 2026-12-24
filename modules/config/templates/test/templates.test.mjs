@@ -2,9 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {join,resolve,dirname} from 'node:path';
+import {mkdtemp,mkdir,writeFile,rm,symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
 const {valueOrThrow:ok}=require('@laoban/errors');
-const {parseTemplate,resolveTemplates,extendTemplate,portablePath,injectionKeys,loadTemplateCatalog}=require('../src/index');
+const {parseTemplate,resolveTemplates,extendTemplate,portablePath,injectionKeys,loadTemplateCatalog,loadFolderTemplateCatalog}=require('../src/index');
 const fail=(r,p)=>assert.match(r.errors?.join('\n')??'',p);
 const marker=s=>'$'+'{'+s+'}';
 const base=resolve('catalog');
@@ -69,4 +71,28 @@ test('non-following entry inspection takes precedence over legacy target inspect
     const root=join(base,'root.yaml');
     const files={inspect:async()=> 'file',inspectEntry:async()=> 'symlink',readBytes:async()=>{assert.fail('must not read linked file');}};
     fail(await loadTemplateCatalog(files,[[root,{otherFields:{templates:{a:'link.yaml'}}}]]),/non-linked/);
+});
+
+test('folder catalogue: recursive implicit files, explicit source ownership, descriptor-free folders and safety',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-folder-templates-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const {localFileAccess}=require('@laoban/config-discovery/local');
+    const write=async(path,content)=>{const file=join(root,path);await mkdir(dirname(file),{recursive:true});await writeFile(file,content);};
+    await write('templates/base/template.yaml','language: typescript\nfiles:\n  - file: renamed\n    target: renamed.txt\ninitialise:\n  whenMissing: src/index.ts\n  files:\n    - file: starter\n      target: src/index.ts\n');
+    await write('templates/base/renamed','explicit');await write('templates/base/starter','initial');
+    await write('templates/base/nested/.config','implicit');await write('templates/base/nested/other','implicit');
+    await write('templates/plain/data','literal');await write('templates/README.md','catalogue documentation');
+    const result=ok(await loadFolderTemplateCatalog(localFileAccess,root,'templates'));
+    assert.deepEqual([...result.effective.keys()],['base','plain']);
+    const base=result.effective.get('base');
+    assert.deepEqual(base.files.map(f=>[f.target,f.ownership]),[['renamed.txt','managed'],['nested/.config','managed'],['nested/other','managed']]);
+    assert.equal(base.initialise[0].files[0].target,'src/index.ts');
+    assert.equal(result.effective.get('plain').files[0].target,'data');
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'../outside'),/Unsafe/);
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'missing'),/directory/);
+    await write('templates/base/nested/module.laoban.yaml','unsafe');
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'templates'),/Reserved/);
+    await rm(join(root,'templates/base/nested/module.laoban.yaml'));
+    try{await symlink(join(root,'templates/plain'),join(root,'templates/base/linked'),'junction');}
+    catch(e){if(process.platform==='win32')return;throw e;}
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'templates'),/ordinary template entry/);
 });

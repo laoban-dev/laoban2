@@ -133,7 +133,7 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
     const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
     const demo=await mkdtemp(join(tmpdir(),'laoban-typescript-plan-'));t.after(()=>rm(demo,{recursive:true,force:true}));
     await cp(fileURLToPath(new URL('../../../demos/typescript/',import.meta.url)),demo,{recursive:true,filter:source=>!['node_modules','dist','.git'].includes(basename(source))});
-    for(const select of [[],['-m','^hello$']]){
+    for(const select of [[],['-m','^@demo/hello$']]){
         const plan=(...args)=>{
             const r=spawnSync(process.execPath,[...sourcePreload,cli,'check','--directory',demo,...select,...args,'--dry-run','--json'],{encoding:'utf8'});
             assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
@@ -170,20 +170,20 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         'pnpm --filter "./modules/independent" --fail-if-no-match -r run build',
         'pnpm --filter "./modules/independent" --fail-if-no-match -r --if-present run test --test-rerun-failures=".node-test-state.json"'
     ]);
-    assert.equal(inspect('-m','^hello$').nodes.length,0);
+    assert.equal(inspect('-m','^@demo/hello$').nodes.length,0);
     // domain depends on utilities; hello consumes both. Updating domain must
     // select domain + hello, not utilities or the independent module.
     git('add','.');git('commit','-qm','independent changed');
     await writeFile(join(demo,'modules','domain','changed.txt'),'dirty');
     const affected=inspect();
-    assert.deepEqual(affected.impact,{changed:['domain'],affected:['domain','hello'],reason:'working-tree'});
+    assert.deepEqual(affected.impact,{changed:['@demo/domain'],affected:['@demo/domain','@demo/hello'],reason:'working-tree'});
     const filter='pnpm --filter "./modules/domain" --filter "./modules/hello" --fail-if-no-match';
     assert.deepEqual(affected.nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),[filter+' -r run build',filter+' -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
-    assert.deepEqual(inspect('-m','^hello$').nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),[
+    assert.deepEqual(inspect('-m','^@demo/hello$').nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),[
         'pnpm --filter "./modules/hello" --fail-if-no-match -r run build',
         'pnpm --filter "./modules/hello" --fail-if-no-match -r --if-present run test --test-rerun-failures=".node-test-state.json"'
     ]);
-    assert.equal(inspect('-m','^utilities$').nodes.length,0);
+    assert.equal(inspect('-m','^@demo/utilities$').nodes.length,0);
     assert.deepEqual(inspect('--build').nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),['pnpm -r run build','pnpm -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
     // A narrowed selection for a directory containing a glob or shell
     // metacharacter must fail, not widen the native command.

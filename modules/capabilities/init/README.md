@@ -4,7 +4,29 @@ Ports the Haskell initialisation design: a named `DemoSource` acquires archive f
 
 ## Build-time catalogue
 
-The authored projects are in repository-root `demos/standard` and `demos/typescript`. Add another ordinary directory with a portable lowercase name to add a demo. They are actual projects, not a second copy of template text in TypeScript.
+The authored projects are in repository-root `demos/`: standard, typescript,
+java and react. Add another ordinary directory with a portable lowercase name
+to add a demo. They are actual projects, not a second copy of template text
+in TypeScript. No CLI registration is required: the live and packaged sources
+discover names automatically, and `init --list` displays them.
+
+To create another demo, copy an existing demo into a new named directory, edit
+its `.laoban/laoban.yaml`, modules, and templates, and keep authored template
+files with `/.laoban/templates/**` in its `.laobanKeep` (or the corresponding
+rule for a different hidden template path). Test it without modifying the demo:
+
+```powershell
+pnpm laoban init --demo-root demos --list
+pnpm laoban init --demo-root demos --demo my-demo --directory ../scratch-demo
+pnpm laoban update --directory ../scratch-demo --dry-run
+pnpm laoban update --directory ../scratch-demo
+pnpm laoban update --directory ../scratch-demo --dry-run
+```
+
+The last preview should be unchanged. The template input and generated output
+are both copied by init, so existing demos are immediately inspectable.
+Compile/test run only when separately requested; the new project owns its
+templates and can edit them without affecting any other initialised project.
 
 ```powershell
 pnpm run build
