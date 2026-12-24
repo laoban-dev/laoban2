@@ -9,7 +9,7 @@ import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {InstanceRecorder,runSession,instanceLogPath,observeExecution} from '@laoban/session';
+import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironmentVariable} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
@@ -123,7 +123,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                         const prepared=await prepareReports(services.cleanup,reports);
                         if(isErrors(prepared))return prepared;
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),identity,
-                            ()=>dispatch(services.executors,candidate.action.executor,candidate.action,sink),
+                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:{[sessionEnvironmentVariable]:session.id}},sink),
                             displayDirectory(owner?moduleDirectoryAbsolute(owner.project,owner.module):project.directory));
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink));
                         return observed.command;

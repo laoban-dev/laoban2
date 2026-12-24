@@ -13,7 +13,7 @@ import type {ErrorsOr} from '@laoban/errors';
  * streams drained concurrently. No process-global cwd or command rewriting. */
 export const nativeShellRunner:ShellRunner=async(request,sink)=>{
     try{
-        const child=spawn(request.command,{cwd:request.directory,shell:true,stdio:['ignore','pipe','pipe']});
+        const child=spawn(request.command,{cwd:request.directory,...(request.env?{env:{...process.env,...request.env}}:{}),shell:true,stdio:['ignore','pipe','pipe']});
         let failure:ErrorsOr<ExecutionResult>|undefined;
         const closed=new Promise<ErrorsOr<ExecutionResult>>(resolve=>{
             child.on('error',error=>{failure=makeErrorFromException('Launch shell',error);});

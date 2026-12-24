@@ -31,10 +31,10 @@ test('exclusive',async()=>{const lock='../../active';const h=await open(lock,'wx
     const env={...process.env,TS_NODE_PROJECT:join(workspace,'tsconfig.json')};delete env.NODE_TEST_CONTEXT;
     const run=(...args)=>spawnSync(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),cli,...args],{cwd:root,env,encoding:'utf8',timeout:30000});
     const plan=(...args)=>{const result=run('check','--build','--dry-run','--json',...args);assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout).nodes.map(n=>n.action.command);};
-    assert.deepEqual(plan(),['pnpm -r run build','pnpm -r --if-present run test']);
+    assert.deepEqual(plan(),['pnpm -r run build','pnpm -r --if-present run test','pnpm laoban admin metrics --script test --session current']);
     await writeFile(join(local,'config.yaml'),'localWorkers: 20\npnpmWorkspaceConcurrency: 1\nnodeTestConcurrency: 1\n');
-    assert.deepEqual(plan(),['pnpm --workspace-concurrency=1 -r run build','pnpm --workspace-concurrency=1 -r --if-present run test --test-concurrency=1']);
-    assert.deepEqual(plan('-m','^a$'),['pnpm --workspace-concurrency=1 --filter "./modules/a" --fail-if-no-match -r run build','pnpm --workspace-concurrency=1 --filter "./modules/a" --fail-if-no-match -r --if-present run test --test-concurrency=1']);
+    assert.deepEqual(plan(),['pnpm --workspace-concurrency=1 -r run build','pnpm --workspace-concurrency=1 -r --if-present run test --test-concurrency=1','pnpm laoban admin metrics --script test --session current']);
+    assert.deepEqual(plan('-m','^a$'),['pnpm --workspace-concurrency=1 --filter "./modules/a" --fail-if-no-match -r run build','pnpm --workspace-concurrency=1 --filter "./modules/a" --fail-if-no-match -r --if-present run test --test-concurrency=1','pnpm laoban admin metrics --script test --session current']);
     const result=run('test','--build','--debug','--focus','scripts');assert.equal(result.status,0,result.stderr||result.stdout);
     assert.match(result.stdout,/pnpm workspace concurrency: 1/);
     assert.match(result.stdout,/Node test concurrency: 1/);

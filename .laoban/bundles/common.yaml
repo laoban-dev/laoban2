@@ -10,6 +10,13 @@ scripts:
     script:
       - script:compile
       - script:test
+      - script:testSummary
+
+  testSummary:
+    description: Summarise the tests run in this session
+    script:
+      command: global:pnpm laoban admin metrics --script test --session current
+      guard: '${hasValidationModules}'
 
   removeArtifacts:
     description: Remove compiled software

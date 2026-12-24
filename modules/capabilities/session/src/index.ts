@@ -154,3 +154,7 @@ export const instanceLogPath=(id:string,module:string|null,project:string,label?
 export * from "./observation";
 
 export * from "./history";
+export * from './metrics';
+
+/** Passed only to child commands, never written to process.env by Laoban. */
+export const sessionEnvironmentVariable='LAOBAN_SESSION';

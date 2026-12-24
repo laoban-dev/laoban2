@@ -58,6 +58,7 @@ scripts:
     status: true
     script:
       command: 'global:${pnpmCommand} -r --if-present run test${testRunnerArgs}'
+      stopOnError: false
       guard: '${hasValidationModules}'
       result:
         - scope: workspace

@@ -186,3 +186,18 @@ remain ordinary JSON numbers and are unchanged.
 
 The CLI consumes these projections through the read-only ObservationSource port.
 See [status and profile history queries](../../cli/README.md#inspect-status-and-profile-histories).
+
+
+## Generic metric projection
+
+`latestMetricSession(statuses)` identifies one latest observed session after
+filtering. `metricRows(session, statuses, profiles)` joins status to timing
+by full observation identity and sums repeated attempts within one directory,
+script, owner and measurement kind. Missing or mismatching timing produces
+null instead of zero. Execution rows remain distinct from metric-bearing
+rows, so a workspace producer is not counted again as a module report.
+`metricTotals(rows)` sums metric-bearing rows separately by script and scope;
+no workspace/module double counting. Fields are additive numeric metrics,
+not arbitrary statistics to average; absent measures contribute no value.
+Durations are accumulated exactly with bigint. The projection is pure and
+works for any result extractor or observation adapter.

@@ -356,6 +356,58 @@ Jest can produce its own JSON via `--json --outputFile=test-results.json`;
 the extraction query, not the collector, changes (see the script-config
 README for an example).
 
+### Metrics summaries
+
+```powershell
+pnpm laoban admin metrics --script test
+pnpm laoban admin metrics --script compile --json
+pnpm laoban admin metrics --session 2026-12-24-001-check --script test
+```
+
+The command reads persisted status and profile observations without loading
+current module configuration or allocating a session. Without `--session` it
+selects the single latest observed session matching the filters, not the
+latest result for each module. An explicit session never falls back to older
+records. Select historical ownership with the usual module/component/project
+filters. JSON returns `root`, `session`, `rows` and `totals`; durations are
+nanoseconds (a decimal string when outside the safe integer range), or null
+for incomplete timing evidence.
+
+Metric columns are derived from recorded keys. Totals sum reported additive
+values per script and ownership scope; missing fields stay blank in rows and
+do not fabricate zeros. Workspace totals and module totals remain separate;
+metric counts from distinct reports should describe disjoint measurements if
+they are to be summed. Do not interpret totals as weighted averages,
+percentages, or evidence of modules that did not produce a report.
+The execution row for a native workspace command shows its own elapsed
+duration; the module total shows cumulative reported times, not elapsed
+wall-clock time (modules may run in parallel).
+
+The self-hosting repository's check composes compile, test and testSummary:
+
+```yaml
+check:
+  script:
+    - script:compile
+    - script:test
+    - script:testSummary
+testSummary:
+  script:
+    command: global:pnpm laoban admin metrics --script test --session current
+    guard: '${hasValidationModules}'
+```
+
+Laoban supplies the actual session as `LAOBAN_SESSION` in the child process
+environment. `--session current` resolves that value without any shell-specific
+variable substitution; outside a Laoban execution it is an error. It is also
+available to the status/profile queries. The summary is skipped with an empty
+validation selection, and a hard compile failure still blocks testing and the
+summary. The test producer uses `stopOnError: false` so failed tests release
+the summary but still make the overall invocation fail. This also applies to
+other scripts composing that same test producer. The demos do not assume
+a self-hosting `pnpm laoban` script exists: add the equivalent reporting step
+using the installed CLI when adopting the bundle in another repository.
+
 ### Navigating local history
 
 Sessions use `YYYY-MM-DD-NNN-command` names, e.g.

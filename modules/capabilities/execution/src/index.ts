@@ -4,7 +4,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import {executorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
 
-export interface ExecutionRequest {readonly directory:string;readonly command:string}
+export interface ExecutionRequest {readonly directory:string;readonly command:string;readonly env?:Readonly<Record<string,string>>}
 export type ExecutionResult = {readonly kind:'exited';readonly code:number}|{readonly kind:'completed'};
 export interface OutputChunk {readonly channel:'stdout'|'stderr';readonly content:Uint8Array}
 export type OutputSink=(chunk:OutputChunk)=>void|Promise<void>;

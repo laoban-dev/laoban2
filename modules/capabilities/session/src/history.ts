@@ -23,7 +23,7 @@ const nonEmpty=<T>(xs:T[]):NonEmpty<T>|undefined=>xs.length?[xs[0]!,...xs.slice(
 
 /** Compare validated UTC strings without losing submillisecond precision in
  * legacy Haskell observations. Equal instants may have different padding. */
-function compareTime(a:string,b:string):number {
+export function compareTime(a:string,b:string):number {
     const seconds=compare(a.slice(0,19),b.slice(0,19));
     const fraction=(s:string)=>s.slice(19,-1).replace(/^\./,'').replace(/0+$/,'');
     return seconds||compare(fraction(a),fraction(b));
@@ -77,7 +77,7 @@ export function statusRows<T>(columns:readonly string[],series:HistorySeries<T>)
     }));
 }
 
-function sameIdentity(a:ObservationIdentity,b:ObservationIdentity):boolean{
+export function sameIdentity(a:ObservationIdentity,b:ObservationIdentity):boolean{
     return a.session===b.session&&a.instance===b.instance&&a.invocation===b.invocation&&
         a.script===b.script&&a.step===b.step&&a.directory===b.directory&&
         a.attribution?.project===b.attribution?.project&&a.attribution?.module===b.attribution?.module&&

@@ -7,7 +7,7 @@ import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
-    legacyInstanceLogPath,validObservationSession} from '@laoban/session';
+    legacyInstanceLogPath,validObservationSession,latestMetricSession,metricRows,metricTotals} from '@laoban/session';
 import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,Rational} from '@laoban/session';
 import type {ListingOptions} from './module-listing';
 import {reportOutcome} from './diagnostics';
@@ -22,7 +22,7 @@ export interface HistoryOptions extends ListingOptions {
     readonly successful?:boolean;
     readonly sort?:string;
 }
-export type HistoryDetail='status'|'profile';
+export type HistoryDetail='status'|'profile'|'metrics';
 export interface HistoryQuery {readonly selection:ModuleSelection;readonly count:number;readonly order:ProfileSort}
 export function compileHistoryQuery(detail:HistoryDetail,options:HistoryOptions):ErrorsOr<HistoryQuery>{
     const selection=compileSelection(options);
@@ -112,9 +112,34 @@ export function renderProfile(root:string,options:HistoryOptions,order:ProfileSo
         ])]);
 }
 
+/** A readable projection of the same generic numeric event fields.
+ * The totals are cumulative report time, not wall-clock execution time. */
+export function renderMetrics(root:string,options:HistoryOptions,session:string|undefined,statuses:readonly StatusRecord[],profiles:readonly ProfileRecord[]):string{
+    const rows=session===undefined?[]:metricRows(session,statuses,profiles),totals=metricTotals(rows);
+    const serialize=<T extends {durationNs:bigint|null}>(r:T)=>({...r,durationNs:r.durationNs===null?null:jsonNs(r.durationNs)});
+    if(options.json)return json({root,session:session??null,rows:rows.map(serialize),totals:totals.map(serialize)});
+    if(!rows.length)return 'No recorded metrics or execution timings'+(session?' for session '+session:'')+'\n';
+    const preferred=['tests','passed','failed','skipped','todo','cancelled','suites'];
+    const columns=[...new Set(rows.flatMap(r=>Object.keys(r.metrics)))].sort((a,b)=>{
+        const rank=(k:string)=>preferred.includes(k)?preferred.indexOf(k):preferred.length;
+        return rank(a)-rank(b)||(a<b?-1:a>b?1:0);
+    });
+    const cells=(metrics:Readonly<Record<string,number>>)=>columns.map(k=>Object.hasOwn(metrics,k)?String(metrics[k]):'');
+    const time=(ns:bigint|null)=>ns===null?'':formatHistoryDuration(ns);
+    return 'Session: '+session+'\n'+historyTable([
+        ['DIRECTORY','SCRIPT','SCOPE','KIND','STATUS',...columns,'TIME'],
+        ...rows.map(r=>[r.directory,r.script,r.scope,r.kind,r.succeeded?'passed':'failed',...cells(r.metrics),time(r.durationNs)]),
+        ...totals.map(r=>['TOTAL ('+r.rows+')',r.script,r.scope,'cumulative','',...cells(r.metrics),time(r.durationNs)])
+    ]);
+}
+
 /** Read-only boundary: nearest .laoban marker, no YAML/current module loading. */
 export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,
-                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions):Promise<void>{
+                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string):Promise<void>{
+    if(options.session==='current'){
+        if(!currentSession)reportOutcome(errors('--session current requires an enclosing Laoban execution'),errorOutput);
+        options={...options,session:currentSession!};
+    }
     const report=<T>(result:ErrorsOr<T>)=>reportOutcome(result,errorOutput);
     const {selection,count,order}=report(compileHistoryQuery(detail,options));
     const root=report(await findWorkspaceRoot(files,options.directory??cwd()));
@@ -122,6 +147,11 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
     if(detail==='status'){
         context.output(renderStatus(normalPath(root),options,statusHistory(selected(await source.readStatus()))));
+    }else if(detail==='metrics'){
+        const statuses=selected(await source.readStatus());
+        const session=options.session??latestMetricSession(statuses);
+        const profiles=selected(await source.readProfile());
+        context.output(renderMetrics(normalPath(root),options,session,statuses,profiles));
     }else{
         const profiles=profileHistory(selected(await source.readProfile()));
         const eligible=options.successful?successfulProfiles(statusHistory(selected(await source.readStatus())),profiles):profiles;

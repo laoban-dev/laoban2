@@ -58,3 +58,16 @@ test('native shell reports actual exit and preserves output channels without cha
     for(const [channel,content] of [['stdout','out'],['stderr','err']])assert.equal(Buffer.concat(chunks.filter(c=>c.channel===channel).map(c=>c.content)).toString(),content);
     assert.equal(process.cwd(),cwd);
 });
+
+test('native shell overlays child-specific environment without changing the parent or concurrent siblings',async()=>{
+    const key='LAOBAN_EXECUTION_FIXTURE_SESSION',parentValue=process.env[key];
+    const run=async v=>{
+        const chunks=[];
+        const result=await dispatch(nativeExecutors(),'shell',{directory:tmpdir(),env:{[key]:v},
+            command:'node -e "process.stdout.write(process.env.LAOBAN_EXECUTION_FIXTURE_SESSION)"'},c=>chunks.push(Buffer.from(c.content)));
+        assert.deepEqual(valueOrThrow(result),{kind:'exited',code:0});
+        return Buffer.concat(chunks).toString();
+    };
+    assert.deepEqual(await Promise.all([run('session-a'),run('session-b')]),['session-a','session-b']);
+    assert.equal(process.env[key],parentValue);
+});
