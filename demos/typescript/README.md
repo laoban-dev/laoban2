@@ -93,9 +93,9 @@ laoban run 'file:cat(module.laoban.yaml)' -m '^@demo/hello$'
 During Laoban development, use the source-based launcher from the Laoban repository root rather than an installed executable:
 
 ```powershell
-pnpm run laoban init --demo typescript --directory ../example
-pnpm --dir ../example install
-pnpm run laoban check --directory ../example
+pnpm run laoban init --demo typescript --directory examples
+pnpm --dir examples/typescript install
+pnpm run laoban check --directory examples/typescript
 ```
 
 No PowerShell launcher or global Laoban install is required.

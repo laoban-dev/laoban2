@@ -12,6 +12,7 @@ dist/
 **/.laoban/.history.lock
 .log
 
+examples/
 .review-*/
 
 .log-*.tmp

@@ -6,6 +6,8 @@ import type {EntryKind} from '@laoban/filesystem';
 const reserved=/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i;
 const safeSegment=(part:string):boolean=>!!part&&part!=='.'&&part!=='..'&&!/[\x00-\x1f\x7f-\x9f\\:<>"|?*]/.test(part)&&
     !/[. ]$/.test(part)&&part.toLowerCase()!=='.git'&&!reserved.test(part.split('.')[0]!.trimEnd());
+/** A project name is one portable child directory, or the explicit parent itself. */
+export const validProjectName=(name:string):boolean=>name==='.'||(!name.includes('/')&&safeSegment(name));
 export const validDemoName=(name:string):boolean=>/^[a-z0-9-]+$/.test(name)&&safeSegment(name);
 export interface DemoSource{
     listDemos():Promise<ErrorsOr<readonly string[]>>;

@@ -17,10 +17,10 @@ rule for a different hidden template path). Test it without modifying the demo:
 
 ```powershell
 pnpm laoban init --demo-root demos --list
-pnpm laoban init --demo-root demos --demo my-demo --directory ../scratch-demo
-pnpm laoban update --directory ../scratch-demo --dry-run
-pnpm laoban update --directory ../scratch-demo
-pnpm laoban update --directory ../scratch-demo --dry-run
+pnpm laoban init --demo-root demos --demo my-demo --directory examples
+pnpm laoban update --directory examples/my-demo --dry-run
+pnpm laoban update --directory examples/my-demo
+pnpm laoban update --directory examples/my-demo --dry-run
 ```
 
 The last preview should be unchanged. The template input and generated output
@@ -31,7 +31,7 @@ templates and can edit them without affecting any other initialised project.
 ```powershell
 pnpm run build
 pnpm run laoban init --list
-pnpm run laoban init --demo typescript --directory ../example
+pnpm run laoban init --demo typescript --directory examples
 ```
 
 After compiling the packages, the build runs `scripts/package-demos.mjs`. It uses the existing directory walker, ZIP acquisition adapter, validated installer plan and ZIP encoder. It produces reproducible file-only ZIPs with fixed member timestamps in `dist/demos/`, plus `index.json` containing catalogue names and archive SHA-256 digests. Rebuilding replaces the generated catalogue, including after all dist directories are removed. The init package owns demo packaging; the packaging command uses the same development exports and ts-node loader as the CLI and tests, so a filtered build does not require compiled dependency files. The generated catalogue still goes into dist/demos for the compiled runtime. The catalogue packer leaves unchanged archives in place. Raw `tsc -p tsconfig.json` builds code only; use `pnpm --filter '@laoban/init...' run build` or the root build command to package assets.
@@ -43,7 +43,7 @@ The compiled runtime locates the generated catalogue relative to its own compile
 ## Installation guarantees
 
 - Require `.laoban/laoban.yaml`; reject traversal, absolute paths, Git metadata, control characters, Windows device names, trailing dots/spaces, duplicate paths, ambiguous case, and file/directory clashes.
-- Target can be current directory, absolute or relative path, existing or missing.
+- The CLI resolves the target as parent/name. Parent defaults to the current directory and may be absolute, relative, existing or missing; name defaults to the selected demo (TypeScript by default). An explicit name of `.` uses the parent itself.
 - Preflight every directory and file before mutation. Reject links, special entries and ordinary-file/directory conflicts.
 - Existing ordinary directories are reusable. Existing files are rejected by default; `--force` replaces only matching ordinary files, using sibling temporary files and rename. Unrelated files are unaffected.
 - Installation assumes a stable filesystem during preflight/writes. A write error can leave a partial installation; no rollback, empty directories, permissions or timestamp preservation is promised.

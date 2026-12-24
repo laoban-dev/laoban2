@@ -75,16 +75,17 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
     });
     registerCommand(cli,root,{
         name:'init',description:'Initialise a project from a packaged or local demo',
+        arguments:[{syntax:'[name]',description:'Project directory name (default: demo name); . uses the parent itself'}],
         options:[
-            {flags:'--directory <path>',description:'Target directory (default: current directory)'},
-            {flags:'--demo <name>',description:'Demo name (default: standard)'},
+            {flags:'--directory <path>',description:'Parent directory (default: current directory)'},
+            {flags:'--demo <name>',description:'Demo name (default: typescript)'},
             {flags:'--demo-typescript',description:'Alias for --demo typescript'},
             {flags:'--demo-root <path>',description:'Read live demos from this catalogue directory'},
             {flags:'--list',description:'List available demos without writing files'},
             {flags:'--force',description:'Replace matching ordinary files; preserve unrelated files'}
         ],
-        action:async(_args:[],options:InitOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
-            context=>initCommand(context,services.error,services.cwd(),services.init,options))
+        action:async([name]:[string?],options:InitOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>initCommand(context,services.error,services.cwd(),services.init,options,name))
     });
     registerCommand(cli,root,{
         name:'clean',description:'Remove Laoban session history, status, profile, results and local logs',

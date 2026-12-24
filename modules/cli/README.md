@@ -304,13 +304,20 @@ to inspect its detailed metrics.
 
 ```powershell
 pnpm run laoban init --list
-pnpm run laoban init --directory ../new-project
-pnpm run laoban init --demo-typescript --directory ../example
-pnpm run laoban init --demo typescript --directory ../example --force
+pnpm run laoban init --directory examples
+pnpm run laoban init my-app --demo react --directory examples
+pnpm run laoban init --demo java --directory examples
+pnpm run laoban init --demo typescript --directory examples --force
 pnpm run laoban init --list --demo-root demos
 ```
 
-Default target is the current directory and default demo is `standard`. The TypeScript example is a standalone pnpm workspace. Use a separate target rather than overwriting the Laoban repository. The normal source is the build-generated ZIP catalogue; `--demo-root` uses a live directory catalogue for developing additional demos. `--list` cannot be combined with selection or destination/mutation options. Installation preflights all paths, refuses conflicts by default, and `--force` replaces matching ordinary files without removing unrelated data. The destructive Haskell `--nuke` option is intentionally not implemented. Initialisation never invokes Git, pnpm or scripts.
+Syntax: `laoban init [name] --demo <demo> --directory <parent>`. The demo
+defaults to `typescript`, the positional name defaults to the selected demo,
+and the parent directory defaults to the current directory. The destination
+is the named child of that parent. Use `.` as the name to initialise the
+parent itself. Names must be a single portable directory segment (no
+absolute paths or traversal). Other copied project metadata is unchanged.
+ The TypeScript example is a standalone pnpm workspace. Use a separate target rather than overwriting the Laoban repository. The normal source is the build-generated ZIP catalogue; `--demo-root` uses a live directory catalogue for developing additional demos. `--list` cannot be combined with a project name, selection or destination/mutation options. Installation preflights all paths, refuses conflicts by default, and `--force` replaces matching ordinary files without removing unrelated data. The destructive Haskell `--nuke` option is intentionally not implemented. Initialisation never invokes Git, pnpm or scripts.
 
 ### Development launcher
 

@@ -179,13 +179,21 @@ Real scripts allocate one session in `.laoban/sessions/` and capture one log per
 
 ```powershell
 pnpm run laoban init --list
-pnpm run laoban init --directory ../my-project
-pnpm run laoban init --demo typescript --directory ../my-demo
-pnpm run laoban update --directory ../my-demo --dry-run
-pnpm run laoban update --directory ../my-demo
-pnpm --dir ../my-demo install
-pnpm run laoban check --directory ../my-demo
+pnpm run laoban init --directory examples
+pnpm run laoban init --demo java --directory examples
+pnpm run laoban init --demo react --directory examples
+pnpm run laoban update --directory examples/typescript --dry-run
+pnpm run laoban update --directory examples/typescript
+pnpm --dir examples/typescript install
+pnpm run laoban check --directory examples/typescript
 ```
+
+The command accepts an optional project directory name, defaulting to the
+selected demo name. The demo defaults to `typescript`; `--directory`
+specifies the parent (default: current directory). For example,
+`laoban init my-app --demo react --directory examples` creates
+`examples/my-app`. Use `laoban init .` to initialise the parent itself.
+Keep disposable `examples/` out of Git.
 
 The source projects live in `demos/` (standard, typescript, java and react). Each contains its own managed template catalogue. Add a directory to add an init example; there is no per-demo CLI registration. Builds package them as ZIPs plus a catalogue in `modules/capabilities/init/dist/demos/`. Development initialisation reads live demos; the compiled CLI reads the packaged files. Neither executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).
 

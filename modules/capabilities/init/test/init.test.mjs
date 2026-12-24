@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,dirname,delimiter} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const {validDemoName,planInstallation,initialisationPlan,install,initialise}=require('../src/index');
+const {validProjectName,validDemoName,planInstallation,initialisationPlan,install,initialise}=require('../src/index');
 
 const {directoryDemoSource,embeddedDemoSource,installLocal,digest,defaultDemoSource}=require('../src/local');
 
@@ -23,6 +23,10 @@ async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-init-'));t.after(()=>rm(root,{recursive:true,force:true}));
     return root;
 }
+test('project names are portable single directory names with an explicit dot opt-in',()=>{
+    for(const name of ['.','my-app','typescript','My App','project.v2','my_thing'])assert.equal(validProjectName(name),true,name);
+    for(const name of ['', '..','../outside','a/b','a\\b','/absolute','C:demo','CON','NUL.txt','.git','a.','a ','a:b'])assert.equal(validProjectName(name),false,name);
+});
 test('Haskell demo names, portable paths, stable ordering, file/parent ambiguity and case collisions',()=>{
     for(const name of ['standard','typescript','x-123'])assert.equal(validDemoName(name),true,name);
     for(const name of ['', '../outside','a/b','a\\b','C:demo','CON','nul','TypeScript','com1','lpt9'])assert.equal(validDemoName(name),false,name);
