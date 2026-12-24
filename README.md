@@ -179,12 +179,10 @@ Real scripts allocate one session in `.laoban/sessions/` and capture one log per
 
 ```powershell
 pnpm run laoban init --list
-pnpm run laoban init --directory examples
-pnpm run laoban init --demo java --directory examples
-pnpm run laoban init --demo react --directory examples
+pnpm run laoban init --all --directory examples
 pnpm run laoban update --directory examples/typescript --dry-run
 pnpm run laoban update --directory examples/typescript
-pnpm --dir examples/typescript install
+pnpm --dir examples/typescript install --frozen-lockfile
 pnpm run laoban check --directory examples/typescript
 ```
 
@@ -193,7 +191,19 @@ selected demo name. The demo defaults to `typescript`; `--directory`
 specifies the parent (default: current directory). For example,
 `laoban init my-app --demo react --directory examples` creates
 `examples/my-app`. Use `laoban init .` to initialise the parent itself.
-Keep disposable `examples/` out of Git.
+`--all` creates one child per available demo beneath the parent. It cannot be
+combined with a project name, demo selection or `--list`; `--force` remains
+optional. The complete batch is preflighted before any writes.
+Keep disposable `examples/` out of Git. To reset all demo children (including
+local changes and build artifacts), run:
+
+```powershell
+pnpm laoban init --all --directory examples --force --nuke
+```
+
+The parent and unrelated siblings are preserved. Managed files such as module
+package.json, tsconfig.json and pom.xml are intentionally absent after init;
+`update` creates them. No dependencies are installed by init.
 
 The source projects live in `demos/` (standard, typescript, java and react). Each contains its own managed template catalogue. Add a directory to add an init example; there is no per-demo CLI registration. Builds package them as ZIPs plus a catalogue in `modules/capabilities/init/dist/demos/`. Development initialisation reads live demos; the compiled CLI reads the packaged files. Neither executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).
 

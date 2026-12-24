@@ -35,7 +35,7 @@ import type {ScriptOptions} from './script-command';
 import {zipCommand} from './zip-command';
 import {initCommand} from './init-command';
 import type {InitOptions,InitServices} from './init-command';
-import {directoryDemoSource,defaultDemoSource,installLocal} from '@laoban/init/local';
+import {directoryDemoSource,defaultDemoSource,defaultDemoRoot,installLocal,nukeLocal} from '@laoban/init/local';
 
 export interface CommandServices {
     readonly changes?:typeof localGitChanges;
@@ -82,7 +82,9 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             {flags:'--demo-typescript',description:'Alias for --demo typescript'},
             {flags:'--demo-root <path>',description:'Read live demos from this catalogue directory'},
             {flags:'--list',description:'List available demos without writing files'},
-            {flags:'--force',description:'Replace matching ordinary files; preserve unrelated files'}
+            {flags:'--all',description:'Initialise every available demo as a separate named child'},
+            {flags:'--force',description:'Replace matching ordinary files; preserve unrelated files'},
+            {flags:'--nuke',description:'DELETE all contents of selected project directories before init; requires --force and explicit --directory'}
         ],
         action:async([name]:[string?],options:InitOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>initCommand(context,services.error,services.cwd(),services.init,options,name))
@@ -246,6 +248,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable], executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable], executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

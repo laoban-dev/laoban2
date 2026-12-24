@@ -1,17 +1,19 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,writeFile,rename,rm,readFile,realpath} from 'node:fs/promises';
-import {join,resolve,dirname,parse,basename} from 'node:path';
+import {mkdir,writeFile,rename,rm,readFile,realpath,rmdir,unlink} from 'node:fs/promises';
+import {join,resolve,dirname,parse,basename,relative,isAbsolute,sep} from 'node:path';
+import {homedir} from 'node:os';
 import {listProjectFiles} from '@laoban/directory-walker/local';
 import {inspectLocalPath,readLocalDirectoryEntries} from '@laoban/filesystem/local';
 import {localFiles,decodeArchive} from '@laoban/zip-io';
 import {errors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {install,validDemoName} from './index';
+import {install,validDemoName,isInstallationPlan} from './index';
 import type {DemoSource,Destination,InstallationPlan,ExistingFilePolicy} from './index';
 
 export const embeddedCatalogueDirectory=join(__dirname,'demos');
+export const defaultDemoRoot=basename(__dirname)==='src'?resolve(__dirname,'../../../../demos'):embeddedCatalogueDirectory;
 export function defaultDemoSource():DemoSource{
-    return basename(__dirname)==='src'?directoryDemoSource(resolve(__dirname,'../../../../demos')):embeddedDemoSource();
+    return basename(__dirname)==='src'?directoryDemoSource(defaultDemoRoot):embeddedDemoSource();
 }
 const byName=(a:string,b:string)=>a<b?-1:a>b?1:0;
 export const digest=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
@@ -95,4 +97,57 @@ export async function installLocal(target:string,plan:InstallationPlan,policy:Ex
         const result=await install(localDestination(directory),plan,policy);
         return 'errors' in result?result:value({directory:await realpath(directory),files:result.value});
     }catch(e){return makeErrorFromException('Initialise '+target,e);}
+}
+
+/** Component-based comparison, using the host's path semantics (including
+ * Windows case-insensitivity). Never compare raw string prefixes. */
+function containsPath(ancestor:string,path:string):boolean{
+    const rel=relative(ancestor,path);
+    return rel===''||(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep));
+}
+async function canonicalAllowMissing(path:string):Promise<string>{
+    try{return await realpath(path);}
+    catch(e){
+        if((e as NodeJS.ErrnoException).code!=='ENOENT'||dirname(path)===path)throw e;
+        return join(await canonicalAllowMissing(dirname(path)),basename(path));
+    }
+}
+type Removal={path:string;kind:'directory'|'file'|'symlink'};
+async function deletionPlan(directory:string,removals:Removal[]):Promise<void>{
+    // Do not follow even a directory-shaped alias or junction.
+    if(await inspectLocalPath(directory)!=='directory'||relative(directory,await realpath(directory))!=='')
+        throw Error('Refusing --nuke on an aliased directory: '+directory);
+    for(const entry of await readLocalDirectoryEntries(directory)){
+        const path=join(directory,entry.name),kind=await inspectLocalPath(path);
+        if(kind==='directory')await deletionPlan(path,removals);
+        if(kind==='directory'||kind==='file'||kind==='symlink')removals.push({path,kind});
+        else throw Error('Refusing --nuke: unsupported or changed filesystem entry: '+path);
+    }
+}
+/** Preflight ALL selected targets before deleting ANY entry, then reuse the
+ * normal installer. For --all only the validated project children are cleared.
+ * Like installation, this assumes a stable filesystem and is not transactional. */
+export async function nukeLocal(target:string,plan:InstallationPlan,protectedRoots:readonly string[]=[]):Promise<ErrorsOr<{directory:string;files:readonly string[]}>>{
+    try{
+        if(!target||!isInstallationPlan(plan))return errors('Expected an explicit target and validated installation plan for --nuke');
+        const parent=resolve(target),home=await canonicalAllowMissing(resolve(homedir()));
+        const roots=await Promise.all(protectedRoots.map(root=>canonicalAllowMissing(resolve(root))));
+        const removals:Removal[]=[];
+        for(const project of plan.projectDirectories){
+            const directory=resolve(parent,project);
+            if(directory===parse(directory).root)throw Error('Refusing --nuke on a filesystem root: '+directory);
+            await checkTarget(directory);
+            const canonical=await canonicalAllowMissing(directory);
+            if(relative(directory,canonical)!=='')throw Error('Refusing --nuke on an aliased target: '+directory);
+            if(containsPath(canonical,home))throw Error('Refusing --nuke on the home directory or an ancestor: '+directory);
+            if(roots.some(root=>containsPath(canonical,root)||containsPath(root,canonical)))
+                throw Error('Refusing --nuke: target overlaps the demo source: '+directory);
+            if(await inspectLocalPath(directory)==='directory')await deletionPlan(directory,removals);
+        }
+        for(const {path,kind} of removals){
+            if(await inspectLocalPath(path)!==kind)throw Error('Refusing --nuke: filesystem entry changed: '+path);
+            if(kind==='directory')await rmdir(path);else await unlink(path);
+        }
+        return await installLocal(parent,plan);
+    }catch(e){return makeErrorFromException('Initialise with --nuke '+target,e);}
 }

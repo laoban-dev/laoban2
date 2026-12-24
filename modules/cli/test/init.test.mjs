@@ -36,7 +36,7 @@ test('packaged init: catalogue, TypeScript by default, demo aliases, missing par
     assert.match(success('init','--directory','examples'),/Initialised typescript/);
     assert.ok((await stat(join(root,'examples','typescript','pnpm-lock.yaml'))).isFile());
     assert.match(success('init','named-react','--demo','react','--directory','examples'),/Initialised react/);
-    assert.ok((await stat(join(root,'examples','named-react','modules','web','package.json'))).isFile());
+    await assert.rejects(stat(join(root,'examples','named-react','modules','web','package.json')));
     await assert.rejects(stat(join(root,'examples','.laoban')));
     assert.ok((await stat(join(target,'pnpm-lock.yaml'))).isFile());
     await assert.rejects(stat(join(target,'node_modules')));
@@ -75,6 +75,9 @@ test('Haskell live catalogue option, repeat/force, preflight late conflict, expl
     assert.equal(await readFile(join(root,'dest','src','main.ts'),'utf8'),'changed');
     success('init',...args,'--demo','custom');assert.equal(await readFile(join(root,'custom','src','main.ts'),'utf8'),'changed');
     success('init','.',...args,'--demo','custom');assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'changed');
+    success('init','--all',...args,'--directory','batch');
+    assert.deepEqual(await readdir(join(root,'batch')),['custom']);
+    assert.equal(await readFile(join(root,'batch','custom','src','main.ts'),'utf8'),'changed');
 });
 
 test('initialised demos contain their actual templates and can regenerate managed files safely',async t=>{
@@ -90,12 +93,15 @@ test('initialised demos contain their actual templates and can regenerate manage
         const metadata=join(dir,folder,'module.laoban.yaml');
         const before=await readFile(metadata);
         assert.ok((await stat(join(dir,'.laoban','templates',template,'template.yaml'))).isFile());
-        await writeFile(generated,'old contents');
+        await assert.rejects(stat(generated),{code:'ENOENT'});
         const preview=JSON.parse(success('update','--directory',dir,'--dry-run','--json'));
-        assert.ok(preview.modules.flatMap(m=>m.files).some(f=>f.target===target&&f.action==='replace'));
-        assert.equal(await readFile(generated,'utf8'),'old contents');
+        assert.ok(preview.modules.flatMap(m=>m.files).some(f=>f.target===target&&f.action==='create'));
+        await assert.rejects(stat(generated),{code:'ENOENT'});
         success('update','--directory',dir);
-        assert.notEqual(await readFile(generated,'utf8'),'old contents');
+        const original=await readFile(generated,'utf8');
+        await writeFile(generated,'old contents');
+        success('update','--directory',dir);
+        assert.equal(await readFile(generated,'utf8'),original);
         if(demo==='typescript'){
             const pkg=JSON.parse(await readFile(generated,'utf8'));
             assert.equal(pkg.name,'@demo/domain');assert.equal(pkg.dependencies['@demo/utilities'],'workspace:*');
@@ -106,4 +112,72 @@ test('initialised demos contain their actual templates and can regenerate manage
         assert.deepEqual(await readFile(metadata),before);
         assert.ok(JSON.parse(success('check','--directory',dir,'--build','--dry-run','--json')).nodes.length>0);
     }
+});
+
+test('init --all creates one child per demo, preflights the whole batch and keeps siblings',async t=>{
+    const {root,success,run}=await fixture(t);
+    const parent=join(root,'examples');
+    const names=['java','react','standard','typescript'];
+    assert.match(success('init','--all','--directory','examples'),/Initialised all demos/);
+    assert.deepEqual((await readdir(parent)).sort(),names);
+    for(const name of names)assert.ok((await stat(join(parent,name,'.laoban','laoban.yaml'))).isFile());
+    await assert.rejects(stat(join(parent,'.laoban')));
+    await writeFile(join(parent,'notes.txt'),'keep');
+    await writeFile(join(parent,'typescript','notes.txt'),'module note');
+    assert.notEqual(run('init','--all','--directory',parent).status,0);
+    success('init','--all','--directory',parent,'--force');
+    assert.equal(await readFile(join(parent,'notes.txt'),'utf8'),'keep');
+    assert.equal(await readFile(join(parent,'typescript','notes.txt'),'utf8'),'module note');
+    success('init','--all');
+    for(const name of names)assert.ok((await stat(join(root,name,'.laoban','laoban.yaml'))).isFile());
+    const blocked=join(root,'blocked');
+    await mkdir(join(blocked,'typescript'),{recursive:true});
+    await writeFile(join(blocked,'typescript','README.md'),'existing');
+    assert.notEqual(run('init','--all','--directory',blocked).status,0);
+    assert.deepEqual(await readdir(blocked),['typescript']);
+    assert.equal(await readFile(join(blocked,'typescript','README.md'),'utf8'),'existing');
+    for(const args of [['my-app'],['.'],['--demo','java'],['--demo-typescript'],['--list']]){
+        const invalid=run('init','--all','--directory','invalid',...args);
+        assert.notEqual(invalid.status,0,args.join(' '));
+        assert.match(invalid.stderr,/--all/);
+        await assert.rejects(stat(join(root,'invalid')));
+    }
+});
+
+test('Haskell nuke requires explicit confirmation, invalid demo leaves target intact, valid nuke resets only the target',async t=>{
+    const {root,success,run}=await fixture(t);
+    const demo=join(root,'catalogue','broken');await mkdir(demo,{recursive:true});await writeFile(join(demo,'README.md'),'invalid');
+    const dir=join(root,'examples','myapp');
+    assert.match(success('init','myapp','--directory','examples'),/Next: run laoban update/);
+    await writeFile(join(dir,'notes.txt'),'keep');await writeFile(join(dir,'.hidden'),'hidden');
+    success('update','--directory',dir);
+    const generated=join(dir,'modules','domain','package.json');
+    assert.ok((await stat(generated)).isFile());
+    const base=['myapp','--directory','examples'];
+    for(const args of [
+        [...base,'--nuke'],['myapp','--force','--nuke'],['--list','--force','--nuke'],
+        [...base,'--force','--nuke','--demo','missing'],
+        [...base,'--force','--nuke','--demo-root','catalogue','--demo','broken']
+    ]){
+        const failed=run('init',...args);assert.notEqual(failed.status,0,args.join(' '));assert.ok(failed.stderr);
+        assert.equal(await readFile(join(dir,'notes.txt'),'utf8'),'keep');
+        assert.ok((await stat(generated)).isFile());
+    }
+    const custom=join(root,'catalogue','valid');await mkdir(join(custom,'.laoban'),{recursive:true});
+    await writeFile(join(custom,'.laobanKeep'),'/.laoban/laoban.yaml\n');
+    await writeFile(join(custom,'.laoban','laoban.yaml'),'name: valid\n');
+    assert.notEqual(run('init','.','--demo-root','catalogue','--demo','valid','--directory','catalogue','--force','--nuke').status,0);
+    assert.equal(await readFile(join(custom,'.laoban','laoban.yaml'),'utf8'),'name: valid\n');
+    assert.notEqual(run('init','--all','--demo-root','catalogue','--directory','examples','--force','--nuke').status,0);
+    assert.equal(await readFile(join(dir,'notes.txt'),'utf8'),'keep');
+    success('init',...base,'--force','--nuke');
+    await assert.rejects(stat(join(dir,'notes.txt')));await assert.rejects(stat(join(dir,'.hidden')));
+    await assert.rejects(stat(generated));assert.ok((await stat(join(dir,'.laoban','laoban.yaml'))).isFile());
+    success('init','--all','--directory','examples','--force','--nuke');
+    await writeFile(join(root,'examples','java','old'),'old');
+    await writeFile(join(root,'examples','notes'),'keep');
+    success('init','--all','--directory','examples','--force','--nuke');
+    await assert.rejects(stat(join(root,'examples','java','old')));
+    assert.equal(await readFile(join(root,'examples','notes'),'utf8'),'keep');
+    assert.ok((await stat(join(dir,'.laoban','laoban.yaml'))).isFile());
 });

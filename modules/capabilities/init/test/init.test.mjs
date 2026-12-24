@@ -5,13 +5,13 @@ const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm,stat,readdir,symlink,cp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join,dirname,delimiter} from 'node:path';
+import {tmpdir,homedir} from 'node:os';
+import {join,dirname,delimiter,parse} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const {validProjectName,validDemoName,planInstallation,initialisationPlan,install,initialise}=require('../src/index');
+const {validProjectName,validDemoName,planInstallation,initialisationPlan,initialisationPlanAll,install,initialise}=require('../src/index');
 
-const {directoryDemoSource,embeddedDemoSource,installLocal,digest,defaultDemoSource}=require('../src/local');
+const {directoryDemoSource,embeddedDemoSource,installLocal,nukeLocal,digest,defaultDemoSource}=require('../src/local');
 
 const file=(path,contents)=>({path,bytes:Buffer.from(contents),modifiedAt:new Date(2000,0,1)});
 const config=file('.laoban/laoban.yaml','parents: []\n');
@@ -66,6 +66,33 @@ test('Haskell memory source/destination: complete preflight, default refuses, fo
     assert.equal(m.map.get('notes.txt').toString(),'keep');assert.equal(m.map.get('.laoban/laoban.yaml').toString(),'parents: []\n');
     assert.ok((await initialisationPlan(source(good),'../outside')).errors);
 });
+test('all demos use one sorted parent plan and preflight every child before mutation',async()=>{
+    const demoSource={
+        listDemos:async()=>({value:['zeta','alpha'],warnings:['catalogue warning']}),
+        loadDemo:async name=>({value:[config,file('src/main.ts',name)],warnings:[name+' warning']})
+    };
+    const result=await initialisationPlanAll(demoSource);
+    assert.deepEqual(result.warnings,['catalogue warning','alpha warning','zeta warning']);
+    assert.deepEqual(result.value.files.map(f=>f.path),['alpha/.laoban/laoban.yaml','alpha/src/main.ts','zeta/.laoban/laoban.yaml','zeta/src/main.ts']);
+    const blocked=memory([['zeta','directory'],['zeta/src','directory'],['zeta/src/main.ts',Buffer.from('old')]]);
+    assert.ok((await install(blocked.destination,result.value)).errors);
+    assert.deepEqual(blocked.mutations,[]);
+    const successful=memory([['notes.txt',Buffer.from('keep')]]);
+    assert.ok((await install(successful.destination,result.value)).value);
+    assert.equal(successful.map.get('alpha/src/main.ts').toString(),'alpha');
+    assert.equal(successful.map.get('zeta/src/main.ts').toString(),'zeta');
+    assert.ok((await install(successful.destination,result.value,'replace')).value);
+    assert.equal(successful.map.get('notes.txt').toString(),'keep');
+    for(const names of [[],['alpha','alpha'],['../escape'],['.']]){
+        const failed=await initialisationPlanAll({listDemos:async()=>({value:names}),loadDemo:async()=>{throw Error('Must not acquire invalid catalogue');}});
+        assert.ok(failed.errors);
+        assert.doesNotMatch(failed.errors.join(' '),/Must not acquire/);
+    }
+    const missing=await initialisationPlanAll({...demoSource,loadDemo:async name=>({value:name==='zeta'?[file('not-a-project','x')]:good})});
+    assert.ok(missing.errors);
+    const badPath=await initialisationPlanAll({...demoSource,loadDemo:async name=>({value:name==='zeta'?[config,file('../escape','x')]:good})});
+    assert.ok(badPath.errors);
+});
 test('Haskell live directory source uses walker, respects keeps/ignores, edits and deletion; full preflight before native install',async t=>{
     const root=await fixture(t),demos=join(root,'demos'),demo=join(demos,'typescript'),target=join(root,'target');
     const write=async(relative,contents)=>{const path=join(demo,relative);await mkdir(dirname(path),{recursive:true});await writeFile(path,contents);};
@@ -118,6 +145,8 @@ test('packaged sources match live selected bytes, no machine config or generated
         assert.ok(b.files.some(f=>f.path.startsWith('.laoban/templates/')&&f.path.endsWith('/template.yaml')));
         if(name==='standard'||name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
         if(name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/reporters/node-test-json.mjs'));
+        assert.ok(!b.files.some(f=>/^(?:modules\/[^/]+\/)?(?:package\.json|tsconfig\.json|pom\.xml|index\.html)$/.test(f.path)),name+' includes generated files');
+        if(name==='react')assert.ok(!b.files.some(f=>f.path==='modules/web/pnpm-workspace.yaml'));
         assert.ok(!b.files.some(f=>f.path==='.laoban/config.yaml'||f.path.split('/').includes('node_modules')||f.path.split('/').includes('dist')));
     }
     const copied=join(root,'packaged');await cp(catalogue,copied,{recursive:true});
@@ -151,4 +180,59 @@ test('demo packaging command uses sources and writes only the generated dist cat
     assert.deepEqual((await catalogue.listDemos()).value,['standard','typescript']);
     assert.ok((await catalogue.loadDemo('typescript')).value);
     await assert.rejects(stat(join(module,'src','demos')),{code:'ENOENT'});
+});
+
+test('Haskell nuke clears unrelated, hidden and conflicting entries; retains target and source',async t=>{
+    const root=await fixture(t),demos=join(root,'demos'),target=join(root,'target');
+    await mkdir(join(demos,'typescript'),{recursive:true});await writeFile(join(demos,'typescript','source'),'keep source');
+    await mkdir(join(target,'src','main.ts'),{recursive:true});await mkdir(join(target,'.git'));await mkdir(join(target,'old'));
+    for(const p of ['notes.txt','.hidden','.git/config','old/out'])await writeFile(join(target,p),'old');
+    const p=plan(good);
+    for(const unsafe of [parse(root).root,homedir(),root,demos,join(demos,'typescript')]){
+        assert.ok((await nukeLocal(unsafe,p,[demos])).errors,unsafe);
+        assert.equal(await text(join(target,'notes.txt')),'old');
+    }
+    assert.ok((await nukeLocal(target,{...p,projectDirectories:['..']},[demos])).errors);
+    assert.equal(await text(join(target,'notes.txt')),'old');
+    const fileTarget=join(root,'file');await writeFile(fileTarget,'keep');
+    assert.ok((await nukeLocal(fileTarget,p,[demos])).errors);
+    assert.equal(await text(fileTarget),'keep');
+    const result=await nukeLocal(target,p,[demos]);assert.ok(result.value,result.errors);
+    assert.deepEqual(await readdir(target),['.laoban','src']);
+    assert.equal(await text(join(target,'src/main.ts')),'hello');
+    assert.equal(await text(join(demos,'typescript','source')),'keep source');
+    // A missing target is also supported, and common prefixes are not overlap.
+    assert.ok((await nukeLocal(join(root,'demos-new'),p,[demos])).value);
+});
+test('Haskell nuke rejects linked targets and ancestors, removes nested links without following them',async t=>{
+    const root=await fixture(t),outside=join(root,'outside'),target=join(root,'target');
+    await mkdir(outside);await mkdir(target);await writeFile(join(outside,'untouched'),'keep');
+    try{await symlink(outside,join(target,'src'),'junction');}catch(e){t.skip('Host does not allow directory links: '+e.message);return;}
+    const p=plan(good);
+    for(const dir of [join(target,'src'),join(target,'src','child')])assert.ok((await nukeLocal(dir,p)).errors);
+    assert.equal(await text(join(outside,'untouched')),'keep');
+    assert.ok((await nukeLocal(target,p)).value);
+    assert.equal(await text(join(target,'src/main.ts')),'hello');
+    assert.deepEqual(await readdir(outside),['untouched']);
+});
+test('batch nuke preflights every child, preserves parent and siblings, and rejects special entries',async t=>{
+    const root=await fixture(t),parent=join(root,'examples'),alpha=join(parent,'alpha'),zeta=join(parent,'zeta');
+    await mkdir(alpha,{recursive:true});await writeFile(join(alpha,'old'),'keep until safe');
+    await writeFile(zeta,'blocking file');await writeFile(join(parent,'notes'),'unrelated');
+    const {value:p}=await initialisationPlanAll({listDemos:async()=>({value:['zeta','alpha']}),loadDemo:async()=>({value:good})});
+    assert.deepEqual(p.projectDirectories,['alpha','zeta']);
+    assert.ok((await nukeLocal(parent,p)).errors);
+    assert.equal(await text(join(alpha,'old')),'keep until safe');
+    await rm(zeta);await mkdir(zeta);
+    if(process.platform!=='win32'){
+        const fifo=join(zeta,'fifo'),mkfifo=spawnSync('mkfifo',[fifo]);
+        if(mkfifo.status===0){
+            assert.match((await nukeLocal(parent,p)).errors.join(' '),/unsupported/);
+            assert.equal(await text(join(alpha,'old')),'keep until safe');
+            await rm(fifo);
+        }
+    }
+    assert.ok((await nukeLocal(parent,p)).value);
+    assert.equal(await text(join(parent,'notes')),'unrelated');
+    for(const dir of [alpha,zeta]){assert.equal(await text(join(dir,'src/main.ts')),'hello');await assert.rejects(stat(join(dir,'old')));}
 });

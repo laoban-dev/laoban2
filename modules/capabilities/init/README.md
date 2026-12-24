@@ -31,6 +31,7 @@ templates and can edit them without affecting any other initialised project.
 ```powershell
 pnpm run build
 pnpm run laoban init --list
+pnpm run laoban init --all --directory examples
 pnpm run laoban init --demo typescript --directory examples
 ```
 
@@ -44,10 +45,13 @@ The compiled runtime locates the generated catalogue relative to its own compile
 
 - Require `.laoban/laoban.yaml`; reject traversal, absolute paths, Git metadata, control characters, Windows device names, trailing dots/spaces, duplicate paths, ambiguous case, and file/directory clashes.
 - The CLI resolves the target as parent/name. Parent defaults to the current directory and may be absolute, relative, existing or missing; name defaults to the selected demo (TypeScript by default). An explicit name of `.` uses the parent itself.
+- `--all` plans every catalogue demo under its own named child; all inputs and all destinations are validated before mutation.
 - Preflight every directory and file before mutation. Reject links, special entries and ordinary-file/directory conflicts.
 - Existing ordinary directories are reusable. Existing files are rejected by default; `--force` replaces only matching ordinary files, using sibling temporary files and rename. Unrelated files are unaffected.
 - Installation assumes a stable filesystem during preflight/writes. A write error can leave a partial installation; no rollback, empty directories, permissions or timestamp preservation is promised.
-- `--list` is read-only. The destructive Haskell `--nuke` option is deferred.
+- `--list` is read-only. `--nuke` requires both `--force` and explicit `--directory`. It clears all entries (including hidden files, ignored artifacts and Git metadata) in each selected target, retains the target directory, and reinstalls the validated demo. `--all` clears only the selected demo children; unrelated siblings are never removed.
+- Nuke refuses filesystem roots, home or its ancestors, source catalogue overlap in either direction, linked/aliased targets and ancestors, and special entries. Nested links are unlinked rather than followed. Every source and deletion tree is preflighted before the first deletion. No rollback or protection against concurrent filesystem mutation is promised.
+- Managed demo outputs are deliberately absent: run `laoban update` to generate them before installing dependencies or building.
 
 The packaged TypeScript example uses pnpm and contains actual modules and tests. The supplied `config.example.yaml` is optional; Laoban automatically uses the available CPU count without an override.
 

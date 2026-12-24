@@ -10,7 +10,7 @@ laoban check --build
 pnpm --dir modules/web dev
 ```
 
-The template owns package.json, tsconfig.json, index.html and pnpm-workspace.yaml. React source
+The template owns package.json, tsconfig.json, index.html and pnpm-workspace.yaml. These managed files are absent after init; update creates them. React source
 and the Node test are authored separately. This demo uses ordinary Vite and
 TypeScript commands and has no dependency on Laoban's implementation.
 

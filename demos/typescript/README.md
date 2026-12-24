@@ -35,8 +35,8 @@ The project description and component descriptions are in
 module owns its component membership, template and dependency declarations.
 
 The templates live in `.laoban/templates`. Run `laoban update --dry-run`
-then `laoban update` to regenerate the managed package.json and tsconfig.json
-from the templates and module metadata. Source and tests are not managed.
+then `laoban update` to generate the managed package.json and tsconfig.json
+from the templates and module metadata. They are intentionally absent after init. Source and tests are not managed.
 The example intentionally has cross-component dependencies: the application
 belongs to `example`, while the libraries belong to `shared`.
 
@@ -48,13 +48,13 @@ inspectable but effective resolution rejects the incomplete scripts.
 ## Install, build and test with pnpm
 
 ```powershell
+laoban update
 pnpm install --frozen-lockfile
-pnpm run build
-pnpm run test
+pnpm -r run build
+pnpm -r run test
 ```
 
-The root build delegates to pnpm's recursive build, which builds workspace
-dependencies first: utilities, domain, then hello. Each module's build
+pnpm's recursive build builds workspace dependencies first: utilities, domain, then hello. Each module's build
 only compiles that module, and each module's tests exercise its compiled
 output. No package is fetched from a registry for these internal links;
 `workspace:*` requires the local package.
@@ -94,7 +94,8 @@ During Laoban development, use the source-based launcher from the Laoban reposit
 
 ```powershell
 pnpm run laoban init --demo typescript --directory examples
-pnpm --dir examples/typescript install
+pnpm laoban update --directory examples/typescript
+pnpm --dir examples/typescript install --frozen-lockfile
 pnpm run laoban check --directory examples/typescript
 ```
 
