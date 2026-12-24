@@ -114,6 +114,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         {flags:'--plan <stage>',description:'Inspect expanded or normalised execution graph'},
         {flags:'-g, --generational-plan',description:'Show prerequisite-first generations'},
         {flags:'--no-reduction',description:'Retain redundant dependency edges'},
+        {flags:'-w, --workers <count>',description:'Maximum number of local workers (overrides .laoban/config.yaml)'},
         {flags:'-s, --show-command',description:'Print resolved command before executing'}
     ];
     for(const name of ['script','run','*'] as const)registerCommand(cli,root,{

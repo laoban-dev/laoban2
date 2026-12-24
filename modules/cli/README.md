@@ -123,8 +123,27 @@ From inside a module, the default selection is the innermost containing module. 
 - `--json`: structured plan output, including stable invocation-local IDs, nodes, edges and (for normalised plans) skipped candidates and generations.
 - `--show-command/-s`: print directory and resolved command before running it.
 
-Planning finishes before execution. Real execution is serial for now. A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Errors, warnings and child stderr go to stderr. Output is streamed; stdin is closed.
+Planning finishes before execution. Real execution uses a local pull worker pool (one worker by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Errors, warnings and child stderr go to stderr. Output is streamed; stdin is closed.
 
-Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Parallel scheduling, session log/status persistence, make/change selection and recursive project composition are intentionally deferred. Active `make: true` is rejected rather than silently running the wrong plan.
+Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session log/status persistence, make/change selection and recursive project composition are intentionally deferred. Active `make: true` is rejected rather than silently running the wrong plan.
 
 The expanded plan view also respects `--no-reduction`; reduction of that view is diagnostic only and never feeds execution. Normalised JSON plans include `singletons`, the IDs of all effectively exclusive runnable nodes, independently of their authored `singleton` flags. Guard skip provenance remains available in `skipped`.
+
+
+## Control local workers
+
+```sh
+pnpm run laoban check --workers 4
+pnpm run laoban check -w 4 --show-command
+```
+
+The optional machine-local `.laoban/config.yaml` contains:
+
+```yaml
+local:
+  workers: 4
+```
+
+The CLI wins over a valid file, which wins over the serial default (one worker). Invalid counts and malformed files fail before executing commands, even with a CLI override. Dry runs and graph views do not load machine-local settings; explicitly supplied worker options are still validated. The configuration is read only at the invocation workspace root, not inherited or exposed to templates. It is already excluded from Git.
+
+The number is a maximum, not a commitment to start that many simultaneous commands. Workers pull dependency-ready work immediately, independent of generations. Parallel stdout/stderr can interleave between instances until session log/replay is implemented; use `-w 1` for serial console output. Worker count changes execution concurrency, not the plan. Existing `scripts` observations include runtime configuration acquisition and total execution time; no new observation system is needed.

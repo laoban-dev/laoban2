@@ -25,7 +25,7 @@ The root test command builds all workspace packages and runs their Node test sui
 - [CLI transport](modules/utils/cli-transport/README.md): portable declarative command registration and memory adapter.
 - [Planned graph](modules/utils/planned-graph/README.md): validated numbered downstream adjacency.
 
-These replace the empty outcome and DAG packages from the bootstrap. Script invocation now uses the generic graph and topological-sort libraries. A single-worker interpreter executes the validated plan; parallel scheduling remains deferred.
+These replace the empty outcome and DAG packages from the bootstrap. Script invocation now uses the generic graph and topological-sort libraries. A generic pull scheduler executes the validated plan with a configurable number of local workers.
 
 The original TypeScript and standard demos remain fixtures. The TypeScript demo uses pnpm independently of the root pnpm workspace.
 
@@ -103,3 +103,20 @@ pnpm run laoban compile
 ```
 
 The final command compiles the root workspace's selected modules in dependency order using their configured pnpm scripts. The same pure invocation planner handles dry runs, graph inspection and actual execution. See [CLI invocation](modules/cli/README.md#running-configured-scripts), [script runner](modules/capabilities/script-runner/README.md) and [execution](modules/capabilities/execution/README.md).
+
+
+## Local parallel execution
+
+```sh
+pnpm run laoban check --workers 4
+pnpm run laoban compile -w 8
+```
+
+Set a machine-local default in the optional, git-ignored `.laoban/config.yaml`:
+
+```yaml
+local:
+  workers: 4
+```
+
+Without configuration the default is one worker. CLI overrides a valid file. Workers pull ready nodes as soon as their prerequisites complete; generations are for inspection, not execution barriers. See [scheduler](modules/utils/scheduler/README.md) and [runtime config](modules/config/runtime/README.md).

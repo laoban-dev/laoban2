@@ -252,3 +252,20 @@ test('Haskell consecutive omitted singleton fences, OS skips, and mixed requeste
     const one=plan(names.map(n=>member(n,{check:def({command:'file:pwd',singleton:true,guard:{value:'${name}',equals:'alpha'}})})));
     assert.equal(nodes(one).length,1);assert.equal(one.singletons.size,1);assert.equal(one.skipped.length,2);
 });
+
+test('parallel interpreter honours singleton barriers, including guarded fences', {timeout:5000},async()=>{
+    const gate=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+    for(const enabled of [true,false]){
+        const defs={check:def([step('pre','file:pre'),step('fence','global:fence',[],{singleton:true,guard:enabled}),step('post','file:post')])};
+        const p=plan(names.map(n=>member(n,defs))),start=gate(),released=gate();
+        let before=0,running=0,completed=0,seenFence=false;
+        const result=runExecutionPlan(p,async n=>{
+            if(n.step===1){running++;if(++before===3)start.resolve();await released.promise;running--;completed++;}
+            if(n.step===2){assert.equal(completed,3);assert.equal(running,0);seenFence=true;}
+            if(n.step===3){assert.equal(completed,3);assert.equal(seenFence,enabled);}
+            return value({kind:'completed'});
+        },3);
+        try{await start.promise;}finally{released.resolve();}
+        assert.equal(ok(await result).succeeded,true);
+    }
+});

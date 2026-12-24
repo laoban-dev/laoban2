@@ -9,7 +9,7 @@ Port of the Haskell invocation planner, with a pure planning boundary and an inj
 - `normaliseExecutionPlan` validates all endpoints and cycles, contracts skipped nodes preserving reachability and reason provenance, optionally transitively reduces the graph, and produces a branded executable plan and topological generations. Reuses the graph and topological-sort libraries.
 - `runExecutionPlan` interprets only that validated graph, using an injected asynchronous visitor. A hard failure blocks descendants; a soft failure still fails the invocation but releases dependants. Independent work continues. No filesystem or process concerns in the interpreter.
 
-Planning does not invoke executors or mutate files. Real execution is deliberately single-worker at this stage, not a separate parallel scheduler. Status is retained as policy but is not recorded yet; make selection is not implemented. Multi-project discovery is deferred.
+Planning does not invoke executors or mutate files. Real execution delegates to the reusable pull scheduler, with one worker by default. Status is retained as policy but is not recorded yet; make selection is not implemented. Multi-project discovery is deferred.
 
 ```sh
 pnpm --filter laoban-script-runner test
@@ -24,3 +24,8 @@ Selection restricts the initial module contexts and, after linked work is brough
 The final plan exposes `singletons` (effective exclusivity of executable vertices, including natural singletons), separate from `Candidate.singleton` (authored request). This is diagnostic graph knowledge and not a new scheduling policy. It is independent of transitive reduction. A one-node earliest generation is not necessarily exclusive.
 
 The additional Haskell regression ports check exact linked/guard reason provenance, mixed scopes and nested invocation frontiers, CLI selection and empty work, reduction/failure equivalence, and independent exhaustive oracles for 512 overlapping reference partitions and 512 flat DAG/guard/barrier combinations. The previous 32,768 contraction cases remain.
+
+
+### Phase 6: parallel execution
+
+`runExecutionPlan(plan, visitor, workers = 1, signal?)` classifies executor outcomes as release or block, then delegates to `runDag` from `laoban-scheduler`. It never executes generations as batches. The results and warnings are projected back into stable plan order, unlike live console output. Explicit and natural singleton exclusivity comes from the graph; the scheduler does not inspect singleton metadata. Unexpected visitor exceptions reject after joining cooperative peers. Native process cancellation/session logging is not implemented by this phase.

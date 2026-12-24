@@ -7,6 +7,7 @@ import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecuti
 import type {Candidate,ScriptRequest} from 'laoban-script-runner';
 import {graphEdges} from 'laoban-graph';
 import {reduceAcyclicGraph} from 'laoban-topological-sort';
+import {parseWorkerOverride,loadRuntimeConfig,effectiveWorkers} from 'laoban-runtime-config';
 import {dispatch} from 'laoban-execution';
 import {debugMessage,withMetrics,withProfiling} from 'laoban-observability';
 import type {ExecutionContext} from 'laoban-observability';
@@ -15,13 +16,14 @@ import type {CommandServices} from './commands.js';
 import {reportOutcome} from './diagnostics.js';
 
 export interface ScriptOptions extends ListingOptions {
-    all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;
+    all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;
 }
 export async function invokeScript(context:ExecutionContext,services:CommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions):Promise<void>{
     const report=<T>(result:import('laoban-errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun)report(errors('--json requires a planning mode'));
+    const override=report(parseWorkerOverride(options.workers));
     const selection=report(compileSelection(options));
     const start=report(await resolveProjectDirectory(services.configFiles,options.directory??services.cwd()));
     const observed=<T>(label:string,action:()=>Promise<import('laoban-errors').ErrorsOr<T>>,success:(r:import('laoban-errors').ErrorsOr<T>)=>boolean=isValue)=>
@@ -61,6 +63,9 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         }
         return;
     }
+    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root)));
+    const workers=effectiveWorkers(runtime,override);
+    debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers);
     const result=report(await observed('scripts.run',()=>runExecutionPlan(plan,async candidate=>{
         if(options.showCommand)context.output(show(candidate)+'\n');
         const stdout=new StringDecoder('utf8'),stderr=new StringDecoder('utf8');
@@ -68,7 +73,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
             if(chunk.channel==='stdout')context.output(stdout.write(Buffer.from(chunk.content)));
             else services.error(stderr.write(Buffer.from(chunk.content)));
         });}finally{context.output(stdout.end());services.error(stderr.end());}
-    }),outcome=>isValue(outcome)&&outcome.value.succeeded));
+    },workers),outcome=>isValue(outcome)&&outcome.value.succeeded));
     if(!result.succeeded){
         const problems=result.results.flatMap(r=>r.kind!=='failed'?[]:isErrors(r.outcome)
             ?r.outcome.errors.map(e=>r.id+': '+e):[r.id+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')]);
