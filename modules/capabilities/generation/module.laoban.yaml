@@ -9,3 +9,4 @@ links:
 - '@laoban/errors'
 - '@laoban/records'
 - '@laoban/template'
+- '@laoban/filesystem'

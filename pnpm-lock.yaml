@@ -47,6 +47,9 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
       '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../../config/modules
@@ -166,6 +169,9 @@ importers:
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../utils/filesystem
+      '@laoban/generation':
+        specifier: workspace:*
+        version: link:../capabilities/generation
       '@laoban/graph':
         specifier: workspace:*
         version: link:../utils/graph

@@ -109,8 +109,19 @@ pnpm laoban admin templates --json
 [Template configuration](modules/config/templates/README.md) describes the
 authoring format. [Generation](modules/capabilities/generation/README.md) is the
 pure byte-producing pipeline: copy, expand, combine JSON/YAML and inject typed
-data using the existing libraries. At this stage it does not write files or
-change the workspace.
+data using the existing libraries. The separate updater compares generated
+bytes with existing files, previews or applies changes, respects ownership and
+initialisation groups, and never deletes obsolete files.
+
+```sh
+pnpm laoban update --dry-run
+pnpm laoban update --module '^@laoban/errors$' --dry-run --json
+pnpm laoban update
+```
+
+As with scripts, updates default to the current module when invoked inside one;
+use `--all` for the whole selected workspace. See the generation README for
+the preflight and write-safety contract.
 
 ## Run scripts
 

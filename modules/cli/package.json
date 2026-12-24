@@ -21,6 +21,7 @@
     "@laoban/execution": "workspace:*",
     "@laoban/filesystem": "workspace:*",
     "@laoban/graph": "workspace:*",
+    "@laoban/generation": "workspace:*",
     "@laoban/init": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",

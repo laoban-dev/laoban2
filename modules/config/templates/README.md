@@ -65,7 +65,7 @@ File strings copy bytes to the same relative path; object forms support
 `target`, `template: dollarsBrace`, `parse: json|yaml`, `inject: [{from,to}]`,
 and `ownership: managed|create-if-missing`. Initially created files always have
 create-if-missing ownership. Initialisation groups record a `whenMissing`
-sentinel; existence checks and installation belong to phase 15c.
+sentinel; existence checks and installation are handled by the separate update planner.
 
 `pnpm laoban admin templates --json` shows declared and effective definitions
 without generating or writing any files.

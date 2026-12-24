@@ -12,6 +12,10 @@ import {inspectModuleGraph} from './module-graph';
 import type {ModuleGraphOptions} from './module-graph';
 import {listModules} from './module-listing';
 import type {ListingOptions, LoadProject} from './module-listing';
+import {localUpdateAccess} from '@laoban/generation/local';
+import type {UpdateAccess} from '@laoban/generation';
+import {updateCommand} from './update-command';
+import type {UpdateOptions} from './update-command';
 import {inspectModuleKnowledge, inspectTemplates} from './module-knowledge';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
 import {nativeExecutors,nativeFileAccess} from '@laoban/execution/local';
@@ -33,6 +37,7 @@ import {directoryDemoSource,defaultDemoSource,installLocal} from '@laoban/init/l
 
 export interface CommandServices {
     readonly changes?:typeof localGitChanges;
+    readonly updateAccess:(root:string)=>UpdateAccess;
     readonly cleanup:CleanupAccess;
     readonly executors: ExecutorRegistry;
     readonly init:InitServices;
@@ -126,6 +131,13 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         {flags: '--folder <pattern>', description: 'Select by workspace-relative module directory (case-sensitive regex, forward slashes)'},
         {flags: '--json', description: 'Emit JSON instead of a table'}
     ];
+    registerCommand(cli,root,{
+        name:'update',description:'Update generated files in selected modules from their templates',
+        options:[...listingOptions,{flags:'-a, --all',description:'Select across the workspace even from inside a module'},
+            {flags:'-d, --dry-run',description:'Preview changes without writing files'},{flags:'--dryRun',description:'Alias for --dry-run'}],
+        action:async(_args:[],options:UpdateOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>updateCommand(context,services,options))
+    });
     for (const name of ['modules', 'components'] as const) registerCommand(cli, admin, {
         name, description: name === 'modules' ? "List the project's modules by component" : "List the project's components and module counts",
         options: listingOptions,
@@ -209,6 +221,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable], executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable], executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };
