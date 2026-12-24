@@ -16,8 +16,10 @@ import {inspectModuleKnowledge} from './module-knowledge';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
 import {nativeExecutors} from '@laoban/execution/local';
 import type {ExecutorRegistry} from '@laoban/execution';
-import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore} from '@laoban/session';
+import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource} from '@laoban/session';
 import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/session/local';
+import {inspectHistory} from './history-command';
+import type {HistoryOptions} from './history-command';
 import {invokeScript} from './script-command';
 import type {ScriptOptions} from './script-command';
 import {zipCommand} from './zip-command';
@@ -32,6 +34,7 @@ export interface CommandServices {
     readonly scriptOutput?:ByteOutput;
     readonly sessionStores:(root:string)=>{sessions:SessionStore;logs:InstanceLogStore};
     readonly observationStore:(root:string)=>ObservationStore;
+    readonly observationSource:(root:string)=>ObservationSource;
     readonly platform: () => string;
     readonly cwd: () => string;
     readonly output: Output;
@@ -120,6 +123,23 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 inspectModuleKnowledge(context, services.error, services.loadWorkspace, services.cwd, name, options))
     });
+    for (const name of ['status','profile'] as const) registerCommand(cli,admin,{
+        name,description:name==='status'?'Inspect latest recorded execution status':'Inspect historical execution durations',
+        options:[...listingOptions.map(option=>option.flags.startsWith('--folder')?
+            {...option,description:'Select by recorded working directory (case-sensitive regex)'}:option),
+            {flags:'--script <name>',description:'Exact leaf script name'},
+            {flags:'--invocation <name>',description:'Exact root invocation name'},
+            {flags:'--session <id>',description:'Select one recorded session'},
+            {flags:'--full',description:'Show individual records instead of summaries'},
+            ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:[
+                {flags:'--last <count>',description:'Recent sessions per directory and script (default: 10)'},
+                {flags:'--successful',description:'Use only successful sessions'},
+                {flags:'--sort <order>',description:'directory (default), last, mean, min or max'}
+            ])],
+        action:async(_args:[],options:HistoryOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
+                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options))
+    });
     registerCommand(cli, admin, {
         name: 'systems', description: 'List available observation systems',
         action: async () => {
@@ -155,6 +175,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

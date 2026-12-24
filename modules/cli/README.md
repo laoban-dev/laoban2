@@ -125,7 +125,7 @@ From inside a module, the default selection is the innermost containing module. 
 
 Planning finishes before execution. Real execution uses a local pull worker pool (available logical CPUs by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
 
-Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session logs are persisted (see below); commands with effective `status: true` also append durable status and profile records. Pure historical projections are available in the session library; administrative CLI queries and recursive project composition are deferred. An active module-scoped `make: true` step skips unaffected modules in make mode; build bypasses impact filtering. Workspace-scoped steps must not use that shorthand.
+Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session logs are persisted (see below); commands with effective `status: true` also append durable status and profile records. Use the administrative status/profile queries below; recursive project composition is deferred. An active module-scoped `make: true` step skips unaffected modules in make mode; build bypasses impact filtering. Workspace-scoped steps must not use that shorthand.
 
 TypeScript's compile and test are workspace-scoped native pnpm operations. Check runs them in succession. Laoban’s own tests run against source; the standalone demo consumes its emitted artifacts. Both compile and test use the same native pnpm directory filters for the intersection of selected modules and the validation set (all selected modules in build mode). When a single compatible group validates the entire project, commands are unfiltered: `pnpm -r run build` and `pnpm -r --if-present run test`. Empty validation sets skip both. Make excludes unchanged prerequisites; their compiled artifacts must already exist if needed. Use an unfiltered build after removing dist directories. The module/component/project/folder selectors and ordinary script semantics remain intact; linked prerequisites can enter as before. JSON plans and session plan metadata include `options` and `impact`.
 
@@ -190,3 +190,52 @@ and completion time. Module attribution comes from authored ownership, not a
 directory override. Native workspace operations such as TypeScript compile
 and test produce one record per actual command, not invented per-package
 observations. See [session history](../capabilities/session/README.md#durable-status-and-profile-observations).
+
+### Inspect status and profile histories
+
+```powershell
+pnpm laoban admin status
+pnpm laoban admin status --failed --full
+pnpm laoban admin status --module '^errors$' --script test --json
+pnpm laoban admin profile --sort mean --successful --last 5
+pnpm laoban admin profile --session 20261222-120000-example --full --json
+```
+
+Status is a directory-by-leaf-script matrix with alphabetical columns and
+rows. Each cell shows the latest observed session as true or false: any
+failed recorded step fails the sample, warnings alone do not. Missing cells
+are blank (JSON null), not fabricated passes. `--failed` finds failures in
+the latest session only, retaining the original columns. Full status shows
+the individual records of the selected latest sessions, including errors,
+warnings and the expected Laoban 2 log location for attributed records.
+Imported history does not guarantee that a corresponding log exists.
+
+Profile shows last, mean, minimum and maximum cumulative command time per
+directory and leaf script, plus the number of sessions (N). The default is
+the last ten observed sessions per series; `--last N` accepts a positive
+integer. Concurrent attempts still contribute their individual durations,
+not elapsed wall-clock session time. `--sort directory|last|mean|min|max`
+sorts by directory/script or descending duration. `--successful` requires
+matching successful status evidence for every observed attempt before
+applying the sample limit. Warnings alone are successful.
+
+Both commands accept `--directory`, `--module/-m`, `--component/-c`,
+`--project`, `--folder` (case-sensitive regex selectors; folder matches the
+recorded working directory), `--script` (exact leaf name), `--invocation`
+(exact root invocation), `--session`, `--full` and `--json`. Ownership
+selectors use recorded attribution, not today's module definitions; legacy
+records without attribution are excluded with a stderr warning only when
+ownership selectors are used. The nearest .laoban marker identifies the
+workspace even if its current YAML is missing or invalid.
+
+Status JSON contains root, columns and rows, with each present cell
+containing session, finishedAt, status and attempts. Profile JSON contains
+root and rows with directory, script, lastNs, meanNs, minNs, maxNs and samples.
+Durations are nanoseconds; cumulative integer durations exceeding JavaScript's
+safe integer range are decimal strings rather than lossy JSON numbers.
+Mean is a JSON number, while sorting and text rounding use the exact ratio.
+Full JSON contains root and individual schema-1 records. Omit optional global
+observability flags when consuming JSON. Inspection never creates or mutates
+history or runs scripts; historical failures are not command failures.
+Malformed or unreadable required evidence is an error. Profile without
+`--successful` does not read status history.

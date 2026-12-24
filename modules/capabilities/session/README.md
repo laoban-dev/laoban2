@@ -119,7 +119,7 @@ independent of durable history.
 
 Tests port the Haskell observation/reader contracts plus real independent
 process publication, clock faults and CLI dispatch integration. Pure historical
-projections are described below; administrative query commands are deferred.
+projections are described below. Administrative queries are exposed by the CLI.
 
 ## Pure history projections (Phase 12b)
 
@@ -178,5 +178,5 @@ JSON-serializable; the CLI presentation layer must explicitly project them
 to its chosen JSON representation. The recorded schema-1 observations
 remain ordinary JSON numbers and are unchanged.
 
-This phase provides the pure library only. Administrative status/profile
-commands and presentation are the next phase.
+The CLI consumes these projections through the read-only ObservationSource port.
+See [status and profile history queries](../../cli/README.md#inspect-status-and-profile-histories).

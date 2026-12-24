@@ -19,9 +19,12 @@ export function compileSelection(options: SelectionOptions): ErrorsOr<ModuleSele
 }
 const matches = (pattern: RegExp | undefined, actual: string | null): boolean =>
     pattern === undefined || (actual !== null && pattern.test(actual));
+export function matchesSelectionFields(selection: ModuleSelection,module:string|null,component:string|null,project:string|null,folder:string):boolean {
+    return matches(selection.module,module) && matches(selection.component,component) &&
+        matches(selection.project,project) && matches(selection.folder,folder);
+}
 export function matchesOwnedModule(selection: ModuleSelection, identity: ProjectIdentity, module: ModuleInfo): boolean {
-    return matches(selection.module, module.name) && matches(selection.component,module.component) &&
-        matches(selection.project,identity.name) && matches(selection.folder,module.directory);
+    return matchesSelectionFields(selection,module.name,module.component,identity.name,module.directory);
 }
 export interface ProjectView {readonly identity: ProjectIdentity; readonly components: readonly Component[]}
 export function projectView(project: ProjectFragment, selection: ModuleSelection): ProjectView {

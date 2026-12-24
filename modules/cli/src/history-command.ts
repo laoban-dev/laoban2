@@ -1,0 +1,130 @@
+import {join} from 'node:path';
+import {findWorkspaceRoot} from '@laoban/config-discovery';
+import type {LocalFileAccess} from '@laoban/config-discovery';
+import {compileSelection,matchesSelectionFields,normalPath} from '@laoban/module-discovery';
+import type {ModuleSelection} from '@laoban/module-discovery';
+import {errors,value} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {ExecutionContext,Output} from '@laoban/observability';
+import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
+    instanceLogPath,validObservationSession} from '@laoban/session';
+import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,Rational} from '@laoban/session';
+import type {ListingOptions} from './module-listing';
+import {reportOutcome} from './diagnostics';
+
+export interface HistoryOptions extends ListingOptions {
+    readonly script?:string;
+    readonly invocation?:string;
+    readonly session?:string;
+    readonly full?:boolean;
+    readonly failed?:boolean;
+    readonly last?:string;
+    readonly successful?:boolean;
+    readonly sort?:string;
+}
+export type HistoryDetail='status'|'profile';
+export interface HistoryQuery {readonly selection:ModuleSelection;readonly count:number;readonly order:ProfileSort}
+export function compileHistoryQuery(detail:HistoryDetail,options:HistoryOptions):ErrorsOr<HistoryQuery>{
+    const selection=compileSelection(options);
+    if('errors' in selection)return selection;
+    if(options.session!==undefined&&!validObservationSession(options.session))return errors('Invalid session identifier');
+    const count=detail==='profile'&&options.last!==undefined?Number(options.last):10;
+    if(detail==='profile'&&options.last!==undefined&&(!/^\d+$/.test(options.last)||!Number.isSafeInteger(count)||count<=0))
+        return errors('Expected a positive integer for --last');
+    const order=detail==='profile'?(options.sort??'directory'):'directory';
+    if(order!=='directory'&&order!=='last'&&order!=='mean'&&order!=='min'&&order!=='max')
+        return errors('Expected directory, last, mean, min or max for --sort');
+    return value({selection:selection.value,count,order});
+}
+/** Select against recorded facts only. Folder is actual working directory;
+ * ownership is authored attribution, never inferred from folder. */
+export function selectObservations<T extends Observation>(options:HistoryOptions,selection:ModuleSelection,records:readonly T[]):ErrorsOr<readonly T[]>{
+    const ownershipActive=selection.module!==undefined||selection.component!==undefined||selection.project!==undefined;
+    const candidates=records.filter(r=>(selection.folder?.test(r.directory)??true)&&
+        (options.script===undefined||options.script===r.script)&&
+        (options.invocation===undefined||options.invocation===r.invocation)&&
+        (options.session===undefined||options.session===r.session));
+    const unknown=ownershipActive?candidates.filter(r=>r.attribution===undefined).length:0;
+    const selected=candidates.filter(r=>r.attribution===undefined?!ownershipActive:
+        matchesSelectionFields(selection,r.attribution.module,r.attribution.component,r.attribution.project,r.directory));
+    return {...value(selected),...(unknown?{warnings:[unknown+' historical observation(s) have no recorded ownership; excluded by module/component/project selectors']}: {})};
+}
+const json=(document:unknown)=>JSON.stringify(document)+'\n';
+// Untrusted history text must not introduce terminal controls or extra rows.
+export function historyTable(rows:readonly (readonly string[])[]):string{
+    const cleaned=rows.map(row=>row.map(cell=>cell.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ')));
+    const widths=(cleaned[0]??[]).map((_,i)=>cleaned.reduce((w,row)=>Math.max(w,row[i]?.length??0),0));
+    return cleaned.map(row=>row.map((cell,i)=>cell.padEnd(widths[i]!)).join('  ').trimEnd()).join('\n')+'\n';
+}
+const utc=(time:string)=>time.slice(0,19).replace('T',' ');
+const recordsOf=<T>(series:HistorySeries<T>)=>series.flatMap(e=>e.samples.flatMap(s=>s.records));
+const identityColumns=(r:Observation)=>[r.directory,r.script,String(r.step)];
+const latestOf=<T>(samples:readonly [HistorySample<T>,...HistorySample<T>[]])=>samples[samples.length-1]!;
+const sampleSucceeded=(s:HistorySample<StatusRecord>)=>sampleStatus(s)!=='failed';
+function statusDetail(r:StatusRecord):readonly string[]{
+    // Only derive a log location when the authored owner is known. Imported
+    // records may refer to a different storage adapter/layout.
+    const log=r.attribution===undefined?'':'.laoban/sessions/'+r.session+'/'+
+        instanceLogPath(r.instance,r.attribution.module,r.attribution.project);
+    return [...identityColumns(r),String(r.succeeded),r.exitCode===null?'':String(r.exitCode),utc(r.finishedAt),r.session,r.instance,
+        r.errors.join('; '),r.warnings.join('; '),log];
+}
+export function renderStatus(root:string,options:HistoryOptions,series:HistorySeries<StatusRecord>):string{
+    const latest=recentHistory(1,series),columns=statusColumns(latest),selected=options.failed?failedHistory(latest):latest;
+    if(options.full){
+        const records=recordsOf(selected);
+        return options.json?json({root,records}):historyTable([
+            ['DIRECTORY','SCRIPT','STEP','STATUS','EXIT','FINISHED (UTC)','SESSION','INSTANCE','ERRORS','WARNINGS','LOG'],
+            ...records.map(statusDetail)
+        ]);
+    }
+    const rows=statusRows(columns,selected);
+    return options.json?json({root,columns,rows:rows.map(({directory,cells})=>({directory,cells:cells.map(cell=>{
+        if(cell===null)return null;
+        const sample=latestOf(cell);
+        return {session:sample.session,finishedAt:sample.finishedAt,status:sampleSucceeded(sample),attempts:sample.records.length};
+    })}))}):historyTable([['DIRECTORY',...columns],...rows.map(({directory,cells})=>[directory,...cells.map(cell=>cell===null?'':String(sampleSucceeded(latestOf(cell))))])]);
+}
+// Display using integer/rational arithmetic, rounding to two decimal places
+// only at the presentation boundary. Durations remain exact in the library.
+export function formatHistoryDuration(ns:bigint|Rational):string{
+    const {numerator,denominator}=typeof ns==='bigint'?{numerator:ns,denominator:1n}:ns;
+    const seconds=numerator>=denominator*1000000000n;
+    const divisor=denominator*(seconds?1000000000n:1000000n);
+    const cents=(numerator*200n+divisor)/(divisor*2n);
+    return String(cents/100n)+'.'+String(cents%100n).padStart(2,'0')+(seconds?'s':'ms');
+}
+const jsonNs=(ns:bigint):number|string=>ns<=BigInt(Number.MAX_SAFE_INTEGER)?Number(ns):String(ns);
+export function renderProfile(root:string,options:HistoryOptions,order:ProfileSort,series:HistorySeries<ProfileRecord>):string{
+    const rows=profileRows(order,series);
+    if(options.full){
+        const indexed=new Map(series.map(e=>[e.key,e.samples]));
+        const records=rows.flatMap(row=>indexed.get(row.key)!.flatMap(s=>s.records));
+        return options.json?json({root,records}):historyTable([
+            ['DIRECTORY','SCRIPT','STEP','DURATION','FINISHED (UTC)','SESSION','INSTANCE'],
+            ...records.map(r=>[...identityColumns(r),formatHistoryDuration(BigInt(r.durationNs)),utc(r.finishedAt),r.session,r.instance])
+        ]);
+    }
+    return options.json?json({root,rows:rows.map(({key,summary:s})=>({...key,lastNs:jsonNs(s.lastNs),
+        meanNs:Number(s.meanNs.numerator)/Number(s.meanNs.denominator),minNs:jsonNs(s.minNs),maxNs:jsonNs(s.maxNs),samples:s.samples}))}):
+        historyTable([['DIRECTORY','SCRIPT','LAST','MEAN','MIN','MAX','N'],...rows.map(({key,summary:s})=>[
+            key.directory,key.script,formatHistoryDuration(s.lastNs),formatHistoryDuration(s.meanNs),formatHistoryDuration(s.minNs),formatHistoryDuration(s.maxNs),String(s.samples)
+        ])]);
+}
+
+/** Read-only boundary: nearest .laoban marker, no YAML/current module loading. */
+export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,
+                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions):Promise<void>{
+    const report=<T>(result:ErrorsOr<T>)=>reportOutcome(result,errorOutput);
+    const {selection,count,order}=report(compileHistoryQuery(detail,options));
+    const root=report(await findWorkspaceRoot(files,options.directory??cwd()));
+    const source=sourceFor(join(root,'.laoban'));
+    const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
+    if(detail==='status'){
+        context.output(renderStatus(normalPath(root),options,statusHistory(selected(await source.readStatus()))));
+    }else{
+        const profiles=profileHistory(selected(await source.readProfile()));
+        const eligible=options.successful?successfulProfiles(statusHistory(selected(await source.readStatus())),profiles):profiles;
+        context.output(renderProfile(normalPath(root),options,order,recentHistory(count,eligible)));
+    }
+}
