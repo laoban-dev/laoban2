@@ -9,7 +9,7 @@ test("source CLI starts", () => {
   assert.match(execFileSync(process.execPath, [...sourcePreload,cli], {encoding: "utf8"}), /Usage: laoban/);
 });
 
-import {mkdtemp, writeFile, mkdir, readFile, rm} from 'node:fs/promises';
+import {mkdtemp, writeFile, mkdir, readFile, rm, cp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, basename} from 'node:path';
 import {unzipSync} from 'fflate';
@@ -125,9 +125,10 @@ scripts:
     const missing=run('missing');assert.notEqual(missing.status,0);assert.match(missing.stderr,/not defined/);
 });
 
-test('TypeScript demo delegates compilation and testing to native workspace commands',()=>{
+test('TypeScript demo delegates compilation and testing to native workspace commands',async t=>{
     const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
-    const demo=fileURLToPath(new URL('../../../demos/typescript/',import.meta.url));
+    const demo=await mkdtemp(join(tmpdir(),'laoban-typescript-plan-'));t.after(()=>rm(demo,{recursive:true,force:true}));
+    await cp(fileURLToPath(new URL('../../../demos/typescript/',import.meta.url)),demo,{recursive:true,filter:source=>!['node_modules','dist','.git'].includes(basename(source))});
     for(const select of [[],['-m','^hello$']]){
         const plan=(...args)=>{
             const r=spawnSync(process.execPath,[...sourcePreload,cli,'check','--directory',demo,...select,...args,'--dry-run','--json'],{encoding:'utf8'});
@@ -136,7 +137,7 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         const p=plan();assert.deepEqual(p,plan('--make'));
         assert.deepEqual(p.options,{mode:'make',clean:false});
         assert.deepEqual(p.nodes.map(n=>[n.target.scope,n.target.module,n.action.command]),[
-            ['workspace',null,'pnpm run build'],['workspace',null,'pnpm -r --if-present run test']
+            ['workspace',null,'pnpm run build'],['workspace',null,'pnpm '+(select.length?'--filter "./modules/hello"':'--filter "./modules/domain" --filter "./modules/hello" --filter "./modules/utilities"')+' --fail-if-no-match -r --if-present run test']
         ]);
         assert.equal(p.generations.length,2);
         assert.equal(p.edges.length,1);assert.equal(p.edges[0].from,p.nodes[1].id);assert.equal(p.edges[0].to,p.nodes[0].id);

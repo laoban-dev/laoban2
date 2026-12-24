@@ -1,4 +1,4 @@
-import type {LabelledGraph} from 'laoban-graph';
+import type {LabelledGraph} from '@laoban/graph';
 import {Readiness} from './readiness';
 import type {Completion,KeyOrder,TerminalState} from './readiness';
 import {WorkQueue} from './queue';

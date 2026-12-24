@@ -9,7 +9,7 @@ const {decodeDocument,findWorkspaceRoot,findConfigFile,readLocalDocument}=requir
 
 const {localFileAccess}=require('../src/local');
 
-const {valueOrThrow}=require('laoban-errors');
+const {valueOrThrow}=require('@laoban/errors');
 
 
 const bytes = text => new TextEncoder().encode(text);

@@ -1,5 +1,5 @@
 {
-  "name": "laoban-execution",
+  "name": "@laoban/execution",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -20,8 +20,8 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-filesystem": "workspace:*",
-    "laoban-errors": "workspace:*",
-    "laoban-script-config": "workspace:*"
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/script-config": "workspace:*"
   }
 }

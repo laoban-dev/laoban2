@@ -1,5 +1,5 @@
 {
-  "name": "laoban2",
+  "name": "@laoban/laoban2",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",

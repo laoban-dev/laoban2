@@ -1,4 +1,4 @@
-# laoban-session
+# @laoban/session
 
 One validated script invocation owns one session, regardless of worker count or recursive script composition. The storage port is independent of scheduling and execution. The local adapter is constructed with the absolute observation directory (normally `.laoban/sessions`).
 
@@ -46,5 +46,5 @@ Log acquisition failure prevents dispatch. Later log write/close, event, console
 Adapted from Haskell SessionSpec: all recording options, preservation of warnings, initialisation and finalisation failures, interrupted sessions, concurrent allocation/events, write-once logs, portable names, combined bytes, concurrent projection and aliases, evidence versus command result, runtime exclusive/live versus replay, serial writer recovery.
 
 ```sh
-pnpm --filter laoban-session test
+pnpm --filter '@laoban/session' test
 ```

@@ -3,8 +3,8 @@ const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 const {parseScriptFragments,parseGuard,compileGuard,evaluateGuard,evaluateGuardDecision,mergeScriptFragments,resolveScripts,validateScriptFragments,executorSyntax,standardExecutorSyntax}=require('../src/index');
-const {valueOrThrow:ok}=require('laoban-errors');
-const {defaultFunctions}=require('laoban-template');
+const {valueOrThrow:ok}=require('@laoban/errors');
+const {defaultFunctions}=require('@laoban/template');
 const parse=v=>ok(parseScriptFragments('example.yaml',v))
 const resolve=v=>ok(resolveScripts(standardExecutorSyntax,v))
 const marker=s=>'$'+'{'+s+'}'

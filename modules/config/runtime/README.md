@@ -1,4 +1,4 @@
-# laoban-runtime-config
+# @laoban/runtime-config
 
 Optional machine-local runtime configuration at the invocation workspace root, `.laoban/config.yaml`:
 
@@ -14,7 +14,7 @@ The caller supplies its canonical workspace root and the existing LocalFileAcces
 The file is already ignored by Git. Session recording flags default independently: `session: {metadata: true, plan: false, events: false, result: true}`. Unknown keys and non-boolean settings fail validation. Mandatory instance logs are not disabled by these switches.
 
 ```sh
-pnpm --filter laoban-runtime-config test
+pnpm --filter '@laoban/runtime-config' test
 ```
 
 A tracked `.laoban/config.example.yaml` is supplied with the repository and initialisation demos. Copy it to `config.yaml` only to override defaults; the actual config remains machine-local and ignored.

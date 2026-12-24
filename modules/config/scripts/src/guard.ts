@@ -1,7 +1,7 @@
-import {compileValueTemplate,truthy,defaultFunctions} from 'laoban-template'
-import type {JsonValue,ValueEvaluator,TemplateFunction} from 'laoban-template'
-import {mapErrorsOr,value,flatMapErrorsOr} from 'laoban-errors'
-import type {ErrorsOr} from 'laoban-errors'
+import {compileValueTemplate,truthy,defaultFunctions} from '@laoban/template'
+import type {JsonValue,ValueEvaluator,TemplateFunction} from '@laoban/template'
+import {mapErrorsOr,value,flatMapErrorsOr} from '@laoban/errors'
+import type {ErrorsOr} from '@laoban/errors'
 import type {Guard} from './fragment'
 
 export type CompiledGuard=(dictionary:JsonValue)=>ErrorsOr<boolean>

@@ -1,4 +1,4 @@
-# laoban-script-runner
+# @laoban/script-runner
 
 Port of the Haskell invocation planner, with a pure planning boundary and an injected command visitor.
 
@@ -9,10 +9,10 @@ Port of the Haskell invocation planner, with a pure planning boundary and an inj
 - `normaliseExecutionPlan` validates all endpoints and cycles, contracts skipped nodes preserving reachability and reason provenance, optionally transitively reduces the graph, and produces a branded executable plan and topological generations. Reuses the graph and topological-sort libraries.
 - `runExecutionPlan` interprets only that validated graph, using an injected asynchronous visitor. A hard failure blocks descendants; a soft failure still fails the invocation but releases dependants. Independent work continues. No filesystem or process concerns in the interpreter.
 
-Planning does not invoke executors or mutate files. Real execution delegates to the reusable pull scheduler; the CLI selects the available CPU count by default. Status is retained as policy; durable status histories are deferred. Git impact selection is not implemented. Multi-project discovery is deferred.
+Planning does not invoke executors or mutate files. Real execution delegates to the reusable pull scheduler; the CLI selects the available CPU count by default. Status is retained as policy; durable status histories are deferred. Multi-project discovery is deferred.
 
 ```sh
-pnpm --filter laoban-script-runner test
+pnpm --filter '@laoban/script-runner' test
 ```
 
 Tests adapt the Haskell composition/graph/runner scenarios and exhaustively verify reachability preservation for all forward DAGs on five vertices and all skip masks (32,768 cases). See [CLI](../../cli/README.md#running-configured-scripts) and [script configuration](../../config/scripts/README.md).
@@ -28,10 +28,16 @@ The additional Haskell regression ports check exact linked/guard reason provenan
 
 ### Phase 6: parallel execution
 
-`runExecutionPlan(plan, visitor, workers = 1, signal?)` classifies executor outcomes as release or block, then delegates to `runDag` from `laoban-scheduler`. It never executes generations as batches. The results and warnings are projected back into stable plan order, independent of console publication order. Explicit and natural singleton exclusivity comes from the graph; the scheduler does not inspect singleton metadata. Unexpected visitor exceptions reject after joining cooperative peers. The visitor receives runtime exclusivity from the scheduler; the CLI decorates dispatch with session logging. Native process cancellation is deferred.
+`runExecutionPlan(plan, visitor, workers = 1, signal?)` classifies executor outcomes as release or block, then delegates to `runDag` from `@laoban/scheduler`. It never executes generations as batches. The results and warnings are projected back into stable plan order, independent of console publication order. Explicit and natural singleton exclusivity comes from the graph; the scheduler does not inspect singleton metadata. Unexpected visitor exceptions reject after joining cooperative peers. The visitor receives runtime exclusivity from the scheduler; the CLI decorates dispatch with session logging. Native process cancellation is deferred.
 
 ### Phase 9a/b: invocation intent
 
 `resolveInvocationIntent` is pure: default make, explicit build, reject simultaneous make/build. It also defines the clean-mode default for later wiring (clean without an explicit mode resolves to build). The CLI does not expose clean validation yet.
 
-Pass the resolved intent into composition. Both module and workspace dictionaries receive authoritative typed `options.mode` and `options.clean`, overriding any authored options before grouping. Nested references, guards and commands see the same intent. The scheduler and executors do not see or interpret it. A module-scoped `make: true` step can already run in build mode; in make mode it remains an explicit error until impact knowledge exists. Workspace commands do not use this shorthand.
+Pass the resolved intent into composition. Both module and workspace dictionaries receive authoritative typed `options.mode` and `options.clean`, overriding any authored options before grouping. Nested references, guards and commands see the same intent. The scheduler and executors do not see or interpret it. A module-scoped `make: true` step runs in build mode; make mode requires an explicit `impactedModules` snapshot in composition options. An unaffected step becomes an `unaffected` skipped candidate before command rendering, then contracts using the normal graph rules. Workspace commands do not use this shorthand.
+
+### Phase 10: impact-aware validation
+
+The CLI obtains Git knowledge once per make invocation; the pure module impact function lives in @laoban/module-discovery. The runner consumes the resulting required-module set, not Git. In each compatible group it derives authoritative `selectedModuleNames`, `impactedModuleNames` (selected required members), `validationModuleNames`, `validationModuleDirectories` (relative to the project), and `hasValidationModules`. Build uses every selected member for validation. These derived variables are not grouping keys.
+
+The TypeScript configuration uses a workspace command guarded by `${hasValidationModules}` and the `pnpmFilters()` template function to format nonempty arrays of project-relative directories as native pnpm filters. The function rejects shell/glob metacharacters rather than attempting platform-specific shell escaping. It does not assume module identities equal package names. The executor, scheduler and session recording remain unchanged.

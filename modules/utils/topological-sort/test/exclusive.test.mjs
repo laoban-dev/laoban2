@@ -4,9 +4,9 @@ const require=createRequire(import.meta.url);
 // generation. Independent pairwise reachability oracle.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-const {valueOrThrow:ok}=require('laoban-errors');
+const {valueOrThrow:ok}=require('@laoban/errors');
 
-const {buildGraph,dependencyClosure}=require('laoban-graph');
+const {buildGraph,dependencyClosure}=require('@laoban/graph');
 
 const {exclusiveVertices,reduceAcyclicGraph}=require('../src/index');
 

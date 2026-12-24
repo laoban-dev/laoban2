@@ -1,4 +1,4 @@
-name: laoban
+name: '@laoban/laoban2'
 description: Multi-language modular software development and maintenance
 parents:
   - bundles/common

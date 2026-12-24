@@ -1,5 +1,5 @@
-import {isErrors, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors'
-import type {ErrorsOr} from 'laoban-errors'
+import {isErrors, flattenArrayOfErrorsOr, mapErrorsOr} from '@laoban/errors'
+import type {ErrorsOr} from '@laoban/errors'
 
 export interface FragmentSource<T> {
     fetch(name: string): Promise<ErrorsOr<T>>

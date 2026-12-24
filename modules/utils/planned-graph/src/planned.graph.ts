@@ -1,6 +1,6 @@
-import type {ErrorsOr} from 'laoban-errors'
-import {value} from 'laoban-errors'
-import type {NamedGraphTC} from 'laoban-graph'
+import type {ErrorsOr} from '@laoban/errors'
+import {value} from '@laoban/errors'
+import type {NamedGraphTC} from '@laoban/graph'
 
 /** The existing graph typeclass supplies identities and incoming dependencies. */
 type PlanningGraphTC<G> = NamedGraphTC<G>

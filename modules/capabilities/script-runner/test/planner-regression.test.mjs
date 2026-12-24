@@ -5,11 +5,11 @@ const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-const {parseScriptFragments,standardExecutorSyntax}=require('laoban-script-config');
+const {parseScriptFragments,standardExecutorSyntax}=require('@laoban/script-config');
 
-const {valueOrThrow:ok,value}=require('laoban-errors');
+const {valueOrThrow:ok,value}=require('@laoban/errors');
 
-const {dependencyClosure,graphEdges}=require('laoban-graph');
+const {dependencyClosure,graphEdges}=require('@laoban/graph');
 
 const {expandScriptComposition,normaliseExecutionPlan,restrictExpansion,wireModuleLinks,wireSingletonBarriers,edge,runExecutionPlan}=require('../src/index');
 

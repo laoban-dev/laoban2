@@ -1,6 +1,6 @@
-name: laoban-graph
+name: '@laoban/graph'
 description: Generic graph contracts and traversal
 language: typescript
 component: foundation
 links:
-- laoban-errors
+- '@laoban/errors'

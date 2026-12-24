@@ -1,6 +1,6 @@
-import type {GraphTC} from 'laoban-graph'
+import type {GraphTC} from '@laoban/graph'
 
-import type {ErrorsOr} from 'laoban-errors'
+import type {ErrorsOr} from '@laoban/errors'
 
 export interface TopologicalSortOptions {
     maxNodes?: number

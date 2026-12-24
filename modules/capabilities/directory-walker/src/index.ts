@@ -1,4 +1,4 @@
-import type {DirectoryEntry, ReadDirectoryEntries, ReadTextFile} from 'laoban-filesystem';
+import type {DirectoryEntry, ReadDirectoryEntries, ReadTextFile} from '@laoban/filesystem';
 import {parseIgnoreRules, parseKeepRules, ruleMatches, ruleCouldMatchBelow, matchesPattern} from './git-ignore';
 import type {IgnoreRule, RuleAction} from './git-ignore';
 export * from './git-ignore';

@@ -1,4 +1,4 @@
-import type {ErrorsOr} from 'laoban-errors'
+import type {ErrorsOr} from '@laoban/errors'
 import {upstreamDependencyClosure} from './dependency.closure'
 import type {NamedGraphTC} from './graphs'
 

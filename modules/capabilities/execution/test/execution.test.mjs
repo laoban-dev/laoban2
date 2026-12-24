@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,mkdir,rm,symlink,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-const {value,valueOrThrow}=require('laoban-errors');
+const {value,valueOrThrow}=require('@laoban/errors');
 
 const {createExecutorRegistry,dispatch,fileArguments,relativeParts}=require('../src/index');
 

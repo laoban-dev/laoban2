@@ -1,8 +1,8 @@
-name: laoban-execution
+name: '@laoban/execution'
 description: Command execution and executor registration
 language: typescript
 component: execution
 links:
-- laoban-filesystem
-- laoban-errors
-- laoban-script-config
+- '@laoban/filesystem'
+- '@laoban/errors'
+- '@laoban/script-config'

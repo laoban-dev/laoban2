@@ -1,6 +1,6 @@
-import {buildGraph} from 'laoban-graph'
-import type {GraphEdge, LabelledGraph} from 'laoban-graph'
-import type {ErrorsOr} from 'laoban-errors'
+import {buildGraph} from '@laoban/graph'
+import type {GraphEdge, LabelledGraph} from '@laoban/graph'
+import type {ErrorsOr} from '@laoban/errors'
 import {buildDependencyIndex, findCyclicComponents, sortGenerations} from './topological.sort'
 import type {Dependencies} from './topological.sort'
 

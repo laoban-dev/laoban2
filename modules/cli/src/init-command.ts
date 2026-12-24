@@ -1,9 +1,9 @@
 import {resolve} from 'node:path';
-import {errors} from 'laoban-errors';
-import {initialisationPlan} from 'laoban-init';
-import type {DemoSource,InstallationPlan,ExistingFilePolicy} from 'laoban-init';
-import type {ErrorsOr} from 'laoban-errors';
-import type {ExecutionContext,Output} from 'laoban-observability';
+import {errors} from '@laoban/errors';
+import {initialisationPlan} from '@laoban/init';
+import type {DemoSource,InstallationPlan,ExistingFilePolicy} from '@laoban/init';
+import type {ErrorsOr} from '@laoban/errors';
+import type {ExecutionContext,Output} from '@laoban/observability';
 import {reportOutcome} from './diagnostics';
 
 export interface InitOptions {readonly directory?:string;readonly demo?:string;readonly demoRoot?:string;readonly demoTypescript?:boolean;readonly list?:boolean;readonly force?:boolean}

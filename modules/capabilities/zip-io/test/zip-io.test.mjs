@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join, dirname, basename} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {unzipSync} from 'fflate';
-const {createProjectZip}=require('laoban-zip');
+const {createProjectZip}=require('@laoban/zip');
 
 const {gitProjectRoot, localFiles, zipWriter, memberParts,nextArchiveName}=require('../src/index');
 

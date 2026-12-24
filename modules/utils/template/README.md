@@ -1,10 +1,10 @@
-# laoban-template
+# @laoban/template
 
 Pure compile-once, evaluate-many typed value templates, ported from the Haskell guard template language. No filesystem, global mutable registry or cache.
 
 ```typescript
-import {compileValueTemplate} from 'laoban-template';
-import {valueOrThrow} from 'laoban-errors';
+import {compileValueTemplate} from '@laoban/template';
+import {valueOrThrow} from '@laoban/errors';
 
 const evaluate = valueOrThrow(compileValueTemplate('${language}'));
 console.log(evaluate({language: 'typescript'})); // {value: 'typescript'}
@@ -17,4 +17,4 @@ Expressions support dotted paths, array indices, quoted keys, primitive string/n
 
 A caller may supply a ReadonlyMap of TemplateFunction factories. Each binds arguments once and returns a BoundFunction that accepts the dictionary and incoming value. ErrorsOr carries diagnostics. Use compileTextTemplate for command, reference and directory rendering. It shares the same expression language but requires every interpolation to exist and be non-null, stringifies native values, and returns a string even for a whole placeholder. False, zero and empty strings remain valid values. Other Haskell recovery policies and alternate delimiters are deferred.
 
-`pnpm --filter laoban-template test` runs the ported typed-value, expression, function and guard-template regression cases.
+`pnpm --filter '@laoban/template' test` runs the ported typed-value, expression, function and guard-template regression cases.

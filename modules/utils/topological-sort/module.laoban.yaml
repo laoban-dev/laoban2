@@ -1,7 +1,7 @@
-name: laoban-topological-sort
+name: '@laoban/topological-sort'
 description: Dependency generations and cycle diagnostics
 language: typescript
 component: foundation
 links:
-- laoban-errors
-- laoban-graph
+- '@laoban/errors'
+- '@laoban/graph'

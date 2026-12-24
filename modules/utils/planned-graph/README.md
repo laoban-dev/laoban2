@@ -1,4 +1,4 @@
-# laoban-planned-graph
+# @laoban/planned-graph
 
 Turn topologically sorted generations into numbered nodes and immediate downstream adjacency.
 
@@ -9,7 +9,7 @@ Sorting is an input prerequisite; the resulting graph holds numeric edges but no
 Convert already sorted generations into numeric positions and immediate downstream links:
 
 ```ts
-import {makePlannedGraph} from 'laoban-planned-graph'
+import {makePlannedGraph} from '@laoban/planned-graph'
 
 type Node = {name: string, dependencies: Node[]}
 const a: Node = {name: 'a', dependencies: []}

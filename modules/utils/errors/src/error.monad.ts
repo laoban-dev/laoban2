@@ -1,4 +1,4 @@
-import type {NameAnd} from "laoban-records";
+import type {NameAnd} from "@laoban/records";
 
 /**
  * Represents either a successful value of type T or a set of errors.

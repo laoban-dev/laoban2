@@ -1,5 +1,5 @@
-import {errors,value,flatMapErrorsOr,flattenArrayOfErrorsOr,mapErrorsOr} from 'laoban-errors'
-import type {ErrorsOr} from 'laoban-errors'
+import {errors,value,flatMapErrorsOr,flattenArrayOfErrorsOr,mapErrorsOr} from '@laoban/errors'
+import type {ErrorsOr} from '@laoban/errors'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | {readonly [key:string]:JsonValue}
 export type ValueEvaluator = (dictionary:JsonValue)=>ErrorsOr<JsonValue|undefined>

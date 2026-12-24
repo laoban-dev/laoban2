@@ -1,11 +1,11 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,writeFile,rename,rm,readFile,realpath} from 'node:fs/promises';
 import {join,resolve,dirname,parse,basename} from 'node:path';
-import {listProjectFiles} from 'laoban-directory-walker/local';
-import {inspectLocalPath,readLocalDirectoryEntries} from 'laoban-filesystem/local';
-import {localFiles,decodeArchive} from 'laoban-zip-io';
-import {errors,value,makeErrorFromException} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
+import {listProjectFiles} from '@laoban/directory-walker/local';
+import {inspectLocalPath,readLocalDirectoryEntries} from '@laoban/filesystem/local';
+import {localFiles,decodeArchive} from '@laoban/zip-io';
+import {errors,value,makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
 import {install,validDemoName} from './index';
 import type {DemoSource,Destination,InstallationPlan,ExistingFilePolicy} from './index';
 

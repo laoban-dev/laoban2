@@ -1,6 +1,6 @@
 import {Command, CommanderError} from 'commander'
-import type {CliAction, CliArgumentValue, CliTypeclass} from 'laoban-cli-transport'
-import {copyOptionDefault, validateCommandNames} from 'laoban-cli-transport'
+import type {CliAction, CliArgumentValue, CliTypeclass} from '@laoban/cli-transport'
+import {copyOptionDefault, validateCommandNames} from '@laoban/cli-transport'
 
 /** The sole translation from Commander's registration/action convention to our CLI port. */
 export const commanderCli: CliTypeclass<Command> = {

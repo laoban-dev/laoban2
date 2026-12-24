@@ -1,4 +1,4 @@
-# laoban-errors
+# @laoban/errors
 
 A lightweight TypeScript utility that provides an **ErrorsOr<T>** data type and helper functions for managing operations that can succeed with a value or fail with one or more errors.
 
@@ -77,7 +77,7 @@ import {
   errors,
   mapErrorsOr,
   flatMapErrorsOr
-} from 'laoban-errors';
+} from '@laoban/errors';
 
 // A synchronous 'square root' that errors on negative input
 const safeSqrt = (n: number) =>
@@ -104,7 +104,7 @@ const final = mapErrorsOr(afterSqrt, (x) => x + 3);
 ## Creating Errors
 
 ```ts
-import { makeErrorFromException } from 'laoban-errors';
+import { makeErrorFromException } from '@laoban/errors';
 
 const err = makeErrorFromException('parseJson', new Error('invalid'));
 // -> { errors: ['parseJson error invalid'] }

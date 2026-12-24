@@ -1,4 +1,4 @@
-# laoban-observability
+# @laoban/observability
 
 Reusable observation capabilities, ported from the Haskell observability package. Operations accept narrow injected dependencies; CLI flags and application-specific system names belong to the application. There is no dependency on the CLI, filesystem, scheduler or any reporting service.
 
@@ -46,5 +46,5 @@ Disabled profiling returns the original operation without touching the clock. Un
 Tests port the Haskell focus, debug, metrics, profiling, summary and context contracts, with regressions for asynchronous interleaving, snapshot isolation and failures.
 
 ```sh
-pnpm --filter laoban-observability test
+pnpm --filter '@laoban/observability' test
 ```

@@ -1,5 +1,5 @@
-import {defaultExecutionContext, formatMetrics, formatProfileSummary, isFocused, newInMemoryMetrics, newInMemoryProfiling, noMetrics, noProfiling, parseFocus, selectFocused} from 'laoban-observability';
-import type {ExecutionContext, Output, Clock} from 'laoban-observability';
+import {defaultExecutionContext, formatMetrics, formatProfileSummary, isFocused, newInMemoryMetrics, newInMemoryProfiling, noMetrics, noProfiling, parseFocus, selectFocused} from '@laoban/observability';
+import type {ExecutionContext, Output, Clock} from '@laoban/observability';
 
 export interface GlobalOptions {readonly metrics?: boolean; readonly profile?: boolean; readonly debug?: boolean; readonly focus?: string}
 export const observationSystems = {config: 'Configuration acquisition and canonicalisation', files: 'Directory walking, file selection and reading', 'module-graph': 'Module dependency graph construction', modules: 'Module and component selection', scripts: 'Effective script resolution', variables: 'Module context construction', zip: 'ZIP archive creation and writing'} as const;

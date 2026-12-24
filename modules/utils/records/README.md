@@ -1,11 +1,11 @@
-# laoban-records
+# @laoban/records
 
 ## Example
 
 Transform record values while retaining their keys:
 
 ```ts
-import {mapRecord} from 'laoban-records'
+import {mapRecord} from '@laoban/records'
 
 const totals = mapRecord({a: 2, b: 3}, value => value * 10)
 console.log(totals) // {a: 20, b: 30}

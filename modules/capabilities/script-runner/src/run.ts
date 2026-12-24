@@ -1,8 +1,8 @@
-import {isErrors,errors} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import type {ExecutionResult} from 'laoban-execution';
-import {runDag,validWorkerCount} from 'laoban-scheduler';
-import type {TaskContext} from 'laoban-scheduler';
+import {isErrors,errors} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {ExecutionResult} from '@laoban/execution';
+import {runDag,validWorkerCount} from '@laoban/scheduler';
+import type {TaskContext} from '@laoban/scheduler';
 import {compareCandidates} from './plan';
 import type {ExecutionPlan,ReadyCandidate} from './plan';
 

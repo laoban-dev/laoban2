@@ -1,5 +1,5 @@
-import {errors, value, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
+import {errors, value, flattenArrayOfErrorsOr, mapErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
 import type {ModuleInfo} from './discovery';
 import type {ProjectIdentity, ProjectFragment} from './project';
 import {groupComponents} from './components';

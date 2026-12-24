@@ -1,6 +1,6 @@
-name: laoban-directory-walker
+name: '@laoban/directory-walker'
 description: Directory traversal and file selection
 language: typescript
 component: foundation
 links:
-- laoban-filesystem
+- '@laoban/filesystem'

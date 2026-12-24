@@ -1,4 +1,4 @@
-name: laoban-filesystem
+name: '@laoban/filesystem'
 description: Filesystem capabilities
 language: typescript
 component: foundation

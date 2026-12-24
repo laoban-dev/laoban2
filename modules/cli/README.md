@@ -1,6 +1,6 @@
-# laoban-cli
+# @laoban/cli
 
-Application composition and command-line presentation. Commander is isolated in the `laoban-cli-commander` adapter. The application registers portable command descriptions and handlers with the `laoban-cli-transport` port. Only the executable selects the actual adapter. The same command registration can be tested using the memory adapter.
+Application composition and command-line presentation. Commander is isolated in the `@laoban/cli-commander` adapter. The application registers portable command descriptions and handlers with the `@laoban/cli-transport` port. Only the executable selects the actual adapter. The same command registration can be tested using the memory adapter.
 
 ```sh
 pnpm run laoban --help
@@ -27,7 +27,7 @@ Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visi
 
 Observations are per invocation and printed after the command even when it fails. Without options the archive path remains the sole normal output. Parser errors and help are handled before running command actions. The current implementation is runtime instrumentation, not persisted per-commit project quality metrics or durable status/profile histories.
 
-Use `pnpm --filter laoban-cli test` without building.
+Use `pnpm --filter '@laoban/cli' test` without building.
 
 ## Module and component inspection
 
@@ -54,7 +54,7 @@ Effective module knowledge is available through separate strict inspection comma
 ```sh
 pnpm run laoban admin module-graph
 pnpm run laoban admin module-graph --no-reduction
-pnpm run laoban admin module-graph --json -m '^laoban-cli$'
+pnpm run laoban admin module-graph --json -m '^@laoban/cli$'
 pnpm run laoban admin module-graph --metrics --profile --focus module-graph
 ```
 
@@ -125,9 +125,19 @@ From inside a module, the default selection is the innermost containing module. 
 
 Planning finishes before execution. Real execution uses a local pull worker pool (available logical CPUs by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
 
-Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session logs are persisted (see below); durable status/profile histories, Git impact selection and recursive project composition are deferred. An active module-scoped `make: true` step is rejected in make mode rather than silently running the wrong plan; build bypasses that restriction. Workspace-scoped steps must not use that shorthand.
+Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session logs are persisted (see below); durable status/profile histories and recursive project composition are deferred. An active module-scoped `make: true` step skips unaffected modules in make mode; build bypasses impact filtering. Workspace-scoped steps must not use that shorthand.
 
-TypeScript's compile and test are workspace-scoped native pnpm operations. Check runs them in succession. Laoban’s own tests run against source; the standalone demo consumes its emitted artifacts. Until impact/package targeting is implemented, both modes run the same aggregate commands. A module/component selector controls applicable groups, not the packages that pnpm builds or tests; dry-run shows the workspace root and actual command. `--build` does not change Laoban selection. JSON plans and session invocation metadata include the resolved `options`.
+TypeScript's compile and test are workspace-scoped native pnpm operations. Check runs them in succession. Laoban’s own tests run against source; the standalone demo consumes its emitted artifacts. Compilation still runs the native incremental workspace build in both modes. Test uses pnpm directory filters for the intersection of selected modules and the validation set (all selected modules in build mode). Empty validation sets skip testing instead of issuing an unfiltered pnpm command. The module/component/project/folder selectors and ordinary script semantics remain intact; linked prerequisites can enter as before. JSON plans and session plan metadata include `options` and `impact`.
+
+Make uses the union of staged, unstaged and non-ignored untracked paths relative to the project. When that is empty it compares HEAD with its first parent. Missing Git/history (including a first commit with no parent), shared/unowned files, removed modules and an invalid dependency graph conservatively select all modules. The graph ripple follows links/devLinks, not peerLinks; it includes consumers of changed modules and then their prerequisites without spreading from those added prerequisites. This is a Git-change baseline, not a last-successful-build cache.
+
+```powershell
+pnpm laoban check --make --dry-run --debug --focus scripts
+pnpm laoban test --build --dry-run
+pnpm laoban test --build -m '^@laoban/errors$'
+```
+
+The debug line explains the baseline and changed/affected/required counts. The JSON plan exposes the corresponding names and reason. For an authored module-scoped command, set `make: true` to opt into the same impact set; use `linksOrder: true` if module dependency ordering is required.
 
 The expanded plan view also respects `--no-reduction`; reduction of that view is diagnostic only and never feeds execution. Normalised JSON plans include `singletons`, the IDs of all effectively exclusive runnable nodes, independently of their authored `singleton` flags. Guard skip provenance remains available in `skipped`.
 
@@ -169,4 +179,4 @@ Default target is the current directory and default demo is `standard`. The Type
 
 ### Development launcher
 
-From the repository root, `pnpm run laoban ...` executes TypeScript directly in transpile-only mode using standard Node conditional exports (`--conditions=development`) and ts-node. It needs no dist directories, does not build or package demos, and never falls back to stale compiled workspace modules. Source init reads the live demos; compiled init reads the packaged catalogue. `pnpm test` also runs on source; `pnpm run build` separately type-checks and emits CommonJS in pnpm dependency order. Use `pnpm --filter laoban-cli... run build` for the CLI and its dependencies. Arguments, caller directory, CLI stdout/stderr and exit status are preserved. Installed/compiled CLI entrypoints use the production exports without the development condition. With `--debug --focus scripts`, the maximum worker message identifies CPU default, machine-local config, or CLI override.
+From the repository root, `pnpm run laoban ...` executes TypeScript directly in transpile-only mode using standard Node conditional exports (`--conditions=development`) and ts-node. It needs no dist directories, does not build or package demos, and never falls back to stale compiled workspace modules. Source init reads the live demos; compiled init reads the packaged catalogue. `pnpm test` also runs on source; `pnpm run build` separately type-checks and emits CommonJS in pnpm dependency order. Use `pnpm --filter '@laoban/cli...' run build` for the CLI and its dependencies. Arguments, caller directory, CLI stdout/stderr and exit status are preserved. Installed/compiled CLI entrypoints use the production exports without the development condition. With `--debug --focus scripts`, the maximum worker message identifies CPU default, machine-local config, or CLI override.

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-const {valueOrThrow}=require('laoban-errors');
+const {valueOrThrow}=require('@laoban/errors');
 
 const {
     parseModule, dependencyLabels, discoverModules, parseProject, parseComponentDefinitions, groupComponents, componentLanguages,

@@ -23,85 +23,85 @@ importers:
 
   modules/capabilities/directory-walker:
     dependencies:
-      laoban-filesystem:
+      '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
 
   modules/capabilities/execution:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-filesystem:
+      '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
-      laoban-script-config:
+      '@laoban/script-config':
         specifier: workspace:*
         version: link:../../config/scripts
 
   modules/capabilities/init:
     dependencies:
-      laoban-directory-walker:
+      '@laoban/directory-walker':
         specifier: workspace:*
         version: link:../directory-walker
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-filesystem:
+      '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
-      laoban-zip:
+      '@laoban/zip':
         specifier: workspace:*
         version: link:../zip
-      laoban-zip-io:
+      '@laoban/zip-io':
         specifier: workspace:*
         version: link:../zip-io
 
   modules/capabilities/script-runner:
     dependencies:
-      laoban-config-discovery:
+      '@laoban/config-discovery':
         specifier: workspace:*
         version: link:../../config/contributions
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-execution:
+      '@laoban/execution':
         specifier: workspace:*
         version: link:../execution
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
-      laoban-module-discovery:
+      '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../../config/modules
-      laoban-planned-graph:
+      '@laoban/planned-graph':
         specifier: workspace:*
         version: link:../../utils/planned-graph
-      laoban-scheduler:
+      '@laoban/scheduler':
         specifier: workspace:*
         version: link:../../utils/scheduler
-      laoban-script-config:
+      '@laoban/script-config':
         specifier: workspace:*
         version: link:../../config/scripts
-      laoban-session:
+      '@laoban/session':
         specifier: workspace:*
         version: link:../session
-      laoban-template:
+      '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
-      laoban-topological-sort:
+      '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
 
   modules/capabilities/session:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-execution:
+      '@laoban/execution':
         specifier: workspace:*
         version: link:../execution
-      laoban-filesystem:
+      '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
 
@@ -109,76 +109,76 @@ importers:
 
   modules/capabilities/zip-io:
     dependencies:
+      '@laoban/zip':
+        specifier: workspace:*
+        version: link:../zip
       fflate:
         specifier: ^0.8.2
         version: 0.8.2
-      laoban-zip:
-        specifier: workspace:*
-        version: link:../zip
 
   modules/cli:
     dependencies:
-      laoban-cli-commander:
+      '@laoban/cli-commander':
         specifier: workspace:*
         version: link:../utils/cli-commander
-      laoban-cli-transport:
+      '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../utils/cli-transport
-      laoban-config-discovery:
+      '@laoban/config-discovery':
         specifier: workspace:*
         version: link:../config/contributions
-      laoban-directory-walker:
+      '@laoban/directory-walker':
         specifier: workspace:*
         version: link:../capabilities/directory-walker
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../utils/errors
-      laoban-execution:
+      '@laoban/execution':
         specifier: workspace:*
         version: link:../capabilities/execution
-      laoban-filesystem:
+      '@laoban/filesystem':
         specifier: workspace:*
         version: link:../utils/filesystem
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../utils/graph
-      laoban-init:
+      '@laoban/init':
         specifier: workspace:*
         version: link:../capabilities/init
-      laoban-module-discovery:
+      '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../config/modules
-      laoban-observability:
+      '@laoban/observability':
         specifier: workspace:*
         version: link:../utils/observability
-      laoban-planned-graph:
+      '@laoban/planned-graph':
         specifier: workspace:*
         version: link:../utils/planned-graph
-      laoban-runtime-config:
+      '@laoban/runtime-config':
         specifier: workspace:*
         version: link:../config/runtime
-      laoban-scheduler:
+      '@laoban/scheduler':
         specifier: workspace:*
         version: link:../utils/scheduler
-      laoban-script-config:
+      '@laoban/script-config':
         specifier: workspace:*
         version: link:../config/scripts
-      laoban-script-runner:
+      '@laoban/script-runner':
         specifier: workspace:*
         version: link:../capabilities/script-runner
-      laoban-session:
+      '@laoban/session':
         specifier: workspace:*
         version: link:../capabilities/session
-      laoban-template:
+      '@laoban/template':
         specifier: workspace:*
         version: link:../utils/template
-      laoban-topological-sort:
+      '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../utils/topological-sort
-      laoban-zip:
+      '@laoban/zip':
         specifier: workspace:*
         version: link:../capabilities/zip
-      laoban-zip-io:
+      '@laoban/zip-io':
         specifier: workspace:*
         version: link:../capabilities/zip-io
       yaml:
@@ -191,22 +191,22 @@ importers:
 
   modules/config/contributions:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-filesystem:
+      '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
-      laoban-script-config:
+      '@laoban/script-config':
         specifier: workspace:*
         version: link:../scripts
-      laoban-template:
+      '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
-      laoban-topological-sort:
+      '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
       yaml:
@@ -215,69 +215,69 @@ importers:
 
   modules/config/modules:
     dependencies:
-      laoban-config-discovery:
+      '@laoban/config-discovery':
         specifier: workspace:*
         version: link:../contributions
-      laoban-directory-walker:
+      '@laoban/directory-walker':
         specifier: workspace:*
         version: link:../../capabilities/directory-walker
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
-      laoban-script-config:
+      '@laoban/script-config':
         specifier: workspace:*
         version: link:../scripts
-      laoban-template:
+      '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
 
   modules/config/runtime:
     dependencies:
-      laoban-config-discovery:
+      '@laoban/config-discovery':
         specifier: workspace:*
         version: link:../contributions
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-scheduler:
+      '@laoban/scheduler':
         specifier: workspace:*
         version: link:../../utils/scheduler
-      laoban-session:
+      '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session
 
   modules/config/scripts:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
-      laoban-template:
+      '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
-      laoban-topological-sort:
+      '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
 
   modules/utils/cli-commander:
     dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../cli-transport
       commander:
         specifier: 14.0.3
         version: 14.0.3
-      laoban-cli-transport:
-        specifier: workspace:*
-        version: link:../cli-transport
 
   modules/utils/cli-transport: {}
 
   modules/utils/errors:
     dependencies:
-      laoban-records:
+      '@laoban/records':
         specifier: workspace:*
         version: link:../records
 
@@ -285,7 +285,7 @@ importers:
 
   modules/utils/graph:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
 
@@ -293,10 +293,10 @@ importers:
 
   modules/utils/planned-graph:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../graph
 
@@ -304,28 +304,28 @@ importers:
 
   modules/utils/scheduler:
     dependencies:
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../graph
-      laoban-planned-graph:
+      '@laoban/planned-graph':
         specifier: workspace:*
         version: link:../planned-graph
-      laoban-topological-sort:
+      '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../topological-sort
 
   modules/utils/template:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
 
   modules/utils/topological-sort:
     dependencies:
-      laoban-errors:
+      '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
-      laoban-graph:
+      '@laoban/graph':
         specifier: workspace:*
         version: link:../graph
 

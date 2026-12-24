@@ -1,5 +1,5 @@
 {
-  "name": "laoban-runtime-config",
+  "name": "@laoban/runtime-config",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -15,9 +15,9 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-config-discovery": "workspace:*",
-    "laoban-errors": "workspace:*",
-    "laoban-scheduler": "workspace:*",
-    "laoban-session": "workspace:*"
+    "@laoban/config-discovery": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/scheduler": "workspace:*",
+    "@laoban/session": "workspace:*"
   }
 }

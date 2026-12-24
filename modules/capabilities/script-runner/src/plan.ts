@@ -1,13 +1,13 @@
-import {buildGraphWith, graphEdges, graphKeyTypeclass, dependencyClosure} from 'laoban-graph';
-import type {LabelledGraph, GraphEdge} from 'laoban-graph';
-import {topologicalSort, reduceAcyclicGraph, exclusiveVertices} from 'laoban-topological-sort';
-import {errors, value, flatMapErrorsOr, mapErrorsOr, isErrors} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import type {GuardDecision, Scope} from 'laoban-script-config';
+import {buildGraphWith, graphEdges, graphKeyTypeclass, dependencyClosure} from '@laoban/graph';
+import type {LabelledGraph, GraphEdge} from '@laoban/graph';
+import {topologicalSort, reduceAcyclicGraph, exclusiveVertices} from '@laoban/topological-sort';
+import {errors, value, flatMapErrorsOr, mapErrorsOr, isErrors} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {GuardDecision, Scope} from '@laoban/script-config';
 import {isAbsolute} from 'node:path';
 
 export interface CallSite {readonly step: number; readonly script: string}
-export type SkipReason = Exclude<GuardDecision,'passed'> | 'os-mismatch';
+export type SkipReason = Exclude<GuardDecision,'passed'> | 'os-mismatch' | 'unaffected';
 export interface Candidate {
     readonly id: string;
     readonly group: number;

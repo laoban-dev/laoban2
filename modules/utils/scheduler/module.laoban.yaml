@@ -1,8 +1,8 @@
-name: laoban-scheduler
+name: '@laoban/scheduler'
 description: Dependency-ready concurrent scheduling
 language: typescript
 component: execution
 links:
-- laoban-topological-sort
-- laoban-graph
-- laoban-planned-graph
+- '@laoban/topological-sort'
+- '@laoban/graph'
+- '@laoban/planned-graph'

@@ -1,6 +1,6 @@
 # Laoban 2 — TypeScript
 
-Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries from COBOL-TS where their contracts fit.
+Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries from COBOL-TS where their contracts fit. The Laoban packages use the `@laoban` npm scope; the standalone demonstration workspaces retain their own identities.
 
 ## Development
 
@@ -12,9 +12,9 @@ pnpm run laoban
 pnpm test
 ```
 
-Development uses standard Node conditional exports and ts-node in transpile-only mode. Workspace package manifests declare a `development` entry pointing at TypeScript source before the compiled `types` and `default` entries. The development CLI and tests enable this condition; ordinary Node and the build use the compiled entries. `pnpm run laoban ...` and `pnpm test` work without any workspace dist directories and never use stale compiled workspace modules. `pnpm run build` separately type-checks, emits CommonJS and packages demos; the installed CLI needs only compiled artifacts.
+Development uses standard Node conditional exports and ts-node in transpile-only mode. Workspace package manifests declare a `development` entry pointing at TypeScript source before the compiled `types` and `default` entries. The development CLI, tests and TypeScript enable this condition; ordinary Node uses the compiled entries. `pnpm run laoban ...` and `pnpm test` work without any workspace dist directories and never use stale compiled workspace modules. `pnpm run build` separately type-checks, emits CommonJS and packages demos; the installed CLI needs only compiled artifacts.
 
-The root build command delegates to `pnpm -r run build`. pnpm discovers packages using `pnpm-workspace.yaml` and orders them by their declared workspace dependencies. Each package runs its own TypeScript incremental compilation and keeps its cache in `dist/.tsbuildinfo`. There are no TypeScript project-reference lists to update when adding packages or dependencies. Deleting a package's entire dist removes its cache, so the next build recreates it. Use `pnpm --filter laoban-cli... run build` to build the CLI with its dependencies only. The init package also packages the demo catalogue.
+The root build command delegates to `pnpm -r run build`. pnpm discovers packages using `pnpm-workspace.yaml` and orders them by their declared workspace dependencies. Each package runs its own TypeScript incremental compilation and keeps its cache in `dist/.tsbuildinfo`. There are no TypeScript project-reference lists to update when adding packages or dependencies. Deleting a package's entire dist removes its cache, so the next build recreates it. Use `pnpm --filter '@laoban/cli...' run build` to build the CLI with its dependencies only. The init package also packages the demo catalogue.
 
 The root test command runs all workspace Node test suites against source without building. Use `pnpm run check` for compilation followed by tests. Imported COBOL-TS tests use the standalone Jest `expect` assertions and native Node test/mocking infrastructure. The lockfile fixes the toolchain.
 
@@ -66,7 +66,7 @@ Laoban discovers its own authored modules, groups them by component and supports
 ```sh
 pnpm run laoban admin module-graph
 pnpm run laoban admin module-graph --no-reduction
-pnpm run laoban admin module-graph --json -m '^laoban-cli$'
+pnpm run laoban admin module-graph --json -m '^@laoban/cli$'
 ```
 
 The graph validates the entire acquired workspace before filtering. It retains labelled dependencies and reports cycles rather than refusing inspection. Reduction is a view, never a change to authored knowledge. See [CLI documentation](modules/cli/README.md).
@@ -87,8 +87,8 @@ For this repository, the context file can contain `language: typescript`. This s
 ## Effective module knowledge
 
 ```sh
-pnpm run laoban admin variables -m '^laoban-cli$'
-pnpm run laoban admin variables -m '^laoban-cli$' --full --json
+pnpm run laoban admin variables -m '^@laoban/cli$'
+pnpm run laoban admin variables -m '^@laoban/cli$' --full --json
 pnpm run laoban admin scripts --directory demos/typescript -m '^hello$'
 ```
 
@@ -101,13 +101,13 @@ pnpm run laoban pwd --directory demos/typescript
 pnpm run laoban check --directory demos/typescript --dry-run
 pnpm run laoban check --directory demos/typescript --generational-plan
 pnpm run laoban compile --directory demos/typescript -m '^hello$' --dry-run
-pnpm run laoban run "shell:echo hello" -m '^laoban-cli$'
+pnpm run laoban run "shell:echo hello" -m '^@laoban/cli$'
 pnpm run laoban compile
 pnpm run laoban check --make
 pnpm run laoban check --build
 ```
 
-The TypeScript bundle delegates compile to one root `pnpm run build` invocation and test to one root `pnpm -r --if-present run test` invocation. Check composes compile then test. Native tools own dependency ordering and incremental state. These commands currently operate on the entire pnpm workspace even with narrowed Laoban selection; native impacted/selected test targeting is a later phase. Module-scoped scripts such as removeArtifacts retain their ordinary selection semantics. The mode defaults to make; both modes are exposed to templates as `options.mode` and recorded in plans/sessions, but the bundled pnpm commands are intentionally identical until Git impact analysis is available. The same pure invocation planner handles dry runs, graph inspection and actual execution. See [CLI invocation](modules/cli/README.md#running-configured-scripts), [script runner](modules/capabilities/script-runner/README.md) and [execution](modules/capabilities/execution/README.md).
+The TypeScript bundle delegates compile to one root `pnpm run build` invocation and test to one native pnpm invocation with directory filters for the selected validation modules. Check composes compile then test. Native tools own dependency ordering and incremental compilation; even build mode retains compiler caches. Module-scoped scripts such as removeArtifacts retain ordinary selection unless explicitly authored with `make: true`. The mode defaults to make: changes are attributed to modules, then consumers and their prerequisites are included using links/devLinks. Build validates all selected modules. Shared/unowned changes or unavailable Git history fall back to full validation. The same pure invocation planner handles dry runs, graph inspection and actual execution. See [CLI invocation](modules/cli/README.md#running-configured-scripts), [script runner](modules/capabilities/script-runner/README.md) and [execution](modules/capabilities/execution/README.md).
 
 
 ## Local parallel execution

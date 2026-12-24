@@ -9,7 +9,9 @@ scripts:
     script: global:pnpm run build
   test:
     status: true
-    script: global:pnpm -r --if-present run test
+    script:
+      command: 'global:pnpm ${validationModuleDirectories|pnpmFilters()} --fail-if-no-match -r --if-present run test'
+      guard: '${hasValidationModules}'
 
   removeArtifacts:
     script: file:rmDir(dist)

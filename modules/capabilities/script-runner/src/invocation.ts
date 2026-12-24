@@ -1,8 +1,8 @@
-import {errors,isErrors,flatMapErrorsOr} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {moduleContextsMatching, buildModuleGraph,ownedModules} from 'laoban-module-discovery';
-import type {LoadedWorkspace,ModulePredicate,ModuleContext,ModuleGraph,LinkKind} from 'laoban-module-discovery';
-import {dependencyClosure} from 'laoban-graph';
+import {errors,isErrors,flatMapErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {moduleContextsMatching, buildModuleGraph,ownedModules} from '@laoban/module-discovery';
+import type {LoadedWorkspace,ModulePredicate,ModuleContext,ModuleGraph,LinkKind} from '@laoban/module-discovery';
+import {dependencyClosure} from '@laoban/graph';
 import {expandScriptComposition,scriptMemberFromContext} from './composition';
 import type {ScriptRequest,CompositionOptions} from './composition';
 import {edge,occurrence,restrictExpansion} from './plan';

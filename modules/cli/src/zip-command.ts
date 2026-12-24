@@ -1,10 +1,10 @@
-import {allFiles, observeDirectoryStrategy} from 'laoban-directory-walker';
-import {walkProjectFilesWith} from 'laoban-directory-walker/local';
-import {createProjectZipWith, observedArchiveWriter} from 'laoban-zip';
-import type {ArchiveStages, FindRoot} from 'laoban-zip';
-import {gitProjectRoot, localFiles, zipWriter} from 'laoban-zip-io';
-import {debugMessage, increment, logMessage, withMetrics, withProfiling} from 'laoban-observability';
-import type {ExecutionContext} from 'laoban-observability';
+import {allFiles, observeDirectoryStrategy} from '@laoban/directory-walker';
+import {walkProjectFilesWith} from '@laoban/directory-walker/local';
+import {createProjectZipWith, observedArchiveWriter} from '@laoban/zip';
+import type {ArchiveStages, FindRoot} from '@laoban/zip';
+import {gitProjectRoot, localFiles, zipWriter} from '@laoban/zip-io';
+import {debugMessage, increment, logMessage, withMetrics, withProfiling} from '@laoban/observability';
+import type {ExecutionContext} from '@laoban/observability';
 
 export async function observedZip(context: ExecutionContext, directory: string, findRoot: FindRoot = gitProjectRoot): Promise<string> {
     const filesMetrics = context.metrics('files'), zipMetrics = context.metrics('zip');

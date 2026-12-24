@@ -15,7 +15,7 @@ Repeatable options, supplementary help and excess-argument rejection preserve ex
 ## Standalone example
 
 ```typescript
-import {memoryCli, memoryCommand, invokeMemoryAction} from 'laoban-cli-transport'
+import {memoryCli, memoryCommand, invokeMemoryAction} from '@laoban/cli-transport'
 
 const root = memoryCommand('demo')
 const hello = memoryCli.command(root, 'hello')
@@ -27,14 +27,14 @@ await invokeMemoryAction(hello)
 
 The recording instance exercises registration and handlers, not option parsing. Test parsing against the actual selected adapter as well.
 
-Run source tests: `pnpm --filter laoban-cli-transport test`.
+Run source tests: `pnpm --filter '@laoban/cli-transport' test`.
 
 ## Declarative commands
 
 Describe the name, aliases, description, arguments, options and action in a plain object. `registerCommand` builds the selected adapter's representation and rejects excess positional arguments by default.
 
 ```typescript
-import {registerCommand} from 'laoban-cli-transport';
+import {registerCommand} from '@laoban/cli-transport';
 
 const hello = registerCommand(cli, root, {
     name: 'hello',

@@ -1,8 +1,8 @@
 import {basename, join} from 'node:path';
-import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr, makeErrorFromException} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {findWorkspaceRoot, workspaceMarker, readLocalDocument, isDocumentObject} from 'laoban-config-discovery';
-import type {LocalFileAccess, DocumentValue} from 'laoban-config-discovery';
+import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr, makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {findWorkspaceRoot, workspaceMarker, readLocalDocument, isDocumentObject} from '@laoban/config-discovery';
+import type {LocalFileAccess, DocumentValue} from '@laoban/config-discovery';
 import {nonBlank} from './dependencies';
 import {parseComponentDefinitions} from './components';
 import type {ComponentDefinitions} from './components';

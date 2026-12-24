@@ -1,4 +1,4 @@
-# laoban-graph
+# @laoban/graph
 
 Define generic graph, evaluator and accumulator typeclasses shared by planning and execution.
 
@@ -9,7 +9,7 @@ These interfaces express dependency and state-update contracts; they do not pres
 Supply the meaning of dependency edges rather than adapting your objects to a particular graph representation:
 
 ```ts
-import {upstreamDependencyClosure} from 'laoban-graph'
+import {upstreamDependencyClosure} from '@laoban/graph'
 
 const dependencies: Record<string, string[]> = {
     balance: ['opening', 'transactions'], opening: [], transactions: []
@@ -52,8 +52,8 @@ This package is the vocabulary (typeclasses and dependency queries), not a sched
 For finite authored graphs (for example dependency metadata), the Haskell graph contract is available alongside the existing typeclasses. `LabelledGraph<K,N,E>` indexes string keys, original node payloads and labelled dependencies; both outgoing and incoming indexes contain every node, including isolated vertices. Treat the returned maps, labels and payloads as read-only.
 
 ```typescript
-import {buildGraph, dependenciesOf, dependantClosure} from 'laoban-graph';
-import {valueOrThrow} from 'laoban-errors';
+import {buildGraph, dependenciesOf, dependantClosure} from '@laoban/graph';
+import {valueOrThrow} from '@laoban/errors';
 
 const graph = valueOrThrow(buildGraph(
     [['app', {name: 'App'}], ['lib', {name: 'Library'}]],

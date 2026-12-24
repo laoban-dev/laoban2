@@ -1,8 +1,8 @@
 import {extname} from 'node:path';
 import {parseDocument} from 'yaml';
-import {errors, value, makeErrorFromException} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import type {ReadBinaryFile} from 'laoban-filesystem';
+import {errors, value, makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {ReadBinaryFile} from '@laoban/filesystem';
 
 export type DocumentValue = null | boolean | number | string | DocumentValue[] | DocumentObject;
 export interface DocumentObject {readonly [key: string]: DocumentValue}

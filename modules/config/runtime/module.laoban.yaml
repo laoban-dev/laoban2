@@ -1,9 +1,9 @@
-name: laoban-runtime-config
+name: '@laoban/runtime-config'
 description: Runtime execution settings
 language: typescript
 component: execution
 links:
-- laoban-config-discovery
-- laoban-errors
-- laoban-scheduler
-- laoban-session
+- '@laoban/config-discovery'
+- '@laoban/errors'
+- '@laoban/scheduler'
+- '@laoban/session'

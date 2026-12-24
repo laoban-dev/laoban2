@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, rm, realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, dirname, resolve} from 'node:path';
-const {valueOrThrow:ok}=require('laoban-errors');
+const {valueOrThrow:ok}=require('@laoban/errors');
 
-const {executorSyntax}=require('laoban-script-config');
+const {executorSyntax}=require('@laoban/script-config');
 
-const {defaultFunctions}=require('laoban-template');
+const {defaultFunctions}=require('@laoban/template');
 
 const {
     mergeVariables, loadWorkspace, moduleContexts, moduleContextsMatching, projectModuleContexts,
@@ -160,7 +160,7 @@ test('independent guard failures and warnings accumulate only for selected modul
     await write('.laoban/laoban.yaml',{inheritedBy:marker('module|fail')});
     const functions=new Map(defaultFunctions);
     functions.set('fail',()=>({value:(_d,m)=>({errors:['boom '+m.name],warnings:['warning '+m.name]})}));
-    const {localFileAccess}=require('laoban-config-discovery/local');
+    const {localFileAccess}=require('@laoban/config-discovery/local');
     const {localModuleSource}=require('../src/local');
     const workspace=ok(await loadWorkspace(localFileAccess,localModuleSource(),root,undefined,functions));
     const result=moduleContexts(select({module:'^(hs-module|ts-module)$'}),workspace);

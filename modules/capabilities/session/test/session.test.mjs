@@ -73,8 +73,9 @@ test('Haskell incomplete session on unexpected exception and explicit unsuccessf
 });
 test('Haskell portable distinct identities, write-once combined raw bytes and replay, interruption preserves partial log',async t=>{
     const {root,directory,store,logs}=await fixture(t),id=await store.allocate(),output=[];
-    const names=['a/b','a.b','a%2eb','A','a','CON','é','中','../escape','x'.repeat(600)];
+    const names=['@laoban/errors','@laoban/cli','a/b','a.b','a%2eb','A','a','CON','é','中','../escape','x'.repeat(600)];
     assert.equal(new Set(names.map(portableComponent)).size,names.length);
+    assert.equal(instanceLogPath('run','@laoban/errors','@laoban/laoban2'),'logs/module-id-%40laoban%2ferrors/id-run.log');
     const recorder=new InstanceRecorder(logs,b=>{output.push(Buffer.from(b));});
     for(const name of names){
         const req=request(name,directory);

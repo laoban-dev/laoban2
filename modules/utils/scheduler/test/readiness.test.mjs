@@ -4,9 +4,9 @@ const require=createRequire(import.meta.url);
 // interleavings on three vertices, deterministic random DAGs and reduction.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-const {buildGraph}=require('laoban-graph');
+const {buildGraph}=require('@laoban/graph');
 
-const {reduceAcyclicGraph}=require('laoban-topological-sort');
+const {reduceAcyclicGraph}=require('@laoban/topological-sort');
 
 const {Readiness}=require('../src/index');
 

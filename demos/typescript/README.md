@@ -63,18 +63,19 @@ laoban check --plan normalised --json
 laoban check -w 4 -s
 ```
 
-The TypeScript bundle uses `global:pnpm run build` and
-`global:pnpm -r --if-present run test`: one invocation for each
+The TypeScript bundle uses `global:pnpm run build` and a single
+native pnpm test command with directory filters: one invocation for each
 workspace command. pnpm owns package ordering. Check runs compile then
 test; test alone requires compiled artifacts. Completed concrete commands
 capture session logs in the workspace; durable status/profile histories
 are deferred.
 
-`laoban check --make` (default) and `laoban check --build` currently
-run the same native commands. Git impact analysis and native package
-targeting are deferred. For example, `laoban check -m '^hello$' --plan normalised`
-selects the TypeScript script group but its root commands still affect
-the entire pnpm workspace. Module-scoped removal retains module selection.
+`laoban check --make` (default) tests changed modules, their consumers
+and their prerequisites. `laoban check --build` tests all selected modules.
+If Git has no usable baseline, make validates the full selection. For example,
+`laoban check --build -m '^hello$' --plan normalised` builds incrementally
+across the workspace and tests just hello. Module-scoped removal retains
+ordinary module selection.
 
 ```powershell
 laoban removeArtifacts

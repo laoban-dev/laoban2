@@ -1,13 +1,13 @@
 import {loadWorkspace} from './load-workspace';
-import {standardExecutorSyntax} from 'laoban-script-config';
-import type {ExecutorSyntax} from 'laoban-script-config';
+import {standardExecutorSyntax} from '@laoban/script-config';
+import type {ExecutorSyntax} from '@laoban/script-config';
 import {join} from 'node:path';
-import {matchingFileName} from 'laoban-directory-walker';
-import {walkProjectFilesWith} from 'laoban-directory-walker/local';
-import {makeErrorFromException, value} from 'laoban-errors';
-import {readLocalDocument, workspaceMarker} from 'laoban-config-discovery';
-import type {LocalFileAccess} from 'laoban-config-discovery';
-import {localFileAccess} from 'laoban-config-discovery/local';
+import {matchingFileName} from '@laoban/directory-walker';
+import {walkProjectFilesWith} from '@laoban/directory-walker/local';
+import {makeErrorFromException, value} from '@laoban/errors';
+import {readLocalDocument, workspaceMarker} from '@laoban/config-discovery';
+import type {LocalFileAccess} from '@laoban/config-discovery';
+import {localFileAccess} from '@laoban/config-discovery/local';
 import {moduleDetailsName} from './discovery';
 import type {ModuleSource} from './discovery';
 import {discoverProject} from './project';
@@ -32,3 +32,5 @@ export const discoverLocalProject = (directory: string) =>
 
 export const loadLocalWorkspace = (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax) =>
     loadWorkspace(localFileAccess, localModuleSource(), directory, syntax);
+
+export * from './git-changes';

@@ -1,5 +1,5 @@
 {
-  "name": "laoban-module-discovery",
+  "name": "@laoban/module-discovery",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -20,11 +20,11 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-config-discovery": "workspace:*",
-    "laoban-directory-walker": "workspace:*",
-    "laoban-graph": "workspace:*",
-    "laoban-errors": "workspace:*",
-    "laoban-script-config": "workspace:*",
-    "laoban-template": "workspace:*"
+    "@laoban/config-discovery": "workspace:*",
+    "@laoban/directory-walker": "workspace:*",
+    "@laoban/graph": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/script-config": "workspace:*",
+    "@laoban/template": "workspace:*"
   }
 }

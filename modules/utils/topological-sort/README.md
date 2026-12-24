@@ -1,8 +1,8 @@
-# laoban-topological-sort
+# @laoban/topological-sort
 
 A generic TypeScript topological sort that groups nodes into **generations of independent work**. Each node can be processed only after its dependencies have been processed.
 
-The library discovers reachable dependencies, handles shared nodes, detects circular dependencies, and returns either generations or descriptive errors using `ErrorsOr<T>` from `laoban-errors`.
+The library discovers reachable dependencies, handles shared nodes, detects circular dependencies, and returns either generations or descriptive errors using `ErrorsOr<T>` from `@laoban/errors`.
 
 ## Quick orientation
 
@@ -26,9 +26,9 @@ pnpm install --frozen-lockfile # from the Laoban workspace root
 ## Usage
 
 ```typescript
-import {topologicalSort} from 'laoban-topological-sort'
+import {topologicalSort} from '@laoban/topological-sort'
 
-import type {GraphTC} from 'laoban-graph'
+import type {GraphTC} from '@laoban/graph'
 
 interface Calculation {
     name: string
@@ -147,7 +147,7 @@ Memory usage depends on the graph, its edges, and the output generations. A long
 - `src/topological.sort.ts` — discovery, generation sorting, cycle detection, and diagnostics.
 - `test/topological.sort.test.mjs` — tests covering ordering, shared dependencies, node limits, deep graphs, and bounded cycle reporting.
 
-The package uses `laoban-errors` for result handling and no external graph-processing library.
+The package uses `@laoban/errors` for result handling and no external graph-processing library.
 
 ## Using the sorted result
 

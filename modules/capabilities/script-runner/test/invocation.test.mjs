@@ -3,11 +3,11 @@ const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-const {parseScriptFragments,standardExecutorSyntax}=require('laoban-script-config');
+const {parseScriptFragments,standardExecutorSyntax}=require('@laoban/script-config');
 
-const {valueOrThrow,value,errors}=require('laoban-errors');
+const {valueOrThrow,value,errors}=require('@laoban/errors');
 
-const {dependencyClosure}=require('laoban-graph');
+const {dependencyClosure}=require('@laoban/graph');
 
 const {expandScriptComposition,normaliseExecutionPlan,runExecutionPlan,edge,withArguments,wireModuleLinks,resolveInvocationIntent}=require('../src/index');
 
@@ -128,11 +128,38 @@ test('authoritative typed options propagate to references, guards, and both conc
     const defaultPlan=valueOrThrow(normaliseExecutionPlan(valueOrThrow(expandScriptComposition('main',members,{platform:'linux'}))));
     assert.ok([...defaultPlan.graph.nodes.values()].every(n=>n.action.command==='echo make false'));
 });
-test('build bypasses module make shorthand, while make never silently executes unimplemented impact selection',()=>{
+test('build bypasses impact selection, make requires explicit impact knowledge',()=>{
     const m=member('a',{main:fragment({command:'echo ok',make:true})});
-    assert.match(expandScriptComposition('main',[m],{platform:'linux'}).errors.join(' '),/make planning is not implemented/);
+    assert.match(expandScriptComposition('main',[m],{platform:'linux'}).errors.join(' '),/make requires impact knowledge/);
     const p=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',intent:{mode:'build',clean:false}}));
     assert.equal(p.candidates[0].action.command,'echo ok');
+    const skipped=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',impactedModules:new Set()}));
+    assert.equal(skipped.candidates[0].action.reason,'unaffected');
+    const active=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',impactedModules:new Set(['a'])}));
+    assert.equal(active.candidates[0].action.command,'echo ok');
     const workspace=member('a',{main:fragment({command:'global:echo ok',make:true})});
     assert.match(expandScriptComposition('main',[workspace],{platform:'linux',intent:{mode:'build',clean:false}}).errors.join(' '),/make requires module scope/);
+});
+
+test('impact skips only opted-in module steps before template rendering and contracts the graph',()=>{
+    const scripts={main:fragment(['first',{command:'echo ${needed}',make:true},'last'])};
+    const ms=[member('a',scripts,{needed:'a'}),member('b',scripts)];
+    const options={platform:'linux',impactedModules:new Set(['a'])};
+    const p=valueOrThrow(normaliseExecutionPlan(valueOrThrow(expandScriptComposition('main',ms,options)),false));
+    assert.equal(p.graph.nodes.size,5);
+    assert.equal(p.skipped[0].action.reason,'unaffected');
+    const b=[...p.graph.nodes.values()].filter(n=>n.target.module==='b');
+    assert.deepEqual(dependencies(p,b.find(n=>n.step===3)).map(n=>n.step),[1]);
+    assert.ok(expandScriptComposition('main',ms,{...options,intent:{mode:'build',clean:false}}).errors);
+});
+test('global validation knowledge is group-local, mode-aware and safe for native pnpm filters',()=>{
+    const scripts={main:fragment({command:'global:pnpm ${validationModuleDirectories|pnpmFilters()} test',guard:'${hasValidationModules}'})};
+    const ms=[member('a',scripts),member('b',scripts),member('c',scripts)];
+    const options={platform:'linux',impactedModules:new Set(['b'])};
+    assert.equal(valueOrThrow(expandScriptComposition('main',ms,options)).candidates[0].action.command,'pnpm --filter "./b" test');
+    assert.equal(valueOrThrow(expandScriptComposition('main',ms,{...options,intent:{mode:'build',clean:false}})).candidates[0].action.command,'pnpm --filter "./a" --filter "./b" --filter "./c" test');
+    assert.equal(valueOrThrow(expandScriptComposition('main',ms,{...options,impactedModules:new Set()})).candidates[0].action.kind,'skipped');
+    for(const name of ['a*','a&b','a%b','a"b','../outside','a...']){
+        assert.ok(expandScriptComposition('main',[member(name,scripts)],{platform:'linux'}).errors,name);
+    }
 });

@@ -1,7 +1,7 @@
-import {errors,value,flatMapErrorsOrK,makeErrorFromException} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import type {ArchiveFile} from 'laoban-zip';
-import type {EntryKind} from 'laoban-filesystem';
+import {errors,value,flatMapErrorsOrK,makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {ArchiveFile} from '@laoban/zip';
+import type {EntryKind} from '@laoban/filesystem';
 
 const reserved=/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i;
 const safeSegment=(part:string):boolean=>!!part&&part!=='.'&&part!=='..'&&!/[\x00-\x1f\x7f-\x9f\\:<>"|?*]/.test(part)&&

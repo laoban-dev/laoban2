@@ -1,7 +1,7 @@
-name: laoban-planned-graph
+name: '@laoban/planned-graph'
 description: Numbered graph nodes and downstream adjacency
 language: typescript
 component: foundation
 links:
-- laoban-errors
-- laoban-graph
+- '@laoban/errors'
+- '@laoban/graph'

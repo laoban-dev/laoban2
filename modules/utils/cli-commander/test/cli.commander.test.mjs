@@ -3,7 +3,7 @@ const require=createRequire(import.meta.url);
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Command, CommanderError } from 'commander';
-const { composeCommands, invokeMemoryAction, memoryCommand, memoryCli }=require('laoban-cli-transport');
+const { composeCommands, invokeMemoryAction, memoryCommand, memoryCli }=require('@laoban/cli-transport');
 
 const { commanderCli }=require('../src/index');
 

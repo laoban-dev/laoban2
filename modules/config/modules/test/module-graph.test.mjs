@@ -3,9 +3,9 @@ const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-const {dependenciesOf,dependantsOf,dependencyClosure,dependantClosure,graphEdges}=require('laoban-graph');
+const {dependenciesOf,dependantsOf,dependencyClosure,dependantClosure,graphEdges}=require('@laoban/graph');
 const {parseModule,ownedModules,buildModuleGraph,modulesForProject,moduleLocation,workspaceModuleGraph}=require('../src/index');
-const {valueOrThrow}=require('laoban-errors');
+const {valueOrThrow}=require('@laoban/errors');
 const ok=valueOrThrow
 const owned=(key,file,name,fields={})=>ownedModules(key,{name:'same-project-name',description:null,directory:join('workspace',key)},[ok(parseModule(file,{name,...fields}))])[0]
 const members=()=>[owned('left','a/module.laoban.yaml','a',{links:['b','b'],devLinks:['b','c']}),owned('right','module.laoban.yaml','b',{peerLinks:['c']}),owned('right','c/module.laoban.yaml','c'),owned('left','isolated/module.laoban.yaml','isolated')]
@@ -39,4 +39,12 @@ test('self-link stays ordinary graph knowledge; workspace graph does not mutate 
     const project={definition:{identity:nodes[0].project,references:[]},componentDefinitions:new Map(),modules:nodes.map(node=>node.module)}
     assert.deepEqual([...ok(workspaceModuleGraph(project)).nodes.keys()],['b','c'])
     assert.deepEqual(project.modules[0].authored.peerLinks,['c'])
+})
+
+test('scoped npm names and dependency links remain exact graph identities',()=>{
+    const errors=owned('left','errors/module.laoban.yaml','@laoban/errors')
+    const cli=owned('left','cli/module.laoban.yaml','@laoban/cli',{links:['@laoban/errors']})
+    const graph=ok(buildModuleGraph([errors,cli]))
+    assert.deepEqual(dependencyClosure(graph,['@laoban/cli']),new Set(['@laoban/cli','@laoban/errors']))
+    assert.deepEqual(graphEdges(graph),[['@laoban/cli','@laoban/errors',new Set(['links'])]])
 })

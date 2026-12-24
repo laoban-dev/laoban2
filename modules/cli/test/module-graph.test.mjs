@@ -8,10 +8,10 @@ import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
-const {memoryCli,memoryCommand,invokeMemoryAction}=require('laoban-cli-transport');
-const {newMemoryOutput}=require('laoban-observability');
-const {parseModule}=require('laoban-module-discovery');
-const {valueOrThrow}=require('laoban-errors');
+const {memoryCli,memoryCommand,invokeMemoryAction}=require('@laoban/cli-transport');
+const {newMemoryOutput}=require('@laoban/observability');
+const {parseModule}=require('@laoban/module-discovery');
+const {valueOrThrow}=require('@laoban/errors');
 const {registerCommands}=require('../src/commands');
 const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url))
 const run=(cwd,...args)=>spawnSync(process.execPath,[...sourcePreload,cli,'admin','module-graph',...args],{cwd,encoding:'utf8'})

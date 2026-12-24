@@ -1,17 +1,17 @@
 import {join,relative,isAbsolute} from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
-import {errors,isErrors,isValue} from 'laoban-errors';
-import {resolveProjectDirectory} from 'laoban-config-discovery';
-import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath} from 'laoban-module-discovery';
-import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent} from 'laoban-script-runner';
-import type {Candidate,ScriptRequest} from 'laoban-script-runner';
-import {graphEdges} from 'laoban-graph';
-import {reduceAcyclicGraph} from 'laoban-topological-sort';
-import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from 'laoban-runtime-config';
-import {dispatch} from 'laoban-execution';
-import {InstanceRecorder,runSession,instanceLogPath} from 'laoban-session';
-import {debugMessage,withMetrics,withProfiling} from 'laoban-observability';
-import type {ExecutionContext} from 'laoban-observability';
+import {errors,isErrors,isValue} from '@laoban/errors';
+import {resolveProjectDirectory} from '@laoban/config-discovery';
+import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
+import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent} from '@laoban/script-runner';
+import type {Candidate,ScriptRequest} from '@laoban/script-runner';
+import {graphEdges} from '@laoban/graph';
+import {reduceAcyclicGraph} from '@laoban/topological-sort';
+import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
+import {dispatch} from '@laoban/execution';
+import {InstanceRecorder,runSession,instanceLogPath} from '@laoban/session';
+import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
+import type {ExecutionContext} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
 import type {CommandServices} from './commands';
 import {reportOutcome} from './diagnostics';
@@ -20,7 +20,7 @@ export interface ScriptOptions extends ListingOptions {
     all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;
 }
 export async function invokeScript(context:ExecutionContext,services:CommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions):Promise<void>{
-    const report=<T>(result:import('laoban-errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
+    const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun)report(errors('--json requires a planning mode'));
@@ -28,13 +28,23 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const override=report(parseWorkerOverride(options.workers));
     const selection=report(compileSelection(options));
     const start=report(await resolveProjectDirectory(services.configFiles,options.directory??services.cwd()));
-    const observed=<T>(label:string,action:()=>Promise<import('laoban-errors').ErrorsOr<T>>,success:(r:import('laoban-errors').ErrorsOr<T>)=>boolean=isValue)=>
+    const observed=<T>(label:string,action:()=>Promise<import('@laoban/errors').ErrorsOr<T>>,success:(r:import('@laoban/errors').ErrorsOr<T>)=>boolean=isValue)=>
         withProfiling(context.clock,context.profiling('scripts'),label,withMetrics(context.metrics('scripts'),label,success,action))();
     const workspace=report(await observed('scripts.load',()=>services.loadWorkspace(start)));
     const current=options.all?undefined:currentModuleDirectory(start,workspace);
+    const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
+    const snapshot=intent.mode==='build'?{kind:'all' as const,reason:'--build'}
+        :report(await observed('scripts.git-changes',async()=>({value:await services.changes?.(workspace.root)??{kind:'all' as const,reason:'No change source'}})));
+
+    const impactResult=moduleImpact(workspace.root,members,snapshot);
+    // Ordinary scripts should not become unusable because unrelated module
+    // links are invalid. Fail open to full validation, not to an empty plan.
+    const impact=report(isErrors(impactResult)?moduleImpact(workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
+    debugMessage(context,'scripts',()=> 'Impact: '+impact.reason+'; '+impact.changed.length+' changed, '+impact.affected.length+' affected, '+impact.required.length+' required');
+
     const expanded=report(await observed('scripts.expand',async()=>expandWorkspaceRequest(workspace,request,args,
         (identity,module)=>matchesOwnedModule(selection,identity,module)&&(!current||relative(current,moduleDirectoryAbsolute(identity,module))===''),
-        {platform:services.platform(),intent})));
+        {platform:services.platform(),intent,impactedModules:new Set(impact.required)})));
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
@@ -45,14 +55,14 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         const graph=options.reduction===false?original:report(reduceAcyclicGraph(original));
         const edges=graphEdges(graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]}));
         const nodes=[...graph.nodes.values()].sort(compareCandidates);
-        context.output(options.json?JSON.stringify({options:intent,nodes,edges})+'\n':
+        context.output(options.json?JSON.stringify({options:intent,impact,nodes,edges})+'\n':
             nodes.map(n=>n.id+' '+show(n)).concat(edges.map(e=>e.from+' depends on '+e.to+' ('+e.reasons.join(', ')+')')).join('\n')+'\n');
         return;
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
     const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,workspace.projects[0].identity.name);
-    const planDocument={options:intent,nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
+    const planDocument={options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
         skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))};
     if(options.dryRun||options.plan||options.generationalPlan){
         if(options.json){

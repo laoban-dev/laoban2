@@ -1,16 +1,16 @@
-name: laoban-script-runner
+name: '@laoban/script-runner'
 description: Composition, planning and execution of scripts
 language: typescript
 component: execution
 links:
-- laoban-config-discovery
-- laoban-topological-sort
-- laoban-execution
-- laoban-graph
-- laoban-module-discovery
-- laoban-errors
-- laoban-scheduler
-- laoban-script-config
-- laoban-session
-- laoban-template
-- laoban-planned-graph
+- '@laoban/config-discovery'
+- '@laoban/topological-sort'
+- '@laoban/execution'
+- '@laoban/graph'
+- '@laoban/module-discovery'
+- '@laoban/errors'
+- '@laoban/scheduler'
+- '@laoban/script-config'
+- '@laoban/session'
+- '@laoban/template'
+- '@laoban/planned-graph'

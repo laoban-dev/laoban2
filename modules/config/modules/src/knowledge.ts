@@ -1,10 +1,10 @@
 import {isAbsolute, join, normalize, relative, sep} from 'node:path';
-import {flattenArrayOfErrorsOr, mapErrorsOr, isErrors} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {includedContributions, orderedContributions, selectOrderedContributions, resolveSelectedScripts} from 'laoban-config-discovery';
-import type {CanonicalConfiguration, CanonicalContribution, ContributionSelection, DocumentObject, DocumentValue, OrderedContribution} from 'laoban-config-discovery';
-import {standardExecutorSyntax} from 'laoban-script-config';
-import type {ExecutorSyntax, Scripts} from 'laoban-script-config';
+import {flattenArrayOfErrorsOr, mapErrorsOr, isErrors} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {includedContributions, orderedContributions, selectOrderedContributions, resolveSelectedScripts} from '@laoban/config-discovery';
+import type {CanonicalConfiguration, CanonicalContribution, ContributionSelection, DocumentObject, DocumentValue, OrderedContribution} from '@laoban/config-discovery';
+import {standardExecutorSyntax} from '@laoban/script-config';
+import type {ExecutorSyntax, Scripts} from '@laoban/script-config';
 import {groupComponents, componentLanguages} from './components';
 import type {Component, ComponentDefinitions} from './components';
 import {validateModuleNames} from './discovery';

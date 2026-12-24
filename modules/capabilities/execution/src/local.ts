@@ -1,13 +1,13 @@
 import {spawn} from 'node:child_process';
 import {createReadStream,constants} from 'node:fs';
 import {mkdir,rmdir,unlink,copyFile,open} from 'node:fs/promises';
-import {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries} from 'laoban-filesystem/local';
-import {errors,value,makeErrorFromException,valueOrThrow} from 'laoban-errors';
+import {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries} from '@laoban/filesystem/local';
+import {errors,value,makeErrorFromException,valueOrThrow} from '@laoban/errors';
 import {createExecutorRegistry,shellExecutor} from './index';
 import {fileExecutor} from './file';
 import type {FileAccess} from './file';
 import type {ShellRunner,Executor,OutputSink,ExecutionResult} from './index';
-import type {ErrorsOr} from 'laoban-errors';
+import type {ErrorsOr} from '@laoban/errors';
 
 /** Use the host shell with explicit child cwd, closed stdin, both output
  * streams drained concurrently. No process-global cwd or command rewriting. */

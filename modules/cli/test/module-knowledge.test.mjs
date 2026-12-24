@@ -8,13 +8,13 @@ import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const {memoryCommand,memoryCli,invokeMemoryAction}=require('laoban-cli-transport');
+const {memoryCommand,memoryCli,invokeMemoryAction}=require('@laoban/cli-transport');
 
-const {newMemoryOutput}=require('laoban-observability');
+const {newMemoryOutput}=require('@laoban/observability');
 
-const {loadWorkspace}=require('laoban-module-discovery');
+const {loadWorkspace}=require('@laoban/module-discovery');
 
-const {valueOrThrow:ok}=require('laoban-errors');
+const {valueOrThrow:ok}=require('@laoban/errors');
 
 const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
 const run=(cwd,...args)=>spawnSync(process.execPath,[...sourcePreload,cli,'admin',...args],{cwd,encoding:'utf8'});

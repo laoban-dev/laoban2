@@ -1,7 +1,7 @@
-import type {DiscoveredGraph} from 'laoban-graph'
+import type {DiscoveredGraph} from '@laoban/graph'
 import type {CanonicalConfiguration,CanonicalContribution,ContributionSelection} from './contributions'
 import {mergeContributions} from './contributions'
-import type {Scripts} from 'laoban-script-config'
+import type {Scripts} from '@laoban/script-config'
 type Label=(name:string)=>string
 const references=(label:Label,refs:readonly {reference:string;resolved:string}[])=>refs.map(r=>({reference:r.reference,resolved:label(r.resolved)}))
 export function graphView<T>(graph:DiscoveredGraph<T>,label:Label,encode:(v:T)=>unknown){

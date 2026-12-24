@@ -1,6 +1,6 @@
-import {errors, value, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import type {DocumentObject} from 'laoban-config-discovery';
+import {errors, value, flattenArrayOfErrorsOr, mapErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {DocumentObject} from '@laoban/config-discovery';
 
 export const linkKinds = ['links', 'devLinks', 'peerLinks'] as const;
 export type LinkKind = typeof linkKinds[number];

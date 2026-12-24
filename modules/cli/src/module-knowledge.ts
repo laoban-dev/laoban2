@@ -1,10 +1,10 @@
 import {stringify} from 'yaml';
-import {compileSelection, importantVariables, moduleContexts, normalPath, resolveModuleScripts} from 'laoban-module-discovery';
-import type {LoadedWorkspace, ModuleContext} from 'laoban-module-discovery';
-import {isValue, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {debugMessage, withMetrics, withProfiling} from 'laoban-observability';
-import type {ExecutionContext, Output} from 'laoban-observability';
+import {compileSelection, importantVariables, moduleContexts, normalPath, resolveModuleScripts} from '@laoban/module-discovery';
+import type {LoadedWorkspace, ModuleContext} from '@laoban/module-discovery';
+import {isValue, flattenArrayOfErrorsOr, mapErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {debugMessage, withMetrics, withProfiling} from '@laoban/observability';
+import type {ExecutionContext, Output} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
 import {reportOutcome} from './diagnostics';
 

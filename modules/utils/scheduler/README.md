@@ -1,9 +1,9 @@
-# laoban-scheduler
+# @laoban/scheduler
 
 Reusable local pull scheduling of a finite dependency DAG. No knowledge of scripts, modules, scopes, guards, templates, exit codes, singleton requests or files.
 
 ```typescript
-import {runDag} from 'laoban-scheduler';
+import {runDag} from '@laoban/scheduler';
 
 const results = await runDag(graph, {workers: 4}, async (key, node, signal) => {
     const result = await doWork(node, signal);
@@ -26,7 +26,7 @@ No generation barrier or special singleton scheduling: exclusivity is guaranteed
 Adapted from Haskell ReadinessSpec and ConcurrencySpec: all legal interleavings of three-node forward DAGs and 27 outcome assignments, 750 seeded random DAGs versus an independent reachability/count oracle (including reduction), 270 simultaneous completion cases, bounded workers, queue closure, invalid transitions, cancellation and independent-branch progression. Tests use gates rather than elapsed-time comparisons.
 
 ```sh
-pnpm --filter laoban-scheduler test
+pnpm --filter '@laoban/scheduler' test
 ```
 
 The visitor receives a fourth argument, `{exclusive: boolean}`. The scheduler computes this synchronously before claim from ready (including delivered but unclaimed keys) and running counters. It is true exactly when this is the only ready key and there are no running visitors; it stays exclusive until completion. It is independent of script singleton metadata or generations.

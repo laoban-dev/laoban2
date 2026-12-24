@@ -1,0 +1,61 @@
+import {createRequire} from 'node:module';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve,join} from 'node:path';
+import {mkdtemp,mkdir,writeFile,rm,rename} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {execFileSync} from 'node:child_process';
+const require=createRequire(import.meta.url);
+const {moduleImpact,parseModule,ownedModules}=require('../src/index');
+const {localGitChanges}=require('../src/local');
+const {valueOrThrow:ok}=require('@laoban/errors');
+const root=resolve('fixture');
+const identity={name:'fixture',description:null,directory:root};
+const module=(name,links=[],devLinks=[],peerLinks=[],dir=name)=>ok(parseModule(dir+'/module.laoban.yaml',{name,links,devLinks,peerLinks}));
+const members=ownedModules(root,identity,[
+    module('base'),module('changed',['base']),module('consumer',[],['changed']),
+    module('other',['base']),module('peer',[],[],['changed']),module('nested',[],[],[],'changed/nested')
+]);
+const impact=(...paths)=>ok(moduleImpact(root,members,{kind:'paths',baseline:'working-tree',paths}));
+test('ripple follows links and devLinks, then prerequisites; no second ripple from shared dependencies or peer links',()=>{
+    assert.deepEqual(impact('changed/src/a.ts'),{changed:['changed'],affected:['changed','consumer'],required:['base','changed','consumer'],reason:'working-tree'});
+    assert.deepEqual(impact('changed/nested/a.ts').required,['nested']);
+    assert.deepEqual(impact().required,[]);
+    assert.deepEqual(impact('changed/src/a.ts','other/a.ts','changed/src/a.ts').required,['base','changed','consumer','other']);
+});
+test('shared, removed, unowned or prefix-neighbour inputs conservatively validate all',()=>{
+    for(const file of ['.laoban/anything.yaml','pnpm-lock.yaml','tsconfig.json','deleted/module.laoban.yaml','changedish/a.ts','../outside']){
+        assert.equal(impact(file).required.length,members.length,file);
+    }
+    assert.equal(ok(moduleImpact(root,members,{kind:'all',reason:'no baseline'})).required.length,members.length);
+});
+test('cycles terminate; union and idempotence of impact selection',()=>{
+    const cyclic=ownedModules(root,identity,[module('a',['b']),module('b',['a']),module('c',['b']),module('d')]);
+    const run=paths=>ok(moduleImpact(root,cyclic,{kind:'paths',baseline:'last-commit',paths})).required;
+    assert.deepEqual(run(['a/x']),['a','b','c']);
+    for(const a of ['a/x','b/x','c/x','d/x'])for(const b of ['a/x','b/x','c/x','d/x']){
+        assert.deepEqual(run([a,b]),[...new Set([...run([a]),...run([b])])].sort());
+        assert.deepEqual(run([a,a]),run([a]));
+    }
+});
+test('Git adapter: absent/unborn/first baseline, clean commit, staged/unstaged/untracked, ignored files, rename endpoints and nested cwd',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'laoban-impact-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const git=(...args)=>execFileSync('git',['-C',dir,...args],{stdio:'pipe'});
+    const write=(name,content)=>writeFile(join(dir,name),content);
+    assert.equal((await localGitChanges(dir)).kind,'all');
+    git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('config','commit.gpgsign','false');
+    assert.equal((await localGitChanges(dir)).kind,'all');
+    await mkdir(join(dir,'sub'));
+    await write('.gitignore','ignored\n');await write('sub/a.txt','a');await write('old.txt','old');
+    git('add','.');git('commit','-qm','first');
+    assert.equal((await localGitChanges(dir)).kind,'all');
+    await write('sub/a.txt','b');git('add','.');git('commit','-qm','second');
+    assert.deepEqual(await localGitChanges(dir),{kind:'paths',baseline:'last-commit',paths:['sub/a.txt']});
+    assert.deepEqual(await localGitChanges(join(dir,'sub')),{kind:'paths',baseline:'last-commit',paths:['a.txt']});
+    await write('sub/a.txt','c');git('add','sub/a.txt');await write('sub/a.txt','b');
+    assert.deepEqual(await localGitChanges(dir),{kind:'paths',baseline:'working-tree',paths:['sub/a.txt']});
+    await rename(join(dir,'old.txt'),join(dir,'new name.txt'));git('add','-A');
+    await write('sub/a.txt','d');await write('untracked space.txt','u');await write('ignored','i');
+    assert.deepEqual(await localGitChanges(dir),{kind:'paths',baseline:'working-tree',paths:['new name.txt','old.txt','sub/a.txt','untracked space.txt']});
+    assert.deepEqual(await localGitChanges(join(dir,'sub')),{kind:'paths',baseline:'working-tree',paths:['a.txt']});
+});

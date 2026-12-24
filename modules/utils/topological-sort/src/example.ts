@@ -1,4 +1,4 @@
-import type {GraphTC} from 'laoban-graph'
+import type {GraphTC} from '@laoban/graph'
 import {topologicalSort} from './topological.sort'
 
 interface Calculation {

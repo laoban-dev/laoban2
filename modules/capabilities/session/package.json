@@ -1,5 +1,5 @@
 {
-  "name": "laoban-session",
+  "name": "@laoban/session",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -20,8 +20,8 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-execution": "workspace:*",
-    "laoban-filesystem": "workspace:*",
-    "laoban-errors": "workspace:*"
+    "@laoban/execution": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/errors": "workspace:*"
   }
 }

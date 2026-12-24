@@ -1,6 +1,6 @@
-import {graphKeyTypeclass} from 'laoban-graph';
-import type {LabelledGraph} from 'laoban-graph';
-import {topologicalSort} from 'laoban-topological-sort';
+import {graphKeyTypeclass} from '@laoban/graph';
+import type {LabelledGraph} from '@laoban/graph';
+import {topologicalSort} from '@laoban/topological-sort';
 
 export type DependencyDisposition='release'|'block';
 export interface Completion<R>{readonly disposition:DependencyDisposition;readonly result:R}

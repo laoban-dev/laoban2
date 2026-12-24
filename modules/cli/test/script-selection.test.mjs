@@ -15,6 +15,7 @@ async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-selection-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));
     const scripts={
+        impact:def({command:'file:pwd',make:true,linksOrder:true}),
         pwd:def('file:pwd'),
         intent:def(['script:probe',{command:'global:echo unexpected',guard:'${options.clean}'}]),
         probe:def([{command:'global:echo ${options.mode} ${options.clean} ${args0}'},{command:'global:echo build-only',guard:{value:'${options.mode}',equals:'build'}}]),
@@ -101,4 +102,31 @@ test('CLI resolves intent for direct, script and ad-hoc forms; conflicting flags
         const conflict=run(...args,'--make','--build','--directory',join(root,'missing'));
         assert.notEqual(conflict.status,0);assert.match(conflict.stderr,/--make.*--build/);assert.equal(conflict.stdout,'');
     }
+});
+
+test('Git make/build selection shares the inspected and executable plan; ordinary scripts retain selection',async t=>{
+    const {root,success,inspect}=await fixture(t);
+    const git=(...args)=>{
+        const r=spawnSync('git',['-C',root,...args],{encoding:'utf8'});
+        assert.equal(r.status,0,r.stderr);
+    };
+    git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('config','commit.gpgsign','false');
+    await writeFile(join(root,'.gitignore'),'.laoban/sessions/\n.log\n');
+    git('add','.');git('commit','-qm','initial');
+    await writeFile(join(root,'modules','beta','changed.txt'),'changed');
+    git('add','.');git('commit','-qm','beta changed');
+    const make=inspect('impact','--plan','normalised');
+    assert.deepEqual(make.impact,{changed:['beta'],affected:['beta'],required:['alpha','beta'],reason:'last-commit'});
+    assert.deepEqual(make.nodes.map(n=>n.target.module),['alpha','beta']);
+    assert.equal(make.skipped.find(n=>n.target.module==='gamma').action.reason,'unaffected');
+    assert.equal(make.edges.length,1);
+    assert.deepEqual(inspect('impact','--build','--plan','normalised').nodes.map(n=>n.target.module).sort(),['alpha','beta','gamma']);
+    assert.equal(inspect('impact','-m','^gamma$','--plan','normalised').nodes.length,0);
+    assert.equal(inspect('pwd','--plan','normalised').nodes.length,3);
+    const lines=success('impact').stdout.trim().split(/\r?\n/).map(s=>s.replaceAll('\\','/').split('/').at(-1));
+    assert.deepEqual(lines,['alpha','beta']);
+    await writeFile(join(root,'modules','gamma','dirty.txt'),'untracked');
+    const dirty=inspect('impact','--plan','normalised');
+    assert.deepEqual(dirty.impact.required,['gamma']);
+    assert.deepEqual(dirty.nodes.map(n=>n.target.module),['gamma']);
 });

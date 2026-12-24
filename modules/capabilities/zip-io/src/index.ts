@@ -3,7 +3,7 @@ import {promisify} from 'node:util';
 import {basename, join, win32} from 'node:path';
 import {lstat, readFile, readdir, realpath, mkdtemp, writeFile, link, rm} from 'node:fs/promises';
 import {Zip, ZipDeflate, unzipSync} from 'fflate';
-import type {ArchiveFile, ArchiveWriter, FileSource} from 'laoban-zip';
+import type {ArchiveFile, ArchiveWriter, FileSource} from '@laoban/zip';
 
 const run = promisify(execFile);
 export async function gitProjectRoot(directory: string): Promise<string> {

@@ -1,7 +1,7 @@
 import {join,resolve,isAbsolute,win32} from 'node:path';
-import {errors,value,isErrors,makeErrorFromException} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import type {EntryKind,InspectPath,ReadDirectoryEntries} from 'laoban-filesystem';
+import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {EntryKind,InspectPath,ReadDirectoryEntries} from '@laoban/filesystem';
 import {validateRequest} from './index';
 import type {Executor,ExecutionResult,OutputSink} from './index';
 

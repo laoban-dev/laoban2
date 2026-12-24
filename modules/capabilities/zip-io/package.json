@@ -1,5 +1,5 @@
 {
-  "name": "laoban-zip-io",
+  "name": "@laoban/zip-io",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -16,6 +16,6 @@
   },
   "dependencies": {
     "fflate": "^0.8.2",
-    "laoban-zip": "workspace:*"
+    "@laoban/zip": "workspace:*"
   }
 }

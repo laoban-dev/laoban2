@@ -1,5 +1,5 @@
-import {errors,value} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
+import {errors,value} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
 
 export type BuildMode='make'|'build';
 export interface InvocationIntent {readonly mode:BuildMode;readonly clean:boolean}

@@ -1,5 +1,5 @@
 {
-  "name": "laoban-planned-graph",
+  "name": "@laoban/planned-graph",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -15,7 +15,7 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-errors": "workspace:*",
-    "laoban-graph": "workspace:*"
+    "@laoban/errors": "workspace:*",
+    "@laoban/graph": "workspace:*"
   }
 }

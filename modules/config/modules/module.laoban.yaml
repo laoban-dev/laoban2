@@ -1,11 +1,11 @@
-name: laoban-module-discovery
+name: '@laoban/module-discovery'
 description: Project and module discovery and dependency knowledge
 language: typescript
 component: configuration
 links:
-- laoban-config-discovery
-- laoban-directory-walker
-- laoban-graph
-- laoban-errors
-- laoban-script-config
-- laoban-template
+- '@laoban/config-discovery'
+- '@laoban/directory-walker'
+- '@laoban/graph'
+- '@laoban/errors'
+- '@laoban/script-config'
+- '@laoban/template'

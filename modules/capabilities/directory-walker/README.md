@@ -1,10 +1,10 @@
-# laoban-directory-walker
+# @laoban/directory-walker
 
 Reusable file selection, independent of ZIP and project discovery. The walker composes an injected directory reader, a strategy, and a file selector. All returned paths are root-relative with forward slashes (including on Windows); native readers join their root to the relative components.
 
 ```ts
-import { allFiles, matchingFileName, matchingPattern } from 'laoban-directory-walker'
-import { walkAllFiles, walkGitFiles, walkProjectFiles } from 'laoban-directory-walker/local'
+import { allFiles, matchingFileName, matchingPattern } from '@laoban/directory-walker'
+import { walkAllFiles, walkGitFiles, walkProjectFiles } from '@laoban/directory-walker/local'
 
 await walkAllFiles(allFiles, '.')
 await walkGitFiles(matchingFileName('module.laoban.yaml'), '.')
@@ -39,4 +39,4 @@ The pure entry point exports `walkDirectory(read, strategy, selector, initialRul
 
 Local wrappers provide canonical-root Node readers and the standard policies. A read failure rejects rather than silently skipping a subtree. Selection is not an atomic snapshot.
 
-Tests: `pnpm --filter laoban-directory-walker test`.
+Tests: `pnpm --filter '@laoban/directory-walker' test`.

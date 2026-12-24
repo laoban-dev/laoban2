@@ -8,15 +8,15 @@ import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const {memoryCli,memoryCommand,invokeMemoryAction}=require('laoban-cli-transport');
+const {memoryCli,memoryCommand,invokeMemoryAction}=require('@laoban/cli-transport');
 
-const {newMemoryOutput}=require('laoban-observability');
+const {newMemoryOutput}=require('@laoban/observability');
 
 const {registerCommands}=require('../src/commands');
 
-const {parseModule}=require('laoban-module-discovery');
+const {parseModule}=require('@laoban/module-discovery');
 
-const {valueOrThrow}=require('laoban-errors');
+const {valueOrThrow}=require('@laoban/errors');
 
 
 const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));

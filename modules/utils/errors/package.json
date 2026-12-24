@@ -1,5 +1,5 @@
 {
-  "name": "laoban-errors",
+  "name": "@laoban/errors",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -15,6 +15,6 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-records": "workspace:*"
+    "@laoban/records": "workspace:*"
   }
 }

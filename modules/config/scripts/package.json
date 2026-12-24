@@ -1,5 +1,5 @@
 {
-  "name": "laoban-script-config",
+  "name": "@laoban/script-config",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -15,9 +15,9 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-errors": "workspace:*",
-    "laoban-template": "workspace:*",
-    "laoban-graph": "workspace:*",
-    "laoban-topological-sort": "workspace:*"
+    "@laoban/errors": "workspace:*",
+    "@laoban/template": "workspace:*",
+    "@laoban/graph": "workspace:*",
+    "@laoban/topological-sort": "workspace:*"
   }
 }

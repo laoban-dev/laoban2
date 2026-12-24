@@ -1,31 +1,32 @@
-import {localFileAccess} from 'laoban-config-discovery/local';
-import type {LocalFileAccess} from 'laoban-config-discovery';
+import {localFileAccess} from '@laoban/config-discovery/local';
+import type {LocalFileAccess} from '@laoban/config-discovery';
 import {inspectConfig} from './config-command';
 import type {ConfigOptions} from './config-command';
-import {registerCommand} from 'laoban-cli-transport';
-import type {CliTypeclass} from 'laoban-cli-transport';
-import type {Output, ExecutionContext} from 'laoban-observability';
+import {registerCommand} from '@laoban/cli-transport';
+import type {CliTypeclass} from '@laoban/cli-transport';
+import type {Output, ExecutionContext} from '@laoban/observability';
 import {observationSystems, runWithObservability} from './observability';
 import type {GlobalOptions} from './observability';
-import {discoverLocalProject, loadLocalWorkspace} from 'laoban-module-discovery/local';
+import {discoverLocalProject, loadLocalWorkspace, localGitChanges} from '@laoban/module-discovery/local';
 import {inspectModuleGraph} from './module-graph';
 import type {ModuleGraphOptions} from './module-graph';
 import {listModules} from './module-listing';
 import type {ListingOptions, LoadProject} from './module-listing';
 import {inspectModuleKnowledge} from './module-knowledge';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
-import {nativeExecutors} from 'laoban-execution/local';
-import type {ExecutorRegistry} from 'laoban-execution';
-import type {ByteOutput,SessionStore,InstanceLogStore} from 'laoban-session';
-import {localSessionStore,localInstanceLogStore} from 'laoban-session/local';
+import {nativeExecutors} from '@laoban/execution/local';
+import type {ExecutorRegistry} from '@laoban/execution';
+import type {ByteOutput,SessionStore,InstanceLogStore} from '@laoban/session';
+import {localSessionStore,localInstanceLogStore} from '@laoban/session/local';
 import {invokeScript} from './script-command';
 import type {ScriptOptions} from './script-command';
 import {zipCommand} from './zip-command';
 import {initCommand} from './init-command';
 import type {InitOptions,InitServices} from './init-command';
-import {directoryDemoSource,defaultDemoSource,installLocal} from 'laoban-init/local';
+import {directoryDemoSource,defaultDemoSource,installLocal} from '@laoban/init/local';
 
 export interface CommandServices {
+    readonly changes?:typeof localGitChanges;
     readonly executors: ExecutorRegistry;
     readonly init:InitServices;
     readonly scriptOutput?:ByteOutput;
@@ -130,7 +131,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
     });
     const scriptOptions = [...listingOptions,
         {flags:'-a, --all',description:'Select across the workspace even from inside a module'},
-        {flags:'--make',description:'Request impacted validation (default; where configured)'},
+        {flags:'--make',description:'Validate impacted modules (default; where configured)'},
         {flags:'--build',description:'Request full selected validation; retain native incremental state'},
         {flags:'-d, --dry-run',description:'Show resolved commands without executing'},
         {flags:'--dryRun',description:'Alias for --dry-run'},
@@ -153,6 +154,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

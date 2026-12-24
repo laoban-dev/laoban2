@@ -1,8 +1,8 @@
 import {join, posix} from 'node:path';
-import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, flattenArrayOfErrorsOr, mapErrorsOr} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {isDocumentObject} from 'laoban-config-discovery';
-import type {DocumentObject, DocumentValue} from 'laoban-config-discovery';
+import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, flattenArrayOfErrorsOr, mapErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {isDocumentObject} from '@laoban/config-discovery';
+import type {DocumentObject, DocumentValue} from '@laoban/config-discovery';
 import {nonBlank, parseModuleDependencies} from './dependencies';
 import type {ModuleDependencies, ModuleName} from './dependencies';
 

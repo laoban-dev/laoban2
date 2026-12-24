@@ -7,9 +7,9 @@ import {tmpdir} from 'node:os'
 import {join,dirname} from 'node:path'
 const {discoverConfiguration,canonicaliseConfiguration,canonicaliseContribution,selectContributions,mergeContributions,resolveSelectedScripts,canonicalView,authoredView,treeData,reducedEdges,configurationReferences}=require('../src/index');
 const {localFileAccess}=require('../src/local');
-const {valueOrThrow:ok}=require('laoban-errors');
-const {standardExecutorSyntax}=require('laoban-script-config');
-const {defaultFunctions}=require('laoban-template');
+const {valueOrThrow:ok}=require('@laoban/errors');
+const {standardExecutorSyntax}=require('@laoban/script-config');
+const {defaultFunctions}=require('@laoban/template');
 const marker=s=>'$'+'{'+s+'}'
 const fixture=async(t,files)=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-config-'));t.after(()=>rm(root,{recursive:true,force:true}))

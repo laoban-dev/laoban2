@@ -1,5 +1,5 @@
 {
-  "name": "laoban-observability",
+  "name": "@laoban/observability",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import {ErrorsException} from 'laoban-errors';
-import {runCommander} from 'laoban-cli-commander';
+import {ErrorsException} from '@laoban/errors';
+import {runCommander} from '@laoban/cli-commander';
 import {nativeCommandServices, registerCommands} from './commands';
 
 const output = {writeOut: (text: string) => { process.stdout.write(text); }, writeErr: (text: string) => { process.stderr.write(text); }};

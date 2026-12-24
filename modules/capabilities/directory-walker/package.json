@@ -1,5 +1,5 @@
 {
-  "name": "laoban-directory-walker",
+  "name": "@laoban/directory-walker",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -20,6 +20,6 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-filesystem": "workspace:*"
+    "@laoban/filesystem": "workspace:*"
   }
 }

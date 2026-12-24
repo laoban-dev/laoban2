@@ -1,10 +1,10 @@
-import {componentLanguages, compileSelection, projectView} from 'laoban-module-discovery';
-import type {Component, ModuleInfo, ProjectFragment, ProjectView, SelectionOptions} from 'laoban-module-discovery';
-import {debugMessage, withMetrics, withProfiling} from 'laoban-observability';
-import type {ExecutionContext, Output} from 'laoban-observability';
-import {isValue} from 'laoban-errors';
+import {componentLanguages, compileSelection, projectView} from '@laoban/module-discovery';
+import type {Component, ModuleInfo, ProjectFragment, ProjectView, SelectionOptions} from '@laoban/module-discovery';
+import {debugMessage, withMetrics, withProfiling} from '@laoban/observability';
+import type {ExecutionContext, Output} from '@laoban/observability';
+import {isValue} from '@laoban/errors';
 import {reportOutcome} from './diagnostics';
-import type {ErrorsOr} from 'laoban-errors';
+import type {ErrorsOr} from '@laoban/errors';
 
 export type ListingDetail = 'modules' | 'components';
 export interface ListingOptions extends SelectionOptions {readonly directory?: string; readonly json?: boolean}

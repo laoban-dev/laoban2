@@ -1,4 +1,4 @@
-# laoban-module-discovery
+# @laoban/module-discovery
 
 Port of the Haskell authored module discovery, project identity, component definitions and selection contracts. Effective module contexts are constructed independently of metadata listing and dependency graph inspection.
 
@@ -23,9 +23,9 @@ Optional `.laoban/components.yaml` supplies descriptions and retains other autho
 Unlike Haskell's regex-tdfa engine, the TypeScript implementation uses JavaScript RegExp syntax, without implicit flags. Common anchoring, alternation and substring matching work identically; engine-specific expressions may differ.
 
 ```typescript
-import {discoverLocalProject} from 'laoban-module-discovery/local';
-import {compileSelection, projectView} from 'laoban-module-discovery';
-import {valueOrThrow} from 'laoban-errors';
+import {discoverLocalProject} from '@laoban/module-discovery/local';
+import {compileSelection, projectView} from '@laoban/module-discovery';
+import {valueOrThrow} from '@laoban/errors';
 
 const project = valueOrThrow(await discoverLocalProject(process.cwd()));
 const view = projectView(project, valueOrThrow(compileSelection({component: '^foundation$'})));
@@ -34,7 +34,7 @@ const view = projectView(project, valueOrThrow(compileSelection({component: '^fo
 The CLI owns presentation, and the discovery library has no Commander or observability dependency. Test suites port Haskell metadata, dependencies, root lookup, independent failure, grouping and single-project acquisition/selection scenarios. Phase 4b also ports the owned-module graph tests; Phase 4d ports single-project inherited knowledge; recursive composition remains deferred.
 
 ```sh
-pnpm --filter laoban-module-discovery test
+pnpm --filter '@laoban/module-discovery' test
 ```
 
 ## Module dependency graph (phase 4b)
@@ -80,3 +80,13 @@ pnpm run laoban admin scripts --directory demos/typescript -m '^hello$' --json
 ```
 
 These use the prepared workspace and existing intersecting selection options. Config acquisition happens before filtering; filtering does not affect inherited knowledge or component language summaries. See [CLI](../../cli/README.md#effective-module-knowledge).
+
+### Git impact selection (Phase 10)
+
+`moduleImpact(root, members, changes)` is pure. Attribute Git's relative paths to the innermost module (whole path segments, not string prefixes). Shared configuration, unowned paths and removed module markers invalidate all modules. Otherwise compute reverse closure through links/devLinks, then forward closure of those consumers, using @laoban/graph. Peer-only links do not contribute. The result separates changed, affected and required names. Cycles terminate and duplicate paths do not duplicate work.
+
+`localGitChanges(root)` is the local adapter, exported from `@laoban/module-discovery/local`. It invokes Git without a shell, reads NUL-separated paths, and treats a rename as a deletion plus an addition. It unions staged, unstaged and non-ignored untracked paths; a clean tree uses HEAD^..HEAD. Missing/unusable history conservatively returns an all-modules snapshot. It never changes the index or writes a baseline. The CLI uses a full snapshot if graph validation fails and records the reason. Explicit build bypasses Git entirely.
+
+```sh
+pnpm --filter '@laoban/module-discovery' test
+```

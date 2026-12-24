@@ -102,7 +102,7 @@ test('packaged sources match live selected bytes, no machine config or generated
     const root=await fixture(t),live=directoryDemoSource(fileURLToPath(new URL('../../../../demos/',import.meta.url)));
     const catalogue=join(root,'catalogue');
     const {packCatalogue}=await import('../scripts/pack-catalogue.mjs');
-    await packCatalogue(live,catalogue,{valueOrThrow:require('laoban-errors').valueOrThrow,encodeArchive:require('laoban-zip-io').encodeArchive,initialisationPlan,digest});
+    await packCatalogue(live,catalogue,{valueOrThrow:require('@laoban/errors').valueOrThrow,encodeArchive:require('@laoban/zip-io').encodeArchive,initialisationPlan,digest});
     const embedded=embeddedDemoSource(catalogue);
     assert.deepEqual((await defaultDemoSource().listDemos()).value,['standard','typescript']);
     assert.deepEqual((await embedded.listDemos()).value,['standard','typescript']);

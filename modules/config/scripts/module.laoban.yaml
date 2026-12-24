@@ -1,9 +1,9 @@
-name: laoban-script-config
+name: '@laoban/script-config'
 description: Script configuration and canonicalisation
 language: typescript
 component: configuration
 links:
-- laoban-errors
-- laoban-template
-- laoban-graph
-- laoban-topological-sort
+- '@laoban/errors'
+- '@laoban/template'
+- '@laoban/graph'
+- '@laoban/topological-sort'

@@ -1,4 +1,4 @@
-# laoban-init
+# @laoban/init
 
 Ports the Haskell initialisation design: a named `DemoSource` acquires archive files, `planInstallation` is pure and validates names before any writes, and `install` performs complete preflight using an injected destination port. ErrorsOr transports failures. The installer only copies file bytes; it does not create Git repositories, install dependencies, evaluate templates, launch code or use the network.
 
@@ -12,7 +12,7 @@ pnpm run laoban init --list
 pnpm run laoban init --demo typescript --directory ../example
 ```
 
-After compiling the packages, the build runs `scripts/package-demos.mjs`. It uses the existing directory walker, ZIP acquisition adapter, validated installer plan and ZIP encoder. It produces reproducible file-only ZIPs with fixed member timestamps in `dist/demos/`, plus `index.json` containing catalogue names and archive SHA-256 digests. Rebuilding replaces the generated catalogue, including after all dist directories are removed. The init package owns demo packaging; pnpm runs its build after its dependencies and before the CLI. The catalogue packer leaves unchanged archives in place. Raw `tsc -p tsconfig.json` builds code only; use `pnpm --filter laoban-init... run build` or the root build command to package assets.
+After compiling the packages, the build runs `scripts/package-demos.mjs`. It uses the existing directory walker, ZIP acquisition adapter, validated installer plan and ZIP encoder. It produces reproducible file-only ZIPs with fixed member timestamps in `dist/demos/`, plus `index.json` containing catalogue names and archive SHA-256 digests. Rebuilding replaces the generated catalogue, including after all dist directories are removed. The init package owns demo packaging; pnpm runs its build after its dependencies and before the CLI. The catalogue packer leaves unchanged archives in place. Raw `tsc -p tsconfig.json` builds code only; use `pnpm --filter '@laoban/init...' run build` or the root build command to package assets.
 
 The compiled runtime locates the generated catalogue relative to its own compiled module, not the current directory or the repository source. The development source runtime selects the live repository demo directory instead. The catalogue packer is also exercised by source tests using a temporary destination outside the repository. It checks the digest before decoding. These are trusted build artefacts, not arbitrary user-supplied ZIPs; the digest detects mismatched/corrupt artefacts, not malicious replacement of the entire catalogue. The installer validates decoded paths independently.
 
@@ -34,6 +34,6 @@ The packaged TypeScript example uses pnpm and contains actual modules and tests.
 Adapted from Haskell InitSpec: name/path matrices, late conflict preflight with memory and native destinations, default/force, link refusal, directory filtering and live edits. Additional coverage compares generated ZIP members against live template bytes, rejects corrupt packages, and drives the real CLI.
 
 ```powershell
-pnpm --filter laoban-init test
-pnpm --filter laoban-cli test
+pnpm --filter '@laoban/init' test
+pnpm --filter '@laoban/cli' test
 ```

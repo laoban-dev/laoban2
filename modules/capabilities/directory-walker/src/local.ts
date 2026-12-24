@@ -1,6 +1,6 @@
 import {realpath} from 'node:fs/promises';
 import {join} from 'node:path';
-import {readLocalDirectoryEntries, readLocalTextFile} from 'laoban-filesystem/local';
+import {readLocalDirectoryEntries, readLocalTextFile} from '@laoban/filesystem/local';
 import {allFiles, emptyRules, gitFilter, laobanFilter, noFilter, projectDefaults, readDirectoryForWalking, walkDirectory} from './index';
 import type {DirectoryStrategy, FileSelector, FilterRules} from './index';
 

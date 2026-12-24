@@ -1,5 +1,5 @@
 {
-  "name": "laoban-script-runner",
+  "name": "@laoban/script-runner",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -15,16 +15,16 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-config-discovery": "workspace:*",
-    "laoban-topological-sort": "workspace:*",
-    "laoban-execution": "workspace:*",
-    "laoban-graph": "workspace:*",
-    "laoban-module-discovery": "workspace:*",
-    "laoban-errors": "workspace:*",
-    "laoban-scheduler": "workspace:*",
-    "laoban-script-config": "workspace:*",
-    "laoban-session": "workspace:*",
-    "laoban-template": "workspace:*",
-    "laoban-planned-graph": "workspace:*"
+    "@laoban/config-discovery": "workspace:*",
+    "@laoban/topological-sort": "workspace:*",
+    "@laoban/execution": "workspace:*",
+    "@laoban/graph": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/scheduler": "workspace:*",
+    "@laoban/script-config": "workspace:*",
+    "@laoban/session": "workspace:*",
+    "@laoban/template": "workspace:*",
+    "@laoban/planned-graph": "workspace:*"
   }
 }

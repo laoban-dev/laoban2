@@ -1,13 +1,13 @@
 import {availableParallelism} from 'node:os';
 import {join} from 'node:path';
-import {isDocumentObject,readLocalDocument,workspaceMarker} from 'laoban-config-discovery';
-import type {LocalFileAccess} from 'laoban-config-discovery';
-import {errors,value,flatMapErrorsOr,makeErrorFromException} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {validWorkerCount} from 'laoban-scheduler';
+import {isDocumentObject,readLocalDocument,workspaceMarker} from '@laoban/config-discovery';
+import type {LocalFileAccess} from '@laoban/config-discovery';
+import {errors,value,flatMapErrorsOr,makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {validWorkerCount} from '@laoban/scheduler';
 
-import {defaultSessionRecording} from 'laoban-session';
-import type {SessionRecording} from 'laoban-session';
+import {defaultSessionRecording} from '@laoban/session';
+import type {SessionRecording} from '@laoban/session';
 
 export type WorkerSource='cpu-default'|'config'|'cli';
 export interface RuntimeConfig {readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>}

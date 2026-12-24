@@ -1,5 +1,5 @@
 {
-  "name": "laoban-init",
+  "name": "@laoban/init",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -21,10 +21,10 @@
     "package-demos": "node scripts/package-demos.mjs"
   },
   "dependencies": {
-    "laoban-directory-walker": "workspace:*",
-    "laoban-filesystem": "workspace:*",
-    "laoban-errors": "workspace:*",
-    "laoban-zip": "workspace:*",
-    "laoban-zip-io": "workspace:*"
+    "@laoban/directory-walker": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/zip": "workspace:*",
+    "@laoban/zip-io": "workspace:*"
   }
 }

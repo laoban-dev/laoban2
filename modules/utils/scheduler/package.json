@@ -1,5 +1,5 @@
 {
-  "name": "laoban-scheduler",
+  "name": "@laoban/scheduler",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
@@ -15,8 +15,8 @@
     "test": "node --conditions=development --require ts-node/register/transpile-only --test"
   },
   "dependencies": {
-    "laoban-topological-sort": "workspace:*",
-    "laoban-graph": "workspace:*",
-    "laoban-planned-graph": "workspace:*"
+    "@laoban/topological-sort": "workspace:*",
+    "@laoban/graph": "workspace:*",
+    "@laoban/planned-graph": "workspace:*"
   }
 }

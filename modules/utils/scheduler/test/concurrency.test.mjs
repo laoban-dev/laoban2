@@ -3,7 +3,7 @@ const require=createRequire(import.meta.url);
 // Haskell ConcurrencySpec: controlled gates, no timing-based ordering claims.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-const {buildGraph}=require('laoban-graph');
+const {buildGraph}=require('@laoban/graph');
 
 const {runDag,WorkQueue,validWorkerCount}=require('../src/index');
 

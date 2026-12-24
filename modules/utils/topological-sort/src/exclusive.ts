@@ -1,7 +1,7 @@
-import type {Adjacency,LabelledGraph} from 'laoban-graph'
-import type {ErrorsOr} from 'laoban-errors'
-import {graphKeyTypeclass} from 'laoban-graph'
-import {mapErrorsOr} from 'laoban-errors'
+import type {Adjacency,LabelledGraph} from '@laoban/graph'
+import type {ErrorsOr} from '@laoban/errors'
+import {graphKeyTypeclass} from '@laoban/graph'
+import {mapErrorsOr} from '@laoban/errors'
 import {topologicalSort} from './topological.sort'
 
 /** A vertex is exclusive if every other vertex is transitively before or

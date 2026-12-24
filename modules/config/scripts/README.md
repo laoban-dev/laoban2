@@ -1,4 +1,4 @@
-# laoban-script-config
+# @laoban/script-config
 
 Port of the Haskell pure script configuration model. Parsing, local validation, associative composition and final resolution are independent of invocation planning, execution and CLI.
 
@@ -33,4 +33,4 @@ Resolved defaults: guard true, linksOrder false, make false, stopOnError true, s
 
 A guard may be a literal or an object with `value` plus optional `default` and `equals`. Only value is templated, and native values remain typed. Missing is distinct from false, null and zero; fallback is used only on missing. Equality is structural and noncoercing. Empty arrays and objects are truthy. `compileGuard` retains a reusable evaluator; `evaluateGuardDecision` distinguishes missing, rejection, fallback rejection and equality mismatch. Custom template functions can be supplied at validation and compilation.
 
-Run source tests: `pnpm --filter laoban-script-config test`.
+Run source tests: `pnpm --filter '@laoban/script-config' test`.

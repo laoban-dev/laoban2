@@ -1,5 +1,5 @@
 {
-  "name": "laoban-filesystem",
+  "name": "@laoban/filesystem",
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",

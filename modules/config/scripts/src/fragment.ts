@@ -1,6 +1,6 @@
-import type {JsonValue} from 'laoban-template'
-import {errors,value} from 'laoban-errors'
-import type {ErrorsOr} from 'laoban-errors'
+import type {JsonValue} from '@laoban/template'
+import {errors,value} from '@laoban/errors'
+import type {ErrorsOr} from '@laoban/errors'
 
 export type Scope='module'|'workspace'
 export interface Guard {readonly value:JsonValue;readonly default?:JsonValue;readonly equals?:JsonValue}

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
-import type {ErrorsOr} from 'laoban-errors';
-import {errors,isErrors,value,makeErrorFromException} from 'laoban-errors';
-import type {ExecutionResult,OutputSink} from 'laoban-execution';
+import type {ErrorsOr} from '@laoban/errors';
+import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
+import type {ExecutionResult,OutputSink} from '@laoban/execution';
 
 export interface SessionRecording {readonly metadata:boolean;readonly plan:boolean;readonly events:boolean;readonly result:boolean}
 export const defaultSessionRecording:SessionRecording=Object.freeze({metadata:true,plan:false,events:false,result:true});

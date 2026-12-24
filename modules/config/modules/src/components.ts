@@ -1,7 +1,7 @@
-import {errors, value, mapErrorsOr, flattenArrayOfErrorsOr} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {isDocumentObject} from 'laoban-config-discovery';
-import type {DocumentObject, DocumentValue} from 'laoban-config-discovery';
+import {errors, value, mapErrorsOr, flattenArrayOfErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {isDocumentObject} from '@laoban/config-discovery';
+import type {DocumentObject, DocumentValue} from '@laoban/config-discovery';
 import {compareText, compareModules} from './discovery';
 import type {ModuleInfo} from './discovery';
 

@@ -1,8 +1,8 @@
 import {isAbsolute} from 'node:path';
-import {errors,value,mapErrorsOr} from 'laoban-errors';
-import type {ErrorsOr} from 'laoban-errors';
-import {executorSyntax} from 'laoban-script-config';
-import type {ExecutorSyntax} from 'laoban-script-config';
+import {errors,value,mapErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {executorSyntax} from '@laoban/script-config';
+import type {ExecutorSyntax} from '@laoban/script-config';
 
 export interface ExecutionRequest {readonly directory:string;readonly command:string}
 export type ExecutionResult = {readonly kind:'exited';readonly code:number}|{readonly kind:'completed'};

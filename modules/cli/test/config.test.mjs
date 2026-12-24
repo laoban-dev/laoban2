@@ -9,8 +9,8 @@ import {tmpdir} from 'node:os'
 import {join,dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 const {registerCommands}=require('../src/commands');
-const {memoryCommand,memoryCli,invokeMemoryAction}=require('laoban-cli-transport');
-const {newMemoryOutput}=require('laoban-observability');
+const {memoryCommand,memoryCli,invokeMemoryAction}=require('@laoban/cli-transport');
+const {newMemoryOutput}=require('@laoban/observability');
 const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url))
 const run=(cwd,...args)=>spawnSync(process.execPath,[...sourcePreload,cli,'config',...args],{cwd,encoding:'utf8'})
 const json=result=>{assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout)}
