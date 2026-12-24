@@ -17,7 +17,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
-    "test": "node --conditions=development --require ts-node/register/transpile-only --test"
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
   },
   "dependencies": {
     "@laoban/config-discovery": "workspace:*",

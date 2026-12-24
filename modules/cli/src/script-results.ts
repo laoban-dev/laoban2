@@ -1,6 +1,6 @@
 import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {compileGrep} from '@laoban/grep';
+import {compileReportExtract} from '@laoban/script-config';
 import {target} from '@laoban/execution';
 import type {ExecutionResult,OutputSink} from '@laoban/execution';
 import type {ResultDefinition} from '@laoban/script-config';
@@ -57,12 +57,12 @@ export async function collectReports(access:CleanupAccess,store:ObservationStore
             if(info.value.kind===undefined){
                 const message=describe(r)+': report missing (no observation recorded)';
                 await send(sink,message+'\n');
-                if(commandSucceeded)evidence.push(message);
+                if(commandSucceeded&&!r.definition.optional)evidence.push(message);
                 continue;
             }
             if(info.value.kind!=='file'){evidence.push(describe(r)+': expected ordinary file');continue;}
             if(r.definition.archive)archives.set(info.value.path,r);
-            const query=compileGrep(r.definition.extract);
+            const query=compileReportExtract(r.definition);
             if(isErrors(query)){evidence.push(...query.errors);continue;}
             const text=await access.readText(info.value.path);
             const extracted=query.value(text);

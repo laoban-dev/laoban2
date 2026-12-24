@@ -8,3 +8,4 @@ links:
 - '@laoban/graph'
 - '@laoban/topological-sort'
 - '@laoban/grep'
+- '@laoban/jq-lite'

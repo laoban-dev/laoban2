@@ -24,4 +24,3 @@ links:
 - '@laoban/planned-graph'
 - '@laoban/cli-transport'
 - '@laoban/cli-commander'
-- '@laoban/grep'

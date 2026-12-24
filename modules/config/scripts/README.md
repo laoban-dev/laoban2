@@ -79,7 +79,8 @@ clean or read reports. In make mode the `modules` targets are the same
 selected/affected modules used to render the native workspace command, not
 all modules in the project.
 
-The initial adapter is `grep` (see @laoban/grep). The extracted object may
+The adapters are `grep` for line-oriented text (see @laoban/grep) and
+`jq` for JSON (see @laoban/jq-lite). Both produce the same object. The extracted object may
 contain boolean `status`, string array `errors` and `warnings`, numeric
 `profile.durationMs`, and a numeric `metrics` object. Metrics and diagnostics
 require status; durations are stored in nanoseconds. Results carry the
@@ -87,15 +88,17 @@ producing execution's identity for the session log. Inspect full metrics with
 `pnpm laoban admin status --full --json` and per-module durations with
 `pnpm laoban admin profile`.
 
-A missing report after a successful command is an evidence error; a missing
+A missing report after a successful command is an evidence error unless
+`optional: true` is set (for example, with pnpm --if-present). A missing
 report after a failed command may mean the module never started and produces
-no observation. Malformed reports are evidence errors and their text is
-printed. Evidence does not replace the actual exit code or dependency
+no observation. Malformed reports are evidence errors after a successful
+command; following a failed command, they are diagnosed and archived without
+inventing an observation or adding a secondary failure. Evidence does not replace the actual exit code or dependency
 scheduling policy. The current implementation expects independently named
 files for overlapping producers (including simultaneous Laoban invocations);
 explicit cleanup provides freshness, not a cross-process lock.
 
-Report paths (`file`, `clean.file`, `archive`) and grep patterns use the
+Report paths (`file`, `clean.file`, `archive`), grep patterns and jq queries use the
 existing template evaluator. They are resolved when planning, with the
 target module's dictionary for module reports, or the workspace dictionary
 for workspace reports. A workspace producer thus still has one command even
@@ -116,4 +119,23 @@ The archive is the latest raw report, not a session-versioned history file.
 The archive path is included in full observation JSON. `laoban clean`
 removes archives with other operational data.
 
+For a JSON producer, `extract` is a jq-lite expression producing one object.
+For example, with Jest configured to run `jest --json --outputFile=test-results.json`,
+the same test result definition can use the following module variable:
+
+```yaml
+variables:
+  testReportQuery: >-
+    {status: .success,
+    profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)},
+    metrics: {tests: .numTotalTests, passed: .numPassedTests,
+    failed: .numFailedTests, skipped: .numPendingTests,
+    todo: .numTodoTests, suites: .numTotalTestSuites}}
+```
+
+This query assumes a completed Jest report with at least one suite; a report
+without a usable duration is diagnosed rather than treated as zero.
+No Jest dependency or special Jest executor is needed. The bundled TypeScript
+configuration uses Node's summary schema as its default, but each selected
+module can override its query with the existing template variables.
 Separate result-only steps and additional extractors can be added later.

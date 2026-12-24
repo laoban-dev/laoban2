@@ -19,3 +19,5 @@ dist/
 # Native compiler report
 tsc-results.txt
 **/.laoban/results/
+
+test-results.json

@@ -6,6 +6,11 @@ properties:
 variables:
   compileResults: tsc-results.txt
   testResults: test-results.json
+  testReportQuery: >-
+    {status: .success, profile: {durationMs: .duration_ms},
+    metrics: {tests: .counts.tests, passed: .counts.passed, failed: .counts.failed,
+    skipped: .counts.skipped, todo: .counts.todo, cancelled: .counts.cancelled,
+    suites: .counts.suites}}
   validationPaths: >-
     ${validationModuleDirectories|map('./${item|requireMatch("^(?!.*[.][.][.])(?!.*(^|/)[.][.](/|$))[A-Za-z0-9_. @+-]+(/[A-Za-z0-9_. @+-]+)*$")}')}
   pnpmSelection: >-
@@ -52,6 +57,16 @@ scripts:
     script:
       command: 'global:${pnpmCommand} -r --if-present run test'
       guard: '${hasValidationModules}'
+      result:
+        - scope: workspace
+          source: execution
+        - scope: modules
+          optional: true
+          clean: {file: '${testResults}'}
+          file: '${testResults}'
+          archive: '.laoban/results/${workspaceModuleOffset}/${testResults}'
+          extractor: jq
+          extract: '${testReportQuery}'
 
   removeArtifacts:
     script: file:rmDir(dist)

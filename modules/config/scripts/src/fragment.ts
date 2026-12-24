@@ -1,7 +1,9 @@
 import {compileGrep} from '@laoban/grep'
 import type {GrepSpec} from '@laoban/grep'
+import {compileObjectQuery} from '@laoban/jq-lite'
+import type {JsonObject} from '@laoban/jq-lite'
 import type {JsonValue} from '@laoban/template'
-import {errors,value} from '@laoban/errors'
+import {errors,value,mapErrorsOr} from '@laoban/errors'
 import type {ErrorsOr} from '@laoban/errors'
 
 export type Scope='module'|'workspace'
@@ -10,7 +12,9 @@ export interface StepOptions {
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
     readonly linksOrder?:boolean;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
 }
-export type ResultDefinition = {readonly scope:Scope;readonly source:"execution"} | {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly archive?:string;readonly extractor:"grep";readonly extract:GrepSpec}
+export type ReportExtraction = {readonly extractor:"grep";readonly extract:GrepSpec} | {readonly extractor:"jq";readonly extract:string}
+export type FileResultDefinition = {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly archive?:string;readonly optional?:boolean} & ReportExtraction
+export type ResultDefinition = {readonly scope:Scope;readonly source:"execution"} | FileResultDefinition
 export interface StepFragment {readonly result?:readonly ResultDefinition[];readonly command:string;readonly name?:string;readonly dependsOn?:readonly string[];readonly options:StepOptions}
 export interface ScriptFragment {readonly description?:string;readonly defaults:StepOptions;readonly steps:readonly StepFragment[]}
 export type ScriptFragments=Readonly<Record<string,ScriptFragment>>
@@ -47,7 +51,16 @@ function options(o:Obj,path:string):StepOptions {
     const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
     return {...bools,...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
 }
-export const validateReportExtract=compileGrep;
+/** Both report adapters return the same pure text-to-object contract. */
+export function compileReportExtract(definition:ReportExtraction):ErrorsOr<(text:string)=>ErrorsOr<JsonObject>>{
+    if(definition.extractor==='grep')return compileGrep(definition.extract);
+    return mapErrorsOr(compileObjectQuery(definition.extract),query=>text=>{
+        let json:JsonValue;
+        try{json=JSON.parse(text);}
+        catch(e){return errors('Invalid JSON report: '+String(e));}
+        return query(json);
+    });
+}
 /** Normalise and validate literal portable report paths after templating. */
 export function portableReportPath(file:string):ErrorsOr<string>{
     if(file.includes('${'))return errors('Unresolved report path template: '+file);
@@ -67,8 +80,8 @@ function results(v:JsonValue,path:string):ResultDefinition[]{
             if(scope==='modules')return fail(label+'.scope','execution has only one target');
             return {scope,source:'execution'};
         }
-        rejectUnknown(o,['scope','file','clean','archive','extractor','extract'],label);
-        if(o.extractor!=='grep')return fail(label+'.extractor','expected grep');
+        rejectUnknown(o,['scope','file','clean','archive','optional','extractor','extract'],label);
+        if(o.extractor!=='grep'&&o.extractor!=='jq')return fail(label+'.extractor','expected grep or jq');
         const reportPath=(v:unknown,path:string)=>{
             const file=nonempty(v,path);
             if(!file.includes('${')){
@@ -83,6 +96,17 @@ function results(v:JsonValue,path:string):ResultDefinition[]{
         if(clean&&!file.includes('${')&&!clean.file.includes('${')&&clean.file!==file)return fail(label+'.clean.file','must match report file');
         const archive=optional(o,'archive',label,reportPath);
         if(archive&&!archive.includes('${')&&!archive.startsWith('.laoban/results/'))return fail(label+'.archive','must be beneath .laoban/results');
+        const optionalReport=optional(o,'optional',label,(v,p)=>typeof v==='boolean'?v:fail(p,'expected boolean'));
+        const common={scope,file,...(clean?{clean}:{}),...(archive?{archive}:{}),...(optionalReport===undefined?{}:{optional:optionalReport})} as const;
+        if(o.extractor==='jq'){
+            const extract=nonempty(o.extract,label+'.extract');
+            const result={...common,extractor:'jq' as const,extract};
+            if(!extract.includes('${')){
+                const compiled=compileReportExtract(result);
+                if('errors' in compiled)return fail(label+'.extract',compiled.errors.join('; '));
+            }
+            return result;
+        }
         // A pattern may itself be a module-specific template. Validate the
         // static field shape now and compile the rendered regex at planning.
         const extract=object(o.extract,label+'.extract');
@@ -90,7 +114,7 @@ function results(v:JsonValue,path:string):ResultDefinition[]{
             key,isObject(field)&&typeof field.pattern==='string'&&field.pattern.includes('${')?{...field,pattern:''}:field]));
         const compiled=compileGrep(staticSpec);
         if('errors' in compiled)return fail(label+'.extract',compiled.errors.join('; '));
-        return {scope,file,extractor:'grep',extract:extract as unknown as GrepSpec,...(clean?{clean}:{}),...(archive?{archive}:{})};
+        return {...common,extractor:'grep',extract:extract as unknown as GrepSpec};
     });
 }
 function step(v:JsonValue,path:string):StepFragment {

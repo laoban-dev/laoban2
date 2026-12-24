@@ -2,8 +2,7 @@
 
 A standalone, pure TypeScript subset of jq for JSON report extraction and object
 transformation. No external executable or third-party runtime package is needed.
-It depends only on Laoban's ErrorsOr and shared JSON record types. This phase does
-not wire the utility into script execution or reporting.
+It depends only on Laoban's ErrorsOr and shared JSON record types. The script-result collector uses this utility through the jq adapter.
 
 ## Use
 

@@ -234,3 +234,12 @@ test('single-module and workspace report scopes use their own dictionaries and w
         else{assert.equal(r.module,c.target.module);assert.equal(r.definition.archive,'.laoban/results/'+c.target.module+'/report.txt');}
     }
 });
+
+test('JSON report queries resolve independently for each validation module and reject invalid rendered syntax',()=>{
+    const report={scope:'modules',file:'report.json',extractor:'jq',extract:'${query}'};
+    const scripts={main:fragment({command:'global:pnpm test',result:report})};
+    const plan=queries=>expandScriptComposition('main',queries.map((query,i)=>member(String(i),scripts,{query})),{platform:'linux'});
+    const queries=['{status: .success}','{status: .passed}'];
+    assert.deepEqual(valueOrThrow(plan(queries)).candidates[0].action.reports.map(r=>r.definition.extract),queries);
+    assert.ok('errors' in plan(['{']));
+});

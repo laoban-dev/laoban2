@@ -145,9 +145,6 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../utils/graph
-      '@laoban/grep':
-        specifier: workspace:*
-        version: link:../utils/grep
       '@laoban/init':
         specifier: workspace:*
         version: link:../capabilities/init
@@ -266,6 +263,9 @@ importers:
       '@laoban/grep':
         specifier: workspace:*
         version: link:../../utils/grep
+      '@laoban/jq-lite':
+        specifier: workspace:*
+        version: link:../../utils/jq-lite
       '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template

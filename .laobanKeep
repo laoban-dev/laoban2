@@ -12,3 +12,6 @@
 /.laoban/config.example.yaml
 /demos/standard/.laoban/config.example.yaml
 /demos/typescript/.laoban/config.example.yaml
+
+/.laoban/reporters/**
+/demos/typescript/.laoban/reporters/**

@@ -74,3 +74,12 @@ test('result definitions accept one or many and reject invalid scope, extractors
     for(const invalid of [{...result,file:'../other.txt'},{...result,clean:{file:'old.txt'}},{...result,extractor:'unknown'},{...result,extract:{status:{pattern:'[',operation:'none'}}}])
         assert.ok('errors' in parse(invalid));
 });
+
+test('JSON result extraction accepts jq queries and rejects invalid shape or syntax',()=>{
+    const result={scope:'modules',file:'test-results.json',extractor:'jq',extract:'{status: .success}',optional:true};
+    const parse=result=>parseScriptFragments('fixture',{test:{script:{command:'global:pnpm test',result}}});
+    assert.ok('value' in parse(result));
+    assert.ok('value' in parse({...result,extract:'${testReportQuery}'}));
+    for(const invalid of [{extract:'{'},{extract:{}},{extract:''},{optional:'true'}])
+        assert.ok('errors' in parse({...result,...invalid}));
+});

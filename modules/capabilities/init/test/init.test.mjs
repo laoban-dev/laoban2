@@ -112,6 +112,7 @@ test('packaged sources match live selected bytes, no machine config or generated
         assert.deepEqual(b.files.map(f=>f.path),a.files.map(f=>f.path));
         for(const [i,f] of b.files.entries())assert.deepEqual(f.bytes,a.files[i].bytes,f.path);
         assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
+        if(name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/reporters/node-test-json.mjs'));
         assert.ok(!b.files.some(f=>f.path==='.laoban/config.yaml'||f.path.split('/').includes('node_modules')||f.path.split('/').includes('dist')));
     }
     const copied=join(root,'packaged');await cp(catalogue,copied,{recursive:true});

@@ -13,3 +13,5 @@ dist/
 .laoban/.history.lock
 tsc-results.txt
 **/.laoban/results/
+
+test-results.json

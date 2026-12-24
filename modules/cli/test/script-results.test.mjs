@@ -10,6 +10,7 @@ const require=createRequire(import.meta.url);
 const {localObservationStore}=require('@laoban/session/local');
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {prepareReports,collectReports}=require('../src/script-results');
+const {compileReportExtract}=require('@laoban/script-config');
 const {nativeFileAccess}=require('@laoban/execution/local');
 const {readLocalTextFile}=require('@laoban/filesystem/local');
 const access={...nativeFileAccess,readText:readLocalTextFile};
@@ -123,4 +124,42 @@ test('preflight rejects a linked archive directory without touching any old repo
     assert.ok('errors' in await prepareReports(access,[r]));
     assert.equal(await readFile(join(directory,file),'utf8'),'keep');
     assert.equal(await readFile(join(outside,file),'utf8'),'outside');
+});
+
+test('real Node JSON summary and Jest JSON use the same result lifecycle and metric names',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-node-reports-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const report='test-results.json',reporter=fileURLToPath(new URL('../../../.laoban/reporters/node-test-json.mjs',import.meta.url));
+    const bundle=require('yaml').parse(await readFile(fileURLToPath(new URL('../../../.laoban/bundles/typescript.yaml',import.meta.url)),'utf8'));
+    const query=bundle.variables.testReportQuery;
+    const archive='.laoban/results/module/'+report,directory=join(root,'module');await mkdir(directory);
+    const identity={session:'2026-test',instance:'node',invocation:'test',script:'test',step:1,directory:'module'};
+    const target={definition:{scope:'modules',file:report,clean:{file:report},archive,extractor:'jq',extract:query},directory,archiveRoot:root,identity};
+    const source=join(directory,report),destination=join(root,archive);
+    const reports=[],store={appendStatus:async r=>reports.push(r),appendProfile:async r=>reports.push(r)},clock={currentTime:()=>new Date('2026-01-01T00:00:00Z')};
+    await writeFile(join(directory,'one.test.mjs'),"import {test} from 'node:test';test('pass',()=>{});test('bad',()=>{throw Error('bad')});test('skip',{skip:true},()=>{});test('todo',{todo:true},()=>{});");
+    await writeFile(join(directory,'two.test.mjs'),"import {test} from 'node:test';test('pass again',()=>{});");
+    ok(await prepareReports(access,[target]));
+    const env={...process.env};delete env.NODE_TEST_CONTEXT;
+    const run=spawnSync(process.execPath,['--test','--test-reporter=spec','--test-reporter-destination=stdout','--test-reporter='+reporter,'--test-reporter-destination='+report,'one.test.mjs','two.test.mjs'],{cwd:directory,encoding:'utf8',env});
+    assert.equal(run.status,1,run.stderr);assert.match(run.stdout,/bad/);
+    const raw=JSON.parse(await readFile(source,'utf8'));assert.equal(raw.file,undefined);assert.equal(raw.success,false);
+    assert.deepEqual(await collectReports(access,store,clock,[target],{value:{kind:'exited',code:1}},()=>{}),[]);
+    const [status,profile]=reports;
+    assert.deepEqual(status.metrics,{tests:5,passed:2,failed:1,skipped:1,todo:1,cancelled:0,suites:0});
+    assert.equal(status.succeeded,false);assert.ok(profile.durationNs>0);
+    assert.deepEqual(JSON.parse(await readFile(destination,'utf8')),raw);await assert.rejects(stat(source),{code:'ENOENT'});
+    // Jest native JSON (no Jest dependency required to exercise the adapter).
+    const jest={...target,identity:{...identity,instance:'jest'},definition:{...target.definition,extract:
+        '{status: .success, profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)}, metrics: {tests: .numTotalTests, passed: .numPassedTests, failed: .numFailedTests, skipped: .numPendingTests, todo: .numTodoTests, suites: .numTotalTestSuites}}'}};
+    const json={success:true,startTime:1000,testResults:[{endTime:1200},{endTime:1450}],numTotalTests:5,numPassedTests:3,numFailedTests:0,numPendingTests:1,numTodoTests:1,numTotalTestSuites:2};
+    ok(await prepareReports(access,[jest]));await writeFile(source,JSON.stringify(json));
+    assert.deepEqual(await collectReports(access,store,clock,[jest],{value:{kind:'exited',code:0}},()=>{}),[]);
+    assert.deepEqual(reports[2].metrics,{tests:5,passed:3,failed:0,skipped:1,todo:1,suites:2});assert.equal(reports[3].durationNs,450000000);
+    const adapter=ok(compileReportExtract(jest.definition));assert.ok('errors' in adapter('{broken'));assert.ok('errors' in ok(compileReportExtract({extractor:'jq',extract:'.success'}))('{"success":true}'));
+    const optional={...target,definition:{...target.definition,optional:true}};
+    const done={value:{kind:'exited',code:0}};
+    ok(await prepareReports(access,[optional]));
+    assert.deepEqual(await collectReports(access,store,clock,[optional],done,()=>{}),[]);
+    await writeFile(source,'{}');assert.ok((await collectReports(access,store,clock,[optional],done,()=>{})).length>0);
+    assert.equal(reports.length,4);
 });

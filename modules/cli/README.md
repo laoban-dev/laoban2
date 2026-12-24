@@ -311,6 +311,25 @@ details are shown without duplicating the command failure. Unextractable reports
 after a successful command are evidence failures.
 
 
+### Native Node test reports
+
+The package test commands use Node's built-in spec reporter for the terminal
+and the small `.laoban/reporters/node-test-json.mjs` reporter for
+`test-results.json`. The latter consumes the final aggregate
+`test:summary` event once, not per-file events or terminal text. The command
+remains a native pnpm recursive test command and retains its real exit code.
+
+The TypeScript bundle collects status, total/passed/failed/skipped/todo/
+cancelled/suite counts and elapsed milliseconds per selected module using
+the same archive lifecycle as compiler reports and the jq-lite extractor.
+Results are stored under `.laoban/results/<module-directory>/test-results.json`.
+History gets a status and a profile record per completed report, alongside the
+workspace command's own status and wall time. Optional reports accommodate
+modules without a test script; malformed existing reports remain diagnosed.
+Jest can produce its own JSON via `--json --outputFile=test-results.json`;
+the extraction query, not the collector, changes (see the script-config
+README for an example).
+
 ### Navigating local history
 
 Sessions use `YYYY-MM-DD-NNN-command` names, e.g.
