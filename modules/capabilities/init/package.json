@@ -16,9 +16,9 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node scripts/package-demos.mjs",
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node --conditions=development --require ts-node/register/transpile-only scripts/package-demos.mjs",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test",
-    "package-demos": "node scripts/package-demos.mjs"
+    "package-demos": "node --conditions=development --require ts-node/register/transpile-only scripts/package-demos.mjs"
   },
   "dependencies": {
     "@laoban/directory-walker": "workspace:*",

@@ -66,7 +66,15 @@ export async function collectReports(access:CleanupAccess,store:ObservationStore
             if(isErrors(query)){evidence.push(...query.errors);continue;}
             const text=await access.readText(info.value.path);
             const extracted=query.value(text);
-            if(isErrors(extracted)){evidence.push(...extracted.errors.map(e=>describe(r)+': '+e));await send(sink,describe(r)+': report extraction failed\n'+text+'\n');continue;}
+            if(isErrors(extracted)){
+                const details=extracted.errors.map(e=>describe(r)+': '+e);
+                // A failed workspace producer may have interrupted other modules.
+                // Preserve their partial reports, but do not invent observations.
+                if(commandSucceeded)evidence.push(...details);
+                await send(sink,describe(r)+': '+(commandSucceeded?'report extraction failed':'report incomplete or invalid (no observation recorded)')+
+                    '\n'+details.join('\n')+'\n'+(text.length?text+'\n':''));
+                continue;
+            }
             const {status,errors:problems,profile,metrics,warnings}=extracted.value;
             const common={...r.identity,schemaVersion:1 as const,finishedAt:clock.currentTime().toISOString()};
             const validTexts=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(v=>typeof v==='string');

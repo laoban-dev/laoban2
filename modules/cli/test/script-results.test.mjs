@@ -87,6 +87,19 @@ test('archive stale results, missing producers, malformed reports and multiple e
     assert.equal((await collectReports(access,store,clock,[r],done,()=>{})).length,1);
     assert.equal(await readFile(destination,'utf8'),'malformed');assert.deepEqual(records,[]);
     await assert.rejects(stat(join(directory,file)),{code:'ENOENT'});
+    // A failed pnpm producer can leave an empty/partial report for a cancelled module.
+    // Archive it, report the missing fields, but do not add a second failure or invent success.
+    for(const raw of ['', 'error TS1234: interrupted\n']){
+        ok(await prepareReports(access,[r]));
+        await writeFile(join(directory,file),raw);
+        const output=[];
+        assert.deepEqual(await collectReports(access,store,clock,[r],failed,chunk=>output.push(Buffer.from(chunk.content).toString())),[]);
+        assert.match(output.join(''),/report incomplete or invalid \(no observation recorded\)/);
+        assert.match(output.join(''),/profile.durationMs/);
+        assert.equal(await readFile(destination,'utf8'),raw);
+        assert.deepEqual(records,[]);
+        await assert.rejects(stat(join(directory,file)),{code:'ENOENT'});
+    }
     // Both extractors read the source before the single move.
     const other={...r,identity:{...identity,instance:'second'}};
     ok(await prepareReports(access,[r,other]));

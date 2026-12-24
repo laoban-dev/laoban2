@@ -304,7 +304,11 @@ time and exit code. The temporary native report is moved into
 after collection. Only selected reports and their previous archives are
 cleaned. A direct `pnpm build` retains its exit code, but compiler
 diagnostics remain in the module's temporary report file rather than on
-the terminal until Laoban runs its next managed compilation.
+the terminal until Laoban runs its next managed compilation. If the workspace
+command fails, missing or unextractable reports (for example from cancelled
+modules) remain unobserved; any partial files are archived and their extraction
+details are shown without duplicating the command failure. Unextractable reports
+after a successful command are evidence failures.
 
 
 ### Navigating local history

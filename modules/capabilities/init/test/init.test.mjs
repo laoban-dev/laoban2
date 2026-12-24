@@ -6,7 +6,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm,stat,readdir,symlink,cp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,dirname} from 'node:path';
+import {join,dirname,delimiter} from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const {validDemoName,planInstallation,initialisationPlan,install,initialise}=require('../src/index');
 
@@ -119,4 +120,29 @@ test('packaged sources match live selected bytes, no machine config or generated
     assert.match((await standalone.loadDemo('typescript')).errors[0],/checksum/);
     assert.ok((await standalone.loadDemo('unknown')).errors);
     assert.ok((await embeddedDemoSource(join(root,'missing')).listDemos()).errors);
+});
+
+test('demo packaging command uses sources and writes only the generated dist catalogue',async t=>{
+    const root=await fixture(t),project=fileURLToPath(new URL('..',import.meta.url));
+    const module=join(root,'modules','capabilities','init');
+    await mkdir(module,{recursive:true});
+    for(const dir of ['src','scripts'])await cp(join(project,dir),join(module,dir),{recursive:true});
+    for(const name of ['standard','typescript']){
+        const src=join(root,'demos',name);await mkdir(join(src,'.laoban'),{recursive:true});
+        await writeFile(join(src,'.laobanKeep'),'/.laoban/laoban.yaml\n');
+        await writeFile(join(src,'.laoban','laoban.yaml'),'name: '+name+'\n');
+    }
+    const manifest=JSON.parse(await text(join(project,'package.json')));
+    const [node,...args]=manifest.scripts['package-demos'].split(' ');
+    assert.equal(node,'node');
+    const workspace=fileURLToPath(new URL('../../../../',import.meta.url));
+    await assert.rejects(stat(join(module,'dist')),{code:'ENOENT'});
+    const result=spawnSync(process.execPath,args,{cwd:module,encoding:'utf8',env:{...process.env,
+        TS_NODE_PROJECT:join(workspace,'tsconfig.json'),
+        NODE_PATH:[join(project,'node_modules'),join(workspace,'node_modules'),process.env.NODE_PATH].filter(Boolean).join(delimiter)}});
+    assert.equal(result.status,0,result.stderr||String(result.error));
+    const catalogue=embeddedDemoSource(join(module,'dist','demos'));
+    assert.deepEqual((await catalogue.listDemos()).value,['standard','typescript']);
+    assert.ok((await catalogue.loadDemo('typescript')).value);
+    await assert.rejects(stat(join(module,'src','demos')),{code:'ENOENT'});
 });
