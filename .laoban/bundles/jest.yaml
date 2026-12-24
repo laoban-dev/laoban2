@@ -1,7 +1,6 @@
-# Optional overlay: include after bundles/typescript.
-# By default applies to TypeScript modules; module.testRunner: node opts out.
+# Jest is selected by the project default or module override.
 inheritedBy:
-  value: '${language|equals("typescript") ? module.testRunner|default("jest") : null}'
+  value: '${module.testRunner|defaultFrom(testRunner)}'
   equals: jest
 variables:
   testRunnerArgs: >-

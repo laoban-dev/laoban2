@@ -1,0 +1,15 @@
+# Node's native test runner, selected by the project default or module override.
+inheritedBy:
+  value: '${module.testRunner|defaultFrom(testRunner)}'
+  equals: node
+variables:
+  nodeTestState: .node-test-state.json
+  nodeTestResetCommand: 'rmFile(${nodeTestState})'
+  testPrepare: '${options.mode|equals("failing") ? null : nodeTestResetCommand}'
+  testReportQuery: >-
+    {status: .success, profile: {durationMs: .duration_ms},
+    metrics: {tests: .counts.tests, passed: .counts.passed, failed: .counts.failed,
+    skipped: .counts.skipped, todo: .counts.todo, cancelled: .counts.cancelled,
+    suites: .counts.suites}}
+  testRunnerArgs: >-
+    ${runtime.nodeTestConcurrency ? " --test-concurrency=" : ""}${runtime.nodeTestConcurrency ? runtime.nodeTestConcurrency : ""} --test-rerun-failures=${nodeTestState|shellArg}

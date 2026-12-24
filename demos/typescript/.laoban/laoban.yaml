@@ -3,6 +3,10 @@ description: A small multi-module TypeScript project with internal dependencies
 parents:
   - bundles/common
   - bundles/typescript
+  - bundles/node-test
+  - bundles/jest
+properties:
+  testRunner: node
 
 scripts:
   pwd:

@@ -96,8 +96,10 @@ pnpm run laoban check --directory ../example
 
 No PowerShell launcher or global Laoban install is required.
 
-The optional `bundles/jest` overlay is included but not enabled in this
-Node-based demo. In a Jest workspace, list it after `bundles/typescript` and
-use `"test": "jest"` in the package scripts. The same result collector then
-receives Jest JSON and forwards `--onlyFailures --passWithNoTests` for
-`laoban test --failing`. Jest must be installed by that workspace.
+Both `bundles/node-test` and `bundles/jest` are imported. The project
+defaults to `properties.testRunner: node`. Set top-level `testRunner: jest`
+in a module's `module.laoban.yaml` to override it; use a Jest package test
+script and install Jest in that workspace. Node 24.7+ tracks successful
+tests in the ignored per-module `.node-test-state.json`; normal make/build
+resets that state, while `--failing` uses it to rerun failed tests. Jest
+uses its own failure cache. Both use the same result collector.

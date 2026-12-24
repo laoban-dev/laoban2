@@ -4,7 +4,7 @@ Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries
 
 ## Development
 
-Requires Node.js 22.15+ and pnpm (version pinned in package.json).
+Requires Node.js 24.7+ and pnpm (version pinned in package.json).
 
 ```sh
 pnpm install --frozen-lockfile
@@ -140,15 +140,15 @@ pnpm run laoban check --failing
 The TypeScript bundle delegates compile and test to native recursive pnpm invocations, sharing the same directory filters via calculated template variables when validation is narrowed. Full validation uses unfiltered commands; empty validation skips both. Check composes compile then test. Native tools own dependency ordering and incremental compilation; even build mode retains compiler caches. Module-scoped scripts such as removeArtifacts retain ordinary selection unless explicitly authored with `make: true`. The mode defaults to make: changes are attributed to modules, then transitive consumers are included using links/devLinks. Unchanged prerequisites are excluded. Build validates all selected modules; use a full build if prerequisite artifacts are missing. Shared/unowned changes or unavailable Git history fall back to full validation. Failure retries use the latest recorded module status for the requested script and its effective composed scripts, without Git or dependency expansion. No failing status means no retry; ordinary successful observations remove modules from the next retry. The same pure invocation planner handles dry runs, graph inspection and actual execution. See [CLI invocation](modules/cli/README.md#running-configured-scripts), [script runner](modules/capabilities/script-runner/README.md) and [execution](modules/capabilities/execution/README.md).
 
 
-### Jest workspaces
+### Test runners
 
-Add `bundles/jest` after `bundles/typescript` in the project parents, and
-use Jest in your packages' `test` scripts. The overlay supplies native
-JSON report arguments and forwards Jest's `--onlyFailures --passWithNoTests`
-in failing mode. Laoban continues to filter only previously failing modules;
-Jest selects the failing test files within them. Node testing remains the
-default in this repository. For mixed workspaces and cache behaviour, see
-[CLI test-runner configuration](modules/cli/README.md#control-local-workers).
+Import both `bundles/node-test` and `bundles/jest` after `bundles/typescript`.
+Set the project default in `properties.testRunner` (this repository uses
+`node`), or override with top-level `testRunner: jest` in a module's
+`module.laoban.yaml`. Only the selected runner contributes its arguments
+and result extraction. Node uses native persisted failure state; Jest uses
+its own cache. Ordinary make/build runs the full selected test suites.
+See [CLI test-runner configuration](modules/cli/README.md#control-local-workers).
 
 ## Local parallel execution
 

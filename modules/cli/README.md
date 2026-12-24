@@ -177,38 +177,54 @@ after `pnpm ... run test` using normal pnpm argument forwarding. Test scripts
 must accept the forwarded flag before any positional test filenames (the
 bundled Node scripts use automatic discovery).
 
-For Jest workspaces, include the optional overlay as the last parent in
-`.laoban/laoban.yaml`:
+Import both guarded runner bundles in `.laoban/laoban.yaml`. Choose the
+project's default independently of its language:
 
 ```yaml
 parents:
   - bundles/common
   - bundles/typescript
+  - bundles/node-test
   - bundles/jest
+properties:
+  testRunner: node
 ```
 
-Each package's `package.json` can use `"test": "jest"` (or its existing Jest
-arguments/configuration). The overlay supplies `--json --outputFile=test-results.json`
-and a jq-lite query for the native report. It forwards
-`--onlyFailures --passWithNoTests` only when `options.mode` is `failing`.
-Make and build still run the normal full test suites of selected modules.
-Neither Jest nor a shell wrapper is a dependency of Laoban itself.
+A module overrides the default by adding `testRunner: jest` (or
+`testRunner: node`) at the top level of its `module.laoban.yaml`.
+Each runner's inheritance guard chooses its own variables; importing
+both does not run both. The TypeScript bundle owns the common pnpm
+command, report lifecycle and result archive. Separate runner groups
+receive separate filters and extraction queries; it may also partition
+compile commands.
 
-In a mixed TypeScript workspace using this overlay, declare
-`testRunner: node` in the Node-tested modules' `module.laoban.yaml` files.
-The existing contribution grouping keeps Jest and Node arguments and result
-queries separate; it may also partition compile commands. Node-tested
-modules retain their normal Node test concurrency flag. Other runners can
-override the same authored variables or supply their own test command.
+**Node:** package test scripts use `node --test` and the existing JSON
+reporter. Laoban forwards `--test-rerun-failures=.node-test-state.json`
+on every managed run (requires Node 24.7+). Normal make/build clears this
+state in each selected module before the native command, so all tests run.
+Failure mode preserves the state, allowing Node to skip previously
+successful tests inside failing modules. The state is git-ignored,
+independent of archived results and Laoban's ordinary status/profile.
+If missing (for instance after upgrading or deleting it), Node runs the
+selected module's tests normally and records new state. Tests whose
+source identity changes may run again. Direct pnpm test scripts without
+the flag do not update this state.
 
-Jest uses its own previous-failure cache. In separate invocations it can
-rerun the failing test files (including other tests in those files), so
-the exact counts returned by Jest describe that run, not a full suite census.
-If Jest has no cached failing files, the retry is a successful zero-suite
-run with zero counts and no fabricated suite duration: this includes the
-case where its cache was lost. Use a regular make/build test to revalidate
-when that cache is unavailable. Laoban maintains its ordinary status and
-profile history; no second retry database is introduced.
+**Jest:** each package can use `"test": "jest"` (or existing Jest
+arguments/configuration). Its bundle supplies
+`--json --outputFile=test-results.json` and a jq-lite report query;
+`--onlyFailures --passWithNoTests` is added only in failing mode.
+Jest uses its own cache and may rerun other tests in a failed test file.
+With no cached failing files the retry is a successful zero-suite run
+without a fabricated suite duration. Use normal make/build to revalidate
+if its cache is unavailable. Jest is installed by the consuming workspace,
+not Laoban.
+
+Counts are the native runner's most recent report: Node includes cached
+passing tests as passes even when their bodies did not run; Jest reports
+the tests in the files it actually reran. A successful retry updates ordinary module status and removes it
+from the next failure-only selection. Other runners can supply guarded
+variables or their own script definitions without changing the CLI.
 
 Workers pull dependency-ready work immediately, independent of generations.
 The native workspace commands are individual tasks in the Laoban scheduler.

@@ -15,3 +15,6 @@ tsc-results.txt
 **/.laoban/results/
 
 test-results.json
+
+# Node native failed-test retry state
+.node-test-state.json

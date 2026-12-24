@@ -129,7 +129,7 @@ test('preflight rejects a linked archive directory without touching any old repo
 test('real Node JSON summary and Jest JSON use the same result lifecycle and metric names',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-node-reports-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const report='test-results.json',reporter=new URL('../../../.laoban/reporters/node-test-json.mjs',import.meta.url).href;
-    const bundle=require('yaml').parse(await readFile(fileURLToPath(new URL('../../../.laoban/bundles/typescript.yaml',import.meta.url)),'utf8'));
+    const bundle=require('yaml').parse(await readFile(fileURLToPath(new URL('../../../.laoban/bundles/node-test.yaml',import.meta.url)),'utf8'));
     const query=bundle.variables.testReportQuery;
     const archive='.laoban/results/module/'+report,directory=join(root,'module');await mkdir(directory);
     const identity={session:'2026-test',instance:'node',invocation:'test',script:'test',step:1,directory:'module'};
