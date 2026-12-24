@@ -47,9 +47,17 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
             (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
         : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected');
 
+    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root)));
+    const {count:workers,source}=selectWorkers(runtime,override);
+    const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
+    debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');
+    const runtimeVariables={localWorkers:workers,pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency??null,
+        nodeTestConcurrency:runtime.nodeTestConcurrency??null};
+    debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
+    debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
     const expanded=report(await observed('scripts.expand',async()=>expandWorkspaceRequest(workspace,request,args,
         (identity,module)=>matchesOwnedModule(selection,identity,module)&&(!current||relative(current,moduleDirectoryAbsolute(identity,module))===''),
-        {platform:services.platform(),intent,impactedModules:new Set(impact.affected),changedModules:impact.changed===null?null:new Set(impact.changed)})));
+        {platform:services.platform(),intent,runtime:runtimeVariables,impactedModules:new Set(impact.affected),changedModules:impact.changed===null?null:new Set(impact.changed)})));
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
@@ -83,15 +91,11 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         }
         return;
     }
-    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root)));
-    const {count:workers,source}=selectWorkers(runtime,override);
-    const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
-    debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const history=services.observationStore(join(workspace.root,'.laoban'));
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
-        {request,args,options:intent,workers,directory:start},planDocument,async session=>{
+        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start},planDocument,async session=>{
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const decoder=new StringDecoder('utf8');
             const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));

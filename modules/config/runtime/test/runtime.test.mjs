@@ -38,3 +38,16 @@ test('worker setting reports source even when the explicit count equals CPU defa
     assert.deepEqual(selectWorkers(explicit,cpu),{count:cpu,source:'cli'});
     assert.deepEqual(selectWorkers(parseRuntimeConfig({session:{plan:true}}).value,undefined),{count:cpu,source:'cpu-default'});
 });
+
+test('machine-local concurrency settings are independently validated, and legacy workers remain compatible',()=>{
+    const settings={localWorkers:20,pnpmWorkspaceConcurrency:8,nodeTestConcurrency:2};
+    const result=parseRuntimeConfig(settings).value;
+    assert.equal(result.local.workers,20);assert.equal(result.workerSource,'config');
+    assert.equal(result.pnpmWorkspaceConcurrency,8);assert.equal(result.nodeTestConcurrency,2);
+    assert.equal(selectWorkers(result,4).count,4);
+    assert.equal(parseRuntimeConfig({local:{workers:3},nodeTestConcurrency:1}).value.nodeTestConcurrency,1);
+    assert.equal(parseRuntimeConfig({nodeTestConcurrency:1}).value.pnpmWorkspaceConcurrency,undefined);
+    assert.ok(parseRuntimeConfig({local:{workers:3},localWorkers:3}).errors);
+    for(const key of Object.keys(settings))for(const invalid of [null,undefined,0,-1,1.5,Infinity,'2',true,Number.MAX_SAFE_INTEGER+1])
+        assert.match(parseRuntimeConfig({[key]:invalid}).errors.join(' '),new RegExp(key));
+});

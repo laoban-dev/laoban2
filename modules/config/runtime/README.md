@@ -3,13 +3,29 @@
 Optional machine-local runtime configuration at the invocation workspace root, `.laoban/config.yaml`:
 
 ```yaml
-local:
-  workers: 6
+localWorkers: 20
+pnpmWorkspaceConcurrency: 8
+nodeTestConcurrency: 2
 ```
 
-Default: the number of logical CPUs available to Node (`os.availableParallelism()`), respecting platform CPU availability. Use `-w 1` or `local.workers: 1` to request serial execution. The count must be a positive safe integer. An absent file, empty object or omitted local worker field uses the default. Invalid YAML, null, unknown fields, non-object documents, invalid worker counts and nonordinary files are errors. The TypeScript design deliberately nests workers under `local` to allow future local settings (unlike the Haskell flat worker field).
+All are optional positive safe integers. `localWorkers` defaults to the
+available logical CPU count (Node's `os.availableParallelism()`); the other
+two settings default to absent, preserving the native tool defaults and
+any native pnpm configuration. Legacy `local: {workers: 6}` is supported;
+do not specify it together with `localWorkers`. Invalid counts, unknown
+fields, malformed documents and nonordinary files are errors.
 
-The caller supplies its canonical workspace root and the existing LocalFileAccess port. Load exactly one optional file; do not search ancestors or read child projects' runtime settings. These settings are not inherited configuration contributions or template variables. The CLI validates the file even with an override, then chooses CLI override > file > default. Plan inspection and dry runs do not read it.
+The caller supplies its canonical workspace root and existing LocalFileAccess
+port. Load exactly one optional file, never ancestors or child workspace
+runtime files. The CLI validates the file even with a worker override, then
+chooses CLI override > file > default. Dry runs and script planning also read
+the file so command previews match execution; they do not create sessions
+or run commands. The effective settings are available as reserved
+`runtime.localWorkers`, `runtime.pnpmWorkspaceConcurrency` and
+`runtime.nodeTestConcurrency` template values, with unconfigured native
+limits represented by null. The TypeScript bundle renders the pnpm limit
+and forwards the Node limit to its native test scripts.
+
 
 The file is already ignored by Git. Session recording flags default independently: `session: {metadata: true, plan: false, events: false, result: true}`. Unknown keys and non-boolean settings fail validation. Mandatory instance logs are not disabled by these switches.
 

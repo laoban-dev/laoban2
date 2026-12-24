@@ -152,13 +152,39 @@ pnpm run laoban check -w 4 --show-command
 The optional machine-local `.laoban/config.yaml` contains:
 
 ```yaml
-local:
-  workers: 4
+localWorkers: 20
+pnpmWorkspaceConcurrency: 8
+nodeTestConcurrency: 2
 ```
 
-The CLI wins over a valid file, which wins over the available logical CPU count (Node `os.availableParallelism()`). Invalid counts and malformed files fail before executing commands, even with a CLI override. Dry runs and graph views do not load machine-local settings; explicitly supplied worker options are still validated. The configuration is read only at the invocation workspace root, not inherited or exposed to templates. It is already excluded from Git.
+`localWorkers` controls the Laoban DAG scheduler; `--workers` overrides
+it. The legacy `local: {workers: 4}` form is also accepted. The other
+settings limit native pnpm package concurrency and Node test-file
+concurrency within each package respectively. They multiply; neither is
+a global process budget. If omitted, pnpm and Node retain their native
+defaults. All counts must be positive safe integers.
 
-The number is a maximum, not a commitment to start that many simultaneous commands. Workers pull dependency-ready work immediately, independent of generations. Runtime-exclusive tasks stream live; other tasks replay complete logs to stdout without instance interleaving. Worker count changes execution concurrency, not the plan. Existing `scripts` observations include runtime configuration acquisition and total execution time; no new observation system is needed.
+The file is read only at the invocation workspace root and ignored by Git.
+Script previews validate it and display the same rendered commands as real
+execution without allocating a session. The effective values are available
+under the reserved `runtime` template object. The TypeScript bundle uses
+`pnpm --workspace-concurrency=N ...` and forwards `--test-concurrency=N`
+after `pnpm ... run test` using normal pnpm argument forwarding. Test scripts
+must accept the forwarded flag before any positional test filenames (the
+bundled Node scripts use automatic discovery).
+
+For a workspace using another test runner, override the authored
+`testRunnerArgs` variable (e.g. an empty string for Jest) or provide an
+appropriate test command. A single recursive pnpm invocation forwards the
+same arguments to every selected package; mixed Node/Jest runners should
+use distinct commands when they require runner-specific arguments.
+No shell wrapper or global NODE_OPTIONS change is used.
+
+Workers pull dependency-ready work immediately, independent of generations.
+The native workspace commands are individual tasks in the Laoban scheduler.
+Runtime-exclusive tasks stream live; other tasks replay logs without
+interleaving. Scripts debug output includes each concurrency limit, and
+the session metadata records effective native settings.
 
 ### Session logs
 

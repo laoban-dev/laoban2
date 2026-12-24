@@ -10,19 +10,27 @@ import {defaultSessionRecording} from '@laoban/session';
 import type {SessionRecording} from '@laoban/session';
 
 export type WorkerSource='cpu-default'|'config'|'cli';
-export interface RuntimeConfig {readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>}
+export interface RuntimeConfig {readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number}
 export const defaultRuntimeConfig:RuntimeConfig=Object.freeze({local:Object.freeze({workers:availableParallelism()}),session:defaultSessionRecording,workerSource:'cpu-default'});
 export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
     if(!isDocumentObject(input))return errors('Expected runtime configuration object');
-    const unknown=Object.keys(input).filter(key=>key!=='local'&&key!=='session');
+    const unknown=Object.keys(input).filter(key=>!['local','localWorkers','session','pnpmWorkspaceConcurrency','nodeTestConcurrency'].includes(key));
     if(unknown.length)return errors(...unknown.map(key=>'Unknown runtime configuration field: '+key));
     const local=Object.hasOwn(input,'local')?input.local:{};
     if(!isDocumentObject(local))return errors('Expected local configuration object');
     const fields=Object.keys(local).filter(key=>key!=='workers');
     if(fields.length)return errors(...fields.map(key=>'Unknown local configuration field: '+key));
-    const configured=Object.hasOwn(local,'workers');
-    const count=configured?local.workers:defaultRuntimeConfig.local.workers;
-    if(typeof count!=='number'||!validWorkerCount(count))return errors('local.workers must be a positive safe integer');
+    const legacy=Object.hasOwn(local,'workers'),flat=Object.hasOwn(input,'localWorkers');
+    if(legacy&&flat)return errors('Choose localWorkers or legacy local.workers, not both');
+    const configured=legacy||flat;
+    const count=flat?input.localWorkers:legacy?local.workers:defaultRuntimeConfig.local.workers;
+    if(typeof count!=='number'||!validWorkerCount(count))return errors((flat?'localWorkers':'local.workers')+' must be a positive safe integer');
+    const pnpm=Object.hasOwn(input,'pnpmWorkspaceConcurrency')?input.pnpmWorkspaceConcurrency:undefined;
+    const node=Object.hasOwn(input,'nodeTestConcurrency')?input.nodeTestConcurrency:undefined;
+    if(Object.hasOwn(input,'pnpmWorkspaceConcurrency')&&(typeof pnpm!=='number'||!validWorkerCount(pnpm)))
+        return errors('pnpmWorkspaceConcurrency must be a positive safe integer');
+    if(Object.hasOwn(input,'nodeTestConcurrency')&&(typeof node!=='number'||!validWorkerCount(node)))
+        return errors('nodeTestConcurrency must be a positive safe integer');
     const recording=Object.hasOwn(input,'session')?input.session:{};
     if(!isDocumentObject(recording))return errors('Expected session configuration object');
     const session={...defaultSessionRecording};
@@ -31,7 +39,8 @@ export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
         if(typeof setting!=='boolean')return errors('session.'+key+' must be boolean');
         session[key as keyof SessionRecording]=setting;
     }
-    return value({local:{workers:count},session,workerSource:configured?'config':'cpu-default'});
+    return value({local:{workers:count},session,workerSource:configured?'config':'cpu-default',
+        ...(typeof pnpm==='number'?{pnpmWorkspaceConcurrency:pnpm}:{}),...(typeof node==='number'?{nodeTestConcurrency:node}:{})});
 }
 export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefined>{
     if(raw===undefined)return value(undefined);
@@ -39,7 +48,7 @@ export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefi
     return /^\d+$/.test(raw)&&validWorkerCount(count)?value(count):errors('--workers requires a positive safe integer');
 }
 /** Machine-local settings: one optional file at the canonical invocation
- * workspace root, not part of inherited project knowledge or templates. */
+ * workspace root, not inherited project configuration. */
 export async function loadRuntimeConfig(files:LocalFileAccess,root:string):Promise<ErrorsOr<RuntimeConfig>>{
     const path=join(workspaceMarker(root),'config.yaml');
     try{

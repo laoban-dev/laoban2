@@ -1,6 +1,9 @@
 # Copy to config.yaml to override the machine defaults.
-# Without a workers setting, Laoban uses the available logical CPU count.
-local: {} # e.g. replace with local: {workers: 8}
+# Uncomment to override defaults; localWorkers defaults to available CPU count.
+# localWorkers: 20
+# pnpmWorkspaceConcurrency: 8
+# nodeTestConcurrency: 2
+# Omitted pnpm/Node controls retain their native defaults.
 session:
   metadata: true
   plan: false

@@ -33,7 +33,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
+export interface CompositionOptions {readonly platform:string;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -88,8 +88,9 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     // Invocation knowledge is authoritative in both scopes and every nested call.
     // Replace authored options before grouping so they cannot split workspace work.
     const knowledge={options:{mode:intent.mode,clean:intent.clean}};
-    const members=inputMembers.map(member=>({...member,variables:mergeVariables(member.variables,knowledge),
-        programVariables:mergeVariables(member.programVariables,knowledge)}));
+    const runtime=options.runtime??{localWorkers:null,pnpmWorkspaceConcurrency:null,nodeTestConcurrency:null};
+    const members=inputMembers.map(member=>({...member,variables:{...mergeVariables(member.variables,knowledge),runtime},
+        programVariables:{...mergeVariables(member.programVariables,knowledge),runtime}}));
     if(!members.length)return errors('No selected modules');
     if(new Set(members.map(m=>m.name)).size!==members.length)return errors('Duplicate selected module identities');
     const functions=options.functions??defaultFunctions;

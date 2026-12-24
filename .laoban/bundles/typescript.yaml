@@ -16,7 +16,9 @@ variables:
   pnpmSelection: >-
     ${allValidationModules ? "" : validationPaths|map('--filter ${item|shellArg}')|join(' ')}
   pnpmCommand: >-
-    pnpm${allValidationModules ? "" : " "}${pnpmSelection}${allValidationModules ? "" : " --fail-if-no-match"}
+    pnpm${runtime.pnpmWorkspaceConcurrency ? " --workspace-concurrency=" : ""}${runtime.pnpmWorkspaceConcurrency ? runtime.pnpmWorkspaceConcurrency : ""}${allValidationModules ? "" : " "}${pnpmSelection}${allValidationModules ? "" : " --fail-if-no-match"}
+  testRunnerArgs: >-
+    ${runtime.nodeTestConcurrency ? " --test-concurrency=" : ""}${runtime.nodeTestConcurrency ? runtime.nodeTestConcurrency : ""}
 scripts:
   compile:
     status: true
@@ -55,7 +57,7 @@ scripts:
   test:
     status: true
     script:
-      command: 'global:${pnpmCommand} -r --if-present run test'
+      command: 'global:${pnpmCommand} -r --if-present run test${testRunnerArgs}'
       guard: '${hasValidationModules}'
       result:
         - scope: workspace
