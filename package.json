@@ -7,10 +7,10 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "node scripts/build.mjs",
     "test": "pnpm run build && pnpm -r --if-present run test",
     "check": "pnpm test",
-    "laoban": "node modules/cli/dist/index.js"
+    "laoban": "node scripts/laoban.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

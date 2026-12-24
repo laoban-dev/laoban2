@@ -1,1 +1,81 @@
-export {};
+import {errors,value,flatMapErrorsOrK,makeErrorFromException} from 'laoban-errors';
+import type {ErrorsOr} from 'laoban-errors';
+import type {ArchiveFile} from 'laoban-zip';
+import type {EntryKind} from 'laoban-filesystem';
+
+const reserved=/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i;
+const safeSegment=(part:string):boolean=>!!part&&part!=='.'&&part!=='..'&&!/[\x00-\x1f\x7f-\x9f\\:<>"|?*]/.test(part)&&
+    !/[. ]$/.test(part)&&part.toLowerCase()!=='.git'&&!reserved.test(part.split('.')[0]!.trimEnd());
+export const validDemoName=(name:string):boolean=>/^[a-z0-9-]+$/.test(name)&&safeSegment(name);
+export interface DemoSource{
+    listDemos():Promise<ErrorsOr<readonly string[]>>;
+    loadDemo(name:string):Promise<ErrorsOr<readonly ArchiveFile[]>>;
+}
+const checked=Symbol('installation-plan');
+export interface InstallationPlan{
+    readonly [checked]:true;readonly files:readonly ArchiveFile[];readonly directories:readonly string[];
+}
+const parents=(path:string)=>path.split('/').slice(0,-1).map((_,i)=>path.split('/').slice(0,i+1).join('/'));
+const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
+/** Case-insensitive collision checks are deliberate on every host. */
+export function planInstallation(files:readonly ArchiveFile[]):ErrorsOr<InstallationPlan>{
+    const problems:string[]=[],seen=new Map<string,string>(),directories=new Map<string,string>();
+    for(const file of files){
+        const path=file.path,key=path.toLowerCase();
+        if(!path.split('/').every(safeSegment))problems.push('Unsafe demo path: '+path);
+        if(seen.has(key))problems.push('Duplicate demo path: '+path);else seen.set(key,path);
+        for(const dir of parents(path)){
+            const k=dir.toLowerCase(),previous=directories.get(k);
+            if(previous!==undefined&&previous!==dir)problems.push('Ambiguous directory spelling: '+dir);
+            else directories.set(k,dir);
+        }
+    }
+    for(const [key,dir] of directories)if(seen.has(key))problems.push('File also used as directory: '+dir);
+    if(!files.some(f=>f.path==='.laoban/laoban.yaml'))problems.push('Demo is missing .laoban/laoban.yaml');
+    if(problems.length)return errors(...problems);
+    // Freeze paths and take byte copies so a caller cannot change checked paths
+    // by mutating the acquired ArchiveFile array during asynchronous preflight.
+    return value(Object.freeze({[checked]:true as const,
+        files:Object.freeze([...files].sort((a,b)=>order(a.path,b.path)).map(f=>Object.freeze({...f,bytes:new Uint8Array(f.bytes)}))),
+        directories:Object.freeze([...directories.values()].sort(order))}));
+}
+export async function initialisationPlan(source:DemoSource,name:string):Promise<ErrorsOr<InstallationPlan>>{
+    if(!validDemoName(name))return errors('Expected a demo name (lowercase letters, digits and hyphens): '+name);
+    try{return await flatMapErrorsOrK(await source.loadDemo(name),async files=>planInstallation(files));}
+    catch(error){return makeErrorFromException('Load demo '+name,error);}
+}
+export type ExistingFilePolicy='reject'|'replace';
+export interface Destination{
+    inspect(path:string):Promise<EntryKind|undefined>;
+    createDirectory(path:string):Promise<void>;
+    writeNewFile(path:string,bytes:Uint8Array):Promise<void>;
+    replaceExistingFile(path:string,bytes:Uint8Array):Promise<void>;
+}
+/** Complete destination preflight before the first mutation. Writes are not a
+ * transaction; a later I/O failure may leave a partial installation. */
+export async function install(destination:Destination,plan:InstallationPlan,policy:ExistingFilePolicy='reject'):Promise<ErrorsOr<readonly string[]>>{
+    if(plan[checked]!==true)return errors('Expected validated installation plan');
+    try{
+        const missing:string[]=[],existing=new Set<string>();
+        for(const dir of plan.directories){
+            const kind=await destination.inspect(dir);
+            if(kind===undefined)missing.push(dir);
+            else if(kind!=='directory')return errors('Cannot initialise: directory required at '+dir);
+        }
+        for(const file of plan.files){
+            const kind=await destination.inspect(file.path);
+            if(kind===undefined)continue;
+            if(kind!=='file')return errors('Cannot initialise: '+file.path+' is not an ordinary file; --force cannot replace links or directories');
+            if(policy!=='replace')return errors('Cannot initialise: '+file.path+' already exists. Use --force to replace matching demo files and preserve unrelated paths.');
+            existing.add(file.path);
+        }
+        for(const dir of missing)await destination.createDirectory(dir);
+        for(const file of plan.files){
+            if(existing.has(file.path))await destination.replaceExistingFile(file.path,file.bytes);
+            else await destination.writeNewFile(file.path,file.bytes);
+        }
+        return value(plan.files.map(f=>f.path));
+    }catch(error){return makeErrorFromException('Install demo',error);}
+}
+export const initialise=(destination:Destination,source:DemoSource,name:string,policy:ExistingFilePolicy='reject')=>
+    initialisationPlan(source,name).then(plan=>flatMapErrorsOrK(plan,p=>install(destination,p,policy)));

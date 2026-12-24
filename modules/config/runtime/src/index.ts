@@ -1,3 +1,4 @@
+import {availableParallelism} from 'node:os';
 import {join} from 'node:path';
 import {isDocumentObject,readLocalDocument,workspaceMarker} from 'laoban-config-discovery';
 import type {LocalFileAccess} from 'laoban-config-discovery';
@@ -8,8 +9,9 @@ import {validWorkerCount} from 'laoban-scheduler';
 import {defaultSessionRecording} from 'laoban-session';
 import type {SessionRecording} from 'laoban-session';
 
-export interface RuntimeConfig {readonly local:{readonly workers:number};readonly session:SessionRecording}
-export const defaultRuntimeConfig:RuntimeConfig=Object.freeze({local:Object.freeze({workers:1}),session:defaultSessionRecording});
+export type WorkerSource='cpu-default'|'config'|'cli';
+export interface RuntimeConfig {readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>}
+export const defaultRuntimeConfig:RuntimeConfig=Object.freeze({local:Object.freeze({workers:availableParallelism()}),session:defaultSessionRecording,workerSource:'cpu-default'});
 export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
     if(!isDocumentObject(input))return errors('Expected runtime configuration object');
     const unknown=Object.keys(input).filter(key=>key!=='local'&&key!=='session');
@@ -18,7 +20,8 @@ export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
     if(!isDocumentObject(local))return errors('Expected local configuration object');
     const fields=Object.keys(local).filter(key=>key!=='workers');
     if(fields.length)return errors(...fields.map(key=>'Unknown local configuration field: '+key));
-    const count=Object.hasOwn(local,'workers')?local.workers:1;
+    const configured=Object.hasOwn(local,'workers');
+    const count=configured?local.workers:defaultRuntimeConfig.local.workers;
     if(typeof count!=='number'||!validWorkerCount(count))return errors('local.workers must be a positive safe integer');
     const recording=Object.hasOwn(input,'session')?input.session:{};
     if(!isDocumentObject(recording))return errors('Expected session configuration object');
@@ -28,7 +31,7 @@ export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
         if(typeof setting!=='boolean')return errors('session.'+key+' must be boolean');
         session[key as keyof SessionRecording]=setting;
     }
-    return value({local:{workers:count},session});
+    return value({local:{workers:count},session,workerSource:configured?'config':'cpu-default'});
 }
 export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefined>{
     if(raw===undefined)return value(undefined);
@@ -50,3 +53,6 @@ export async function loadRuntimeConfig(files:LocalFileAccess,root:string):Promi
     }catch(error){return makeErrorFromException('Read runtime configuration '+path,error);}
 }
 export const effectiveWorkers=(config:RuntimeConfig,override:number|undefined):number=>override??config.local.workers;
+
+export const selectWorkers=(config:RuntimeConfig,override:number|undefined):{readonly count:number;readonly source:WorkerSource}=>
+    ({count:effectiveWorkers(config,override),source:override===undefined?config.workerSource:'cli'});

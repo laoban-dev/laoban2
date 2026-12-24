@@ -1,3 +1,40 @@
 # laoban-init
 
-Bootstrap only; implementation pending. See the corresponding Haskell package for the existing design and tests.
+Ports the Haskell initialisation design: a named `DemoSource` acquires archive files, `planInstallation` is pure and validates names before any writes, and `install` performs complete preflight using an injected destination port. ErrorsOr transports failures. The installer only copies file bytes; it does not create Git repositories, install dependencies, evaluate templates, launch code or use the network.
+
+## Build-time catalogue
+
+The authored projects are in repository-root `demos/standard` and `demos/typescript`. Add another ordinary directory with a portable lowercase name to add a demo. They are actual projects, not a second copy of template text in TypeScript.
+
+```powershell
+pnpm run build
+pnpm run laoban init --list
+pnpm run laoban init --demo typescript --directory ../example
+```
+
+After compiling the packages, the build runs `scripts/package-demos.mjs`. It uses the existing directory walker, ZIP acquisition adapter, validated installer plan and ZIP encoder. It produces reproducible file-only ZIPs with fixed member timestamps in `dist/demos/`, plus `index.json` containing catalogue names and archive SHA-256 digests. Rebuilding replaces the generated catalogue, including after all dist directories are removed. The init module and CLI package build scripts also package the demos. Raw `tsc -b` builds code only; use the pnpm build commands to package assets.
+
+The normal runtime source locates the generated catalogue relative to its own compiled module, not the current directory or the repository source. It checks the digest before decoding. These are trusted build artefacts, not arbitrary user-supplied ZIPs; the digest detects mismatched/corrupt artefacts, not malicious replacement of the entire catalogue. The installer validates decoded paths independently.
+
+`--demo-root DIRECTORY` uses the live directory source, allowing developers to edit a demo and immediately install it without repackaging. Both sources obey the same plan/installer contract. The directory walker honours Git ignores and explicit `.laobanKeep` rules: authored config and its example are included, while the machine-local config and session/operational evidence are excluded.
+
+## Installation guarantees
+
+- Require `.laoban/laoban.yaml`; reject traversal, absolute paths, Git metadata, control characters, Windows device names, trailing dots/spaces, duplicate paths, ambiguous case, and file/directory clashes.
+- Target can be current directory, absolute or relative path, existing or missing.
+- Preflight every directory and file before mutation. Reject links, special entries and ordinary-file/directory conflicts.
+- Existing ordinary directories are reusable. Existing files are rejected by default; `--force` replaces only matching ordinary files, using sibling temporary files and rename. Unrelated files are unaffected.
+- Installation assumes a stable filesystem during preflight/writes. A write error can leave a partial installation; no rollback, empty directories, permissions or timestamp preservation is promised.
+- `--list` is read-only. The destructive Haskell `--nuke` option is deferred.
+
+The packaged TypeScript example uses pnpm and contains actual modules and tests. The supplied `config.example.yaml` is optional; Laoban automatically uses the available CPU count without an override.
+
+## Tests
+
+Adapted from Haskell InitSpec: name/path matrices, late conflict preflight with memory and native destinations, default/force, link refusal, directory filtering and live edits. Additional coverage compares generated ZIP members against live template bytes, rejects corrupt packages, and drives the real CLI.
+
+```powershell
+pnpm run build
+pnpm --filter laoban-init test
+pnpm --filter laoban-cli test
+```

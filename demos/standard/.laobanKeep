@@ -1,3 +1,5 @@
 /.laoban/laoban.yaml
 /.laoban/bundles/**
 /.laoban/components.yaml
+
+/.laoban/config.example.yaml

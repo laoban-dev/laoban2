@@ -8,3 +8,7 @@
 /demos/typescript/.laoban/laoban.yaml
 /demos/typescript/.laoban/components.yaml
 /demos/typescript/.laoban/bundles/
+
+/.laoban/config.example.yaml
+/demos/standard/.laoban/config.example.yaml
+/demos/typescript/.laoban/config.example.yaml

@@ -21,9 +21,13 @@ import {localSessionStore,localInstanceLogStore} from 'laoban-session/local';
 import {invokeScript} from './script-command.js';
 import type {ScriptOptions} from './script-command.js';
 import {zipCommand} from './zip-command.js';
+import {initCommand} from './init-command.js';
+import type {InitOptions,InitServices} from './init-command.js';
+import {directoryDemoSource,embeddedDemoSource,installLocal} from 'laoban-init/local';
 
 export interface CommandServices {
     readonly executors: ExecutorRegistry;
+    readonly init:InitServices;
     readonly scriptOutput?:ByteOutput;
     readonly sessionStores:(root:string)=>{sessions:SessionStore;logs:InstanceLogStore};
     readonly platform: () => string;
@@ -49,6 +53,19 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         action: async (_args: [], options: {directory?: string}) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 services.zip(context, options.directory ?? services.cwd()))
+    });
+    registerCommand(cli,root,{
+        name:'init',description:'Initialise a project from a packaged or local demo',
+        options:[
+            {flags:'--directory <path>',description:'Target directory (default: current directory)'},
+            {flags:'--demo <name>',description:'Demo name (default: standard)'},
+            {flags:'--demo-typescript',description:'Alias for --demo typescript'},
+            {flags:'--demo-root <path>',description:'Read live demos from this catalogue directory'},
+            {flags:'--list',description:'List available demos without writing files'},
+            {flags:'--force',description:'Replace matching ordinary files; preserve unrelated files'}
+        ],
+        action:async(_args:[],options:InitOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>initCommand(context,services.error,services.cwd(),services.init,options))
     });
     const config = cli.command(root, 'config');
     cli.description(config, 'Inspect recursive configuration contributions');
@@ -134,6 +151,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?embeddedDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

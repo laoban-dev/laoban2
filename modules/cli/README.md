@@ -123,7 +123,7 @@ From inside a module, the default selection is the innermost containing module. 
 - `--json`: structured plan output, including stable invocation-local IDs, nodes, edges and (for normalised plans) skipped candidates and generations.
 - `--show-command/-s`: print directory and resolved command before running it.
 
-Planning finishes before execution. Real execution uses a local pull worker pool (one worker by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
+Planning finishes before execution. Real execution uses a local pull worker pool (available logical CPUs by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
 
 Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session log/status persistence, make/change selection and recursive project composition are intentionally deferred. Active `make: true` is rejected rather than silently running the wrong plan.
 
@@ -144,10 +144,27 @@ local:
   workers: 4
 ```
 
-The CLI wins over a valid file, which wins over the serial default (one worker). Invalid counts and malformed files fail before executing commands, even with a CLI override. Dry runs and graph views do not load machine-local settings; explicitly supplied worker options are still validated. The configuration is read only at the invocation workspace root, not inherited or exposed to templates. It is already excluded from Git.
+The CLI wins over a valid file, which wins over the available logical CPU count (Node `os.availableParallelism()`). Invalid counts and malformed files fail before executing commands, even with a CLI override. Dry runs and graph views do not load machine-local settings; explicitly supplied worker options are still validated. The configuration is read only at the invocation workspace root, not inherited or exposed to templates. It is already excluded from Git.
 
 The number is a maximum, not a commitment to start that many simultaneous commands. Workers pull dependency-ready work immediately, independent of generations. Runtime-exclusive tasks stream live; other tasks replay complete logs to stdout without instance interleaving. Worker count changes execution concurrency, not the plan. Existing `scripts` observations include runtime configuration acquisition and total execution time; no new observation system is needed.
 
 ### Session logs
 
 Real invocations record under `.laoban/sessions/<id>/`. By default `session.json`, `result.json` and one authoritative log per dispatched instance are written. Optional machine-local `session.plan` and `session.events` record the normalised plan and JSONL events. Each completed instance also projects its log into the working directory’s `.log`: first publication replaces, subsequent ones append. Use `--debug --focus scripts` to locate the session ID. Normalised JSON planning includes expected log paths without writing files. See [session recording](../capabilities/session/README.md).
+
+
+## Initialise a workspace
+
+```powershell
+pnpm run laoban init --list
+pnpm run laoban init --directory ../new-project
+pnpm run laoban init --demo-typescript --directory ../example
+pnpm run laoban init --demo typescript --directory ../example --force
+pnpm run laoban init --list --demo-root demos
+```
+
+Default target is the current directory and default demo is `standard`. The TypeScript example is a standalone pnpm workspace. Use a separate target rather than overwriting the Laoban repository. The normal source is the build-generated ZIP catalogue; `--demo-root` uses a live directory catalogue for developing additional demos. `--list` cannot be combined with selection or destination/mutation options. Installation preflights all paths, refuses conflicts by default, and `--force` replaces matching ordinary files without removing unrelated data. The destructive Haskell `--nuke` option is intentionally not implemented. Initialisation never invokes Git, pnpm or scripts.
+
+### Development launcher
+
+From the repository root, `pnpm run laoban ...` checks the TypeScript project references and the packaged demo catalogue before every invocation. Missing dist directories are recreated automatically; incremental compilation skips up-to-date projects. A failed compile/package step prevents launching old output. Arguments, caller directory, CLI stdout/stderr and exit status are preserved. Installed/compiled CLI entrypoints remain build-independent. With `--debug --focus scripts`, the maximum worker message identifies CPU default, machine-local config, or CLI override.

@@ -9,3 +9,5 @@ Archives are named review-PROJECT-YYYY-MM-DD-NNN.zip, using the maximum existing
 The CLI composes this adapter with the project walker. The writer does not introduce ZIP-specific selection rules. Ignore previous ZIPs, temporary review directories, and sensitive or local configuration in the project's rules; inspect selection before sharing.
 
 Tests: `pnpm --filter laoban-zip-io test`.
+
+`encodeArchive` provides raw ZIP bytes independently of review archive naming and publication. `decodeArchive` reads small trusted file-only ZIPs, checks member paths, duplicates and declared expanded-size bounds, and returns archive files without writing to disk. It intentionally does not promise arbitrary/untrusted ZIP extraction or timestamp recovery; the init adapter checks packaged digests and validates portable installation paths separately.

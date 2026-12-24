@@ -1,0 +1,8 @@
+# Copy to config.yaml to override the machine defaults.
+# Without a workers setting, Laoban uses the available logical CPU count.
+local: {} # e.g. replace with local: {workers: 8}
+session:
+  metadata: true
+  plan: false
+  events: false
+  result: true

@@ -8,10 +8,11 @@ Requires Node.js 22.13+ and pnpm (version pinned in package.json).
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm run build
-pnpm test
 pnpm run laoban
+pnpm test
 ```
+
+The development launcher (`pnpm run laoban ...`) checks the TypeScript solution incrementally and packages demos before starting the CLI. It works with all `dist` directories missing and never executes stale output after a failed build. Compiler diagnostics go to stderr so CLI JSON remains clean. An explicit `pnpm run build` is optional; direct execution of the compiled CLI (including installed executables) still assumes built artefacts.
 
 The root test command builds all workspace packages and runs their Node test suites. Imported COBOL-TS tests use the standalone Jest `expect` assertions and native Node test/mocking infrastructure. The lockfile fixes the toolchain.
 
@@ -119,8 +120,22 @@ local:
   workers: 4
 ```
 
-Without configuration the default is one worker. CLI overrides a valid file. Workers pull ready nodes as soon as their prerequisites complete; generations are for inspection, not execution barriers. See [scheduler](modules/utils/scheduler/README.md) and [runtime config](modules/config/runtime/README.md).
+Without configuration the default is the number of logical CPUs available to Node (`os.availableParallelism()`). CLI overrides a valid file. Workers pull ready nodes as soon as their prerequisites complete; generations are for inspection, not execution barriers. See [scheduler](modules/utils/scheduler/README.md) and [runtime config](modules/config/runtime/README.md).
 
 ### Session output
 
 Real scripts allocate one session in `.laoban/sessions/` and capture one log per concrete instance. Runtime-exclusive tasks stream live, other tasks replay their closed logs on completion. Each working directory receives a convenience `.log` for its latest invocation. See [session recording](modules/capabilities/session/README.md) for machine-local configuration and guarantees.
+
+
+### Initialise a project
+
+```powershell
+pnpm run build
+pnpm run laoban init --list
+pnpm run laoban init --directory ../my-project
+pnpm run laoban init --demo typescript --directory ../my-demo
+pnpm --dir ../my-demo install
+pnpm run laoban check --directory ../my-demo
+```
+
+The source projects live in `demos/`. Builds package them as ZIPs plus a catalogue in `modules/capabilities/init/dist/demos/`. Initialisation reads the packaged files, never executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).

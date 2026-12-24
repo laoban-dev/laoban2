@@ -43,3 +43,15 @@ test('duplicate names and missing selected files do not publish; empty archive i
     const path=await writer(root,[]);
     assert.deepEqual(Object.keys(unzipSync(await readFile(path))),[]);
 });
+
+test('reusable archive bytes round trip; reader rejects truncated data, expansion limits and unsafe names',async()=>{
+    const {encodeArchive,decodeArchive}=await import('../dist/index.js');
+    const files=[{path:'a/file.txt',bytes:Buffer.from('hello'),modifiedAt:new Date(2000,0,1)},
+        {path:'binary',bytes:new Uint8Array([0,255,1]),modifiedAt:new Date(2000,0,1)}];
+    const archive=await encodeArchive(files),decoded=decodeArchive(archive);
+    assert.deepEqual(decoded.map(f=>[f.path,[...f.bytes]]),files.map(f=>[f.path,[...f.bytes]]));
+    assert.throws(()=>decodeArchive(archive,1),/size limit/);
+    assert.throws(()=>decodeArchive(archive.subarray(0,10)),/Invalid ZIP/);
+    const {zipSync}=await import('fflate');
+    assert.throws(()=>decodeArchive(zipSync({'../escape':new Uint8Array([1])})),/Unsafe archive/);
+});

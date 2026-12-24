@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {basename, join, win32} from 'node:path';
 import {lstat, readFile, readdir, realpath, mkdtemp, writeFile, link, rm} from 'node:fs/promises';
-import {Zip, ZipDeflate} from 'fflate';
+import {Zip, ZipDeflate, unzipSync} from 'fflate';
 import type {ArchiveFile, ArchiveWriter, FileSource} from 'laoban-zip';
 
 const run = promisify(execFile);
@@ -57,7 +57,7 @@ function zipTime(date: Date): Date {
     if (date.getFullYear() > 2099) return new Date(2099, 11, 31, 23, 59, 58);
     return date;
 }
-function encode(files: readonly ArchiveFile[]): Promise<Buffer> {
+export function encodeArchive(files: readonly ArchiveFile[]): Promise<Buffer> {
     // Stream API avoids indexing file names through JavaScript object properties.
     const seen = new Set<string>();
     for (const file of files) {
@@ -86,7 +86,7 @@ function encode(files: readonly ArchiveFile[]): Promise<Buffer> {
     });
 }
 export const zipWriter = (clock: () => Date = () => new Date()): ArchiveWriter => async (root, files) => {
-    const bytes = await encode(files);
+    const bytes = await encodeArchive(files);
     const prefix = archiveNamePrefix(root, clock());
     const temporary = await mkdtemp(join(root, '.review-'));
     const path = join(temporary, 'archive.zip');
@@ -105,3 +105,22 @@ export const zipWriter = (clock: () => Date = () => new Date()): ArchiveWriter =
         await rm(temporary, {recursive: true, force: true});
     }
 };
+
+/** Decode small trusted, file-only archives, rejecting unsafe paths, duplicates
+ * and excessive declared expanded size before each extraction. No file writes.
+ * Installation performs its own stronger portable-path preflight. */
+export function decodeArchive(bytes:Uint8Array,maxExpandedBytes=64*1024*1024):ArchiveFile[]{
+    if(bytes.length<22)throw Error('Invalid ZIP archive');
+    const seen=new Map<string,number>();let total=0;
+    const contents=unzipSync(bytes,{filter:info=>{
+        memberParts(info.name);
+        if(seen.has(info.name))throw Error('Duplicate archive member: '+info.name);
+        if(info.name==='__proto__')throw Error('Unsupported archive member: '+info.name);
+        if(!Number.isSafeInteger(info.originalSize)||info.originalSize<0||(total+=info.originalSize)>maxExpandedBytes)throw Error('Archive exceeds expanded size limit');
+        seen.set(info.name,info.originalSize);return true;
+    }});
+    return [...seen].map(([path,size])=>{
+        if(!Object.hasOwn(contents,path)||contents[path]!.length!==size)throw Error('Incomplete archive member: '+path);
+        return {path,bytes:contents[path]!,modifiedAt:new Date(0)};
+    });
+}

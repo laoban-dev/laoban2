@@ -61,15 +61,12 @@ Once script execution is implemented, after `pnpm install --frozen-lockfile` the
 laoban check --plan normalised
 laoban check --plan normalised --json
 laoban check -w 4 -s
-laoban admin status
-laoban admin profile
 ```
 
 The shared compile definition sets `linksOrder: true`. Laoban therefore
 orders compile instances by the module links; a dependant's tests wait
 for its own successful compile without imposing a global compile/test
-barrier. Test alone requires compiled artifacts. Both concrete compile
-and test commands record status and profile.
+barrier. Test alone requires compiled artifacts. Completed concrete commands capture session logs. Durable status/profile histories are deferred.
 
 From this demo directory, select the application and its required build
 prerequisites with `laoban check -m '^hello$' --plan normalised`. Unrelated
@@ -79,18 +76,17 @@ library tests are not added just because their compilation is required.
 laoban removeArtifacts
 laoban check -w 4 -s
 laoban run 'file:cat(module.laoban.yaml)' -m '^hello$'
-laoban clean --dry-run
 ```
 
-`removeArtifacts` deletes each selected module's `dist` directory;
-`clean` removes operational sessions, logs, status and profile instead.
-Review the clean preview before running it without `--dry-run`.
+`removeArtifacts` deletes each selected module's `dist` directory.
 
-The TypeScript CLI currently supports ZIP only; the inspection and script commands above document the intended demo journeys. To exercise the current CLI from the repository root:
+During Laoban development, use the compiled CLI from the Laoban repository root rather than an installed executable:
 
 ```powershell
 pnpm run build
-pnpm run laoban zip --directory demos/typescript
+pnpm run laoban init --demo typescript --directory ../example
+pnpm --dir ../example install
+pnpm run laoban check --directory ../example
 ```
 
-This archives the enclosing Git working tree. No PowerShell launcher or global Laoban install is required.
+No PowerShell launcher or global Laoban install is required.

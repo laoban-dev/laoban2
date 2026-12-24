@@ -7,11 +7,16 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "default": "./dist/local.js"
     }
   },
   "scripts": {
-    "build": "tsc -b",
-    "test": "node --test"
+    "build": "tsc -b && node scripts/package-demos.mjs",
+    "test": "node --test",
+    "package-demos": "node scripts/package-demos.mjs"
   },
   "dependencies": {
     "laoban-directory-walker": "workspace:*",

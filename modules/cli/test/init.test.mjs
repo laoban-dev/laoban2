@@ -1,0 +1,64 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,rm,readdir,stat} from 'node:fs/promises';
+import {tmpdir,availableParallelism} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+const cli=fileURLToPath(new URL('../dist/index.js',import.meta.url));
+async function fixture(t){
+    const root=await mkdtemp(join(tmpdir(),'laoban-init-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,encoding:'utf8',timeout:20000});
+    const success=(...args)=>{const result=run(...args);assert.equal(result.status,0,result.stderr||result.error?.message);return result.stdout;};
+    return {root,run,success};
+}
+test('packaged init: catalogue, standard by default, demo aliases, missing directories, plan can run immediately',async t=>{
+    const {root,success,run}=await fixture(t);
+    assert.equal(success('init','--list'),'standard\ntypescript\n');assert.deepEqual(await readdir(root),[]);
+    assert.match(success('init','--directory','new/standard'),/Initialised standard/);
+    const standard=join(root,'new','standard');
+    assert.ok((await stat(join(standard,'.laoban','laoban.yaml'))).isFile());
+    assert.ok((await stat(join(standard,'.laoban','config.example.yaml'))).isFile());
+    await assert.rejects(stat(join(standard,'.laoban','config.yaml')));
+    const target=join(root,'new','typescript');assert.match(success('init','--demo-typescript','--directory',target),/Initialised typescript/);
+    const plan=JSON.parse(success('check','--directory',target,'--plan','normalised','--json'));assert.equal(plan.nodes.length,6);
+    const runPwd=success('pwd','--directory',target,'--debug','--focus','scripts');
+    assert.ok(runPwd.includes('Maximum local workers: '+availableParallelism()+' (CPU default)'),runPwd);
+    assert.match(success('init','--demo','typescript','--directory','another'),/Initialised typescript/);
+    assert.ok((await stat(join(target,'pnpm-lock.yaml'))).isFile());
+    await assert.rejects(stat(join(target,'node_modules')));
+    const local=join(target,'.laoban','config.yaml');await writeFile(local,'local:\n  workers: 2\n');
+    assert.match(success('pwd','--directory',target,'--debug','--focus','scripts'),/Maximum local workers: 2 \(\.laoban\/config\.yaml\)/);
+    assert.match(success('pwd','--directory',target,'-w','3','--debug','--focus','scripts'),/Maximum local workers: 3 \(--workers\)/);
+    assert.notEqual(run('init','--demo','typescript','--directory',target).status,0);
+    await writeFile(join(target,'notes.txt'),'unrelated');
+    assert.match(success('init','--demo','typescript','--directory',target,'--force'),/Initialised typescript/);
+    assert.equal(await readFile(local,'utf8'),'local:\n  workers: 2\n');assert.equal(await readFile(join(target,'notes.txt'),'utf8'),'unrelated');
+});
+test('Haskell list/selection flag conflicts and invalid names do not create target',async t=>{
+    const {root,run}=await fixture(t);
+    for(const options of [
+        ['--list','--demo-typescript'],['--list','--demo','standard'],['--list','--directory','new'],
+        ['--list','--force'],['--demo-typescript','--demo','standard'],['--demo','../escape'],
+        ['--demo','unknown'],['--nuke'],['--demo-root','missing'],['--directory']
+    ]){
+        const result=run('init',...options);assert.notEqual(result.status,0,options.join(' '));assert.ok(result.stderr);assert.deepEqual(await readdir(root),[]);
+    }
+});
+test('Haskell live catalogue option, repeat/force, preflight late conflict, current directory default',async t=>{
+    const {root,success,run}=await fixture(t),demo=join(root,'catalogue','custom');
+    await mkdir(join(demo,'.laoban'),{recursive:true});await mkdir(join(demo,'src'));
+    await writeFile(join(demo,'.laobanKeep'),'/.laoban/laoban.yaml\n');
+    await writeFile(join(demo,'.laoban','laoban.yaml'),'name: custom\n');
+    await writeFile(join(demo,'src','main.ts'),'first');
+    const args=['--demo-root','catalogue'];
+    assert.equal(success('init',...args,'--list'),'custom\n');
+    await mkdir(join(root,'collision','src'),{recursive:true});await writeFile(join(root,'collision','src','main.ts'),'keep');
+    assert.notEqual(run('init',...args,'--demo','custom','--directory','collision').status,0);
+    await assert.rejects(stat(join(root,'collision','.laoban')));
+    success('init',...args,'--demo','custom','--directory','dest');
+    await writeFile(join(demo,'src','main.ts'),'changed');
+    success('init',...args,'--demo','custom','--directory','dest','--force');
+    assert.equal(await readFile(join(root,'dest','src','main.ts'),'utf8'),'changed');
+    success('init',...args,'--demo','custom');assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'changed');
+});

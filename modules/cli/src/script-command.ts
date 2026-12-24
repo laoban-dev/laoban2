@@ -7,7 +7,7 @@ import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecuti
 import type {Candidate,ScriptRequest} from 'laoban-script-runner';
 import {graphEdges} from 'laoban-graph';
 import {reduceAcyclicGraph} from 'laoban-topological-sort';
-import {parseWorkerOverride,loadRuntimeConfig,effectiveWorkers} from 'laoban-runtime-config';
+import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from 'laoban-runtime-config';
 import {dispatch} from 'laoban-execution';
 import {InstanceRecorder,runSession,instanceLogPath} from 'laoban-session';
 import {debugMessage,withMetrics,withProfiling} from 'laoban-observability';
@@ -67,8 +67,9 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         return;
     }
     const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root)));
-    const workers=effectiveWorkers(runtime,override);
-    debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers);
+    const {count:workers,source}=selectWorkers(runtime,override);
+    const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
+    debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
