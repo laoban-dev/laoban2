@@ -2,6 +2,9 @@ language: typescript
 files:
   - file: package.json
     parse: json
+    template: dollarsBrace
   - file: env.example
     target: .env
     ownership: create-if-missing
+  - file: pnpm-workspace.yaml
+    template: dollarsBrace

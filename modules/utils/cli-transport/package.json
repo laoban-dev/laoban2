@@ -1,5 +1,9 @@
 {
   "name": "@laoban/cli-transport",
+  "description": "Portable CLI command contributions and recording adapter",
+  "dependencies": {},
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",

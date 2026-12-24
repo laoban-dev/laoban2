@@ -3,3 +3,4 @@ packages:
   - modules/config/*
   - modules/utils/*
   - modules/cli
+tag: next

@@ -32,6 +32,8 @@ export interface VersionChange {
 const fresh=(version:string):VersionState=>({version,alpha:0,beta:0,rc:0});
 const base=(version:string)=>pattern.exec(version)!.slice(1,4).join('.');
 const prerelease=(version:string)=>pattern.exec(version)![4];
+/** The distribution tag for an already validated SemVer version. Build metadata is not a prerelease. */
+export const releaseTag=(version:string):'next'|'latest'=>prerelease(version)===undefined?'latest':'next';
 const stageCounter=(version:string):ErrorsOr<{stage:ReleaseStage;count:number}|undefined>=>{
     const match=/^(alpha|beta|rc)\.(0|[1-9][0-9]*)$/.exec(prerelease(version)??'');
     if(!match)return value(undefined);

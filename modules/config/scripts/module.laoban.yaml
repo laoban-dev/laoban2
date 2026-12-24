@@ -1,6 +1,7 @@
 name: '@laoban/script-config'
 description: Script configuration and canonicalisation
 language: typescript
+template: typescript
 component: configuration
 links:
 - '@laoban/errors'

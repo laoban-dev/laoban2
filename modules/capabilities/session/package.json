@@ -1,5 +1,13 @@
 {
   "name": "@laoban/session",
+  "description": "Session lifecycle and operational evidence",
+  "dependencies": {
+    "@laoban/errors": "workspace:*",
+    "@laoban/execution": "workspace:*",
+    "@laoban/filesystem": "workspace:*"
+  },
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",
@@ -18,11 +26,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
-  },
-  "dependencies": {
-    "@laoban/execution": "workspace:*",
-    "@laoban/filesystem": "workspace:*",
-    "@laoban/errors": "workspace:*"
   },
   "files": [
     "dist/**/*.js",

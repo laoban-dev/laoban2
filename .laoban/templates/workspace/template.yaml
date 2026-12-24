@@ -2,3 +2,5 @@ language: typescript
 files:
   - file: package.json
     template: dollarsBrace
+  - file: pnpm-workspace.yaml
+    template: dollarsBrace

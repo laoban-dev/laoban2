@@ -35,7 +35,7 @@ The project description and component descriptions are in
 module owns its component membership, template and dependency declarations.
 
 The templates live in `.laoban/templates`. Run `laoban update --dry-run`
-then `laoban update` to generate the managed package.json and tsconfig.json
+then `laoban update` to generate the managed package.json, tsconfig.json and root pnpm-workspace.yaml
 from the templates and module metadata. They are intentionally absent after init. Source and tests are not managed.
 The example intentionally has cross-component dependencies: the application
 belongs to `example`, while the libraries belong to `shared`.
@@ -131,7 +131,8 @@ environment variables take precedence. No credentials are necessary for
 ordinary development. Real publication is explicit.
 
 The private workspace root package.json is managed by the workspace template;
-its version follows .laoban/version.yaml. Initialise without managed manifests,
+its version follows .laoban/version.yaml. The managed pnpm-workspace.yaml
+and package publication manifests use the same releaseTag variable. Initialise without managed manifests,
 then run update to create them. Module manifests stay at 0.0.0 across bumps.
 
 

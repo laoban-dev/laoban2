@@ -1,6 +1,7 @@
 name: '@laoban/cli'
 description: Command-line interface and application composition
 language: typescript
+template: typescript
 component: cli
 links:
 - '@laoban/config-discovery'
@@ -27,3 +28,12 @@ links:
 - '@laoban/generation'
 
 publish: true
+
+contributions:
+  package.json:
+    dependencies:
+      yaml: 2.8.2
+    devDependencies:
+      fflate: 0.8.2
+    bin:
+      laoban: ./dist/index.js

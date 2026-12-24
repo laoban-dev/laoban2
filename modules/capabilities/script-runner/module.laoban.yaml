@@ -1,6 +1,7 @@
 name: '@laoban/script-runner'
 description: Composition, planning and execution of scripts
 language: typescript
+template: typescript
 component: execution
 links:
 - '@laoban/config-discovery'

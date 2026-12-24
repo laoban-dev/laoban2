@@ -1,5 +1,9 @@
 {
   "name": "@laoban/records",
+  "description": "Structured record utilities",
+  "dependencies": {},
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",

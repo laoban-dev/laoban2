@@ -10,7 +10,7 @@ test('Haskell admin variables: real dictionary, important/full projection, selec
     assert.deepEqual(json(result),{root:canonical,modules:[{name:'a',directory:'a',variables:{
         tool:'pnpm',language:'typescript',module:{name:'a',demo:true},
         component:{name:'example',description:'Example component',languages:['haskell','typescript']},
-        moduleName:'a',laobanDirectory:canonical,moduleDirectory:canonical+'/a',moduleOffset:'a'
+        moduleName:'a',laobanDirectory:canonical,moduleDirectory:canonical+'/a',moduleOffset:'a',projectOffset:'..'
     }}]});
     const full=json(await run(deep,'variables','--full','--json','--directory',root));
     assert.deepEqual(full.modules.map(m=>m.name),['a','b']);

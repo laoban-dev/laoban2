@@ -1,6 +1,7 @@
 name: '@laoban/runtime-config'
 description: Runtime execution settings
 language: typescript
+template: typescript
 component: execution
 links:
 - '@laoban/config-discovery'

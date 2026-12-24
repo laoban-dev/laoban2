@@ -1,6 +1,7 @@
 name: '@laoban/errors'
 description: How errors and warnings are represented
 language: typescript
+template: typescript
 component: foundation
 links:
 - '@laoban/records'

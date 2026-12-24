@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-const {releaseVersion,bumpVersion,releaseStages,setVersionState,parseVersionState,changeVersionState,encodeVersionState}=createRequire(import.meta.url)('../src/version');
+const {releaseVersion,releaseTag,bumpVersion,releaseStages,setVersionState,parseVersionState,changeVersionState,encodeVersionState}=createRequire(import.meta.url)('../src/version');
 test('release versions accept SemVer, reject malformed or ambiguous numeric identifiers',()=>{
     for(const v of ['0.0.0','2.0.0-alpha.1','1.2.3+001','1.0.0-0.abc-01','99999999999999999999.0.0'])assert.equal(releaseVersion(v).value,v);
     for(const v of ['','1','1.2','01.1.1','1.2.3-01','v1.2.3','1.2.3-','1.2.3+','1.2.3\n','1.2.3-foo..bar',' 1.2.3'])assert.ok(releaseVersion(v).errors,v);
@@ -91,4 +91,17 @@ test('persisted state validation is strict and rejects overflow and impossible c
     assert.ok(changeVersionState({...state,alpha:Number.MAX_SAFE_INTEGER},{stage:'alpha'}).errors);
     for(const change of [{release:true,bump:'minor'},{setVersion:'1.0.0',stage:'alpha'},{setVersion:'invalid'}])
         assert.ok(changeVersionState(state,change).errors);
+});
+
+test('distribution tag classifies every valid prerelease, not build metadata or remembered counters',()=>{
+    for(const base of ['0.0.0','2.0.0','9.8.7']){
+        for(const suffix of ['','+build-with-dashes','+alpha.5'])
+            assert.equal(releaseTag(base+suffix),'latest');
+        for(const suffix of ['-alpha.1','-beta.2','-rc.3','-custom','-alpha.4+build'])
+            assert.equal(releaseTag(base+suffix),'next');
+    }
+    const state=advance(initial('2.0.0-alpha.1'),{release:true});
+    assert.equal(state.alpha,1);assert.equal(releaseTag(state.version),'latest');
+    for(const bump of ['patch','minor','major'])
+        assert.equal(releaseTag(advance(initial('2.0.0-rc.1'),{bump}).version),'latest');
 });

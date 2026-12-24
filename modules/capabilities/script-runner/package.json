@@ -1,5 +1,21 @@
 {
   "name": "@laoban/script-runner",
+  "description": "Composition, planning and execution of scripts",
+  "dependencies": {
+    "@laoban/config-discovery": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/execution": "workspace:*",
+    "@laoban/graph": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/planned-graph": "workspace:*",
+    "@laoban/scheduler": "workspace:*",
+    "@laoban/script-config": "workspace:*",
+    "@laoban/session": "workspace:*",
+    "@laoban/template": "workspace:*",
+    "@laoban/topological-sort": "workspace:*"
+  },
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",
@@ -13,19 +29,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
-  },
-  "dependencies": {
-    "@laoban/config-discovery": "workspace:*",
-    "@laoban/topological-sort": "workspace:*",
-    "@laoban/execution": "workspace:*",
-    "@laoban/graph": "workspace:*",
-    "@laoban/module-discovery": "workspace:*",
-    "@laoban/errors": "workspace:*",
-    "@laoban/scheduler": "workspace:*",
-    "@laoban/script-config": "workspace:*",
-    "@laoban/session": "workspace:*",
-    "@laoban/template": "workspace:*",
-    "@laoban/planned-graph": "workspace:*"
   },
   "files": [
     "dist/**/*.js",

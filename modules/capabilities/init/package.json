@@ -1,5 +1,15 @@
 {
   "name": "@laoban/init",
+  "description": "Workspace initialisation",
+  "dependencies": {
+    "@laoban/directory-walker": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/zip": "workspace:*",
+    "@laoban/zip-io": "workspace:*"
+  },
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",
@@ -19,13 +29,6 @@
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node --conditions=development --require ts-node/register/transpile-only scripts/package-demos.mjs",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json",
     "package-demos": "node --conditions=development --require ts-node/register/transpile-only scripts/package-demos.mjs"
-  },
-  "dependencies": {
-    "@laoban/directory-walker": "workspace:*",
-    "@laoban/filesystem": "workspace:*",
-    "@laoban/errors": "workspace:*",
-    "@laoban/zip": "workspace:*",
-    "@laoban/zip-io": "workspace:*"
   },
   "files": [
     "dist/**/*.js",

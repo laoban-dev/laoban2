@@ -1,6 +1,7 @@
 name: '@laoban/grep'
 description: Pure line-oriented text report extraction
 language: typescript
+template: typescript
 component: foundation
 links:
 - '@laoban/errors'

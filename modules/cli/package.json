@@ -1,5 +1,35 @@
 {
   "name": "@laoban/cli",
+  "description": "Command-line interface and application composition",
+  "dependencies": {
+    "@laoban/cli-commander": "workspace:*",
+    "@laoban/cli-transport": "workspace:*",
+    "@laoban/config-discovery": "workspace:*",
+    "@laoban/directory-walker": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/execution": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/generation": "workspace:*",
+    "@laoban/graph": "workspace:*",
+    "@laoban/init": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/observability": "workspace:*",
+    "@laoban/planned-graph": "workspace:*",
+    "@laoban/runtime-config": "workspace:*",
+    "@laoban/scheduler": "workspace:*",
+    "@laoban/script-config": "workspace:*",
+    "@laoban/script-runner": "workspace:*",
+    "@laoban/session": "workspace:*",
+    "@laoban/template": "workspace:*",
+    "@laoban/topological-sort": "workspace:*",
+    "@laoban/zip": "workspace:*",
+    "@laoban/zip-io": "workspace:*",
+    "yaml": "2.8.2"
+  },
+  "devDependencies": {
+    "fflate": "0.8.2"
+  },
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",
@@ -14,37 +44,6 @@
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
   },
-  "dependencies": {
-    "@laoban/config-discovery": "workspace:*",
-    "@laoban/directory-walker": "workspace:*",
-    "@laoban/errors": "workspace:*",
-    "@laoban/execution": "workspace:*",
-    "@laoban/filesystem": "workspace:*",
-    "@laoban/graph": "workspace:*",
-    "@laoban/generation": "workspace:*",
-    "@laoban/init": "workspace:*",
-    "@laoban/module-discovery": "workspace:*",
-    "@laoban/observability": "workspace:*",
-    "@laoban/planned-graph": "workspace:*",
-    "@laoban/runtime-config": "workspace:*",
-    "@laoban/scheduler": "workspace:*",
-    "@laoban/script-config": "workspace:*",
-    "@laoban/script-runner": "workspace:*",
-    "@laoban/session": "workspace:*",
-    "@laoban/template": "workspace:*",
-    "@laoban/topological-sort": "workspace:*",
-    "@laoban/zip": "workspace:*",
-    "@laoban/zip-io": "workspace:*",
-    "@laoban/cli-transport": "workspace:*",
-    "@laoban/cli-commander": "workspace:*",
-    "yaml": "2.8.2"
-  },
-  "bin": {
-    "laoban": "./dist/index.js"
-  },
-  "devDependencies": {
-    "fflate": "0.8.2"
-  },
   "files": [
     "dist/**/*.js",
     "dist/**/*.js.map",
@@ -57,5 +56,8 @@
     "registry": "https://registry.npmjs.org/",
     "directory": "dist",
     "linkDirectory": false
+  },
+  "bin": {
+    "laoban": "./dist/index.js"
   }
 }

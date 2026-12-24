@@ -1,6 +1,7 @@
 name: '@laoban/cli-transport'
 description: Portable CLI command contributions and recording adapter
 language: typescript
+template: typescript
 component: foundation
 
 publish: true

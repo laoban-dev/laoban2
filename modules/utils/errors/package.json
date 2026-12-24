@@ -1,5 +1,11 @@
 {
   "name": "@laoban/errors",
+  "description": "How errors and warnings are represented",
+  "dependencies": {
+    "@laoban/records": "workspace:*"
+  },
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",
@@ -13,9 +19,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
-  },
-  "dependencies": {
-    "@laoban/records": "workspace:*"
   },
   "files": [
     "dist/**/*.js",

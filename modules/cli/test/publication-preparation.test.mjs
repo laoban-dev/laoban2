@@ -56,3 +56,51 @@ test('native pnpm pack consumes the prepared release manifest, not the developme
     assert.equal(packaged.version,'1.2.3');assert.equal(packaged.main,'./index.js');
     assert.ok(files.has('package/index.js'));assert.equal(JSON.parse(await readFile(join(dir,'package.json'),'utf8')).version,'0.0.0');
 });
+
+test('native pnpm uses the managed workspace release tag for child-module publication', {timeout:90000}, async t=>{
+    const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises');
+    const {tmpdir}=await import('node:os');
+    const {spawn}=await import('node:child_process');
+    const {createServer}=await import('node:http');
+    const {once}=await import('node:events');
+    const dir=await mkdtemp(join(tmpdir(),'laoban-release-tag-'));
+    t.after(()=>rm(dir,{recursive:true,force:true}));
+    const module=join(dir,'modules','fixture'),dist=join(module,'dist');
+    await mkdir(dist,{recursive:true});
+    const received=[];
+    const server=createServer(async(req,res)=>{
+        res.setHeader('content-type','application/json');
+        if(req.method!=='PUT'){res.writeHead(404);res.end('{}');return;}
+        try{
+            const parts=[];for await(const chunk of req)parts.push(chunk);
+            received.push(JSON.parse(Buffer.concat(parts).toString())['dist-tags']);
+            res.writeHead(201);res.end('{"ok":true}');
+        }catch{res.writeHead(400);res.end('{}');}
+    });
+    server.listen(0,'127.0.0.1');await once(server,'listening');
+    t.after(()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve));});
+    const host='127.0.0.1:'+server.address().port,registry='http://'+host+'/';
+    // No real registry or credentials: both command and manifest explicitly target localhost.
+    const userConfig=join(dir,'.npmrc');
+    await writeFile(userConfig,'//'+host+'/:_authToken=fixture\n');
+    await writeFile(join(dir,'package.json'),'{"private":true}');
+    await writeFile(join(dist,'index.js'),'module.exports=42;');
+    const template=await readFile(join(root,'.laoban/templates/workspace/pnpm-workspace.yaml'),'utf8');
+    for(const [version,tag] of [['2.0.0-alpha.1','next'],['2.0.0','latest']]){
+        await writeFile(join(dir,'pnpm-workspace.yaml'),template.replace('${releaseTag}',tag).replace('modules/capabilities/*','modules/*'));
+        const name='laoban-local-tag-fixture';
+        const publishConfig={directory:'dist',linkDirectory:false,tag,registry};
+        await writeFile(join(module,'package.json'),JSON.stringify({name,version:'0.0.0',publishConfig}));
+        await writeFile(join(dist,'package.json'),JSON.stringify({name,version,publishConfig:{tag,registry}}));
+        const child=spawn('pnpm',['publish','--ignore-scripts','--no-git-checks','--registry',registry],{
+            cwd:module,shell:process.platform==='win32',
+            env:{...process.env,NPM_CONFIG_USERCONFIG:userConfig,NPM_CONFIG_REGISTRY:registry,NPM_TOKEN:'fixture',NODE_AUTH_TOKEN:'fixture'},
+            timeout:30000
+        });
+        let output='';child.stdout.on('data',c=>output+=c);child.stderr.on('data',c=>output+=c);
+        const [status]=await once(child,'close');
+        assert.equal(status,0,output);
+        assert.deepEqual(received.at(-1),{[tag]:version});
+    }
+    assert.equal(received.length,2);
+});

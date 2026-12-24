@@ -152,4 +152,6 @@ changes reset counters, stage changes increment only the selected counter,
 release removes suffixes and exact set maintains same-base high-water marks.
 A stage selected from stable defaults to a minor bump. No stage ordering is
 enforced. parseVersionState rejects invalid or inconsistent persisted counters.
-Language bundles continue to receive only the reserved version string.
+The current version string and derived release tag are exposed to consumers;
+counters remain internal. Any SemVer prerelease maps to `next`; a stable
+version (including build metadata) maps to `latest`.

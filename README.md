@@ -223,6 +223,24 @@ contents in selected trees. Review the preview first. Both commands respect
 Git pruning by default and protect nested projects. See the
 [cleanup CLI documentation](modules/cli/README.md#operational-cleanup).
 
+## Managing Laoban's own modules
+
+Laoban uses its own `.laoban/templates/typescript` catalogue entry to manage
+all module package.json and tsconfig.json files. Set the module's
+`template: typescript` in module.laoban.yaml, declare internal dependencies
+in `links`, `devLinks` and `peerLinks`, and put external dependency ranges or
+module-specific manifest overrides under `contributions: {package.json: ...}`.
+The common template owns development exports, normal build/test scripts and
+publication settings; module contributions supply additional exports, binaries
+or specialised scripts. The `projectOffset` variable supplies the relative
+path from a module to the owning project root, so the same template works
+at different depths. The authored language is retained for metadata-only
+inspection commands.
+
+Edit the template or module metadata, then run `pnpm laoban update`.
+Review and commit generated files as well as authored changes: checked-in
+manifests are required to bootstrap `pnpm install` from a fresh clone.
+
 ## Publishing Laoban
 
 ### One release version
@@ -238,8 +256,13 @@ rc: 0
 ```
 
 The counters record the highest allocated number in each stage for the
-current numeric version. Only the current string is exposed as `${version}`
-in templates and scripts. The private workspace root package.json displays
+current numeric version. The current string is exposed as `${version}` and
+the derived `${releaseTag}` is `next` for prereleases and `latest` otherwise.
+The workspace template manages `pnpm-workspace.yaml` as well as package.json.
+Its top-level `tag` uses the same variable because pnpm 11.25 uses that
+setting for publication rather than the manifest's `publishConfig.tag`.
+No additional publish arguments or executor logic are needed.
+The counters are internal. The private workspace root package.json displays
 that version; module development manifests retain `0.0.0` and `workspace:*`.
 
 ```powershell
@@ -263,7 +286,7 @@ and produce a stable version unless combined with one stage option.
 or counters. Exact `--set-version` preserves same-base high-water marks
 and raises the applicable counter to at least the specified suffix; a new
 base starts fresh. Explicit exact versions may move backwards: npm enforces
-publication uniqueness, not update. The configured npm tag remains independent.
+publication uniqueness, not update.
 
 Version options apply to the whole project, even inside a module. Select
 at most one numeric bump and one stage, or just --release or --set-version.
@@ -340,16 +363,17 @@ and build/test scripts are removed, and dist-relative entry points, binaries
 and file allowlists are rebased to the artifact root. The root remains private.
 Native pnpm uses `publishConfig.directory: dist` and `linkDirectory: false`
 so the release artifact is independent of source-based development.
-For pnpm, module-level development manifests and the lockfile remain stable
-across future version bumps.
+For pnpm, module-level dependency ranges and the lockfile remain stable
+across release bumps. Managed manifests change their distribution tag only
+when transitioning between stable and prerelease releases.
 
 `publishPackages` invokes native `pnpm publish --ignore-scripts`
 in dependency order. Publication defaults to enabled: omit `publish` or set
 `publish: true` in module metadata. Set `publish: false` for test-only or
 experimental modules; they still participate in full compilation and testing.
 Enabled packages must also be non-private. The init examples explicitly
-set `publish: false` and keep their manifests private. The npm tag remains
-`next` for Laoban itself until deliberately changed. `preparePublish` does
+set `publish: false` and keep their manifests private. The npm distribution tag
+is derived from the release version through the ordinary package.json template. `preparePublish` does
 not publish or require credentials. Dry runs never read a token or contact
 the registry. Git checks remain enabled. Publication is explicit and may
 partially succeed; avoid republishing an existing version. The release tag

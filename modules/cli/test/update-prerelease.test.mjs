@@ -5,7 +5,7 @@ import {join,dirname} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 import {require, readVersion, state, run, json, fixture} from '../test-support/update-fixture.mjs';
 
-test('prerelease CLI retains all counters, exposes only version, and never writes on dry run or invalid combinations',async t=>{
+test('prerelease CLI retains all counters, exposes version and release tag, and never writes on dry run or invalid combinations',async t=>{
     const {root,write}=await fixture(t);
     await write('.laoban/version.yaml',state('2.0.0-beta.2',5,2,0));
     await write('.laoban/templates/managed','${version}\n');
@@ -19,7 +19,7 @@ test('prerelease CLI retains all counters, exposes only version, and never write
     assert.equal(await readFile(join(root,'a/managed.txt'),'utf8'),'2.0.0-alpha.6\n');
     const inspect=await runCli(root,['admin','variables','--module','^a$','--full','--json']);
     const vars=json(inspect).modules[0].variables;
-    assert.equal(vars.version,'2.0.0-alpha.6');assert.equal(vars.project.version,undefined);
+    assert.equal(vars.version,'2.0.0-alpha.6');assert.equal(vars.releaseTag,'next');assert.equal(vars.project.version,undefined);
     for(const k of ['alpha','beta','rc','versionState','versionSnapshot'])assert.equal(vars[k],undefined);
     json(await run(root,'--rc','--json'));
     assert.deepEqual(await readVersion(root),state('2.0.0-rc.1',6,2,1));

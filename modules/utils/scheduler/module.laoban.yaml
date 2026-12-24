@@ -1,6 +1,7 @@
 name: '@laoban/scheduler'
 description: Dependency-ready concurrent scheduling
 language: typescript
+template: typescript
 component: execution
 links:
 - '@laoban/topological-sort'

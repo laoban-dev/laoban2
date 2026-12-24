@@ -1,5 +1,18 @@
 {
   "name": "@laoban/generation",
+  "description": "Pure module file generation",
+  "dependencies": {
+    "@laoban/config-discovery": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/records": "workspace:*",
+    "@laoban/template": "workspace:*",
+    "@laoban/template-config": "workspace:*",
+    "yaml": "2.8.2"
+  },
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",
@@ -18,16 +31,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
-  },
-  "dependencies": {
-    "@laoban/config-discovery": "workspace:*",
-    "@laoban/module-discovery": "workspace:*",
-    "@laoban/template-config": "workspace:*",
-    "@laoban/errors": "workspace:*",
-    "@laoban/filesystem": "workspace:*",
-    "@laoban/records": "workspace:*",
-    "@laoban/template": "workspace:*",
-    "yaml": "2.8.2"
   },
   "files": [
     "dist/**/*.js",

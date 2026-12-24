@@ -1,6 +1,7 @@
 name: '@laoban/config-discovery'
 description: Configuration discovery and composition
 language: typescript
+template: typescript
 component: configuration
 links:
 - '@laoban/filesystem'
@@ -11,3 +12,13 @@ links:
 - '@laoban/topological-sort'
 
 publish: true
+
+contributions:
+  package.json:
+    dependencies:
+      yaml: 2.8.2
+    exports:
+      ./local:
+        development: ./src/local.ts
+        types: ./dist/local.d.ts
+        default: ./dist/local.js

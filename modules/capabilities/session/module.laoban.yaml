@@ -1,6 +1,7 @@
 name: '@laoban/session'
 description: Session lifecycle and operational evidence
 language: typescript
+template: typescript
 component: execution
 links:
 - '@laoban/execution'
@@ -8,3 +9,11 @@ links:
 - '@laoban/errors'
 
 publish: true
+
+contributions:
+  package.json:
+    exports:
+      ./local:
+        development: ./src/local.ts
+        types: ./dist/local.d.ts
+        default: ./dist/local.js

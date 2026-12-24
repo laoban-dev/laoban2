@@ -1,6 +1,7 @@
 name: '@laoban/template'
 description: Pure template expression evaluation
 language: typescript
+template: typescript
 component: foundation
 links:
 - '@laoban/errors'

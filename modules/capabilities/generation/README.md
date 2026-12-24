@@ -129,5 +129,5 @@ the project identity, directory "." and the selected template language; it is
 never added to discovery or the module graph. Root generation reuses ordinary
 source acquisition, template rendering, conflict detection and update planning.
 The current version from version.yaml is the reserved string variable `version`;
-prerelease counters are internal. The CLI preflights version updates through a separate
+`releaseTag` is `next` for prereleases and `latest` otherwise. Prerelease counters are internal. The CLI preflights version updates through a separate
 update access rooted at .laoban and applies them with the generated plan.

@@ -14,7 +14,8 @@ The template owns package.json, tsconfig.json, index.html and pnpm-workspace.yam
 and the Node test are authored separately. This demo uses ordinary Vite and
 TypeScript commands and has no dependency on Laoban's implementation.
 
-The managed pnpm-workspace.yaml explicitly disables the esbuild install script.
+The managed pnpm-workspace.yaml explicitly disables the esbuild install script
+and sets the publication tag from the releaseTag variable.
 Vite uses esbuild's platform-specific optional dependency; no build-script
 approval prompt is necessary with pnpm 11.
 

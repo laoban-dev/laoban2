@@ -45,7 +45,7 @@ async function fixture(t) {
     await write('.laoban/laoban.yaml',{
         name:'project',description:'Project description',parents:['ts','hs','demo','bootstrap','common'],
         properties:{colour:'root',inherited:true,mode:null,language:'wrong',moduleName:'wrong',moduleDirectory:'wrong',
-            project:'wrong',component:'wrong',module:'wrong',laobanDirectory:'wrong',moduleOffset:'wrong',shared:'root-override',obj:{b:false}},
+            project:'wrong',component:'wrong',module:'wrong',laobanDirectory:'wrong',moduleOffset:'wrong',projectOffset:'wrong',releaseTag:'wrong',version:'wrong',shared:'root-override',obj:{b:false}},
         custom:'extra config',scripts:{check:{description:'Check software'}}
     });
     await write('.laoban/common.yaml',{properties:{shared:true,obj:{a:true},mode:'base',inheritFromBase:true}});
@@ -79,6 +79,8 @@ test('Haskell knowledge: same seed, language bundle selection, authoritative fie
     assert.equal(v.component.custom,'retained'); assert.equal(v.component.name,'example');
     assert.deepEqual(v.component.languages,['haskell','typescript']);
     assert.deepEqual(v.project,{name:'project',description:'Project description'}); assert.equal(v.moduleOffset,'modules/ts');
+    assert.equal(v.projectOffset,'../..');assert.equal(base.variables.projectOffset,'.');
+    assert.equal(v.releaseTag,undefined);assert.equal(v.version,undefined);
     assert.equal(base.variables.moduleOffset,'.'); assert.equal(base.variables.laobanDirectory,base.variables.moduleDirectory);
     const canonical=await realpath(root); assert.equal(v.laobanDirectory,normalPath(canonical)); assert.equal(v.moduleDirectory,normalPath(join(canonical,'modules','ts')));
     assert.equal(v.custom,'extra config'); assert.equal(v.shared,'root-override'); assert.deepEqual(v.obj,{b:false});
@@ -107,7 +109,7 @@ test('Haskell importantVariables projects existing dictionary; program scope omi
     const program=contextProgramVariables(ts);
     assert.deepEqual(program.project,{name:'project',description:'Project description'});
     assert.equal(program.laobanDirectory,ts.variables.laobanDirectory); assert.equal(program.tool,'pnpm');assert.equal(program.demoEnabled,true);
-    for(const key of ['language','module','component','moduleName','moduleDirectory','moduleOffset'])assert.equal(Object.hasOwn(program,key),false,key);
+    for(const key of ['language','module','component','moduleName','moduleDirectory','moduleOffset','projectOffset','releaseTag','version'])assert.equal(Object.hasOwn(program,key),false,key);
 });
 test('strict workspace acquisition vs metadata inspection; nested workspace remains independent; excluded invalid fragment fails', async t => {
     const {root,write}=await fixture(t);
@@ -222,4 +224,17 @@ test('registered template language is resolved before language guards, component
     failed(await loadLocalWorkspace(root),/authored language conflicts/);
     await write('module.laoban.yaml',{name:'root-module',template:'typescript',language:'typescript'});
     assert.equal(ok(await loadLocalWorkspace(root)).projects[0].modules.find(m=>m.name==='root-module').language,'typescript');
+});
+
+test('releaseTag is derived from the current version in module and workspace dictionaries',async t=>{
+    const {root,write}=await fixture(t);
+    for(const [version,releaseTag] of [['1.2.3-alpha.1','next'],['1.2.3-beta.2','next'],['1.2.3-rc.3','next'],['1.2.3','latest'],['1.2.3+build-with-dashes','latest']]){
+        await write('.laoban/version.yaml',{version,alpha:1,beta:2,rc:3});
+        const [context]=ok(moduleContexts(select({module:'^ts-module$'}),ok(await loadLocalWorkspace(root))));
+        for(const variables of [context.variables,importantVariables(context),contextProgramVariables(context)]){
+            assert.equal(variables.version,version);
+            assert.equal(variables.releaseTag,releaseTag);
+            for(const stage of ['alpha','beta','rc'])assert.equal(variables[stage],undefined);
+        }
+    }
 });

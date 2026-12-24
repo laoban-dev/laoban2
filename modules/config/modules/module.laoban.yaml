@@ -1,6 +1,7 @@
 name: '@laoban/module-discovery'
 description: Project and module discovery and dependency knowledge
 language: typescript
+template: typescript
 component: configuration
 links:
 - '@laoban/config-discovery'
@@ -12,3 +13,11 @@ links:
 - '@laoban/template-config'
 
 publish: true
+
+contributions:
+  package.json:
+    exports:
+      ./local:
+        development: ./src/local.ts
+        types: ./dist/local.d.ts
+        default: ./dist/local.js

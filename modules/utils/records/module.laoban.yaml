@@ -1,6 +1,7 @@
 name: '@laoban/records'
 description: Structured record utilities
 language: typescript
+template: typescript
 component: foundation
 
 publish: true

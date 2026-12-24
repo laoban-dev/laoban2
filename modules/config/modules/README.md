@@ -64,7 +64,7 @@ The resulting dictionary contains:
 - `module`: full authored metadata, including custom flags.
 - `component`: full local authored definition, authoritative assigned name, and sorted distinct authored languages of all its members, not just selected members.
 - `project`: owning project's name and optional description.
-- `language` (only if authored), `moduleName`, `laobanDirectory`, `moduleDirectory`, `moduleOffset` (relative to owning project, `.` for root).
+- `language` (only if authored), `moduleName`, `laobanDirectory`, `moduleDirectory`, `moduleOffset` (relative to owning project, `.` for root), and `projectOffset` (the relative path back to the owning project, `.` at root).
 
 The derived keys are reserved, even when absent: configuration cannot supply an inferred language. Absolute paths use forward slashes. Language is authored, not inferred from templates. Environment, positional arguments and selected group names will be added by invocation planning.
 
@@ -99,7 +99,8 @@ pnpm --filter '@laoban/module-discovery' test
 Strict workspace acquisition reads the optional, ordinary .laoban/version.yaml
 file, decodes it using the configuration document parser, and validates its
 version and high-water marks. A missing file is valid for unversioned projects.
-Only the current SemVer string is reserved derived knowledge (`version`) in
-module and workspace dictionaries; counters remain internal to version
+The current SemVer string (`version`) and its derived `releaseTag` (`next` for
+prereleases, `latest` otherwise) are reserved in module and workspace dictionaries;
+counters remain internal to version
 acquisition and update. A project-level `template` selects a separate root
 generation context and does not change the dependency graph.

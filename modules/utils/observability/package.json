@@ -1,5 +1,9 @@
 {
   "name": "@laoban/observability",
+  "description": "Logging, metrics and profiling capabilities",
+  "dependencies": {},
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",

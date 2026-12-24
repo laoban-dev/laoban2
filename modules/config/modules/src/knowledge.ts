@@ -4,7 +4,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import {includedContributions, orderedContributions, selectOrderedContributions, resolveSelectedScripts, isDocumentObject} from '@laoban/config-discovery';
 import type {CanonicalConfiguration, CanonicalContribution, ContributionSelection, DocumentObject, DocumentValue, OrderedContribution} from '@laoban/config-discovery';
 import type {TemplateCatalog} from '@laoban/template-config';
-import {standardExecutorSyntax} from '@laoban/script-config';
+import {standardExecutorSyntax, releaseTag} from '@laoban/script-config';
 import type {ExecutorSyntax, Scripts} from '@laoban/script-config';
 import {groupComponents, componentLanguages} from './components';
 import type {Component, ComponentDefinitions} from './components';
@@ -77,7 +77,7 @@ export interface ModuleContext {
     readonly properties: DocumentObject;
     readonly executorSyntax: ExecutorSyntax;
 }
-const reserved = ['language', 'module', 'component', 'project', 'moduleName', 'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'version'];
+const reserved = ['language', 'module', 'component', 'project', 'moduleName', 'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'projectOffset', 'version', 'releaseTag'];
 const omit = (fields: DocumentObject, keys: readonly string[]): DocumentObject =>
     Object.fromEntries(Object.entries(fields).filter(([key]) => !keys.includes(key)));
 const pick = (fields: DocumentObject, keys: readonly string[]): DocumentObject =>
@@ -104,16 +104,19 @@ const projectFields = (identity: ProjectIdentity): DocumentObject => ({
     name: identity.name, ...(identity.description === null ? {} : {description: identity.description})
 });
 
+const versionFields=(identity:ProjectIdentity):DocumentObject=>identity.version===undefined?{}:{version:identity.version,releaseTag:releaseTag(identity.version)};
+
 function derivedFields(project: ProjectContext, component: Component, module: ModuleInfo): DocumentObject {
     const authored = component.name === null ? {} : project.componentDefinitions.get(component.name)?.authored ?? {};
     const componentFields = mergeVariables(omit(authored, ['name']), {
         languages: componentLanguages(component), ...(component.name === null ? {} : {name: component.name})
     });
     return {
-        ...(project.identity.version===undefined?{}:{version:project.identity.version}),
+        ...versionFields(project.identity),
         module: module.authored, component: componentFields, project: projectFields(project.identity),
         moduleName: module.name, laobanDirectory: normalPath(project.identity.directory),
         moduleDirectory: moduleDirectoryAbsolute(project.identity, module), moduleOffset: module.directory,
+        projectOffset: normalPath(relative(moduleDirectoryAbsolute(project.identity,module),project.identity.directory)),
         ...(module.language === null ? {} : {language: module.language})
     };
 }
@@ -166,7 +169,7 @@ export function currentModuleDirectory(directory: string, workspace: LoadedWorks
  * guard evaluation. Keep declared properties and arbitrary authored module flags. */
 export function importantVariables(context: ModuleContext): DocumentObject {
     const fields = pick(context.variables, ['language', 'module', 'component', 'moduleName',
-        'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'version']);
+        'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'projectOffset', 'version', 'releaseTag']);
     const project = (key: string, value: DocumentValue): DocumentValue => {
         // These two fields are constructed as objects in derivedFields.
         if (key === 'module' && typeof value === 'object' && value !== null && !Array.isArray(value))
@@ -184,7 +187,7 @@ export function importantVariables(context: ModuleContext): DocumentObject {
 export function contextProgramVariables(context: ModuleContext): DocumentObject {
     const included = includedContributions(context.contributions).map(([, c]) => c);
     return mergeVariables(withoutReserved(mergeOrdinaryFields(included)), {
-        ...(context.project.version===undefined?{}:{version:context.project.version}),
+        ...versionFields(context.project),
         project: projectFields(context.project), laobanDirectory: normalPath(context.project.directory)
     });
 }

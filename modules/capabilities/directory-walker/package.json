@@ -1,5 +1,11 @@
 {
   "name": "@laoban/directory-walker",
+  "description": "Directory traversal and file selection",
+  "dependencies": {
+    "@laoban/filesystem": "workspace:*"
+  },
+  "devDependencies": {},
+  "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
   "type": "commonjs",
@@ -18,9 +24,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
-  },
-  "dependencies": {
-    "@laoban/filesystem": "workspace:*"
   },
   "files": [
     "dist/**/*.js",

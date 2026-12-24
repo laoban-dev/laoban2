@@ -1,8 +1,14 @@
 name: '@laoban/cli-commander'
 description: Commander adapter for portable CLI commands
 language: typescript
+template: typescript
 component: cli
 links:
 - '@laoban/cli-transport'
 
 publish: true
+
+contributions:
+  package.json:
+    dependencies:
+      commander: 14.0.3
