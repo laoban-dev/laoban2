@@ -120,3 +120,31 @@ export const laobanFilter = (read: ReadTextFile): DirectoryStrategy<FilterRules>
 };
 export const projectDefaults: FilterRules = {...emptyRules, git: parseIgnoreRules(
     'node_modules/\n.stack-work/\ndist-newstyle/\n.idea/\n.laoban/').map(rule => ({scope: '', rule}))};
+
+// A nested checkout or project is a boundary, including a worktree .git file.
+export const isProjectMarker = (name:string):boolean => ['.git','.laoban'].includes(name.toLowerCase());
+
+/** Haskell clean-empty contract. Relative paths, highest removable ancestors,
+ * hidden entries do not count as visible content, pruned children are retained.
+ * The root is never selected; nested Git and Laoban roots are protected. */
+export async function findEmptyDirectories<R>(read:ReadDirectoryEntries,strategy:DirectoryStrategy<R>,initialRules:R):Promise<string[]>{
+    type Plan={readonly removable:boolean;readonly paths:readonly string[]};
+    const hidden=(name:string)=>name.startsWith('.');
+    async function inspect(path:string,rules:R,root:boolean):Promise<Plan>{
+        const entries=await read(path);
+        if(!root&&entries.some(e=>isProjectMarker(e.name)))return {removable:false,paths:[]};
+        const decision=await strategy(rules,path,directoryContentsForWalking(entries));
+        const children:Plan[]=[];
+        for(const e of entries){
+            if(e.kind!=='directory'||hidden(e.name))continue;
+            children.push(decision.descendInto.includes(e.name)?
+                await inspect(join(path,e.name),decision.childRules,false):{removable:false,paths:[]});
+        }
+        // Even a hidden directory excluded by the strategy must not be
+        // erased indirectly by choosing its parent.
+        const pruned=entries.some(e=>e.kind==='directory'&&!decision.descendInto.includes(e.name));
+        const removable=!root&&!pruned&&!entries.some(e=>e.kind!=='directory'&&!hidden(e.name))&&children.every(c=>c.removable);
+        return {removable,paths:removable?[path]:children.flatMap(c=>c.paths)};
+    }
+    return [...(await inspect('',initialRules,true)).paths];
+}

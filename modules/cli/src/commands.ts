@@ -14,7 +14,10 @@ import {listModules} from './module-listing';
 import type {ListingOptions, LoadProject} from './module-listing';
 import {inspectModuleKnowledge} from './module-knowledge';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
-import {nativeExecutors} from '@laoban/execution/local';
+import {nativeExecutors,nativeFileAccess} from '@laoban/execution/local';
+import {readLocalTextFile} from '@laoban/filesystem/local';
+import {cleanCommand,cleanEmptyCommand} from './cleanup-command';
+import type {CleanupAccess,CleanOptions,CleanEmptyOptions} from './cleanup-command';
 import type {ExecutorRegistry} from '@laoban/execution';
 import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource} from '@laoban/session';
 import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/session/local';
@@ -29,6 +32,7 @@ import {directoryDemoSource,defaultDemoSource,installLocal} from '@laoban/init/l
 
 export interface CommandServices {
     readonly changes?:typeof localGitChanges;
+    readonly cleanup:CleanupAccess;
     readonly executors: ExecutorRegistry;
     readonly init:InitServices;
     readonly scriptOutput?:ByteOutput;
@@ -72,6 +76,16 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         action:async(_args:[],options:InitOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>initCommand(context,services.error,services.cwd(),services.init,options))
     });
+    registerCommand(cli,root,{
+        name:'clean',description:'Remove Laoban session history, status, profile and local logs',
+        options:[
+            {flags:'--directory <path>',description:'Start workspace discovery here'},
+            {flags:'-d, --dry-run',description:'List removals without changing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'}
+        ],
+        action:async(_args:[],options:CleanOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>cleanCommand(context,services.error,services.configFiles,services.cleanup,services.cwd,options))
+    });
     const config = cli.command(root, 'config');
     cli.description(config, 'Inspect recursive configuration contributions');
     const configOptions = [
@@ -91,7 +105,17 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             context=>inspectConfig(context,services.error,services.configFiles,services.cwd,name,options,services.executors?.syntax))
     });
     const admin = cli.command(root, 'admin');
-    cli.description(admin, 'Inspect Laoban configuration and capabilities');
+    cli.description(admin, 'Inspect and maintain Laoban projects');
+    registerCommand(cli,admin,{
+        name:'clean-empty',description:'Preview directories without visible content (including hidden content in deleted trees)',
+        options:[
+            {flags:'--directory <path>',description:'Scan starting here (default: current directory)'},
+            {flags:'--all',description:'Include Git-ignored directories'},
+            {flags:'--nuke',description:'Actually delete selected trees including hidden entries (default: dry run)'}
+        ],
+        action:async(_args:[],options:CleanEmptyOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>cleanEmptyCommand(context,services.error,services.configFiles,services.cleanup,services.cwd,options))
+    });
     const listingOptions = [
         {flags: '--directory <directory>', description: 'Start discovery in this directory (default: current directory)'},
         {flags: '-m, --module <pattern>', description: 'Select by logical module name (case-sensitive regex)'},
@@ -175,6 +199,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

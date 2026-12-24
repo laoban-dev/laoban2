@@ -239,3 +239,55 @@ observability flags when consuming JSON. Inspection never creates or mutates
 history or runs scripts; historical failures are not command failures.
 Malformed or unreadable required evidence is an error. Profile without
 `--successful` does not read status history.
+
+## Operational cleanup
+
+```powershell
+pnpm laoban clean --dry-run
+pnpm laoban clean
+pnpm laoban clean --directory demos/typescript --dry-run
+```
+
+`clean` discovers the nearest .laoban marker without reading current YAML.
+It removes only ordinary directory-local .log files in the selected scan
+and the reserved .laoban/sessions, .laoban/profile and .laoban/status trees.
+It uses Git ignore directory pruning, but a file ignore for .log does not
+protect an ordinary .log inside a visited directory. Independent nested
+Git repositories/worktrees and Laoban projects are not scanned. The command
+does not touch build outputs, configuration, quality or worker state.
+It is silent on successful deletion; use `--dry-run`, `--dryRun` or `-d`
+to list planned removals. A missing history directory is harmless; an
+unexpected non-directory history path is a preflight error.
+
+### Empty directory cleanup
+
+```powershell
+pnpm laoban admin clean-empty
+pnpm laoban admin clean-empty --directory demos/typescript
+pnpm laoban admin clean-empty --all
+pnpm laoban admin clean-empty --nuke
+```
+
+Like the Haskell command, this is a preview of directories without visible
+content, not merely physically empty directories. A removable parent
+subsumes its removable descendants. The scan starts at the current working
+directory (or explicit --directory), never deletes that root, and does not
+select dot-prefixed directories themselves. A visible file, link or special
+entry retains its parent. Nested Git and Laoban markers protect projects.
+Ignored directories retain their parents, even when hidden; --all includes
+ignored directories but never overrides project protection.
+
+**Hidden files and directories inside a selected tree can be deleted,
+including .gitkeep, .env, and hidden caches.** Review the preview first:
+--nuke explicitly enables deletion, and --all --nuke includes ignored trees.
+A hidden subtree containing Git or Laoban project metadata or a special
+entry causes preflight to fail rather than silently deleting it. Use
+--metrics --profile --debug --focus clean to observe admin.clean-empty.
+
+Both commands build and validate a complete plan before mutation, delete
+children before parents, and never recurse through symbolic links. Existing
+links in a selected removal tree are removed as links. Deletion rechecks
+path kinds and confinement before any mutation; this is not an atomic
+filesystem transaction or lock. Run cleanup only when no invocation or
+other process is modifying the selected files. An I/O failure during actual
+deletion may leave a partially applied plan.

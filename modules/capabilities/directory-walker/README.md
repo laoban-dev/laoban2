@@ -40,3 +40,15 @@ The pure entry point exports `walkDirectory(read, strategy, selector, initialRul
 Local wrappers provide canonical-root Node readers and the standard policies. A read failure rejects rather than silently skipping a subtree. Selection is not an atomic snapshot.
 
 Tests: `pnpm --filter '@laoban/directory-walker' test`.
+
+## Empty directory selection
+
+`findEmptyDirectories(read, strategy, initialRules)` uses the typed entry
+reader and the existing strategy to return portable paths of the highest
+removable non-root directories. A directory with only hidden entries and
+removable visible children qualifies; visible files, links, special entries,
+pruned directories (including hidden ones), and nested .git/.laoban markers
+retain their containing branch. Hidden directories are not traversed as
+selection candidates. The function does not delete anything; callers must
+preflight the actual removal tree, including hidden contents, before applying
+a plan. See [cleanup CLI](../../cli/README.md#empty-directory-cleanup).

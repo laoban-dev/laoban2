@@ -142,3 +142,19 @@ pnpm run laoban check --directory ../my-demo
 ```
 
 The source projects live in `demos/`. Builds package them as ZIPs plus a catalogue in `modules/capabilities/init/dist/demos/`. Development initialisation reads live demos; the compiled CLI reads the packaged files. Neither executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).
+
+## Cleanup
+
+```powershell
+pnpm laoban clean --dry-run
+pnpm laoban clean
+pnpm laoban admin clean-empty
+pnpm laoban admin clean-empty --all
+```
+
+Operational cleanup removes session, status and profile history and ordinary
+local .log files, not build artifacts. Empty directory cleanup previews trees
+without visible content; only --nuke enables deletion, including hidden
+contents in selected trees. Review the preview first. Both commands respect
+Git pruning by default and protect nested projects. See the
+[cleanup CLI documentation](modules/cli/README.md#operational-cleanup).

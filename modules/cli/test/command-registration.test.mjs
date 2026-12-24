@@ -16,7 +16,7 @@ test('actual application command description and handler tested without Commande
     registerCommands(memoryCli,root,{cwd:()=>'/cwd',output:output.write,error:()=>{},loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async()=>{throw Error('must not load')},zip:async(ctx,directory)=>{
         calls.push(directory);assert.equal(ctx.metrics('files').enabled,false);increment(ctx.metrics('zip'),'demo');
     }});
-    assert.deepEqual(root.children.map(c=>c.name),['zip','init','config','admin','script','run','*']);
+    assert.deepEqual(root.children.map(c=>c.name),['zip','init','clean','config','admin','script','run','*']);
     assert.deepEqual(root.options.map(o=>o.flags),['--metrics','--profile','--debug','--focus <systems>']);
     const zip=root.children[0];assert.equal(zip.rejectExcess,true);assert.equal(zip.options[0].flags,'--directory <path>');
     assert.deepEqual(calls,[]);
