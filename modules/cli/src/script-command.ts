@@ -18,6 +18,8 @@ import type {CommandServices} from './commands';
 import {prepareReports,collectReports} from './script-results';
 import type {ReportTarget} from './script-results';
 import {reportOutcome} from './diagnostics';
+import {formatGitSnapshot} from './session-git';
+import type {GitSnapshot} from '@laoban/module-discovery/local';
 
 export interface ScriptOptions extends ListingOptions {
     all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;
@@ -129,11 +131,19 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         return;
     }
     if(intent.mode==='failing'&&!expanded.candidates.length){context.output('No failing modules to retry\n');return;}
+    // Before allocating the session or dispatching any command, regardless of
+    // make/build/failing. Do not use the make baseline (which may be HEAD^).
+    let git:GitSnapshot|undefined;
+    if(runtime.session.metadata){
+        try{git=await services.gitSnapshot?.(workspace.root)??{kind:'unavailable',reason:'No Git snapshot source'};}
+        catch{git={kind:'unavailable',reason:'Git snapshot unavailable'};}
+        debugMessage(context,'scripts',()=>formatGitSnapshot(git!));
+    }
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const history=services.observationStore(join(workspace.root,'.laoban'));
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
-        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start},planDocument,async session=>{
+        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,...(git?{git}:{})},planDocument,async session=>{
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const decoder=new StringDecoder('utf8');
             const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));

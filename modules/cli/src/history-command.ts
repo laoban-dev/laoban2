@@ -11,6 +11,8 @@ import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,s
 import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,Rational} from '@laoban/session';
 import type {ListingOptions} from './module-listing';
 import {reportOutcome} from './diagnostics';
+import type {GitSnapshot} from '@laoban/module-discovery/local';
+import {formatGitSnapshot,readSessionGit} from './session-git';
 
 export interface HistoryOptions extends ListingOptions {
     readonly script?:string;
@@ -113,11 +115,12 @@ export function renderProfile(root:string,options:HistoryOptions,order:ProfileSo
 
 /** A readable projection of the same generic numeric event fields.
  * The totals are cumulative report time, not wall-clock execution time. */
-export function renderMetrics(root:string,options:HistoryOptions,session:string|undefined,statuses:readonly StatusRecord[],profiles:readonly ProfileRecord[]):string{
+export function renderMetrics(root:string,options:HistoryOptions,session:string|undefined,statuses:readonly StatusRecord[],profiles:readonly ProfileRecord[],git?:GitSnapshot):string{
     const rows=session===undefined?[]:metricRows(session,statuses,profiles),totals=metricTotals(rows);
     const serialize=<T extends {durationNs:bigint|null}>(r:T)=>({...r,durationNs:r.durationNs===null?null:jsonNs(r.durationNs)});
-    if(options.json)return json({root,session:session??null,rows:rows.map(serialize),totals:totals.map(serialize)});
-    if(!rows.length)return 'No recorded metrics or execution timings'+(session?' for session '+session:'')+'\n';
+    if(options.json)return json({root,session:session??null,...(git?{git}:{}),rows:rows.map(serialize),totals:totals.map(serialize)});
+    const gitLine=git?formatGitSnapshot(git)+'\n':'';
+    if(!rows.length)return gitLine+'No recorded metrics or execution timings'+(session?' for session '+session:'')+'\n';
     const preferred=['tests','passed','failed','skipped','todo','cancelled','suites'];
     const columns=[...new Set(rows.flatMap(r=>Object.keys(r.metrics)))].sort((a,b)=>{
         const rank=(k:string)=>preferred.includes(k)?preferred.indexOf(k):preferred.length;
@@ -126,7 +129,7 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
     const cells=(metrics:Readonly<Record<string,number>>)=>columns.map(k=>Object.hasOwn(metrics,k)?String(metrics[k]):'');
     const time=(ns:bigint|null)=>ns===null?'':formatHistoryDuration(ns);
     const labels=['DIRECTORY','SCRIPT','SCOPE','KIND','STATUS'];
-    return 'Session: '+session+'\n'+historyTable([
+    return 'Session: '+session+'\n'+gitLine+historyTable([
         [...labels,...columns,'TIME'],
         ...rows.map(r=>[r.directory,r.script,r.scope,r.kind,r.succeeded?'passed':'failed',...cells(r.metrics),time(r.durationNs)]),
         ...totals.map(r=>['TOTAL ('+r.rows+')',r.script,r.scope,'cumulative','',...cells(r.metrics),time(r.durationNs)])
@@ -151,7 +154,7 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
         const statuses=selected(await source.readStatus());
         const session=options.session??latestMetricSession(statuses);
         const profiles=selected(await source.readProfile());
-        context.output(renderMetrics(normalPath(root),options,session,statuses,profiles));
+        context.output(renderMetrics(normalPath(root),options,session,statuses,profiles,session?await readSessionGit(files,root,session):undefined));
     }else{
         const profiles=profileHistory(selected(await source.readProfile()));
         const eligible=options.successful?successfulProfiles(statusHistory(selected(await source.readStatus())),profiles):profiles;

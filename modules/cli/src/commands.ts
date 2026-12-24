@@ -7,7 +7,7 @@ import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output, ExecutionContext} from '@laoban/observability';
 import {observationSystems, runWithObservability} from './observability';
 import type {GlobalOptions} from './observability';
-import {discoverLocalProject, loadLocalWorkspace, localGitChanges} from '@laoban/module-discovery/local';
+import {discoverLocalProject, loadLocalWorkspace, localGitChanges, localGitSnapshot} from '@laoban/module-discovery/local';
 import {inspectModuleGraph} from './module-graph';
 import type {ModuleGraphOptions} from './module-graph';
 import {listModules} from './module-listing';
@@ -37,6 +37,7 @@ import {directoryDemoSource,defaultDemoSource,installLocal} from '@laoban/init/l
 
 export interface CommandServices {
     readonly changes?:typeof localGitChanges;
+    readonly gitSnapshot?:typeof localGitSnapshot;
     readonly updateAccess:(root:string)=>UpdateAccess;
     readonly cleanup:CleanupAccess;
     readonly executors: ExecutorRegistry;
@@ -222,6 +223,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable], executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable], executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

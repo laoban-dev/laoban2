@@ -236,6 +236,33 @@ the session metadata records effective native settings.
 
 Real invocations record under `.laoban/sessions/<id>/`. By default `session.json`, `result.json` and one authoritative log per dispatched instance are written. Optional machine-local `session.plan` and `session.events` record the normalised plan and JSONL events. Each completed instance also projects its log into the working directory’s `.log`: first publication replaces, subsequent ones append. Use `--debug --focus scripts` to locate the session ID. Normalised JSON planning includes expected log paths without writing files. See [session recording](../capabilities/session/README.md).
 
+Before allocating a real session or running any commands, the CLI captures
+the enclosing Git repository's HEAD SHA, full commit message and worktree
+state in `session.json` under `invocation.git`. For example:
+
+```json
+{
+  "kind": "repository",
+  "commitSha": "0123456789abcdef0123456789abcdef01234567",
+  "commitMessage": "Improve test reporting\n\nPreserve historical metrics.\n",
+  "dirty": true,
+  "changedFiles": ["modules/cli/src/index.ts"]
+}
+```
+
+Paths are repository-relative, unique and sorted; staged, unstaged, deleted
+and untracked non-ignored files count. A rename includes both endpoints.
+The clean make baseline (last commit) does not mark a session dirty.
+The snapshot is best-effort at session start, not an atomic Git/worktree
+transaction. Git is optional: absent Git produces `kind: unavailable`, and
+an unborn repository has null commit fields. Neither prevents execution.
+Dry runs and invocations with `session.metadata: false` do not capture it.
+
+`admin metrics` displays the stored short SHA, commit subject and a
+`[dirty]` marker when needed; `--json` includes the full stored Git object.
+The history view never needs access to the original Git repository. Older
+sessions without metadata remain readable.
+
 
 ## Initialise a workspace
 
