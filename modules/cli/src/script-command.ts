@@ -1,4 +1,4 @@
-import {join,relative,isAbsolute} from 'node:path';
+import {join,relative,isAbsolute,sep} from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
 import {errors,isErrors,isValue} from '@laoban/errors';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
@@ -9,7 +9,7 @@ import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {InstanceRecorder,runSession,instanceLogPath} from '@laoban/session';
+import {InstanceRecorder,runSession,instanceLogPath,observeExecution} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
@@ -86,6 +86,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
+    const history=services.observationStore(join(workspace.root,'.laoban'));
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,directory:start},planDocument,async session=>{
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
@@ -93,10 +94,22 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
             const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));
             const evidence=new Map<string,readonly string[]>();
             const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
+                const observations:string[]=[];
+                const owner=members.find(m=>m.module.name===candidate.target.module);
+                const offset=relative(workspace.root,candidate.action.directory);
+                const outside=isAbsolute(offset)||offset==='..'||offset.startsWith('..'+sep);
+                const identity={session:session.id,instance:candidate.id,invocation:candidate.rootScript,
+                    script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(outside?candidate.action.directory:offset||'.'),
+                    attribution:{project:owner?.project.name??workspace.projects[0].identity.name,module:owner?.module.name??null,component:owner?.module.component??null}};
                 const result=await recorder.run(session,{id:candidate.id,path:logPath(candidate),directory:candidate.action.directory,
                     exclusive:task.exclusive,...(options.showCommand?{header:show(candidate)+'\n'}:{})},
-                    sink=>dispatch(services.executors,candidate.action.executor,candidate.action,sink));
-                evidence.set(candidate.id,result.evidence);
+                    async sink=>{
+                        const observed=await observeExecution(history,context.clock,candidate.action.status,identity,
+                            ()=>dispatch(services.executors,candidate.action.executor,candidate.action,sink));
+                        observations.push(...observed.evidence);
+                        return observed.command;
+                    });
+                evidence.set(candidate.id,[...result.evidence,...observations]);
                 return result.command;
             },workers);
             if(!services.scriptOutput)context.output(decoder.end());

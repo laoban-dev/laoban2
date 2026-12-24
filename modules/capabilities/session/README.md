@@ -39,7 +39,7 @@ The portable log path separates authored module/project owner from concrete inst
 
 On completion (including non-zero exit), the local adapter projects the closed log into the actual working directory's `.log`. The first publication per canonical directory replaces the previous session's projection via same-directory temporary copy and rename; subsequent publications append. In-process concurrent writes to the same canonical directory are serialised, distinct directories are independent. Missing sources cannot truncate earlier logs. Independent CLI processes can contend on the convenience file; authoritative session logs remain unambiguous. Publication is in completion/publication order, not step number order. Unexpected interruption preserves partial authoritative logs and does not project them as completed work.
 
-Log acquisition failure prevents dispatch. Later log write/close, event, console/replay and projection failures are accumulated separately from the real executor result. They fail the invocation without blocking descendants of commands which actually succeeded. Durable status/profile history and native cancellation are deferred. Session evidence can contain resolved commands, arguments and secret output; keep it local.
+Log acquisition failure prevents dispatch. Later log write/close, event, console/replay and projection failures are accumulated separately from the real executor result. They fail the invocation without blocking descendants of commands which actually succeeded. Durable status/profile observation is separate from log recording (see below). Native cancellation is deferred. Session evidence can contain resolved commands, arguments and secret output; keep it local.
 
 ## Tests
 
@@ -48,3 +48,75 @@ Adapted from Haskell SessionSpec: all recording options, preservation of warning
 ```sh
 pnpm --filter '@laoban/session' test
 ```
+
+## Durable status and profile observations
+
+The schema-1 record format and dispatch decorator are ported from the Haskell
+session library. `ObservationStore` appends typed records; `ObservationSource`
+reads and validates them independently. Neither port knows about scheduling
+or CLI presentation. `observeExecution(store, clock, enabled, identity, action)`
+returns the unchanged command outcome and independent observation evidence errors.
+
+Only an actual dispatch with effective `status: true` records status and
+profile. Disabled observations touch neither clock nor storage. Guard skips,
+blocked tasks, dry runs, synthetic references and denied mandatory log
+acquisitions do not produce observations. An expected executor error or
+nonzero exit is recorded as a semantic failure; unexpected
+exceptions/cancellation do not fabricate completion. Publication failure fails
+session evidence but does not change DAG readiness. Both append attempts are
+independent. Wall-clock failures do not invent a timestamp.
+
+Both records have flat fields: `schemaVersion: 1`, `session`, `instance`,
+`invocation` (top-level script), `script` (leaf script), `step`, `directory`
+(workspace-relative with forward slashes, or absolute outside the workspace),
+`finishedAt` (UTC), and optional `attribution` containing authored `project`,
+`module` and `component` names. Attribution is not inferred from the
+command's current directory. Workspace commands have null module/component.
+Status adds `succeeded`, `exitCode` (null for non-process operations or
+executor errors), `errors`, and `warnings`. Profile adds integer `durationNs`.
+Join on (session, instance), not just directory/script. Duration uses the
+injected monotonic clock and excludes queue time, log acquisition/finalisation,
+replay and history publication. Startup and output draining within dispatch
+are timed. JavaScript's numeric representation rejects durations outside the
+nonnegative safe-integer range instead of silently losing precision.
+
+### Local publication
+
+The local adapter receives the workspace's absolute `.laoban` directory and
+creates history paths lazily. Unlike Haskell's shared per-directory append
+files protected by an OS lock, each invocation owns its own session shard:
+
+```text
+.laoban/
+  status/<session-id>/modules__utilities.jsonl
+  profile/<session-id>/modules__utilities.jsonl
+```
+
+Both contain one UTF-8 JSON object per line. Workspace root uses
+`__root.jsonl`, outside paths use `__external.jsonl`, and unsafe/long bucket
+names use `__other.jsonl`. Filename flattening collisions are intentional;
+the record retains its actual directory. Paths are never derived directly
+from untrusted external working directories.
+
+The store serialises appends and reads within an invocation. Independent
+local CLI processes allocate different session IDs, so they never append to
+the same shard, even for the same module, without an additional dependency
+or persistent lock file. One local invocation owns a shard; multiple processes
+writing the *same* session (future remote workers) are not supported by this
+adapter. Histories are not a two-file transaction. An interrupted append can
+leave an invalid line; a reader racing another process's append may report
+a partial line and should retry after the writer finishes. There is no
+cross-process consistent snapshot guarantee.
+
+Readers accept existing flat Haskell schema-1 JSONL files as imports, as well
+as session shards. Missing history is empty and reads do not create files or
+directories. Unsupported schemas, malformed records, duplicate
+(session, instance) observations and IO errors are reported explicitly with
+file/line context where applicable. Legacy observations may omit attribution.
+Status and profile reads are separate. Histories are machine-local and
+excluded from Git. CLI internal `--profile` and optional session events are
+independent of durable history.
+
+Tests port the Haskell observation/reader contracts plus real independent
+process publication, clock faults and CLI dispatch integration. Pure historical
+projections and administrative query commands are the next phase.

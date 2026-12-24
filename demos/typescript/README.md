@@ -67,8 +67,8 @@ The TypeScript bundle uses native recursive pnpm build and test commands
 with the same directory filters for a subset: one invocation for each
 workspace command. Full validation omits filters; empty validation skips both. pnpm owns package ordering. Check runs compile then
 test; test alone requires compiled artifacts. Completed concrete commands
-capture session logs in the workspace; durable status/profile histories
-are deferred.
+capture session logs in the workspace. Commands with `status: true` also
+record durable workspace status and profile observations; query commands are deferred.
 
 `laoban check --make` (default) compiles and tests changed modules and their transitive consumers.
 Unchanged prerequisites are excluded; use build mode when their artifacts are missing. `laoban check --build` compiles and tests all selected modules.

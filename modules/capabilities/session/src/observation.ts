@@ -1,0 +1,115 @@
+// Completed-command history, independent of scheduling and physical storage.
+import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import type {ExecutionResult} from '@laoban/execution';
+
+export interface ObservationAttribution {
+    readonly project:string;
+    readonly module:string|null;
+    readonly component:string|null;
+}
+export interface ObservationIdentity {
+    readonly session:string;
+    readonly instance:string;
+    readonly invocation:string;
+    readonly script:string;
+    readonly step:number;
+    readonly directory:string;
+    readonly attribution?:ObservationAttribution;
+}
+export interface Observation extends ObservationIdentity {
+    readonly schemaVersion:1;
+    readonly finishedAt:string;
+}
+export interface StatusRecord extends Observation {
+    readonly succeeded:boolean;
+    readonly exitCode:number|null;
+    readonly errors:readonly string[];
+    readonly warnings:readonly string[];
+}
+export interface ProfileRecord extends Observation {readonly durationNs:number}
+export interface ObservationStore {
+    appendStatus(record:StatusRecord):Promise<void>;
+    appendProfile(record:ProfileRecord):Promise<void>;
+}
+export interface ObservationSource {
+    readStatus():Promise<ErrorsOr<readonly StatusRecord[]>>;
+    readProfile():Promise<ErrorsOr<readonly ProfileRecord[]>>;
+}
+export interface ObservationClock {
+    currentTime():Date;
+    monotonicNanoseconds():number;
+}
+export interface ObservedExecution {
+    readonly command:ErrorsOr<ExecutionResult>;
+    readonly evidence:readonly string[];
+}
+export function statusRecord(identity:ObservationIdentity,finishedAt:string,command:ErrorsOr<ExecutionResult>):StatusRecord{
+    const exitCode=!isErrors(command)&&command.value.kind==='exited'?command.value.code:null;
+    const problems=isErrors(command)?command.errors:exitCode!==null&&exitCode!==0?['Process exited with code '+exitCode]:[];
+    return {...identity,schemaVersion:1,finishedAt,succeeded:!isErrors(command)&&(exitCode===null||exitCode===0),
+        exitCode,errors:[...problems],warnings:[...command.warnings??[]]};
+}
+/** Decorate dispatch only, after acquiring the mandatory log. A failed
+ * observation never replaces the actual command outcome. Exceptions from
+ * dispatch escape without fabricated completion. Disabled means no clocks or IO. */
+export async function observeExecution(store:ObservationStore,clock:ObservationClock,enabled:boolean,identity:ObservationIdentity,
+                                      action:()=>Promise<ErrorsOr<ExecutionResult>>):Promise<ObservedExecution>{
+    if(!enabled)return {command:await action(),evidence:[]};
+    const evidence:string[]=[];
+    const note=(label:string,e:unknown)=>evidence.push(...makeErrorFromException(identity.instance+': '+label,e).errors);
+    const readClock=<T>(label:string,read:()=>T):T|undefined=>{
+        try{return read();}catch(e){note(label,e);return undefined;}
+    };
+    const started=readClock('Read observation start clock',()=>clock.monotonicNanoseconds());
+    const command=await action();
+    const ended=readClock('Read observation end clock',()=>clock.monotonicNanoseconds());
+    const finishedAt=readClock('Read observation completion time',()=>clock.currentTime().toISOString());
+    const attempt=async(label:string,work:()=>Promise<void>)=>{
+        try{await work();}catch(e){note(label,e);}
+    };
+    if(finishedAt!==undefined){
+        await attempt('Append status history',()=>store.appendStatus(statusRecord(identity,finishedAt,command)));
+        if(started!==undefined&&ended!==undefined){
+            const durationNs=Math.round(ended-started);
+            if(ended<started||!Number.isSafeInteger(durationNs))evidence.push(identity.instance+': Invalid observation monotonic duration (clock moved backwards or out of range)');
+            else await attempt('Append profile history',()=>store.appendProfile({...identity,schemaVersion:1,finishedAt,durationNs}));
+        }
+    }
+    return {command,evidence};
+}
+
+const object=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
+const text=(x:unknown):x is string=>typeof x==='string';
+const texts=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(text);
+// Existing TS session IDs contain uppercase letters; Haskell's lowercase IDs remain valid.
+export const validObservationSession=(x:unknown):x is string=>typeof x==='string'&&/^[0-9][A-Za-z0-9_-]{0,99}$/.test(x);
+const nullableText=(x:unknown):x is string|null=>x===null||text(x);
+const validAttribution=(x:unknown):x is ObservationAttribution=>object(x)&&text(x.project)&&
+    (x.module===undefined||nullableText(x.module))&&(x.component===undefined||nullableText(x.component));
+function decodeCommon(input:unknown):ErrorsOr<Observation>{
+    if(!object(input))return errors('Expected observation object');
+    if(input.schemaVersion!==1)return errors('Unsupported observation schemaVersion '+String(input.schemaVersion));
+    const {session,instance,invocation,script,step,directory,finishedAt,attribution}=input;
+    if(!validObservationSession(session)||!text(instance)||!text(invocation)||!text(script)||typeof step!=='number'||
+        !Number.isSafeInteger(step)||step<1||!text(directory)||!text(finishedAt)||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
+        return errors('Invalid observation identity or finishedAt');
+    if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
+    return value({schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
+        ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})});
+}
+export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{
+    const decoded=decodeCommon(input);if(isErrors(decoded))return decoded;
+    const {succeeded,exitCode,errors:problems,warnings}=input as Record<string,unknown>;
+    if(typeof succeeded!=='boolean'||!(exitCode===null||typeof exitCode==='number'&&Number.isSafeInteger(exitCode))||!texts(problems)||!texts(warnings))
+        return errors('Invalid status outcome');
+    if(succeeded&&(problems.length>0||exitCode!==null&&exitCode!==0))return errors('Successful status has errors or a nonzero exit code');
+    return value({...decoded.value,succeeded,exitCode,errors:problems,warnings});
+}
+export function decodeProfile(input:unknown):ErrorsOr<ProfileRecord>{
+    const decoded=decodeCommon(input);if(isErrors(decoded))return decoded;
+    const {durationNs}=input as Record<string,unknown>;
+    return typeof durationNs==='number'&&Number.isSafeInteger(durationNs)&&durationNs>=0?
+        value({...decoded.value,durationNs}):errors('Invalid profile durationNs (expected nonnegative safe integer)');
+}

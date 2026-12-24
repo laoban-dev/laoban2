@@ -6,7 +6,6 @@ export interface FragmentSource<T> {
     resolve(declaring: string, reference: string): Promise<ErrorsOr<string>>
     references(fragment: T): ErrorsOr<readonly string[]>
 }
-
 export interface Reference { readonly reference: string; readonly resolved: string }
 export interface Fragment<T> { readonly value: T; readonly references: readonly Reference[] }
 export interface DiscoveredGraph<T> { readonly root: string; readonly fragments: ReadonlyMap<string, Fragment<T>> }

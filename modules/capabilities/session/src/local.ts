@@ -74,3 +74,5 @@ export function localInstanceLogStore(root:string):InstanceLogStore{
         }
     };
 }
+
+export {localObservationStore,historyFileName} from "./observation-local";

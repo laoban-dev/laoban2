@@ -9,7 +9,7 @@ Port of the Haskell invocation planner, with a pure planning boundary and an inj
 - `normaliseExecutionPlan` validates all endpoints and cycles, contracts skipped nodes preserving reachability and reason provenance, optionally transitively reduces the graph, and produces a branded executable plan and topological generations. Reuses the graph and topological-sort libraries.
 - `runExecutionPlan` interprets only that validated graph, using an injected asynchronous visitor. A hard failure blocks descendants; a soft failure still fails the invocation but releases dependants. Independent work continues. No filesystem or process concerns in the interpreter.
 
-Planning does not invoke executors or mutate files. Real execution delegates to the reusable pull scheduler; the CLI selects the available CPU count by default. Status is retained as policy; durable status histories are deferred. Multi-project discovery is deferred.
+Planning does not invoke executors or mutate files. Real execution delegates to the reusable pull scheduler; the CLI selects the available CPU count by default. Status is retained as policy; the CLI decorates dispatch with durable observation when enabled. Multi-project discovery is deferred.
 
 ```sh
 pnpm --filter '@laoban/script-runner' test

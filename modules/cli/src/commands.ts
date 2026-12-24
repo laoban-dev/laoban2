@@ -16,8 +16,8 @@ import {inspectModuleKnowledge} from './module-knowledge';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
 import {nativeExecutors} from '@laoban/execution/local';
 import type {ExecutorRegistry} from '@laoban/execution';
-import type {ByteOutput,SessionStore,InstanceLogStore} from '@laoban/session';
-import {localSessionStore,localInstanceLogStore} from '@laoban/session/local';
+import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore} from '@laoban/session';
+import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/session/local';
 import {invokeScript} from './script-command';
 import type {ScriptOptions} from './script-command';
 import {zipCommand} from './zip-command';
@@ -31,6 +31,7 @@ export interface CommandServices {
     readonly init:InitServices;
     readonly scriptOutput?:ByteOutput;
     readonly sessionStores:(root:string)=>{sessions:SessionStore;logs:InstanceLogStore};
+    readonly observationStore:(root:string)=>ObservationStore;
     readonly platform: () => string;
     readonly cwd: () => string;
     readonly output: Output;
@@ -154,6 +155,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {changes:localGitChanges,cwd: () => process.cwd(), platform:()=>process.platform, executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

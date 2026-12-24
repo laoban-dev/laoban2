@@ -122,3 +122,5 @@ export function portableComponent(raw:string):string{
     return encoded.length<=120?'id-'+encoded:'hash-'+createHash('sha256').update(raw).digest('hex');
 }
 export const instanceLogPath=(id:string,module:string|null,project:string)=>'logs/'+(module===null?'project-'+portableComponent(project):'module-'+portableComponent(module))+'/'+portableComponent(id)+'.log';
+
+export * from "./observation";
