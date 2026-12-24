@@ -1,3 +1,180 @@
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.30.1
+        version: 12.30.1
+
+packages:
+
+  '@pnpm/exe.android-arm64@12.30.1':
+    resolution: {integrity: sha512-vP//qLNR13NEMyt2k7IugSKuo0J8txrborD8n81V5TToAIprkJl59xlsgTVwWHAop5sF9PjnqPa2+Gzkrzl8/A==}
+    cpu: [arm64]
+    os: [android]
+
+  '@pnpm/exe.android-x64@12.30.1':
+    resolution: {integrity: sha512-h25bPUH/RcVOcL4btwGCSmoVqlh39zMemquDYoV6qvlg7G8JPywgr4BDwZO4mbOrrbUtjQ3huRaxXFgbJhYeFg==}
+    cpu: [x64]
+    os: [android]
+
+  '@pnpm/exe.darwin-arm64@12.30.1':
+    resolution: {integrity: sha512-rnNTOxN6qZ+RfaJ6Dzz9DYBJ+RAL5vsnpOQMhUMZEreDoi1HRQrGKTQkPSFh9heSIOpsDEULIe0pejVuWx1kBA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@pnpm/exe.darwin-x64@12.30.1':
+    resolution: {integrity: sha512-Fo0assAvE6GwhIs1T5G85y66SEpJnZlSxKMvE1FhF7HZK8SI+jP17iZZ1iBSJerhrG3sRbmXAdxPADRWVfXDzg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@pnpm/exe.freebsd-x64@12.30.1':
+    resolution: {integrity: sha512-xX1uIi8cOgrqXD+FG7se+7L/cXh2rQxRxnfOEZWe1T6FF0bS46q5lfzK846UoQVsKIHtBn02hpWX8X263hulLQ==}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@pnpm/exe.linux-arm64-musl@12.30.1':
+    resolution: {integrity: sha512-ekXoLYK9QA8SNjtjGbO88qP5o8foZOVIM/EvgaZZ2UwEKA83Ww9HWlJ4CP7fQgJnh77KoXD6T+z7xESlzmvbaQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@pnpm/exe.linux-arm64@12.30.1':
+    resolution: {integrity: sha512-3SiAKy6D4+Fs7jy3xNIdL1bt1Ag9DD8K5FGBhEV5ouMZXJ8XBcBEdqZrdypwoU3r58m/nd9qy9pRkaMwnapeRg==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-loong64@12.30.1':
+    resolution: {integrity: sha512-l3gd+nA85+MrVu/2xKQ86vUhDNQiBUhWv8oSpUAoBopdub1+W3DxQnCkmqmHLcoH8RH9qWdCxKeNFI5VOGlELw==}
+    cpu: [loong64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-ppc64@12.30.1':
+    resolution: {integrity: sha512-xU0tWYGWKV6StXo4dnbXpfkz16Pa0XFnt2FoN25TNUSEXJE81GtOIfypy0B9rM0uYHCG+h0M0pHZhSm/5AFeTw==}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-riscv64@12.30.1':
+    resolution: {integrity: sha512-V7OxFl3FBtXDrpNtPTltfBDRDqmhZyWOavQ5N8egcJPKeFSp4KFan1cXHDIG9yTJVviL1YttlX2joJPL1ZEfIw==}
+    cpu: [riscv64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-s390x@12.30.1':
+    resolution: {integrity: sha512-CXyJcKULCOWckdJGFV2zukres45JigcZo6eCY2pNNRfDqO9nvUGKCFxdigLinkINAXtfZJyvO+Zb9AEZaE4Vmw==}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-x64-musl@12.30.1':
+    resolution: {integrity: sha512-LscuMHK2bXLBdDZFRmuNz6oNxFXtbdCxRZ4A5r0gEkhAhRa289H0addQWcWS55QrRA/scZ4sa/iFFfxqLmjwjw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@pnpm/exe.linux-x64@12.30.1':
+    resolution: {integrity: sha512-WMPwIwsKex7d1yHcJt+cbaDV3cgqG26kVf3+0D4lk0UbjdPwi2OpTh2lj7XaeC9yLvcY4ymwwDaK6P+TLrP5aQ==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.netbsd-x64@12.30.1':
+    resolution: {integrity: sha512-YAT0Yzlg6zDy11sbHtIcsgWU7NX8kkLfldk2P8s7wKoD9StrTh6QKJ4Rhzobcb83T2takEBNaw5GdnmzlqsA+g==}
+    cpu: [x64]
+    os: [netbsd]
+
+  '@pnpm/exe.win32-arm64@12.30.1':
+    resolution: {integrity: sha512-1/3NrPc+MHdlyX3G4O5bwLEduGW70XL60bEO3MROFg6mfbPoL68MewkRKFpgTQHvAjWdDhQB0Q+meGgTlee3Qg==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@pnpm/exe.win32-x64@12.30.1':
+    resolution: {integrity: sha512-Hbt0eh8yhs+cVO++47lpDbIa37CzlNEWWl+eS9UZh1BNpwdxtF33S0A905EoIbDGq+h773UYqAHBjdiHm2RE1Q==}
+    cpu: [x64]
+    os: [win32]
+
+  pnpm@12.30.1:
+    resolution: {integrity: sha512-0JdxXTt7A5M0KP4GdNvOvY/rpz0IoF2eAoATiEa0rv7PVti/gJ/KDNfnNi8o4Wy1/dX82e/9W0QmnamJXUrHqQ==}
+    engines: {node: '>=18'}
+    hasBin: true
+
+snapshots:
+
+  '@pnpm/exe.android-arm64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.android-x64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.darwin-arm64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.darwin-x64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.freebsd-x64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-arm64-musl@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-arm64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-loong64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-ppc64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-riscv64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-s390x@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-x64-musl@12.30.1':
+    optional: true
+
+  '@pnpm/exe.linux-x64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.netbsd-x64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.win32-arm64@12.30.1':
+    optional: true
+
+  '@pnpm/exe.win32-x64@12.30.1':
+    optional: true
+
+  pnpm@12.30.1:
+    optionalDependencies:
+      '@pnpm/exe.android-arm64': 12.30.1
+      '@pnpm/exe.android-x64': 12.30.1
+      '@pnpm/exe.darwin-arm64': 12.30.1
+      '@pnpm/exe.darwin-x64': 12.30.1
+      '@pnpm/exe.freebsd-x64': 12.30.1
+      '@pnpm/exe.linux-arm64': 12.30.1
+      '@pnpm/exe.linux-arm64-musl': 12.30.1
+      '@pnpm/exe.linux-loong64': 12.30.1
+      '@pnpm/exe.linux-ppc64': 12.30.1
+      '@pnpm/exe.linux-riscv64': 12.30.1
+      '@pnpm/exe.linux-s390x': 12.30.1
+      '@pnpm/exe.linux-x64': 12.30.1
+      '@pnpm/exe.linux-x64-musl': 12.30.1
+      '@pnpm/exe.netbsd-x64': 12.30.1
+      '@pnpm/exe.win32-arm64': 12.30.1
+      '@pnpm/exe.win32-x64': 12.30.1
+
+---
 lockfileVersion: '9.0'
 
 settings:
@@ -26,6 +203,7 @@ importers:
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
+    linkDirectory: false
     publishDirectory: dist
 
   modules/capabilities/execution:
@@ -39,6 +217,7 @@ importers:
       '@laoban/script-config':
         specifier: workspace:*
         version: link:../../config/scripts
+    linkDirectory: false
     publishDirectory: dist
 
   modules/capabilities/generation:
@@ -67,6 +246,7 @@ importers:
       yaml:
         specifier: 2.8.2
         version: 2.8.2
+    linkDirectory: false
     publishDirectory: dist
 
   modules/capabilities/init:
@@ -86,6 +266,7 @@ importers:
       '@laoban/zip-io':
         specifier: workspace:*
         version: link:../zip-io
+    linkDirectory: false
     publishDirectory: dist
 
   modules/capabilities/script-runner:
@@ -123,6 +304,7 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+    linkDirectory: false
     publishDirectory: dist
 
   modules/capabilities/session:
@@ -136,9 +318,11 @@ importers:
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
+    linkDirectory: false
     publishDirectory: dist
 
   modules/capabilities/zip:
+    linkDirectory: false
     publishDirectory: dist
 
   modules/capabilities/zip-io:
@@ -152,6 +336,7 @@ importers:
       fflate:
         specifier: ^0.8.2
         version: 0.8.2
+    linkDirectory: false
     publishDirectory: dist
 
   modules/cli:
@@ -229,6 +414,7 @@ importers:
       fflate:
         specifier: 0.8.2
         version: 0.8.2
+    linkDirectory: false
     publishDirectory: dist
 
   modules/config/contributions:
@@ -254,6 +440,7 @@ importers:
       yaml:
         specifier: 2.8.2
         version: 2.8.2
+    linkDirectory: false
     publishDirectory: dist
 
   modules/config/modules:
@@ -279,6 +466,7 @@ importers:
       '@laoban/template-config':
         specifier: workspace:*
         version: link:../templates
+    linkDirectory: false
     publishDirectory: dist
 
   modules/config/runtime:
@@ -295,6 +483,7 @@ importers:
       '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session
+    linkDirectory: false
     publishDirectory: dist
 
   modules/config/scripts:
@@ -317,6 +506,7 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+    linkDirectory: false
     publishDirectory: dist
 
   modules/config/templates:
@@ -333,6 +523,7 @@ importers:
       '@laoban/template':
         specifier: workspace:*
         version: link:../../utils/template
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/cli-commander:
@@ -343,9 +534,11 @@ importers:
       commander:
         specifier: 14.0.3
         version: 14.0.3
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/cli-transport:
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/errors:
@@ -353,9 +546,11 @@ importers:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/filesystem:
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/graph:
@@ -363,6 +558,7 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../errors
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/grep:
@@ -373,6 +569,7 @@ importers:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/jq-lite:
@@ -383,9 +580,11 @@ importers:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/observability:
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/planned-graph:
@@ -396,9 +595,11 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../graph
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/records:
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/scheduler:
@@ -412,6 +613,7 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../topological-sort
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/template:
@@ -422,6 +624,7 @@ importers:
       '@laoban/records':
         specifier: workspace:*
         version: link:../records
+    linkDirectory: false
     publishDirectory: dist
 
   modules/utils/topological-sort:
@@ -432,6 +635,7 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../graph
+    linkDirectory: false
     publishDirectory: dist
 
 packages:

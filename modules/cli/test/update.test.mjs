@@ -31,3 +31,24 @@ test('late preflight conflict prevents writes in earlier selected module; dry ru
         assert.match(r.stderr,/ordinary file/);await assert.rejects(access(join(root,'a','managed.txt')));
     }
 });
+
+
+test('text update lists only changed files, keeps all summary counts and leaves JSON complete',async t=>{
+    const {root,write}=await fixture(t);
+    await write('a/keep.txt','user');await write('a/managed.txt','old');
+    const runText=async(...args)=>{
+        const r=await run(join(root,'a'),...args);
+        assert.equal(r.status,0,r.stderr);return r.stdout;
+    };
+    const summary='create: 1, replace: 1, unchanged: 0, preserve: 1, skip-initialised: 0\n';
+    const changed='replace'.padEnd(17)+' a/managed.txt\n'+'create'.padEnd(17)+' a/src/index.ts\n';
+    const preview=await runText('--dry-run');
+    assert.equal(preview,'Dry run: no files written\n'+changed+summary);
+    assert.equal(await readFile(join(root,'a','managed.txt'),'utf8'),'old');
+    assert.equal(await runText(),changed+summary);
+    const unchanged='create: 0, replace: 0, unchanged: 1, preserve: 1, skip-initialised: 1\n';
+    assert.equal(await runText(),unchanged);
+    assert.equal(await runText('--dry-run'),'Dry run: no files written\n'+unchanged);
+    const complete=json(await run(join(root,'a'),'--dry-run','--json'));
+    assert.deepEqual(complete.modules[0].files.map(f=>f.action),['unchanged','preserve','skip-initialised']);
+});

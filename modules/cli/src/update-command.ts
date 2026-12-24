@@ -73,8 +73,11 @@ export async function updateCommand(context:ExecutionContext,services:CommandSer
     if(options.dryRun)context.output('Dry run: no files written\n');
     for(const module of view.modules){
         if(module.template===null){context.output(module.directory+': no template (skipped)\n');continue;}
-        for(const file of module.files)context.output(file.action.padEnd(17)+' '+(module.directory==='.'?'':module.directory+'/')+file.target+
-            (file.reason?' ('+file.reason+')':'')+'\n');
+        for(const file of module.files){
+            if(file.action!=='create'&&file.action!=='replace')continue;
+            context.output(file.action.padEnd(17)+' '+(module.directory==='.'?'':module.directory+'/')+file.target+
+                (file.reason?' ('+file.reason+')':'')+'\n');
+        }
     }
     const actions=view.modules.flatMap(m=>m.files).map(f=>f.action);
     const counts=['create','replace','unchanged','preserve','skip-initialised'].map(a=>a+': '+actions.filter(x=>x===a).length);
