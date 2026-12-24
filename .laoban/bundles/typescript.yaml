@@ -10,7 +10,7 @@ scripts:
   test:
     status: true
     script:
-      command: 'global:pnpm ${validationModuleDirectories|pnpmFilters()} --fail-if-no-match -r --if-present run test'
+      command: 'global:pnpm${allValidationModules ? "" : validationModuleDirectories|pnpmFilters(" ", " --fail-if-no-match")} -r --if-present run test'
       guard: '${hasValidationModules}'
 
   removeArtifacts:

@@ -25,6 +25,6 @@ export async function localGitChanges(directory:string):Promise<ChangeSet>{
     } catch {
         // Missing Git, unborn/initial commit, shallow history or inaccessible
         // repository: full validation is safer than assuming no changes.
-        return {kind:'all',reason:'Git baseline unavailable; validating all modules'};
+        return {kind:'all',reason:'Git baseline unavailable'};
     }
 }

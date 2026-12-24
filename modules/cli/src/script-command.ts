@@ -40,7 +40,10 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     // Ordinary scripts should not become unusable because unrelated module
     // links are invalid. Fail open to full validation, not to an empty plan.
     const impact=report(isErrors(impactResult)?moduleImpact(workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
-    debugMessage(context,'scripts',()=> 'Impact: '+impact.reason+'; '+impact.changed.length+' changed, '+impact.affected.length+' affected, '+impact.required.length+' required');
+    debugMessage(context,'scripts',()=>impact.fullValidation
+        ? 'Impact: Full validation ('+impact.reason+'); '+impact.required.length+' workspace modules required'+
+            (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
+        : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected, '+impact.required.length+' required');
 
     const expanded=report(await observed('scripts.expand',async()=>expandWorkspaceRequest(workspace,request,args,
         (identity,module)=>matchesOwnedModule(selection,identity,module)&&(!current||relative(current,moduleDirectoryAbsolute(identity,module))===''),

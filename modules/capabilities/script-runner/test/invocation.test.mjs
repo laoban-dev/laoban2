@@ -163,3 +163,22 @@ test('global validation knowledge is group-local, mode-aware and safe for native
         assert.ok(expandScriptComposition('main',[member(name,scripts)],{platform:'linux'}).errors,name);
     }
 });
+
+test('unfiltered native validation requires the whole project in one concrete group',()=>{
+    const command='global:pnpm${allValidationModules ? "" : validationModuleDirectories|pnpmFilters(" ", " --fail-if-no-match")} -r --if-present run test';
+    const scripts={main:fragment({command,guard:'${hasValidationModules}'})};
+    const ms=['a','b','c'].map(name=>member(name,scripts));
+    const inventory=new Map([[root,new Set(['a','b','c'])]]);
+    const options={platform:'win32',projectModuleNames:inventory};
+    const build={mode:'build',clean:false};
+    const commands=(members,overrides={})=>valueOrThrow(expandScriptComposition('main',members,{...options,...overrides})).candidates.filter(c=>c.action.kind==='ready').map(c=>c.action.command);
+    assert.deepEqual(commands(ms,{impactedModules:new Set(['a','b','c'])}),['pnpm -r --if-present run test']);
+    assert.deepEqual(commands(ms,{intent:build}),['pnpm -r --if-present run test']);
+    const filtered=(...names)=>'pnpm '+names.map(n=>'--filter "./'+n+'"').join(' ')+' --fail-if-no-match -r --if-present run test';
+    assert.deepEqual(commands(ms,{impactedModules:new Set(['b'])}),[filtered('b')]);
+    assert.deepEqual(commands([ms[1]],{intent:build}),[filtered('b')]);
+    assert.deepEqual(commands(ms,{impactedModules:new Set()}),[]);
+    assert.deepEqual(commands(ms,{projectModuleNames:undefined}),[filtered('a','b','c')]);
+    const incompatible={...ms[2],contributionNames:['different']};
+    assert.deepEqual(commands([ms[0],ms[1],incompatible],{intent:build}),[filtered('a','b'),filtered('c')]);
+});

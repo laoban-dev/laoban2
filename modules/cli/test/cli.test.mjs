@@ -137,7 +137,7 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         const p=plan();assert.deepEqual(p,plan('--make'));
         assert.deepEqual(p.options,{mode:'make',clean:false});
         assert.deepEqual(p.nodes.map(n=>[n.target.scope,n.target.module,n.action.command]),[
-            ['workspace',null,'pnpm run build'],['workspace',null,'pnpm '+(select.length?'--filter "./modules/hello"':'--filter "./modules/domain" --filter "./modules/hello" --filter "./modules/utilities"')+' --fail-if-no-match -r --if-present run test']
+            ['workspace',null,'pnpm run build'],['workspace',null,select.length?'pnpm --filter "./modules/hello" --fail-if-no-match -r --if-present run test':'pnpm -r --if-present run test']
         ]);
         assert.equal(p.generations.length,2);
         assert.equal(p.edges.length,1);assert.equal(p.edges[0].from,p.nodes[1].id);assert.equal(p.edges[0].to,p.nodes[0].id);

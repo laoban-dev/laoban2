@@ -64,7 +64,7 @@ laoban check -w 4 -s
 ```
 
 The TypeScript bundle uses `global:pnpm run build` and a single
-native pnpm test command with directory filters: one invocation for each
+native pnpm test command with directory filters only for a subset: one invocation for each
 workspace command. pnpm owns package ordering. Check runs compile then
 test; test alone requires compiled artifacts. Completed concrete commands
 capture session logs in the workspace; durable status/profile histories

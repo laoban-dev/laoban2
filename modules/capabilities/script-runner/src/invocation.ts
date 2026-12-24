@@ -41,7 +41,10 @@ export function wireModuleLinks(graph:ModuleGraph,expanded:Expansion):Expansion 
 export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptRequest,args:readonly string[],matches:ModulePredicate,options:CompositionOptions):ErrorsOr<Expansion>{
     return flatMapErrorsOr(moduleContextsMatching(matches,workspace),initial=>{
         const name='name' in request?request.name:'run';
-        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(c,request,args)),options);
+        // Compare each concrete group's validation set to the entire project,
+        // not just the modules surviving selection or compatible grouping.
+        const projectModuleNames=new Map(workspace.projects.map(p=>[p.identity.directory,new Set(p.modules.map(m=>m.name))]));
+        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(c,request,args)),{...options,projectModuleNames});
         const selected=new Set(initial.map(c=>c.module.name)),contexts=[...initial],known=new Set(selected);
         let expanded=expand(contexts);
         if(isErrors(expanded)||!orderedSeeds(expanded.value).length)return expanded;

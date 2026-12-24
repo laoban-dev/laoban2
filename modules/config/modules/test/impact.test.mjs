@@ -25,9 +25,22 @@ test('ripple follows links and devLinks, then prerequisites; no second ripple fr
 });
 test('shared, removed, unowned or prefix-neighbour inputs conservatively validate all',()=>{
     for(const file of ['.laoban/anything.yaml','pnpm-lock.yaml','tsconfig.json','deleted/module.laoban.yaml','changedish/a.ts','../outside']){
-        assert.equal(impact(file).required.length,members.length,file);
+        const result=impact(file);
+        assert.equal(result.required.length,members.length,file);
+        assert.equal(result.fullValidation,true,file);
+        assert.deepEqual(result.changed,[],file);
     }
-    assert.equal(ok(moduleImpact(root,members,{kind:'all',reason:'no baseline'})).required.length,members.length);
+    assert.equal(impact('.laoban/anything.yaml').reason,'Shared input: .laoban/anything.yaml');
+    assert.equal(impact('deleted/module.laoban.yaml').reason,'Removed module marker: deleted/module.laoban.yaml');
+    const unknown=ok(moduleImpact(root,members,{kind:'all',reason:'no baseline'}));
+    assert.equal(unknown.required.length,members.length);
+    assert.equal(unknown.fullValidation,true);
+    assert.equal(unknown.changed,null);
+    for(const paths of [['.laoban/config.yaml','changed/src/a.ts'],['changed/src/a.ts','.laoban/config.yaml']]){
+        const result=impact(...paths);
+        assert.deepEqual(result.changed,['changed']);
+        assert.equal(result.required.length,members.length);
+    }
 });
 test('cycles terminate; union and idempotence of impact selection',()=>{
     const cyclic=ownedModules(root,identity,[module('a',['b']),module('b',['a']),module('c',['b']),module('d')]);

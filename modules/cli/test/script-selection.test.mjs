@@ -129,4 +129,14 @@ test('Git make/build selection shares the inspected and executable plan; ordinar
     const dirty=inspect('impact','--plan','normalised');
     assert.deepEqual(dirty.impact.required,['gamma']);
     assert.deepEqual(dirty.nodes.map(n=>n.target.module),['gamma']);
+    await writeFile(join(root,'.laoban','shared.txt'),'shared');
+    const full=inspect('impact','--plan','normalised');
+    assert.deepEqual(full.impact.changed,['gamma']);
+    assert.equal(full.impact.fullValidation,true);
+    assert.equal(full.impact.required.length,3);
+    const debug=success('impact','--dry-run','--debug','--focus','scripts').stdout;
+    assert.match(debug,/Impact: Full validation .*3 workspace modules required; 1 directly changed/);
+    const build=inspect('impact','--build','--plan','normalised');
+    assert.equal(build.impact.changed,null);
+    assert.equal(build.impact.fullValidation,true);
 });

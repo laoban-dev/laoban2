@@ -33,7 +33,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>}
+export interface CompositionOptions {readonly platform:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -41,12 +41,17 @@ interface Group {readonly members:readonly ScriptMember[];readonly script:Script
 /** pnpm directory selectors do not depend on the Laoban name matching
  * package.json. Restrict shell/glob metacharacters rather than interpolating
  * arbitrary data into a cross-platform shell command. */
-export const pnpmFilters:TemplateFunction=args=>args.length?errors('pnpmFilters expects no arguments'):value((_dict,input)=>{
-    if(!Array.isArray(input)||!input.length)return errors('pnpmFilters requires nonempty module directories');
-    if(!input.every(p=>typeof p==='string'&&p.split('/').every(part=>/^[a-zA-Z0-9_. @+-]+$/.test(part)&&part!=='..')&&!p.includes('...')))
-        return errors('Unsupported pnpm filter directory');
-    return value(input.map(p=>'--filter "./'+p+'"').join(' '));
-});
+export const pnpmFilters:TemplateFunction=args=>{
+    if(args.length!==0&&(args.length!==2||!args.every(a=>typeof a==='string')))
+        return errors('pnpmFilters expects no arguments or a string prefix and suffix');
+    const prefix=typeof args[0]==='string'?args[0]:'',suffix=typeof args[1]==='string'?args[1]:'';
+    return value((_dict,input)=>{
+        if(!Array.isArray(input)||!input.length)return errors('pnpmFilters requires nonempty module directories');
+        if(!input.every(p=>typeof p==='string'&&p.split('/').every(part=>/^[a-zA-Z0-9_. @+-]+$/.test(part)&&part!=='..')&&!p.includes('...')))
+            return errors('Unsupported pnpm filter directory');
+        return value(prefix+input.map(p=>'--filter "./'+p+'"').join(' ')+suffix);
+    });
+};
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
 const contextual=<T>(label:string,result:ErrorsOr<T>):ErrorsOr<T>=>isErrors(result)?{...result,errors:result.errors.map(e=>label+': '+e)}:result;
 const joinFrontiers=(frontiers:readonly Frontier[]):Frontier=>{
@@ -66,7 +71,7 @@ const leaf=(candidate:Candidate):Chunk=>{
     return {candidates:[candidate],edges:[],entries:boundaries,exits:boundaries};
 };
 // The actual child membership is derived after grouping, never a key.
-const derivedGroupKeys=new Set(['selectedModuleNames','impactedModuleNames','validationModuleNames','validationModuleDirectories','hasValidationModules']);
+const derivedGroupKeys=new Set(['selectedModuleNames','impactedModuleNames','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules']);
 const programCompatibility=(variables:DocumentObject)=>Object.fromEntries(Object.entries(variables).filter(([key])=>!derivedGroupKeys.has(key)));
 function sameGroup(a:ResolvedMember,b:ResolvedMember):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
@@ -93,11 +98,14 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     const dictionary=(group:Group,member:ScriptMember,scope:Scope):DocumentObject=>{
         const impacted=group.members.filter(m=>options.impactedModules?.has(m.name)??true);
         const validation=intent.mode==='build'?group.members:impacted;
+        const projectModules=options.projectModuleNames?.get(member.projectDirectory);
+        const allValidationModules=projectModules!==undefined&&validation.length>0&&
+            validation.length===projectModules.size&&validation.every(m=>projectModules.has(m.name));
         return mergeVariables(scope==='workspace'?member.programVariables:member.variables,{
             selectedModuleNames:group.members.map(m=>m.name),
             impactedModuleNames:impacted.map(m=>m.name),
             validationModuleNames:validation.map(m=>m.name),
-            hasValidationModules:validation.length>0,
+            hasValidationModules:validation.length>0,allValidationModules,
             validationModuleDirectories:validation.map(m=>relative(m.projectDirectory,m.directory).split(sep).join('/')||'.')
         });
     };
