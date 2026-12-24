@@ -144,6 +144,10 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             {flags:'--patch',description:'Increment the release patch version'},
             {flags:'--minor',description:'Increment the release minor version'},
             {flags:'--major',description:'Increment the release major version'},
+            {flags:'--alpha',description:'Select or increment the alpha prerelease'},
+            {flags:'--beta',description:'Select or increment the beta prerelease'},
+            {flags:'--rc',description:'Select or increment the release candidate'},
+            {flags:'--release',description:'Remove the prerelease suffix without bumping the base version'},
             {flags:'--set-version <version>',description:'Set the exact project release version'}],
         action:async(_args:[],options:UpdateOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>updateCommand(context,services,options))

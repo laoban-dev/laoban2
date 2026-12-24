@@ -128,6 +128,6 @@ workspace root, independently of module templates. Its generation context uses
 the project identity, directory "." and the selected template language; it is
 never added to discovery or the module graph. Root generation reuses ordinary
 source acquisition, template rendering, conflict detection and update planning.
-The version.txt value is a reserved project variable (`version` and
-`project.version`); the CLI preflights version updates through a separate
+The current version from version.yaml is the reserved string variable `version`;
+prerelease counters are internal. The CLI preflights version updates through a separate
 update access rooted at .laoban and applies them with the generated plan.

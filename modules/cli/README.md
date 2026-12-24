@@ -541,10 +541,14 @@ results and local logs; do not clean while a script is still running.
 
 ## Project versions, root templates and publication
 
-`update --patch`, `--minor`, `--major` and `--set-version <version>` change
-the single .laoban/version.txt release version and regenerate the whole
-project; they are mutually exclusive. Dry-run performs preflight without
-writing. Plain update never increments. The optional project-level template
+`update --patch`, `--minor`, `--major`, `--alpha`, `--beta`, `--rc`,
+`--release` and `--set-version <version>` change the single
+.laoban/version.yaml release state and regenerate the whole project.
+One numeric bump can be combined with one prerelease stage; release and
+exact set are standalone. Each stage has a high-water counter, and changing
+the base resets all counters. There is no mandatory stage sequence. Only
+the version string is available in scripts/templates. Dry-run performs
+preflight without writing. Plain update never increments. The optional project-level template
 in .laoban/laoban.yaml manages root files using the same template generator.
 Module development manifests remain at 0.0.0 and do not need republishing just
 to change the authored release version. See the [workspace release guide](../../README.md#publishing-laoban)

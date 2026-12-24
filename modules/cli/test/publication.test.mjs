@@ -6,13 +6,14 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 
+const {parse}=createRequire(import.meta.url)('yaml');
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const cli=join(root,'modules','cli','src','index.ts');
 const args=['--conditions=development',createRequire(import.meta.url).resolve('ts-node/dist/bin.js'),'--transpile-only','--project',join(root,'tsconfig.json'),cli];
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
 test('publication manifests retain development exports but package only production entry points',async()=>{
     const master=await read(join(root,'package.json'));assert.equal(master.private,true);
-    assert.equal(master.version,(await readFile(join(root,'.laoban','version.txt'),'utf8')).trim());
+    assert.equal(master.version,parse(await readFile(join(root,'.laoban','version.yaml'),'utf8')).version);
     const folders=[join(root,'modules','cli')];
     for(const group of ['capabilities','config','utils']){
         const base=join(root,'modules',group);
@@ -41,7 +42,7 @@ test('real publication dry run builds once and orders all runtime dependencies b
     const plan=JSON.parse(run.stdout),build=plan.nodes.filter(n=>n.action.executor==='shell'),pub=plan.nodes.filter(n=>n.action.executor==='npm-publish');
     assert.equal(build.length,1);assert.equal(build[0].action.command,'pnpm -r run build');assert.ok(pub.length>1);
     const prepare=plan.nodes.filter(n=>n.action.executor==='npm-prepare');assert.equal(prepare.length,pub.length);
-    const version=(await readFile(join(root,'.laoban','version.txt'),'utf8')).trim();
+    const version=parse(await readFile(join(root,'.laoban','version.yaml'),'utf8')).version;
     assert.ok(prepare.every(n=>n.action.command===version));
     const byName=new Map(pub.map(n=>[n.target.module,n]));
     const reachable=(from,to,seen=new Set())=>from===to||(!seen.has(from)&&!!seen.add(from)&&plan.edges.filter(e=>e.from===from).some(e=>reachable(e.to,to,seen)));

@@ -227,29 +227,52 @@ Git pruning by default and protect nested projects. See the
 
 ### One release version
 
-`.laoban/version.txt` is the authored SemVer release version. It is committed
-to Git and included in project review ZIPs and initialised demos. The value
-is available as `${version}` and `${project.version}` in templates and scripts.
-The workspace root's managed package.json displays that version; module
-development manifests retain a stable `0.0.0` and `workspace:*` dependencies.
-This means a release bump does not rewrite every package manifest.
+The single release source is the authored `.laoban/version.yaml`, committed
+to Git and included in review ZIPs and initialised demos:
 
-```powershell
-pnpm laoban update --minor --dry-run
-pnpm laoban update --minor
-pnpm laoban update --patch
-pnpm laoban update --major
-pnpm laoban update --set-version 2.0.0-alpha.2
+```yaml
+version: 2.0.0-alpha.1
+alpha: 1
+beta: 0
+rc: 0
 ```
 
-The version options are mutually exclusive and apply to the entire project
-even when called from a module; selectors are rejected for version changes.
-The numeric increment resets lower components and removes prerelease/build
-suffixes. Use `--set-version` for exact versions including prerelease versions.
-Plain update never increments the version. Legacy projects can initialise
-version.txt with `--set-version` (bumps start at 0.0.0 if absent). Dry-run never
-writes it; all generated files and version.txt are preflighted before writing.
-As with ordinary update, a later I/O error is not a transaction rollback.
+The counters record the highest allocated number in each stage for the
+current numeric version. Only the current string is exposed as `${version}`
+in templates and scripts. The private workspace root package.json displays
+that version; module development manifests retain `0.0.0` and `workspace:*`.
+
+```powershell
+pnpm laoban update --alpha --dry-run
+pnpm laoban update --alpha
+pnpm laoban update --beta
+pnpm laoban update --rc
+pnpm laoban update --release
+pnpm laoban update --minor --alpha
+pnpm laoban update --patch
+pnpm laoban update --major
+pnpm laoban update --set-version 2.0.0-alpha.10
+```
+
+A stage may be selected in any order, including returning to alpha after beta.
+Its previous high-water mark increments; the other counters are retained.
+A stage selected from a stable version targets the next minor by default.
+`--patch`, `--minor`, and `--major` bump the numeric base, reset counters
+and produce a stable version unless combined with one stage option.
+`--release` removes the prerelease/build suffix without changing the base
+or counters. Exact `--set-version` preserves same-base high-water marks
+and raises the applicable counter to at least the specified suffix; a new
+base starts fresh. Explicit exact versions may move backwards: npm enforces
+publication uniqueness, not update. The configured npm tag remains independent.
+
+Version options apply to the whole project, even inside a module. Select
+at most one numeric bump and one stage, or just --release or --set-version.
+Selectors cannot be combined with version changes. Plain update never bumps.
+Unversioned projects can initialise version.yaml with --set-version (bumps
+start from 0.0.0). Only version.yaml is read; there is no legacy fallback.
+Dry-run performs the same preflight without writing. The version file and
+all managed templates are preflighted before writing; subsequent filesystem
+errors are not transaction rollback.
 
 ### Root template
 

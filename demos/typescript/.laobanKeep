@@ -8,4 +8,4 @@
 
 /.laoban/templates/**
 
-/.laoban/version.txt
+/.laoban/version.yaml

@@ -13,6 +13,7 @@ import type {ModuleInfo} from './discovery';
 import type {ProjectFragment, ProjectIdentity} from './project';
 import {matchesOwnedModule} from './selection';
 import type {ModuleSelection} from './selection';
+import type {VersionSnapshot} from './version-file';
 
 /** Right-biased union, atomic at each key. Explicit null/false/objects replace,
  * unlike a recursive merge or a truthiness-based default. Identity is {}. */
@@ -21,6 +22,7 @@ export const mergeVariables = (older: DocumentObject, newer: DocumentObject): Do
 export interface ProjectContext {
     readonly key: string;
     readonly rootTemplate?:string;
+    readonly versionSnapshot?:VersionSnapshot;
     readonly templates?: TemplateCatalog;
     readonly templateOverrides?: ReadonlyMap<string,TemplateCatalog>;
     readonly identity: ProjectIdentity;
@@ -39,12 +41,12 @@ export interface LoadedWorkspace {
     readonly projects: readonly [ProjectContext];
 }
 export function prepareWorkspace(project: ProjectFragment, canonical: CanonicalConfiguration,
-                                 executorSyntax: ExecutorSyntax = standardExecutorSyntax, templates?: TemplateCatalog, overrides:ReadonlyMap<string,TemplateCatalog>=new Map()): ErrorsOr<LoadedWorkspace> {
+                                 executorSyntax: ExecutorSyntax = standardExecutorSyntax, templates?: TemplateCatalog, overrides:ReadonlyMap<string,TemplateCatalog>=new Map(), versionSnapshot?:VersionSnapshot): ErrorsOr<LoadedWorkspace> {
     const identity = project.definition.identity;
     return flatMapErrorsOr(validateModuleNames(identity.directory, project.modules), authored =>
         mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, typeof module.authored.templates==='string'?overrides.get(module.authored.templates):templates))), modules => ({
         [prepared]: true, root: identity.directory, projects: [{
-            key: identity.directory, identity, ...(project.definition.template?{rootTemplate:project.definition.template}:{}), contributions: orderedContributions(canonical),
+            key: identity.directory, identity, ...(versionSnapshot?{versionSnapshot}:{}), ...(project.definition.template?{rootTemplate:project.definition.template}:{}), contributions: orderedContributions(canonical),
             modules, componentDefinitions: project.componentDefinitions,
             components: groupComponents(project.componentDefinitions, modules), executorSyntax,
             ...(templates===undefined?{}:{templates}),
@@ -99,7 +101,7 @@ export const normalPath = (path: string): string => normalize(path).split(sep).j
 export const moduleDirectoryAbsolute = (identity: ProjectIdentity, module: ModuleInfo): string =>
     normalPath(join(identity.directory, ...module.directory.split('/')));
 const projectFields = (identity: ProjectIdentity): DocumentObject => ({
-    name: identity.name, ...(identity.version===undefined?{}:{version:identity.version}), ...(identity.description === null ? {} : {description: identity.description})
+    name: identity.name, ...(identity.description === null ? {} : {description: identity.description})
 });
 
 function derivedFields(project: ProjectContext, component: Component, module: ModuleInfo): DocumentObject {

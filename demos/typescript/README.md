@@ -131,5 +131,5 @@ environment variables take precedence. No credentials are necessary for
 ordinary development. Real publication is explicit.
 
 The private workspace root package.json is managed by the workspace template;
-its version follows .laoban/version.txt. Initialise without managed manifests,
+its version follows .laoban/version.yaml. Initialise without managed manifests,
 then run update to create them. Module manifests stay at 0.0.0 across bumps.

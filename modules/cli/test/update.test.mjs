@@ -7,6 +7,9 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
+const {parse}=require('yaml');
+const readVersion=async root=>parse(await readFile(join(root,'.laoban/version.yaml'),'utf8'));
+const state=(version,alpha=0,beta=0,rc=0)=>({version,alpha,beta,rc});
 const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
 const tsconfig=fileURLToPath(new URL('../../../tsconfig.json',import.meta.url));
 const run=(cwd,...args)=>spawnSync(process.execPath,['--conditions=development',require.resolve('ts-node/dist/bin.js'),'--transpile-only','--project',tsconfig,cli,'update',...args],{cwd,encoding:'utf8',timeout:60000});
@@ -83,17 +86,17 @@ test('folder templates own nested and newly added files, module catalogue overri
 test('one release version drives root and modules; version preview, idempotence and graph separation',async t=>{
     const {root,write}=await fixture(t);
     await write('.laoban/laoban.yaml',{name:'example',template:'root',templates:{base:'templates/base.yaml',root:'templates/root.yaml'}});
-    await write('.laoban/version.txt','1.2.3\n');
+    await write('.laoban/version.yaml',state('1.2.3'));
     await write('.laoban/templates/root.yaml',{language:'typescript',files:[{file:'root-package',target:'package.json',parse:'json',inject:[{from:'version',to:'version'}]}]});
     await write('.laoban/templates/root-package',{private:true});
     await write('.laoban/templates/managed','module: ${moduleName}\n');
     const before=json(run(root,'--minor','--dry-run','--json'));
     assert.deepEqual(before.version,{from:'1.2.3',to:'1.3.0'});
     assert.equal(before.modules.find(m=>m.directory==='.').template,'root');
-    assert.equal(await readFile(join(root,'.laoban/version.txt'),'utf8'),'1.2.3\n');
+    assert.deepEqual(await readVersion(root),state('1.2.3'));
     await assert.rejects(access(join(root,'package.json')));
     json(run(root,'--minor','--json'));
-    assert.equal(await readFile(join(root,'.laoban/version.txt'),'utf8'),'1.3.0\n');
+    assert.deepEqual(await readVersion(root),state('1.3.0'));
     const manifest=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
     assert.equal(manifest.name,'example');assert.equal(manifest.private,true);assert.equal(manifest.version,'1.3.0');
     const moduleBefore=await readFile(join(root,'a/managed.txt'),'utf8');
@@ -104,31 +107,68 @@ test('one release version drives root and modules; version preview, idempotence 
     assert.equal(again.modules.find(m=>m.directory==='.').files[0].action,'unchanged');
     for(const flags of [['--major','--minor'],['--set-version','not-version'],['--patch','--module','a']]){
         assert.notEqual(run(root,...flags).status,0);
-        assert.equal(await readFile(join(root,'.laoban/version.txt'),'utf8'),'2.0.0-rc.1\n');
+        assert.deepEqual(await readVersion(root),state('2.0.0-rc.1',0,0,1));
     }
     await write('a/managed.txt','edited');
     await rm(join(root,'b/managed.txt'));await mkdir(join(root,'b/managed.txt'));
     assert.notEqual(run(root,'--major').status,0);
-    assert.equal(await readFile(join(root,'.laoban/version.txt'),'utf8'),'2.0.0-rc.1\n');
+    assert.deepEqual(await readVersion(root),state('2.0.0-rc.1',0,0,1));
     assert.equal(await readFile(join(root,'a/managed.txt'),'utf8'),'edited');
     assert.equal(JSON.parse(await readFile(join(root,'package.json'),'utf8')).version,'2.0.0-rc.1');
 });
-test('legacy workspaces can initialise version.txt explicitly without changing module selection on ordinary updates',async t=>{
+test('unversioned workspaces can initialise version.yaml explicitly without changing module selection on ordinary updates',async t=>{
     const {root}=await fixture(t);
     json(run(root,'--set-version','0.1.0','--json'));
-    assert.equal(await readFile(join(root,'.laoban/version.txt'),'utf8'),'0.1.0\n');
+    assert.deepEqual(await readVersion(root),state('0.1.0'));
 });
 
 test('root template works with no graph modules and file version is the reserved variable',async t=>{
     const {root,write}=await fixture(t);
     for(const dir of ['a','b','legacy'])await rm(join(root,dir),{recursive:true,force:true});
     await write('.laoban/laoban.yaml',{name:'empty',template:'workspace',version:'not-authoritative',templates:{workspace:'templates/root.yaml'}});
-    await write('.laoban/version.txt','3.4.5\n');
+    await write('.laoban/version.yaml',state('3.4.5'));
     await write('.laoban/templates/root.yaml',{language:'typescript',files:[{file:'release',template:'dollarsBrace'}]});
-    await write('.laoban/templates/release','${project.name}: ${version} / ${project.version}\n');
+    await write('.laoban/templates/release','${project.name}: ${version}\n');
     const plan=json(run(root,'--json'));
     assert.deepEqual(plan.modules.map(m=>m.directory),['.']);
-    assert.equal(await readFile(join(root,'release'),'utf8'),'empty: 3.4.5 / 3.4.5\n');
+    assert.equal(await readFile(join(root,'release'),'utf8'),'empty: 3.4.5\n');
     const list=spawnSync(process.execPath,['--conditions=development',require.resolve('ts-node/dist/bin.js'),'--transpile-only','--project',tsconfig,cli,'admin','modules','--json'],{cwd:root,encoding:'utf8',timeout:60000});
     assert.equal(list.status,0,list.stderr);assert.deepEqual(JSON.parse(list.stdout).project.components,[]);
+});
+
+test('prerelease CLI retains all counters, exposes only version, and never writes on dry run or invalid combinations',async t=>{
+    const {root,write}=await fixture(t);
+    await write('.laoban/version.yaml',state('2.0.0-beta.2',5,2,0));
+    await write('.laoban/templates/managed','${version}\n');
+    const before=await readFile(join(root,'.laoban/version.yaml'),'utf8');
+    const preview=json(run(root,'--alpha','--dry-run','--json'));
+    assert.deepEqual(preview.version,{from:'2.0.0-beta.2',to:'2.0.0-alpha.6'});
+    assert.equal(await readFile(join(root,'.laoban/version.yaml'),'utf8'),before);
+    await assert.rejects(access(join(root,'a/managed.txt')));
+    json(run(root,'--alpha','--json'));
+    assert.deepEqual(await readVersion(root),state('2.0.0-alpha.6',6,2,0));
+    assert.equal(await readFile(join(root,'a/managed.txt'),'utf8'),'2.0.0-alpha.6\n');
+    const inspect=spawnSync(process.execPath,['--conditions=development',require.resolve('ts-node/dist/bin.js'),'--transpile-only','--project',tsconfig,cli,'admin','variables','--module','^a$','--full','--json'],{cwd:root,encoding:'utf8',timeout:60000});
+    const vars=json(inspect).modules[0].variables;
+    assert.equal(vars.version,'2.0.0-alpha.6');assert.equal(vars.project.version,undefined);
+    for(const k of ['alpha','beta','rc','versionState','versionSnapshot'])assert.equal(vars[k],undefined);
+    json(run(root,'--rc','--json'));
+    assert.deepEqual(await readVersion(root),state('2.0.0-rc.1',6,2,1));
+    json(run(root,'--set-version','2.0.0-beta.1','--json'));
+    assert.deepEqual(await readVersion(root),state('2.0.0-beta.1',6,2,1));
+    json(run(root,'--beta','--json'));
+    assert.deepEqual(await readVersion(root),state('2.0.0-beta.3',6,3,1));
+    for(const flags of [['--alpha','--beta'],['--release','--patch'],['--alpha','--set-version','2.0.0'],['--rc','--module','a']]){
+        assert.notEqual(run(root,...flags).status,0);
+        assert.deepEqual(await readVersion(root),state('2.0.0-beta.3',6,3,1));
+    }
+    json(run(root,'--release','--json'));
+    assert.deepEqual(await readVersion(root),state('2.0.0',6,3,1));
+    json(run(root,'--minor','--alpha','--json'));
+    assert.deepEqual(await readVersion(root),state('2.1.0-alpha.1',1,0,0));
+    json(run(root,'--patch','--json'));
+    assert.deepEqual(await readVersion(root),state('2.1.1'));
+    await write('.laoban/version.yaml','version: 2.1.1-alpha.4\nalpha: 0\nbeta: 0\nrc: 0\n');
+    assert.notEqual(run(root,'--alpha').status,0);
+    assert.equal(await readFile(join(root,'a/managed.txt'),'utf8'),'2.1.1\n');
 });

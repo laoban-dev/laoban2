@@ -145,8 +145,11 @@ Separate result-only steps and additional extractors can be added later.
 
 ### Release versions
 
-The pure releaseVersion and bumpVersion helpers validate SemVer, increment
-the requested numeric component exactly, reset lower components and remove
-pre-release and build suffixes. Use an exact set-version to select a
-pre-release. Language bundles can use the npm-prepare executor with the
-reserved project version variable before npm-publish.
+The pure releaseVersion and bumpVersion helpers validate SemVer and increment
+numeric components, removing suffixes. VersionState adds alpha, beta and rc
+high-water marks. changeVersionState is a pure transformation: numeric base
+changes reset counters, stage changes increment only the selected counter,
+release removes suffixes and exact set maintains same-base high-water marks.
+A stage selected from stable defaults to a minor bump. No stage ordering is
+enforced. parseVersionState rejects invalid or inconsistent persisted counters.
+Language bundles continue to receive only the reserved version string.

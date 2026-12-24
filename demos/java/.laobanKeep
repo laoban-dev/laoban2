@@ -1,4 +1,4 @@
 /.laoban/laoban.yaml
 /.laoban/templates/**
 
-/.laoban/version.txt
+/.laoban/version.yaml

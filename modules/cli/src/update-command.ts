@@ -1,18 +1,18 @@
 import {relative,join} from 'node:path';
-import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleContextsMatching,moduleDirectoryAbsolute,rootTemplateContext} from '@laoban/module-discovery';
+import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleContextsMatching,moduleDirectoryAbsolute,rootTemplateContext,versionFileName} from '@laoban/module-discovery';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
-import {prepareUpdates,applyUpdates,captureModuleUpdate} from '@laoban/generation';
-import type {UpdateAccess,UpdatePlan} from '@laoban/generation';
+import {prepareUpdates,applyUpdates,captureModuleUpdate,sameObservation} from '@laoban/generation';
+import type {UpdateAccess,UpdatePlan,Observation} from '@laoban/generation';
 import type {ExecutionContext} from '@laoban/observability';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import {isValue,errors} from '@laoban/errors';
-import {bumpVersion,releaseVersion} from '@laoban/script-config';
+import {changeVersionState,releaseVersion,releaseStages,setVersionState,encodeVersionState} from '@laoban/script-config';
 import type {ErrorsOr} from '@laoban/errors';
 import type {CommandServices} from './commands';
 import type {ListingOptions} from './module-listing';
 import {reportOutcome} from './diagnostics';
 
-export interface UpdateOptions extends ListingOptions {readonly all?:boolean;readonly dryRun?:boolean;readonly patch?:boolean;readonly minor?:boolean;readonly major?:boolean;readonly setVersion?:string}
+export interface UpdateOptions extends ListingOptions {readonly all?:boolean;readonly dryRun?:boolean;readonly patch?:boolean;readonly minor?:boolean;readonly major?:boolean;readonly alpha?:boolean;readonly beta?:boolean;readonly rc?:boolean;readonly release?:boolean;readonly setVersion?:string}
 export const updateView=(plan:UpdatePlan,dryRun:boolean)=>({
     dryRun,modules:plan.modules.map(m=>({name:m.name,directory:m.directory,template:m.template??null,
         files:m.files.map(({target,action,ownership,reason})=>({target,action,ownership,...(reason===undefined?{}:{reason})}))}))
@@ -23,15 +23,23 @@ export async function updateCommand(context:ExecutionContext,services:CommandSer
         withProfiling(context.clock,context.profiling('update'),label,withMetrics(context.metrics('update'),label,isValue,action))();
     const selection=report(compileSelection(options));
     const bumps=(['patch','minor','major'] as const).filter(k=>options[k]);
-    const versionChange=bumps.length>0||options.setVersion!==undefined;
-    if(bumps.length+Number(options.setVersion!==undefined)>1)report(errors('Choose only one version option'));
+    const stages=releaseStages.filter(k=>options[k]);
+    const versionChange=bumps.length>0||stages.length>0||!!options.release||options.setVersion!==undefined;
+    if(bumps.length>1||stages.length>1||
+        (options.setVersion!==undefined&&(bumps.length||stages.length||options.release))||
+        (options.release&&(bumps.length||stages.length)))report(errors('Choose at most one numeric bump and one prerelease stage, or --release or --set-version'));
     if(versionChange&&(options.module!==undefined||options.component!==undefined||options.folder!==undefined||options.project!==undefined))
         report(errors('Version changes apply to the whole project; do not combine with selectors'));
     if(options.setVersion!==undefined)report(releaseVersion(options.setVersion));
     const start=report(await resolveProjectDirectory(services.configFiles,options.directory??services.cwd()));
     const loaded=report(await observed('update.load',()=>services.loadWorkspace(start)));
     const oldProject=loaded.projects[0];
-    const version=options.setVersion??(bumps.length?report(bumpVersion(oldProject.identity.version??'0.0.0',bumps[0]!)):oldProject.identity.version);
+    const snapshot=oldProject.versionSnapshot;
+    const state=versionChange?report(changeVersionState(snapshot?.state??report(setVersionState(oldProject.identity.version??'0.0.0')),{
+        ...(bumps.length?{bump:bumps[0]!}:{}),...(stages.length?{stage:stages[0]!}:{}),
+        ...(options.release?{release:true}:{}),...(options.setVersion!==undefined?{setVersion:options.setVersion}:{})
+    })):snapshot?.state;
+    const version=state?.version??oldProject.identity.version;
     const project={...oldProject,identity:{...oldProject.identity,...(version===undefined?{}:{version})}};
     const workspace={...loaded,projects:[project] as const};
     const current=options.all||versionChange?undefined:currentModuleDirectory(start,workspace);
@@ -45,10 +53,11 @@ export async function updateCommand(context:ExecutionContext,services:CommandSer
     let plan=generated;
     if(versionChange){
         const update=report(await captureModuleUpdate(versionAccess!,project.identity.name,'.','version',{
-            files:[{target:'version.txt',ownership:'managed',sources:[],bytes:new TextEncoder().encode(version+'\n')}],initialise:[]
+            files:[{target:versionFileName,ownership:'managed',sources:[],bytes:encodeVersionState(state!)}],initialise:[]
         }));
-        const previous=update.observations.get('version.txt');
-        if((previous?.kind==='file'?new TextDecoder().decode(previous.bytes).trim():undefined)!==oldProject.identity.version)
+        const observations=update.observations;
+        const expected:Observation=snapshot?{kind:'file',bytes:snapshot.bytes}:{kind:'missing'};
+        if(!sameObservation(observations.get(versionFileName)!,expected))
             report(errors('Version changed while planning; retry update'));
         plan={modules:[...generated.modules,{...update,directory:'.laoban'}]};
     }

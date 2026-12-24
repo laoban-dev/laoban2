@@ -96,9 +96,10 @@ pnpm --filter '@laoban/module-discovery' test
 
 ### Project release knowledge
 
-Strict workspace acquisition reads the optional, ordinary .laoban/version.txt
-file and validates its SemVer value. A missing file is valid for legacy
-workspaces. If present, the release version is reserved derived knowledge
-(`version`, `project.version`) in module and workspace dictionaries, not a
-module-authored override. A project-level `template` selects a separate root
+Strict workspace acquisition reads the optional, ordinary .laoban/version.yaml
+file, decodes it using the configuration document parser, and validates its
+version and high-water marks. A missing file is valid for unversioned projects.
+Only the current SemVer string is reserved derived knowledge (`version`) in
+module and workspace dictionaries; counters remain internal to version
+acquisition and update. A project-level `template` selects a separate root
 generation context and does not change the dependency graph.
