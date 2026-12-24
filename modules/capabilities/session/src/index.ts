@@ -124,3 +124,5 @@ export function portableComponent(raw:string):string{
 export const instanceLogPath=(id:string,module:string|null,project:string)=>'logs/'+(module===null?'project-'+portableComponent(project):'module-'+portableComponent(module))+'/'+portableComponent(id)+'.log';
 
 export * from "./observation";
+
+export * from "./history";

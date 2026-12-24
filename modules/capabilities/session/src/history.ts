@@ -1,0 +1,152 @@
+// Pure interpretations of completed-command evidence, ported from Haskell
+// Laoban.Session.History. No filesystem, configuration or presentation.
+import type {Observation,ObservationIdentity,StatusRecord,ProfileRecord} from './observation';
+
+export type NonEmpty<T> = readonly [T,...T[]];
+export interface HistoryKey {readonly directory:string;readonly script:string}
+export interface HistorySample<T> {
+    readonly session:string;
+    readonly finishedAt:string;
+    readonly records:NonEmpty<T>;
+}
+export interface HistoryEntry<T> {
+    readonly key:HistoryKey;
+    readonly samples:NonEmpty<HistorySample<T>>;
+}
+/** Sorted structural-key entries, not a Map keyed by JS object identity. */
+export type HistorySeries<T> = readonly HistoryEntry<T>[];
+const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
+const compareKey=(a:HistoryKey,b:HistoryKey)=>compare(a.directory,b.directory)||compare(a.script,b.script);
+const keyOf=(key:HistoryKey)=>JSON.stringify([key.directory,key.script]);
+const last=<T>(xs:NonEmpty<T>):T=>xs[xs.length-1]!;
+const nonEmpty=<T>(xs:T[]):NonEmpty<T>|undefined=>xs.length?[xs[0]!,...xs.slice(1)]:undefined;
+
+/** Compare validated UTC strings without losing submillisecond precision in
+ * legacy Haskell observations. Equal instants may have different padding. */
+function compareTime(a:string,b:string):number {
+    const seconds=compare(a.slice(0,19),b.slice(0,19));
+    const fraction=(s:string)=>s.slice(19,-1).replace(/^\./,'').replace(/0+$/,'');
+    return seconds||compare(fraction(a),fraction(b));
+}
+export function groupHistory<T extends Observation>(records:readonly T[]):HistorySeries<T>{
+    const groups=new Map<string,{key:HistoryKey;sessions:Map<string,[T,...T[]]>}>();
+    for(const record of records){
+        const key={directory:record.directory,script:record.script},id=keyOf(key);
+        let group=groups.get(id);
+        if(!group){group={key,sessions:new Map()};groups.set(id,group);}
+        const attempts=group.sessions.get(record.session);
+        if(attempts)attempts.push(record);else group.sessions.set(record.session,[record]);
+    }
+    return [...groups.values()].sort((a,b)=>compareKey(a.key,b.key)).map(({key,sessions})=>{
+        const samples=[...sessions].map(([session,attempts])=>{
+            // Only newly allocated arrays are sorted. Caller records are never mutated.
+            attempts.sort((a,b)=>compareTime(a.finishedAt,b.finishedAt)||compare(a.instance,b.instance));
+            return {session,finishedAt:last(attempts).finishedAt,records:attempts};
+        }).sort((a,b)=>compareTime(a.finishedAt,b.finishedAt)||compare(a.session,b.session));
+        return {key,samples:nonEmpty(samples)!}; // each group exists because at least one record was observed
+    });
+}
+export const statusHistory=(records:readonly StatusRecord[])=>groupHistory(records);
+export const profileHistory=(records:readonly ProfileRecord[])=>groupHistory(records);
+
+/** Most recent observed sessions per series, still in chronological order.
+ * Zero and negative limits yield no entries (Haskell take semantics). */
+export function recentHistory<T>(count:number,series:HistorySeries<T>):HistorySeries<T>{
+    if(!Number.isSafeInteger(count))throw RangeError('History count must be a safe integer');
+    if(count<=0)return [];
+    return series.map(({key,samples})=>({key,samples:nonEmpty(samples.slice(-count))!}));
+}
+export type StatusLevel='passed'|'warned'|'failed';
+export function sampleStatus(sample:HistorySample<StatusRecord>):StatusLevel{
+    if(sample.records.some(r=>!r.succeeded))return 'failed';
+    return sample.records.some(r=>r.warnings.length>0)?'warned':'passed';
+}
+export const failedHistory=(series:HistorySeries<StatusRecord>):HistorySeries<StatusRecord>=>
+    series.filter(entry=>sampleStatus(last(entry.samples))==='failed');
+export const statusColumns=<T>(series:HistorySeries<T>):readonly string[]=>
+    [...new Set(series.map(e=>e.key.script))].sort(compare);
+export interface StatusRow<T> {
+    readonly directory:string;
+    readonly cells:readonly (NonEmpty<HistorySample<T>>|null)[];
+}
+/** Keep absent cells null, not a fabricated success or failure. */
+export function statusRows<T>(columns:readonly string[],series:HistorySeries<T>):readonly StatusRow<T>[]{
+    const indexed=new Map(series.map(e=>[keyOf(e.key),e.samples]));
+    return [...new Set(series.map(e=>e.key.directory))].sort(compare).map(directory=>({
+        directory,cells:columns.map(script=>indexed.get(keyOf({directory,script}))??null)
+    }));
+}
+
+function sameIdentity(a:ObservationIdentity,b:ObservationIdentity):boolean{
+    return a.session===b.session&&a.instance===b.instance&&a.invocation===b.invocation&&
+        a.script===b.script&&a.step===b.step&&a.directory===b.directory&&
+        a.attribution?.project===b.attribution?.project&&a.attribution?.module===b.attribution?.module&&
+        a.attribution?.component===b.attribution?.component;
+}
+/** Require the same observed instance set, with the same identity metadata,
+ * and no failing status in the sample. Warnings count as success. An incomplete
+ * sample says nothing about steps that were never observed in either stream. */
+export function successfulProfiles(statuses:HistorySeries<StatusRecord>,profiles:HistorySeries<ProfileRecord>):HistorySeries<ProfileRecord>{
+    const indexed=new Map(statuses.map(e=>[keyOf(e.key),new Map(e.samples.map(s=>[s.session,s]))]));
+    return profiles.flatMap(({key,samples})=>{
+        const bySession=indexed.get(keyOf(key));
+        const selected=samples.filter(profile=>{
+            const status=bySession?.get(profile.session);
+            if(!status||sampleStatus(status)==='failed'||status.records.length!==profile.records.length)return false;
+            const attempts=new Map(status.records.map(r=>[r.instance,r]));
+            // Source rejects duplicates; also fail closed for callers constructing
+            // the pure projection directly, rather than silently collapsing them.
+            if(attempts.size!==status.records.length||new Set(profile.records.map(r=>r.instance)).size!==profile.records.length)return false;
+            return profile.records.every(r=>{
+                const match=attempts.get(r.instance);
+                return match!==undefined&&sameIdentity(match,r);
+            });
+        });
+        const retained=nonEmpty(selected);
+        return retained?[{key,samples:retained}]:[];
+    });
+}
+
+/** Exact cumulative command time (not elapsed session wall-clock time). */
+export const sampleDuration=(sample:HistorySample<ProfileRecord>):bigint=>
+    sample.records.reduce((sum,record)=>sum+BigInt(record.durationNs),0n);
+export interface Rational {readonly numerator:bigint;readonly denominator:bigint}
+export interface ProfileSummary {
+    readonly lastNs:bigint;
+    readonly meanNs:Rational;
+    readonly minNs:bigint;
+    readonly maxNs:bigint;
+    readonly samples:number;
+}
+function gcd(a:bigint,b:bigint):bigint{
+    while(b!==0n){const r=a%b;a=b;b=r;}
+    return a;
+}
+function rational(numerator:bigint,denominator:bigint):Rational{
+    const divisor=gcd(numerator,denominator);
+    return {numerator:numerator/divisor,denominator:denominator/divisor};
+}
+export function summariseProfile(samples:NonEmpty<HistorySample<ProfileRecord>>):ProfileSummary{
+    let minNs=sampleDuration(samples[0]),maxNs=minNs,lastNs=minNs,total=minNs;
+    for(const sample of samples.slice(1)){
+        lastNs=sampleDuration(sample);total+=lastNs;
+        if(lastNs<minNs)minNs=lastNs;if(lastNs>maxNs)maxNs=lastNs;
+    }
+    return {lastNs,meanNs:rational(total,BigInt(samples.length)),minNs,maxNs,samples:samples.length};
+}
+export type ProfileSort='directory'|'last'|'mean'|'min'|'max';
+export interface ProfileRow {readonly key:HistoryKey;readonly summary:ProfileSummary}
+const compareBig=(a:bigint,b:bigint)=>a<b?-1:a>b?1:0;
+function compareSummary(order:ProfileSort,a:ProfileSummary,b:ProfileSummary):number{
+    switch(order){
+        case 'directory':return 0;
+        case 'last':return compareBig(b.lastNs,a.lastNs);
+        case 'min':return compareBig(b.minNs,a.minNs);
+        case 'max':return compareBig(b.maxNs,a.maxNs);
+        case 'mean':return compareBig(b.meanNs.numerator*a.meanNs.denominator,a.meanNs.numerator*b.meanNs.denominator);
+    }
+}
+export function profileRows(order:ProfileSort,series:HistorySeries<ProfileRecord>):readonly ProfileRow[]{
+    return series.map(({key,samples})=>({key,summary:summariseProfile(samples)}))
+        .sort((a,b)=>compareSummary(order,a.summary,b.summary)||compareKey(a.key,b.key));
+}

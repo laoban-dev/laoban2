@@ -119,4 +119,64 @@ independent of durable history.
 
 Tests port the Haskell observation/reader contracts plus real independent
 process publication, clock faults and CLI dispatch integration. Pure historical
-projections and administrative query commands are the next phase.
+projections are described below; administrative query commands are deferred.
+
+## Pure history projections (Phase 12b)
+
+`history.ts` ports Haskell's `Laoban.Session.History`. It consumes the
+validated observation records from either source, has no IO, and does not
+consult current configuration. The same projections work for imported records
+or another future observation store.
+
+```typescript
+import {
+    statusHistory, profileHistory, recentHistory, failedHistory,
+    statusColumns, statusRows, successfulProfiles, profileRows
+} from '@laoban/session';
+import {valueOrThrow} from '@laoban/errors';
+
+const statuses = statusHistory(valueOrThrow(await source.readStatus()));
+const profiles = profileHistory(valueOrThrow(await source.readProfile()));
+const latest = recentHistory(1, statuses);
+const matrix = statusRows(statusColumns(latest), failedHistory(latest));
+const timings = profileRows('mean', recentHistory(10, successfulProfiles(statuses, profiles)));
+```
+
+Here `source` is an injected `ObservationSource`. The histories comprise
+sorted structural-key entries (directory, leaf script), each with a nonempty
+chronological list of observed session samples. A sample retains every
+observed concrete attempt, sorted by completion time then instance ID;
+samples sort by their last completion time then session ID. Raw storage
+order is irrelevant. UTC timestamps retain sub-millisecond precision for
+legacy Haskell events. Grouping and filtering do not modify caller records.
+
+- `recentHistory(n, series)` selects the last n samples **per series**,
+  in chronological order. Zero/negative n removes all entries.
+- `sampleStatus` returns `failed` if any recorded attempt failed, otherwise
+  `warned` if any warned, otherwise `passed`. `failedHistory` retains only
+  series whose latest observed sample failed.
+- `statusColumns` returns sorted leaf-script names; `statusRows` produces
+  a rectangular directory-by-script matrix with null for missing cells.
+  Missing evidence is not an invented result.
+- `successfulProfiles` requires a corresponding status sample with exactly
+  the same observed instance identities and metadata and no failures.
+  A warning remains successful. Missing status, missing timing and duplicate
+  attempt IDs are excluded. Filter successful samples *before* limiting the
+  profile window if querying the last n successful sessions. Matching
+  observations are not proof that all intended commands actually ran.
+- `sampleDuration` sums measured command durations within one series/session,
+  not elapsed wall time. `summariseProfile` gives latest, mean, minimum,
+  maximum and count across observed sessions. `profileRows` sorts by
+  directory/script or descending last, mean, min or max, with stable key
+  tie-breaks.
+
+Like Haskell's Integer and Rational, cumulative durations use `bigint` and
+the mean is a reduced exact ratio of two bigints. This prevents overflow even
+when individually safe durations sum beyond Number.MAX_SAFE_INTEGER, and
+sorts exact means without double rounding. These pure results are not directly
+JSON-serializable; the CLI presentation layer must explicitly project them
+to its chosen JSON representation. The recorded schema-1 observations
+remain ordinary JSON numbers and are unchanged.
+
+This phase provides the pure library only. Administrative status/profile
+commands and presentation are the next phase.
