@@ -557,3 +557,18 @@ in .laoban/laoban.yaml manages root files using the same template generator.
 Module development manifests remain at 0.0.0 and do not need republishing just
 to change the authored release version. See the [workspace release guide](../../README.md#publishing-laoban)
 for the preparePublish and publish commands and credential handling.
+
+## CLI integration tests
+
+Use `test-support/cli-fixture.mjs`'s async `runCli(cwd,args)` for
+command-behaviour tests. It registers the real commands through the Commander
+adapter with fresh native services and captures output and exit status. It
+uses the existing temporary-directory fixtures and real filesystem, Git and
+executors, without launching a new ts-node CLI process on every assertion.
+Do not mutate process-wide cwd or environment in these tests. Optional service
+overrides are useful when testing a specific port failure.
+
+Keep real subprocess coverage for source and compiled entry points, process
+exit status, inherited environment, streaming, native runner behaviour and
+nested release commands. Run both kinds with `pnpm --filter @laoban/cli test`;
+neither requires precompiled application packages.

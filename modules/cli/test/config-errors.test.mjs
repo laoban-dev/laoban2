@@ -6,12 +6,12 @@ import {registerCommands, memoryCommand, memoryCli, invokeMemoryAction, newMemor
 test('Haskell raw inspection tolerates invalid scripts and cycles; canonical errors fail; warnings on stderr only',async t=>{
     const {deep,write}=await fixture(t)
     await write('.laoban/lang.yaml',{parents:['laoban','laoban.yaml'],scripts:{bad:'global: '}})
-    const raw=run(deep,'view','--stage','fragments','--json');assert.equal(raw.status,0,raw.stderr);assert.match(raw.stderr,/Warning: .*repeated reference/)
-    const tree=run(deep,'tree','--json');assert.equal(tree.status,0,tree.stderr);assert.match(tree.stderr,/reduction skipped/);JSON.parse(tree.stdout)
-    assert.match(run(deep,'tree','--no-reduction').stdout,/\(cycle\)/)
-    const canonical=run(deep,'view','--json');assert.notEqual(canonical.status,0);assert.equal(canonical.stdout,'');assert.match(canonical.stderr,/Dependency cycle/);assert.match(canonical.stderr,/empty command/)
+    const raw=await run(deep,'view','--stage','fragments','--json');assert.equal(raw.status,0,raw.stderr);assert.match(raw.stderr,/Warning: .*repeated reference/)
+    const tree=await run(deep,'tree','--json');assert.equal(tree.status,0,tree.stderr);assert.match(tree.stderr,/reduction skipped/);JSON.parse(tree.stdout)
+    assert.match((await run(deep,'tree','--no-reduction')).stdout,/\(cycle\)/)
+    const canonical=await run(deep,'view','--json');assert.notEqual(canonical.status,0);assert.equal(canonical.stdout,'');assert.match(canonical.stderr,/Dependency cycle/);assert.match(canonical.stderr,/empty command/)
     await write('modules/a/.laoban/something.yaml',{})
-    assert.match(run(deep,'tree').stderr,/Missing workspace configuration/)
+    assert.match((await run(deep,'tree')).stderr,/Missing workspace configuration/)
 })
 
 test('declarative config port runs through memory adapter; no Commander or native filesystem',async()=>{

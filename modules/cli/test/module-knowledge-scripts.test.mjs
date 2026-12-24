@@ -6,7 +6,7 @@ import {require, memoryCommand, memoryCli, invokeMemoryAction, newMemoryOutput, 
 
 test('effective script inspection is per module, uses resolved actions and never executes scripts',async t=>{
     const {root,deep,write}=await fixture(t);
-    const document=json(run(deep,'scripts','--json'));
+    const document=json(await run(deep,'scripts','--json'));
     assert.deepEqual(document.modules.map(m=>m.name),['a','b']);
     assert.equal(document.modules[0].scripts.check.steps[0].action.command,'pnpm test');
     assert.equal(document.modules[1].scripts.check.steps[0].action.command,'stack test');
@@ -14,31 +14,31 @@ test('effective script inspection is per module, uses resolved actions and never
     assert.equal(document.modules[1].scripts.unsafe,undefined);
     await assert.rejects(access(join(root,'a','should-not-exist')));
     await write('c/module.laoban.yaml',{name:'c'});
-    assert.equal(run(deep,'variables','--json').status,0);
-    const incomplete=run(deep,'scripts','--json');assert.notEqual(incomplete.status,0);assert.equal(incomplete.stdout,'');
+    assert.equal((await run(deep,'variables','--json')).status,0);
+    const incomplete=await run(deep,'scripts','--json');assert.notEqual(incomplete.status,0);assert.equal(incomplete.stdout,'');
     assert.match(incomplete.stderr,/expected at least one step/);
-    assert.equal(json(run(deep,'scripts','-m','^a$','--json')).modules.length,1);
+    assert.equal(json(await run(deep,'scripts','-m','^a$','--json')).modules.length,1);
 });
 
 test('strict canonical validation precedes selector, warnings remain stderr, focused observations',async t=>{
     const {root,deep,write}=await fixture(t);
-    const focused=run(deep,'variables','--metrics','--profile','--debug','--focus','variables','-m','^a$');
+    const focused=await run(deep,'variables','--metrics','--profile','--debug','--focus','variables','-m','^a$');
     assert.equal(focused.status,0,focused.stderr);assert.match(focused.stdout,/\[variables\]/);
     assert.match(focused.stdout,/variables.construct: 1/);assert.doesNotMatch(focused.stdout,/\[files\]|variables.load/);
-    const scripts=run(deep,'scripts','--metrics','--focus','scripts');
+    const scripts=await run(deep,'scripts','--metrics','--focus','scripts');
     assert.equal(scripts.status,0,scripts.stderr);assert.match(scripts.stdout,/scripts.resolve: 1/);assert.doesNotMatch(scripts.stdout,/variables.construct/);
-    const invalid=run(deep,'variables','--module','[','--json');assert.notEqual(invalid.status,0);assert.equal(invalid.stdout,'');
+    const invalid=await run(deep,'variables','--module','[','--json');assert.notEqual(invalid.status,0);assert.equal(invalid.stdout,'');
     assert.match(invalid.stderr,/invalid regex/);
     await write('.laoban/laoban.yaml',{parents:['ts','ts.yaml','hs'],projects:['child'],scripts:{check:{description:'Check'}}});
-    const repeated=run(deep,'variables','--json');assert.equal(repeated.status,0,repeated.stderr);JSON.parse(repeated.stdout);
+    const repeated=await run(deep,'variables','--json');assert.equal(repeated.status,0,repeated.stderr);JSON.parse(repeated.stdout);
     assert.match(repeated.stderr,/Warning: .*repeated reference/);assert.match(repeated.stderr,/recursive project composition/);
     await write('.laoban/hs.yaml',{inheritedBy:false,properties:false});
-    const broken=run(deep,'variables','-m','^a$','--json');assert.notEqual(broken.status,0);assert.equal(broken.stdout,'');
+    const broken=await run(deep,'variables','-m','^a$','--json');assert.notEqual(broken.status,0);assert.equal(broken.stdout,'');
     assert.match(broken.stderr,/properties/);
     await rm(join(root,'.laoban','laoban.yaml'));
-    const missing=run(deep,'variables','--json');assert.notEqual(missing.status,0);assert.equal(missing.stdout,'');
+    const missing=await run(deep,'variables','--json');assert.notEqual(missing.status,0);assert.equal(missing.stdout,'');
     assert.match(missing.stderr,/Missing configuration file/);
-    assert.equal(run(deep,'modules','--json').status,0);
+    assert.equal((await run(deep,'modules','--json')).status,0);
 });
 
 test('declarative variables and scripts command uses memory CLI and injected prepared workspace',async()=>{

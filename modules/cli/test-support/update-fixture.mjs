@@ -3,17 +3,14 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm,access} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
-import {spawnSync} from 'node:child_process';
+import {runCli} from './cli-fixture.mjs';
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
 
 const require=createRequire(import.meta.url);
 const {parse}=require('yaml');
 const readVersion=async root=>parse(await readFile(join(root,'.laoban/version.yaml'),'utf8'));
 const state=(version,alpha=0,beta=0,rc=0)=>({version,alpha,beta,rc});
-const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
-const tsconfig=fileURLToPath(new URL('../../../tsconfig.json',import.meta.url));
-const run=(cwd,...args)=>spawnSync(process.execPath,['--conditions=development',require.resolve('ts-node/dist/bin.js'),'--transpile-only','--project',tsconfig,cli,'update',...args],{cwd,encoding:'utf8',timeout:60000});
+const run=(cwd,...args)=>runCli(cwd,['update',...args]);
 const json=r=>{assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);};
 async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-update-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -28,4 +25,4 @@ async function fixture(t){
     return {root,write};
 }
 
-export {require, parse, readVersion, state, cli, tsconfig, run, json, fixture};
+export {require, parse, readVersion, state, run, json, fixture};

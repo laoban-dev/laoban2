@@ -4,9 +4,9 @@ import {memoryCli, memoryCommand, invokeMemoryAction, newMemoryOutput, registerC
 
 test('module discovery observations are independently selectable, and load failures still counted',async t=>{
     const {deep}=await fixture(t);
-    const modules=run(deep,'--focus','modules','admin','modules','--metrics','--profile','--debug');
+    const modules=await run(deep,'--focus','modules','admin','modules','--metrics','--profile','--debug');
     assert.equal(modules.status,0,modules.stderr);assert.match(modules.stdout,/modules.select: 1/);assert.match(modules.stdout,/\[modules\]/);assert.doesNotMatch(modules.stdout,/\[files\]|modules.load/);
-    const failed=run(deep,'admin','modules','--directory','missing','--metrics','--focus','files');
+    const failed=await run(deep,'admin','modules','--directory','missing','--metrics','--focus','files');
     assert.notEqual(failed.status,0);assert.match(failed.stdout,/modules.load: 1/);assert.match(failed.stdout,/modules.load.failure: 1/);assert.doesNotMatch(failed.stdout,/Workspace:/);
 });
 

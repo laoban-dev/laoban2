@@ -5,9 +5,8 @@ import {mkdtemp,mkdir,writeFile,readFile,lstat,rm,realpath,symlink} from 'node:f
 import {tmpdir} from 'node:os';
 import {join,dirname,relative,sep} from 'node:path';
 const require=createRequire(import.meta.url);
-const {runCommander}=require('@laoban/cli-commander');
-const {ErrorsException}=require('@laoban/errors');
-const {registerCommands,nativeCommandServices}=require('../src/commands');
+import {runCli} from '../test-support/cli-fixture.mjs';
+const {registerCommands}=require('../src/commands');
 const {planOperationalCleanup,planEmptyCleanup,applyCleanup}=require('../src/cleanup-command');
 const {findEmptyDirectories,noFilter,gitFilter,emptyRules}=require('@laoban/directory-walker');
 const {nativeFileAccess}=require('@laoban/execution/local');
@@ -23,16 +22,8 @@ async function setup(t){
     const at=p=>join(root,p);
     const dir=p=>mkdir(at(p),{recursive:true});
     const write=async(p,content='fixture')=>{await mkdir(dirname(at(p)),{recursive:true});await writeFile(at(p),content);};
-    const run=async(...args)=>{
-        let stdout='',stderr='';
-        const output={writeOut:s=>stdout+=s,writeErr:s=>stderr+=s};
-        const forbidden=async()=>{throw Error('Must not load authored configuration');};
-        const services={...nativeCommandServices(output.writeOut,output.writeErr),cwd:()=>root,loadProject:forbidden,loadWorkspace:forbidden};
-        let code;
-        try{code=await runCommander({name:'laoban',description:'test'},(cli,command)=>registerCommands(cli,command,services),args,output);}
-        catch(e){code=1;stderr+=(e instanceof ErrorsException?e.errors.join('\n'):String(e))+'\n';}
-        return {code,stdout,stderr};
-    };
+    const forbidden=async()=>{throw Error('Must not load authored configuration');};
+    const run=(...args)=>runCli(root,args,{loadProject:forbidden,loadWorkspace:forbidden});
     return {root,at,dir,write,run};
 }
 const ok=r=>assert.equal(r.code,0,r.stderr);

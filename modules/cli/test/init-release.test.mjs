@@ -6,7 +6,7 @@ import {fixture} from '../test-support/init-fixture.mjs';
 
 test('initialised demos share the release lifecycle and TypeScript/React supply preparation, publication and cleanup',async t=>{
     const {root,success}=await fixture(t);
-    success('init','--all','--directory','release-demos');
+    await success('init','--all','--directory','release-demos');
     const base=join(root,'release-demos');
     const common=await readFile(join(base,'typescript','.laoban','bundles','common.yaml'),'utf8');
     for(const demo of ['java','react','standard']){
@@ -15,15 +15,15 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
     }
     for(const demo of ['typescript','react']){
         const directory=join(base,demo);
-        const plan=JSON.parse(success('publish','--directory',directory,'--dry-run','--json'));
+        const plan=JSON.parse(await success('publish','--directory',directory,'--dry-run','--json'));
         assert.ok(plan.nodes.some(n=>n.action.command==='laoban preparePublish --build'));
         assert.ok(plan.nodes.some(n=>n.action.command==='laoban publishPackages --build'));
         assert.equal(plan.nodes.at(-1).action.command,'laoban cleanupRelease --build');
-        const prepare=JSON.parse(success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
+        const prepare=JSON.parse(await success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
         assert.ok(prepare.nodes.some(n=>n.action.command==='laoban check --build'));
-        const cleanup=JSON.parse(success('cleanupRelease','--directory',directory,'--dry-run','--json'));
+        const cleanup=JSON.parse(await success('cleanupRelease','--directory',directory,'--dry-run','--json'));
         assert.ok(cleanup.nodes.length);assert.ok(cleanup.nodes.every(n=>n.action.command==='rmDir(dist)'));
-        const initial=JSON.parse(success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
+        const initial=JSON.parse(await success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
         assert.equal(initial.nodes.length,0,'fresh examples must not enable publication');
         const folder=demo==='react'?'modules/web':'modules/utilities';
         const marker=join(directory,folder,'module.laoban.yaml');
@@ -35,9 +35,9 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
             await writeFile(domain,(await readFile(domain,'utf8')).replace('publish: false','publish: true'));
             expected.push('@demo/domain');
         }
-        const enabled=JSON.parse(success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
+        const enabled=JSON.parse(await success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
         assert.deepEqual(enabled.nodes.map(n=>n.target.module).sort(),expected.sort());
-        const prepared=JSON.parse(success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
+        const prepared=JSON.parse(await success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
         assert.deepEqual(prepared.nodes.filter(n=>n.action.executor==='npm-prepare').map(n=>n.target.module).sort(),expected.sort());
     }
 });

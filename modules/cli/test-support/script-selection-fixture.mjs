@@ -1,14 +1,10 @@
 // Shared fixtures for the script-selection integration test files.
-import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {runCli} from './cli-fixture.mjs';
 
-const sourcePreload=['--conditions=development',createRequire(import.meta.url).resolve('ts-node/dist/bin.js'),'--transpile-only','--project',fileURLToPath(new URL('../../../tsconfig.json',import.meta.url))];
-const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
 const def=script=>({description:'test',script});
 const step=(name,command,dependsOn=[],options={})=>({name,command,dependsOn,...options});
 async function fixture(t){
@@ -31,9 +27,9 @@ async function fixture(t){
         const dir=join(root,'modules',name);await mkdir(dir,{recursive:true});
         await writeFile(join(dir,'module.laoban.yaml'),JSON.stringify({name,component,links,enabled}));
     }
-    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,cli,...args],{cwd:root,encoding:'utf8'});
-    const success=(...args)=>{const r=run(...args);assert.equal(r.status,0,r.stderr);return r;};
-    const inspect=(script,...args)=>JSON.parse(success(script,...args,'--json').stdout);
+    const run=(...args)=>runCli(root,args);
+    const success=async(...args)=>{const r=await run(...args);assert.equal(r.status,0,r.stderr);return r;};
+    const inspect=async(script,...args)=>JSON.parse((await success(script,...args,'--json')).stdout);
     return {root,run,success,inspect};
 }
 

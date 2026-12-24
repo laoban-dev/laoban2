@@ -10,13 +10,13 @@ test('admin templates reports canonical and inherited definitions without writin
     await write('.laoban/templates/base.yaml',{language:'typescript',files:['a.txt']});
     await write('.laoban/templates/child.yaml',{parent:'base',files:['b.txt']});
     await write('a/module.laoban.yaml',{name:'a',template:'child'});
-    const view=json(run(deep,'templates','--json'));
+    const view=json(await run(deep,'templates','--json'));
     assert.deepEqual(view.projects[0].templates.map(t=>t.name),['base','child']);
     assert.deepEqual(view.projects[0].templates[1].effective.lineage,['base','child']);
     assert.equal(view.projects[0].templates[1].effective.language,'typescript');
     assert.deepEqual(view.projects[0].templates[1].effective.files.map(f=>f.target),['a.txt','b.txt']);
     await assert.rejects(access(join(root,'a','a.txt')));
     await write('.laoban/templates/base.yaml',{parent:'child'});
-    const failed=run(deep,'templates','--json');assert.notEqual(failed.status,0);assert.equal(failed.stdout,'');
+    const failed=await run(deep,'templates','--json');assert.notEqual(failed.status,0);assert.equal(failed.stdout,'');
     assert.match(failed.stderr,/cycle/i);
 });

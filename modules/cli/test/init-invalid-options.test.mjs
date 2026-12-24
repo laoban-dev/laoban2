@@ -11,6 +11,6 @@ test('Haskell list/selection flag conflicts and invalid names do not create targ
         ['--list','--force'],['--list','project'],['--demo-typescript','--demo','standard'],['--demo','../escape'],
         ['--demo','unknown'],['..'],['../outside'],['a/b'],['a\\b'],['CON'],['C:demo'],['two','names'],['--nuke'],['--demo-root','missing'],['--directory']
     ]){
-        const result=run('init',...options);assert.notEqual(result.status,0,options.join(' '));assert.ok(result.stderr);assert.deepEqual(await readdir(root),[]);
+        const result=await run('init',...options);assert.notEqual(result.status,0,options.join(' '));assert.ok(result.stderr);assert.deepEqual(await readdir(root),[]);
     }
 });

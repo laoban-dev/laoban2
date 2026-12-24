@@ -7,12 +7,12 @@ import {memoryCli, memoryCommand, invokeMemoryAction, newMemoryOutput, parseModu
 test('Haskell empty workspace and focused observability; failures count while no JSON is emitted',async t=>{
     const {root,deep,write}=await fixture(t)
     const empty=join(root,'empty');await mkdir(join(empty,'.laoban'),{recursive:true});await writeFile(join(empty,'.laoban','laoban.yaml'),'{}')
-    const view=json(run(empty,'--json'));assert.equal(view.moduleCount,0);assert.deepEqual(view.modules,[]);assert.deepEqual(view.cycles,[])
-    const focused=run(deep,'-m','^app$','--metrics','--profile','--debug','--focus','module-graph')
+    const view=json(await run(empty,'--json'));assert.equal(view.moduleCount,0);assert.deepEqual(view.modules,[]);assert.deepEqual(view.cycles,[])
+    const focused=await run(deep,'-m','^app$','--metrics','--profile','--debug','--focus','module-graph')
     assert.equal(focused.status,0);assert.match(focused.stdout,/\[module-graph\]/);assert.match(focused.stdout,/module-graph.construct: 1/);assert.match(focused.stdout,/Modules: 1\/4/);assert.doesNotMatch(focused.stdout,/\[files\]|module-graph.load/)
-    const files=run(deep,'--metrics','--debug','--focus','files');assert.match(files.stdout,/module-graph.load: 1/);assert.doesNotMatch(files.stdout,/module-graph.construct: 1/)
+    const files=await run(deep,'--metrics','--debug','--focus','files');assert.match(files.stdout,/module-graph.load: 1/);assert.doesNotMatch(files.stdout,/module-graph.construct: 1/)
     await write('orphan/module.laoban.yaml','name: orphan\nlinks: [missing]')
-    const failed=run(deep,'--metrics','--focus','module-graph','--json');assert.notEqual(failed.status,0);assert.match(failed.stdout,/module-graph.construct.failure: 1/);assert.doesNotMatch(failed.stdout,/"moduleCount"/)
+    const failed=await run(deep,'--metrics','--focus','module-graph','--json');assert.notEqual(failed.status,0);assert.match(failed.stdout,/module-graph.construct.failure: 1/);assert.doesNotMatch(failed.stdout,/"moduleCount"/)
 })
 
 test('memory CLI executes actual declaration without Commander or filesystem; reduction option is shared',async()=>{

@@ -7,8 +7,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const require=createRequire(import.meta.url);
-const {runCommander}=require('@laoban/cli-commander');
-const {nativeCommandServices,registerCommands}=require('../src/commands');
+import {runCli} from './cli-fixture.mjs';
 const {localObservationStore}=require('@laoban/session/local');
 const {valueOrThrow:ok}=require('@laoban/errors');
 const workspace=fileURLToPath(new URL('../../../',import.meta.url));
@@ -34,17 +33,9 @@ async function fixture(t,{jest=false,nodeModules=[],jestModules=[],reverseRunner
         store.appendStatus({schemaVersion:1,session,instance:'fixture-'+(++ordinal),invocation,script,step:1,
             directory,finishedAt:new Date(Date.UTC(2026,0,1,0,0,time)).toISOString(),succeeded,exitCode:succeeded?0:1,
             errors:succeeded?[]:['failure'],warnings:[],attribution:{project,module,component:null}},directory);
-    const run=async(...args)=>{
-        let stdout='',stderr='';
-        const output={writeOut:s=>{stdout+=s},writeErr:s=>{stderr+=s}};
-        const services={...nativeCommandServices(output.writeOut,output.writeErr),cwd:()=>root,
-            changes:changes??(async()=>{throw Error('Unexpected Git read in --failing mode')})};
-        let code;
-        try{code=await runCommander({name:'laoban',description:'test'},
-            (cli,command)=>registerCommands(cli,command,services),args,output);}
-        catch(e){code=1;stderr+=(e.errors??[String(e)]).join('\n')+'\n';}
-        return {code,stdout,stderr};
-    };
+    const run=(...args)=>runCli(root,args,{
+        changes:changes??(async()=>{throw Error('Unexpected Git read in --failing mode')})
+    });
     const success=async(...args)=>{const r=await run(...args);assert.equal(r.code,0,r.stderr);return r.stdout;};
     const plan=async(...args)=>JSON.parse(await success(...args,'--failing','--dry-run','--json'));
     return {root,config,store,add,run,success,plan};
