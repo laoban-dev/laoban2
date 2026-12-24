@@ -27,7 +27,11 @@ Metrics names: `zip`, `zip.failure`, `zip.files.zipped`, `files.directories.visi
 
 Observations are per invocation and printed after the command even when it fails. Without options the archive path remains the sole normal output. Parser errors and help are handled before running command actions. These flags control runtime instrumentation, not persisted per-commit project quality metrics or the independent authored status/profile history.
 
-Use `pnpm --filter '@laoban/cli' test` without building.
+Use `pnpm --filter '@laoban/cli' test` without building. The integration tests are grouped into small
+independently schedulable `test/*.test.mjs` files. Shared fixture modules live
+in `test-support/`, outside Node's automatic test discovery. Keep slow
+scenarios in separate files so the native `--test-concurrency` setting can
+distribute them across processes. No custom runner is required.
 
 ## Module and component inspection
 

@@ -1,0 +1,50 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm,access} from 'node:fs/promises';
+import {join,dirname} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {require, parse, state, cli, tsconfig, run, json, fixture} from '../test-support/update-fixture.mjs';
+
+test('folder templates own nested and newly added files, module catalogue overrides, and leave authored source alone',async t=>{
+    const {root,write}=await fixture(t);
+    await write('.laoban/laoban.yaml',{name:'example',templates:'folders'});
+    await write('.laoban/folders/base/template.yaml',{language:'typescript',files:[{file:'package.json',parse:'json'}]});
+    await write('.laoban/folders/base/package.json',{private:true});
+    await write('.laoban/folders/base/nested/managed.txt','default');
+    await write('.laoban/alternate/base/template.yaml',{language:'typescript'});
+    await write('.laoban/alternate/base/nested/managed.txt','override');
+    await write('b/module.laoban.yaml',{name:'b',template:'base',templates:'.laoban/alternate'});
+    await write('a/src/index.ts','authored source');
+    const preview=json(run(root,'--dry-run','--json'));
+    assert.equal(preview.modules.find(m=>m.name==='a').files.length,2);
+    assert.equal(preview.modules.find(m=>m.name==='b').files.length,1);
+    await assert.rejects(access(join(root,'a','nested')));
+    json(run(root,'--json'));
+    assert.equal(await readFile(join(root,'a','nested','managed.txt'),'utf8'),'default');
+    assert.equal(await readFile(join(root,'b','nested','managed.txt'),'utf8'),'override');
+    assert.equal(JSON.parse(await readFile(join(root,'a','package.json'),'utf8')).name,'a');
+    assert.equal(await readFile(join(root,'a','src','index.ts'),'utf8'),'authored source');
+    await assert.rejects(access(join(root,'a','template.yaml')));
+    await write('.laoban/folders/base/nested/new.txt','new managed file');
+    await write('.laoban/folders/base/nested/managed.txt','changed');
+    const subsequent=json(run(root,'--json'));
+    assert.ok(subsequent.modules.find(m=>m.name==='a').files.some(f=>f.target==='nested/new.txt'&&f.action==='create'));
+    assert.equal(await readFile(join(root,'a','nested','managed.txt'),'utf8'),'changed');
+    assert.equal(await readFile(join(root,'b','nested','managed.txt'),'utf8'),'override');
+    await write('b/module.laoban.yaml',{name:'b',template:'missing',templates:'.laoban/alternate'});
+    assert.notEqual(run(root,'--json').status,0);
+});
+
+test('root template works with no graph modules and file version is the reserved variable',async t=>{
+    const {root,write}=await fixture(t);
+    for(const dir of ['a','b','legacy'])await rm(join(root,dir),{recursive:true,force:true});
+    await write('.laoban/laoban.yaml',{name:'empty',template:'workspace',version:'not-authoritative',templates:{workspace:'templates/root.yaml'}});
+    await write('.laoban/version.yaml',state('3.4.5'));
+    await write('.laoban/templates/root.yaml',{language:'typescript',files:[{file:'release',template:'dollarsBrace'}]});
+    await write('.laoban/templates/release','${project.name}: ${version}\n');
+    const plan=json(run(root,'--json'));
+    assert.deepEqual(plan.modules.map(m=>m.directory),['.']);
+    assert.equal(await readFile(join(root,'release'),'utf8'),'empty: 3.4.5\n');
+    const list=spawnSync(process.execPath,['--conditions=development',require.resolve('ts-node/dist/bin.js'),'--transpile-only','--project',tsconfig,cli,'admin','modules','--json'],{cwd:root,encoding:'utf8',timeout:60000});
+    assert.equal(list.status,0,list.stderr);assert.deepEqual(JSON.parse(list.stdout).project.components,[]);
+});
