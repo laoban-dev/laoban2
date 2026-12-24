@@ -32,9 +32,24 @@ contributions:
     private: false
 ```
 
-Run `laoban update --set-version 0.1.0`, then `laoban preparePublish` to
+Run `laoban update --set-version 0.1.0`, then `laoban preparePublish --build` to
 inspect the release manifest in dist/package.json. `laoban publish --dry-run`
 previews publication. The development package stays at 0.0.0. The generated
 `.env` has an empty NPM_TOKEN placeholder and is ignored by Git; actual
 environment variables take precedence. No credentials are necessary for
 ordinary development. Real publication is explicit.
+
+
+### Release workflow
+
+The shared common bundle owns Git preflight, commit, push, annotated version
+tag and tag push. This demo's language bundle supplies preparation (update,
+install, full compile/test, manifest generation), upload and cleanup (remove
+dist). Before releasing, initialise a **separate** Git repository at the demo
+root with an origin remote, choose real package names/registry permissions
+and opt the intended packages into publication as described above.
+Review `git status`: `laoban publish` stages all non-ignored changes.
+`laoban publish --dry-run` previews the lifecycle; `laoban preparePublish
+--build --dry-run` and `laoban publishPackages --build --dry-run` show the
+language-specific plans. No Git or registry commands run during previews.
+The default example packages are private and not publish-enabled.

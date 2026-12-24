@@ -192,3 +192,25 @@ test('Haskell nuke requires explicit confirmation, invalid demo leaves target in
     assert.equal(await readFile(join(root,'examples','notes'),'utf8'),'keep');
     assert.ok((await stat(join(dir,'.laoban','laoban.yaml'))).isFile());
 });
+
+test('initialised demos share the release lifecycle and TypeScript/React supply preparation, publication and cleanup',async t=>{
+    const {root,success}=await fixture(t);
+    success('init','--all','--directory','release-demos');
+    const base=join(root,'release-demos');
+    const common=await readFile(join(base,'typescript','.laoban','bundles','common.yaml'),'utf8');
+    for(const demo of ['java','react','standard']){
+        const other=await readFile(join(base,demo,'.laoban','bundles','common.yaml'),'utf8');
+        assert.equal(other.slice(other.indexOf('  # Publication')),common.slice(common.indexOf('  # Publication')));
+    }
+    for(const demo of ['typescript','react']){
+        const directory=join(base,demo);
+        const plan=JSON.parse(success('publish','--directory',directory,'--dry-run','--json'));
+        assert.ok(plan.nodes.some(n=>n.action.command==='laoban preparePublish --build'));
+        assert.ok(plan.nodes.some(n=>n.action.command==='laoban publishPackages --build'));
+        assert.equal(plan.nodes.at(-1).action.command,'laoban cleanupRelease --build');
+        const prepare=JSON.parse(success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
+        assert.ok(prepare.nodes.some(n=>n.action.command==='laoban check --build'));
+        const cleanup=JSON.parse(success('cleanupRelease','--directory',directory,'--dry-run','--json'));
+        assert.ok(cleanup.nodes.length);assert.ok(cleanup.nodes.every(n=>n.action.command==='rmDir(dist)'));
+    }
+});

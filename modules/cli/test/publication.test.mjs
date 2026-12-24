@@ -36,25 +36,55 @@ test('publication manifests retain development exports but package only producti
         if(pkg.name==='@laoban/init')assert.ok(pkg.files.includes('dist/demos'));
     }
 });
-test('real publication dry run builds once and orders all runtime dependencies before consumers',async()=>{
-    const run=spawnSync(process.execPath,[...args,'publish','--dry-run','--json'],{cwd:root,encoding:'utf8',timeout:60000,env:{...process.env,NPM_TOKEN:'fixture-never-printed'}});
+const planFor=(name,...extra)=>{
+    const run=spawnSync(process.execPath,[...args,name,'--dry-run','--json',...extra],{cwd:root,encoding:'utf8',timeout:60000,env:{...process.env,NPM_TOKEN:'fixture-never-printed'}});
     assert.equal(run.status,0,run.stderr);assert.doesNotMatch(run.stdout+run.stderr,/fixture-never-printed/);
-    const plan=JSON.parse(run.stdout),build=plan.nodes.filter(n=>n.action.executor==='shell'),pub=plan.nodes.filter(n=>n.action.executor==='npm-publish');
-    assert.equal(build.length,1);assert.equal(build[0].action.command,'pnpm -r run build');assert.ok(pub.length>1);
-    const prepare=plan.nodes.filter(n=>n.action.executor==='npm-prepare');assert.equal(prepare.length,pub.length);
+    return JSON.parse(run.stdout);
+};
+const reachable=(plan,from,to,seen=new Set())=>from===to||(!seen.has(from)&&!!seen.add(from)&&plan.edges.filter(e=>e.from===from).some(e=>reachable(plan,e.to,to,seen)));
+test('release lifecycle validates before committing, pushes before publishing, tags before cleanup',()=>{
+    const plan=planFor('publish'), commands=plan.nodes.map(n=>n.action.command);
+    const version='v'+parseVersionForPlan(commands);
+    assert.deepEqual(commands,[
+        'git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD',
+        'git fetch --tags origin',
+        'git show-ref --verify --quiet refs/tags/'+version+' && echo Release tag already exists: '+version+' && exit 1 || exit 0',
+        'pnpm laoban publishPackages --build --dry-run',
+        'pnpm laoban cleanupRelease --build --dry-run',
+        'pnpm laoban preparePublish --build',
+        'git add -A',
+        'git diff --cached --quiet || git commit -m "Release '+version.slice(1)+'"',
+        'git push origin HEAD',
+        'pnpm laoban publishPackages --build',
+        'git tag -a '+version+' -m "Release '+version.slice(1)+'"',
+        'git push origin refs/tags/'+version,
+        'pnpm laoban cleanupRelease --build'
+    ]);
+    assert.ok(plan.nodes.every(n=>n.target.scope==='workspace'&&n.action.stopOnError));
+    for(let i=1;i<plan.nodes.length;i++)assert.ok(reachable(plan,plan.nodes[i].id,plan.nodes[i-1].id));
+});
+function parseVersionForPlan(commands){return commands.find(c=>c.startsWith('git tag -a v')).split(' ')[3].slice(1);}
+test('preparation checks the full workspace once, then prepares manifests; publication alone orders dependencies',async()=>{
+    const plan=planFor('preparePublish','--build'),publish=planFor('publishPackages','--build');
+    const build=plan.nodes.filter(n=>n.action.executor==='shell');
+    assert.deepEqual(build.map(n=>n.action.command),['pnpm laoban update','pnpm install','pnpm laoban check --build']);
+    const pub=publish.nodes.filter(n=>n.action.executor==='npm-publish'),prepare=plan.nodes.filter(n=>n.action.executor==='npm-prepare');assert.ok(pub.length>1);
+    assert.equal(prepare.length,pub.length);
     const version=parse(await readFile(join(root,'.laoban','version.yaml'),'utf8')).version;
-    assert.ok(prepare.every(n=>n.action.command===version));
+    assert.ok(prepare.every(n=>n.action.command===version&&reachable(plan,n.id,build[2].id)));
     const byName=new Map(pub.map(n=>[n.target.module,n]));
-    const reachable=(from,to,seen=new Set())=>from===to||(!seen.has(from)&&!!seen.add(from)&&plan.edges.filter(e=>e.from===from).some(e=>reachable(e.to,to,seen)));
+    assert.equal(publish.nodes.length,pub.length);
     for(const n of pub){
         assert.equal(n.action.command,'pnpm publish --ignore-scripts');
-        assert.equal(n.action.status,true);assert.ok(reachable(n.id,build[0].id));
-        assert.ok(reachable(n.id,prepare.find(p=>p.target.module===n.target.module).id));
+        assert.equal(n.action.status,true);assert.equal(n.action.stopOnError,true);
         const pkg=await read(join(n.action.directory,'package.json'));
         for(const [name,version] of Object.entries(pkg.dependencies??{}))if(version.startsWith('workspace:')){
-            assert.ok(byName.has(name));assert.ok(reachable(n.id,byName.get(name).id),pkg.name+' -> '+name);
+            assert.ok(byName.has(name));assert.ok(reachable(publish,n.id,byName.get(name).id),pkg.name+' -> '+name);
         }
     }
+    const cleanup=planFor('cleanupRelease','--build');
+    assert.equal(cleanup.nodes.length,pub.length);
+    assert.ok(cleanup.nodes.every(n=>n.action.executor==='file'&&n.action.command==='rmDir(dist)'));
 });
 
 test('native pnpm pack consumes the prepared release manifest, not the development version',async t=>{
@@ -83,4 +113,35 @@ test('native pnpm pack consumes the prepared release manifest, not the developme
     const packaged=JSON.parse(files.get('package/package.json').toString());
     assert.equal(packaged.version,'1.2.3');assert.equal(packaged.main,'./index.js');
     assert.ok(files.has('package/index.js'));assert.equal(JSON.parse(await readFile(join(dir,'package.json'),'utf8')).version,'0.0.0');
+});
+
+test('real local Git lifecycle: failed prepare or upload blocks tagging and cleanup; no-change retry succeeds',async t=>{
+    const {mkdtemp,mkdir,writeFile,rm,copyFile,stat}=await import('node:fs/promises');
+    const {tmpdir}=await import('node:os');
+    const base=await mkdtemp(join(tmpdir(),'laoban-release-lifecycle-'));t.after(()=>rm(base,{recursive:true,force:true}));
+    const dir=join(base,'source'),remote=join(base,'remote.git');
+    await mkdir(join(dir,'.laoban','bundles'),{recursive:true});await mkdir(join(dir,'app'));
+    const git=(...a)=>{const r=spawnSync('git',a,{cwd:dir,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+    git('init','--bare',remote);git('init','-b','main');git('config','user.email','release@example.invalid');git('config','user.name','Release Fixture');git('remote','add','origin',remote);
+    await copyFile(join(root,'.laoban','bundles','common.yaml'),join(dir,'.laoban','bundles','common.yaml'));
+    await writeFile(join(dir,'.laoban','laoban.yaml'),'name: fixture\nparents: [bundles/common]\nvariables:\n  releaseCli: node release-fixture.cjs\n');
+    await writeFile(join(dir,'.laoban','version.yaml'),'version: "1.2.3"\nalpha: 0\nbeta: 0\nrc: 0\n');
+    await writeFile(join(dir,'app','module.laoban.yaml'),'name: app\nlanguage: fixture\n');
+    await writeFile(join(dir,'.gitignore'),'.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.log\ntrace.txt\ndist/\n');
+    await writeFile(join(dir,'release-fixture.cjs'),`const fs=require('node:fs');const name=process.argv[2];
+if(process.argv.includes('--dry-run'))process.exit(0);
+fs.appendFileSync('trace.txt',name+'\\n');
+if(process.env.FAIL_RELEASE===name)process.exit(10);
+if(name==='preparePublish')fs.mkdirSync('dist',{recursive:true});
+if(name==='cleanupRelease')fs.rmSync('dist',{recursive:true,force:true});`);
+    git('add','-A');git('commit','-m','Initial');const initial=git('rev-parse','HEAD');
+    await writeFile(join(dir,'app','new.txt'),'authored change');
+    const run=fail=>spawnSync(process.execPath,[...args,'publish'],{cwd:dir,encoding:'utf8',timeout:60000,env:{...process.env,FAIL_RELEASE:fail??''}});
+    const trace=async()=> (await readFile(join(dir,'trace.txt'),'utf8')).trim().split('\n');
+    let result=run('preparePublish');assert.notEqual(result.status,0,result.stdout);assert.equal(git('rev-parse','HEAD'),initial);assert.equal(git('tag','--list'),'');assert.deepEqual(await trace(),['preparePublish']);
+    result=run('publishPackages');assert.notEqual(result.status,0,result.stdout);const committed=git('rev-parse','HEAD');assert.notEqual(committed,initial);assert.equal(git('tag','--list'),'');assert.ok((await stat(join(dir,'dist'))).isDirectory());
+    assert.deepEqual(await trace(),['preparePublish','preparePublish','publishPackages']);
+    result=run();assert.equal(result.status,0,result.stderr+'\n'+result.stdout);assert.equal(git('rev-parse','HEAD'),committed);assert.equal(git('rev-parse','v1.2.3^{}'),committed);assert.equal(git('ls-remote','origin','refs/tags/v1.2.3^{}').split('\t')[0],committed);
+    assert.deepEqual(await trace(),['preparePublish','preparePublish','publishPackages','preparePublish','publishPackages','cleanupRelease']);await assert.rejects(stat(join(dir,'dist')));
+    const before=await trace();result=run();assert.notEqual(result.status,0);assert.match(result.stdout+result.stderr,/Release tag already exists/);assert.deepEqual(await trace(),before);
 });

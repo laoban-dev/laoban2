@@ -303,15 +303,32 @@ generated root package.json.
 ### Prepare and publish
 
 ```powershell
-pnpm laoban check --build
-pnpm laoban preparePublish --dry-run
-pnpm laoban preparePublish
-pnpm --filter @laoban/cli pack
 pnpm laoban publish --dry-run
+pnpm laoban preparePublish --build --dry-run
+pnpm laoban publishPackages --build --dry-run
 pnpm laoban publish
 ```
 
-TypeScript publication builds once using the native workspace command.
+Select the version separately (e.g. `pnpm laoban update --alpha`). Publication
+never bumps or resets it. Run from the project checkout on a branch with an
+`origin` remote. The common bundle checks/fetches tags, refuses an existing
+`v${version}`, and invokes the language's full preparation, then stages all
+non-ignored changes, commits if necessary and pushes HEAD to origin. Review
+`git status` first: publication explicitly includes outstanding changes.
+The language's upload hook then publishes the prepared artifacts; only if it
+succeeds does the common bundle create and push an annotated `v${version}`
+tag. Finally it invokes language-specific cleanup. Failure blocks subsequent
+steps. A failed upload retains dist and may have pushed a commit or uploaded
+some packages; do not blindly retry partially published versions.
+
+TypeScript preparation runs update, pnpm install and the full `check --build`
+in order (including compile and test), then prepares publication manifests.
+The separate child check invocation is a hard failure boundary even though
+the ordinary test step is soft-failing to allow metrics output. Upload does
+not compile again. TypeScript and React remove dist after a successful tag
+push. `preparePublish --build` is independently useful for inspecting or
+packing artifacts without publishing or committing. `publishPackages` is
+the low-level upload hook, not the full release command.
 For each explicitly publish-enabled module, `npm-prepare:${version}` writes
 an independent manifest to dist/package.json, copies module documentation,
 and validates concrete compiled entry points. `workspace:*` becomes the exact
@@ -326,13 +343,14 @@ so the release artifact is independent of source-based development.
 For pnpm, module-level development manifests and the lockfile remain stable
 across future version bumps.
 
-`publish` composes preparation and native `pnpm publish --ignore-scripts`
+`publishPackages` invokes native `pnpm publish --ignore-scripts`
 in dependency order. `publish: true` in module metadata opts a module in;
 the development package must also be non-private. The npm tag remains
 `next` for Laoban itself until deliberately changed. `preparePublish` does
 not publish or require credentials. Dry runs never read a token or contact
 the registry. Git checks remain enabled. Publication is explicit and may
-partially succeed; avoid republishing an existing version.
+partially succeed; avoid republishing an existing version. The release tag
+is distinct from the configured npm distribution tag.
 
 Supply `NPM_TOKEN` from the publishing process environment. The optional
 per-module `.env` is read only when that variable is unset; absent or empty

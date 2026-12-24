@@ -72,21 +72,26 @@ scripts:
     script: file:rmDir(dist)
 
   preparePublish:
-    description: Build and prepare explicitly enabled packages in dependency order
-    status: true
+    description: Update, install, compile, test and prepare release artifacts
     script:
-      - command: global:pnpm -r run build
-        status: false
+      - command: 'global:${releaseCli} update'
+        singleton: true
+      - command: global:pnpm install
+        singleton: true
+      - command: 'global:${releaseCli} check --build'
+        singleton: true
       - command: 'npm-prepare:${version}'
         guard: {value: '${module.publish}', default: false, equals: true}
         linksOrder: true
-        status: false
 
-  publish:
-    description: Prepare and publish explicitly enabled packages in dependency order
+  publishPackages:
+    description: Upload prepared packages in dependency order
     script:
-      - script:preparePublish
-      - command: npm-publish:pnpm publish --ignore-scripts
-        status: true
-        guard: {value: '${module.publish}', default: false, equals: true}
-        linksOrder: true
+      command: npm-publish:pnpm publish --ignore-scripts
+      status: true
+      guard: {value: '${module.publish}', default: false, equals: true}
+      linksOrder: true
+
+  cleanupRelease:
+    description: Remove compiled artifacts after successful publication
+    script: file:rmDir(dist)

@@ -9,3 +9,6 @@ properties:
   testRunner: node
 templates: templates
 template: workspace
+
+variables:
+  releaseCli: pnpm laoban

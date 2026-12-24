@@ -1,5 +1,7 @@
 # Common script vocabulary. Guarded language parents supply implementations
 # of compile and test; check composes those same names.
+variables:
+  releaseCli: laoban
 scripts:
   compile:
     description: Compile the software
@@ -10,3 +12,51 @@ scripts:
     script:
       - script:compile
       - script:test
+
+  # Publication is a whole-project operation. Nested invocations deliberately
+  # use --build, regardless of the outer invocation's make selection.
+  publish:
+    description: Verify, commit, publish and tag the current project version
+    script:
+      - script:releasePreflight
+      - command: 'global:${releaseCli} preparePublish --build'
+        singleton: true
+      - script:commitRelease
+      - command: 'global:${releaseCli} publishPackages --build'
+        singleton: true
+      - script:tagRelease
+      - command: 'global:${releaseCli} cleanupRelease --build'
+        singleton: true
+
+  releasePreflight:
+    description: Check the release repository and tag before any publication
+    script:
+      # The explicit git dir refuses an init example inside another repository.
+      - command: 'global:git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD'
+        singleton: true
+      - command: 'global:git fetch --tags origin'
+        singleton: true
+      - command: 'global:git show-ref --verify --quiet refs/tags/v${version} && echo Release tag already exists: v${version} && exit 1 || exit 0'
+        singleton: true
+      - command: 'global:${releaseCli} publishPackages --build --dry-run'
+        singleton: true
+      - command: 'global:${releaseCli} cleanupRelease --build --dry-run'
+        singleton: true
+
+  commitRelease:
+    description: Commit and push the validated source
+    script:
+      - command: 'global:git add -A'
+        singleton: true
+      - command: 'global:git diff --cached --quiet || git commit -m "Release ${version}"'
+        singleton: true
+      - command: 'global:git push origin HEAD'
+        singleton: true
+
+  tagRelease:
+    description: Tag and push a successfully published version
+    script:
+      - command: 'global:git tag -a v${version} -m "Release ${version}"'
+        singleton: true
+      - command: 'global:git push origin refs/tags/v${version}'
+        singleton: true

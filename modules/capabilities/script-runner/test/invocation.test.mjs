@@ -249,3 +249,19 @@ test('JSON report queries resolve independently for each validation module and r
     assert.deepEqual(valueOrThrow(plan(queries)).candidates[0].action.reports.map(r=>r.definition.extract),queries);
     assert.ok('errors' in plan(['{']));
 });
+
+test('identical explicit workspace singletons coalesce across inherited groups and preserve both frontiers',async()=>{
+    const scripts={main:fragment(['before',{command:'global:once',singleton:true},'after'])};
+    const a=member('a',scripts),b={...member('b',scripts),contributionNames:['other']};
+    const expanded=valueOrThrow(expandScriptComposition('main',[a,b],{platform:'linux'}));
+    const p=valueOrThrow(normaliseExecutionPlan(expanded,false));
+    const nodes=[...p.graph.nodes.values()],middle=nodes.find(n=>n.action.command==='once');
+    assert.equal(nodes.length,5);assert.deepEqual(middle.members,['a','b']);
+    assert.equal(dependencies(p,middle).length,2);
+    for(const after of nodes.filter(n=>n.action.command==='after'))assert.ok(dependencies(p,after).includes(middle));
+    const calls=[];
+    const result=valueOrThrow(await runExecutionPlan(p,async n=>{calls.push(n.action.command);return n.action.command==='once'?errors('blocked'):value({kind:'completed'});},4));
+    assert.equal(result.succeeded,false);assert.equal(calls.filter(c=>c==='once').length,1);assert.ok(!calls.includes('after'));
+    const different={...b,scripts:member('b',{main:fragment(['before',{command:'global:different',singleton:true},'after'])}).scripts};
+    assert.equal(valueOrThrow(expandScriptComposition('main',[a,different],{platform:'linux'})).candidates.filter(n=>n.singleton).length,2);
+});

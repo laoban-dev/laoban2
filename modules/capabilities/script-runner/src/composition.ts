@@ -81,6 +81,26 @@ export function validateReportPaths(root:string,reports:readonly PlannedReport[]
     }
     return value(undefined);
 }
+/** An explicitly exclusive workspace operation with the same resolved action
+ * at the same call site is one operation, even across compatible subsets with
+ * different inherited bundles. Keep every member's prerequisites and consumers.
+ * Ordinary global operations (especially report producers) remain grouped. */
+function coalesceWorkspaceSingletons(expansion:Expansion):Expansion {
+    const candidates:Candidate[]=[],aliases=new Map<string,string>();
+    for(const c of expansion.candidates){
+        const previous=c.singleton&&c.target.scope==='workspace'&&c.action.kind==='ready'&&!c.action.results?.length
+            ?candidates.find(n=>n.singleton&&n.target.scope==='workspace'&&n.action.kind==='ready'&&
+                n.rootScript===c.rootScript&&n.step===c.step&&isDeepStrictEqual(n.path,c.path)&&isDeepStrictEqual(n.action,c.action))
+            :undefined;
+        if(previous){
+            aliases.set(c.id,previous.id);
+            candidates[candidates.indexOf(previous)]={...previous,members:[...new Set([...previous.members,...c.members])].sort(compare)};
+        }else candidates.push(c);
+    }
+    if(!aliases.size)return expansion;
+    return {candidates,edges:expansion.edges.map(([from,to,reasons])=>[aliases.get(from)??from,aliases.get(to)??to,reasons])};
+}
+
 /** Pure recursive DAG substitution. Every child call exposes entry and exit
  * frontiers by member, not a global generation barrier or wrapper command. */
 export function expandScriptComposition(rootScript:string,inputMembers:readonly ScriptMember[],options:CompositionOptions):ErrorsOr<Expansion>{
@@ -224,6 +244,6 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     const present=members.filter(m=>Object.hasOwn(m.scripts,rootScript));
     const warnings=missing.map(m=>'Script '+rootScript+' is not defined for module '+m.name);
     return flatMapErrorsOr({value:present,...(warnings.length?{warnings}:{})},present=>
-        present.length?mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>({candidates,edges}))
+        present.length?mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>coalesceWorkspaceSingletons({candidates,edges}))
             :intent.mode==='failing'?value({candidates:[],edges:[]}):errors('Script '+rootScript+' is not defined in selected modules'));
 }
