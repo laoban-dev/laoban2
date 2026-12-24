@@ -18,7 +18,7 @@ session:
   result: true
 ```
 
-Defaults are shown. Every real invocation allocates a session named `YYYY-MM-DD-NNN-command` (UTC date, sequence shared by all commands for that day); logs are mandatory regardless of options. Disabled publishers are no-ops. Optional `events.jsonl` contains start/completion evidence per executed instance (not durable status/profile history). Session metadata, plan and result are UTF-8 JSON, created exclusively. Concurrent native event appends are serialised in each store. Normalised JSON plans include expected relative `logPath` fields; skipped and blocked instances have no logs. Dry runs and inspection never allocate sessions.
+Defaults are shown. Every real invocation allocates a session named `YYYY-MM-DD-NNN-command` (UTC date, next sequence after the highest existing number that day); logs are mandatory regardless of options. Disabled publishers are no-ops. Optional `events.jsonl` contains start/completion evidence per executed instance (not durable status/profile history). Session metadata, plan and result are UTF-8 JSON, created exclusively. Concurrent native event appends are serialised in each store. Normalised JSON plans include expected relative `logPath` fields; skipped and blocked instances have no logs. Dry runs and inspection never allocate sessions.
 
 ## Output and projection
 
@@ -102,16 +102,16 @@ root; the root workspace uses `__workspace.jsonl`, child projects use
 back to an escaped identity. Records retain full session, instance, script,
 working directory and attribution fields unchanged.
 
-Session allocation uses the same sequence-numbering utility as ZIP and a
-short exclusive `.allocate.lock` within the sessions directory. Profile and
-status files use independent short-lived per-file locks. All cooperating
-processes serialise appends (including large rows) and readers lock each new
-history file while taking its snapshot. No persistent lock or database is
-required. There is no transaction across status and profile or across files.
-An abrupt process exit may leave an incomplete row or a lock file. Lock
-acquisition times out with the offending path rather than stealing a
-possibly live lock. Only remove a stale lock after confirming no process is
-using it; run `laoban clean` only when no scripts are active.
+Session allocation uses the same sequence-numbering utility as ZIP and
+atomically creates the final session directory, retrying if it already exists.
+Concurrent different commands can share a sequence number but their full IDs
+remain distinct. Profile and status appends and reads use a process-local
+serial queue; each record is appended as one complete JSONL string.
+There are no filesystem locks. Concurrent CLI processes writing the same
+history file are not guaranteed to avoid interleaving, especially for large
+rows. An interrupted append may leave a partial row. Readers report malformed
+records rather than silently discarding them. This is diagnostic history, not
+transactional storage. Run `laoban clean` only when no scripts are active.
 
 Readers accept previous flat Haskell schema-1 JSONL and TS session-sharded
 files without rewriting them. Missing history is empty, reads leave no
@@ -123,8 +123,8 @@ excluded from Git. CLI internal `--profile` and optional session events are
 independent of durable history. `laoban clean` removes both status and profile
 trees, including older layouts, and sessions and results.
 
-Tests port the Haskell observation/reader contracts plus real independent
-process publication, clock faults and CLI dispatch integration. Pure historical
+Tests port the Haskell observation/reader contracts plus concurrent in-process publication, sequential independent
+process publication, concurrent session allocation, clock faults and CLI dispatch integration. Pure historical
 projections are described below. Administrative queries are exposed by the CLI.
 
 ## Pure history projections (Phase 12b)

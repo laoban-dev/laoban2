@@ -37,17 +37,3 @@ test('numbered names retain ZIP semantics, ignore unrelated suffixes, preserve o
     assert.equal(nextSequenceNumber('new-',names,/^\.zip$/),'001');
     assert.equal(nextSequenceNumber('date-',['date-999999999999999999999.zip'],/^\.zip$/),'1000000000000000000000');
 });
-test('exclusive lock releases after failure, serialises contenders and times out without stealing another lock',async t=>{
-    const {withLocalFileLock}=require('../src/local');
-    const root=await mkdtemp(join(tmpdir(),'laoban-lock-'));t.after(()=>rm(root,{recursive:true,force:true}));
-    const path=join(root,'lock');let active=0,maximum=0;
-    await assert.rejects(withLocalFileLock(path,async()=>{throw Error('failed work');}),/failed work/);
-    assert.equal(await inspectLocalPath(path),undefined);
-    await Promise.all(Array.from({length:10},()=>withLocalFileLock(path,async()=>{
-        maximum=Math.max(maximum,++active);await new Promise(r=>setTimeout(r,3));active--;
-    })));
-    assert.equal(maximum,1);assert.equal(await inspectLocalPath(path),undefined);
-    await writeFile(path,'held');
-    await assert.rejects(withLocalFileLock(path,async()=>assert.fail('must not enter'),25),/Timed out waiting for lock/);
-    assert.equal(await readLocalTextFile(path),'held');
-});

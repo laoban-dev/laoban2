@@ -155,13 +155,16 @@ test('readable session allocation shares a UTC daily counter across commands, ig
     assert.equal(await store.allocate('test',new Date('2026-12-25T00:00:00Z')),'2026-12-25-001-test');
     await mkdir(join(root,'2026-12-24-999-compile'));assert.equal(await store.allocate('test'),'2026-12-24-1000-test');
     assert.ok(!(await readdir(root)).includes('.allocate.lock'));
+    await writeFile(join(root,'.allocate.lock'),'old lock');
+    assert.equal(await store.allocate('check'),'2026-12-24-1001-check');
+    assert.equal(await text(join(root,'.allocate.lock')),'old lock');
 });
-test('separate local session adapters concurrently allocate across different command labels without duplicate numbers',async t=>{
+test('separate local session adapters concurrently allocate distinct complete session IDs',async t=>{
     const {root}=await fixture(t);const now=()=>new Date('2026-12-24T10:00:00Z');
     const a=localSessionStore(root,now),b=localSessionStore(root,now);
     const ids=await Promise.all(Array.from({length:30},(_,i)=>(i%2?a:b).allocate(i%2?'compile':'test')));
-    assert.equal(new Set(ids.map(id=>id.split('-')[3])).size,30);
-    assert.deepEqual(ids.map(id=>Number(id.split('-')[3])).sort((a,b)=>a-b),Array.from({length:30},(_,i)=>i+1));
+    assert.equal(new Set(ids).size,30);
+    assert.deepEqual((await readdir(root)).sort(),ids.sort());
 });
 
 test('readable log paths keep scoped names, disambiguate slash/underscore and remain portable',()=>{

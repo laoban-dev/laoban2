@@ -3,7 +3,6 @@ import {join,isAbsolute,posix,win32} from 'node:path';
 import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {Serial,portableComponent} from './index';
-import {withLocalFileLock} from '@laoban/filesystem/local';
 import {decodeStatus,decodeProfile,validObservationSession} from './observation';
 import type {Observation,ObservationStore,ObservationSource,StatusRecord,ProfileRecord} from './observation';
 
@@ -40,11 +39,12 @@ async function ordinaryDirectory(path:string){
     await mkdir(path,{recursive:true});
     if(!(await lstat(path)).isDirectory())throw Error('Not an ordinary history directory: '+path);
 }
-/** One append-only JSONL per module/project, with per-file cooperative
- * locking across CLI processes. The previous layouts stay readable. */
+// One process-local queue also covers multiple adapters in the same process.
+const serial=new Serial();
+/** One append-only JSONL per module/project. No cross-process locking;
+ * separate CLI invocations may contend. The previous layouts stay readable. */
 export function localObservationStore(root:string):ObservationStore&ObservationSource{
     if(!isAbsolute(root))throw Error('History publication directory must be absolute');
-    const serial=new Serial();
     const append=(kind:Kind,record:Observation,ownerDirectory?:string)=>serial.run(async()=>{
         if(!validObservationSession(record.session))throw Error('Invalid observation session');
         const folder=join(root,kind),relative=historyRelativePath(record,ownerDirectory);
@@ -52,11 +52,9 @@ export function localObservationStore(root:string):ObservationStore&ObservationS
         let parent=folder;
         for(const part of relative.split('/').slice(0,-1)){parent=join(parent,part);await ordinaryDirectory(parent);}
         const path=join(folder,relative);
-        await withLocalFileLock(path+'.lock',async()=>{
-            try{if(!(await lstat(path)).isFile())throw Error('Not an ordinary history file: '+path);}
-            catch(e){if(!missing(e))throw e;}
-            await appendFile(path,JSON.stringify(record)+'\n','utf8');
-        });
+        try{if(!(await lstat(path)).isFile())throw Error('Not an ordinary history file: '+path);}
+        catch(e){if(!missing(e))throw e;}
+        await appendFile(path,JSON.stringify(record)+'\n','utf8');
     });
     const read=<T extends Observation>(kind:Kind,decode:(input:unknown)=>ErrorsOr<T>):Promise<ErrorsOr<readonly T[]>>=>serial.run(async()=>{
         const problems:string[]=[],records:T[]=[],seen=new Set<string>();
@@ -86,14 +84,13 @@ export function localObservationStore(root:string):ObservationStore&ObservationS
                     const walk=async(directory:string):Promise<void>=>{
                         for(const child of await directoryEntries(directory)){
                             const childPath=join(directory,child.name);
-                            if(child.name.endsWith('.jsonl'))await withLocalFileLock(childPath+'.lock',()=>snapshot(childPath));
+                            if(child.name.endsWith('.jsonl'))await snapshot(childPath);
                             else if(child.isDirectory())await walk(childPath);
                             else if(child.isSymbolicLink()&&!child.name.endsWith('.lock'))problems.push('Not an ordinary history path: '+childPath);
                         }
                     };
                     await walk(path);
                 }
-                else if(entry.name==='__workspace.jsonl')await withLocalFileLock(path+'.lock',()=>snapshot(path));
                 else if(entry.name.endsWith('.jsonl'))await snapshot(path);
                 else if(validObservationSession(entry.name)){
                     if(!entry.isDirectory()){problems.push('Not an ordinary history shard: '+path);continue;}

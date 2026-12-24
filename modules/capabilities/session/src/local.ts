@@ -4,7 +4,6 @@ import {mkdir,readdir,writeFile,appendFile,open,realpath,lstat,rename,rm,copyFil
 import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
-import {withLocalFileLock} from '@laoban/filesystem/local';
 import {Serial} from './index';
 export {portableComponent,instanceLogPath,legacyInstanceLogPath,readableLogComponent,instanceLogName} from './index';
 import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index';
@@ -37,13 +36,13 @@ export function localSessionStore(root:string,clock=()=>new Date()):SessionStore
             if(!(await lstat(root)).isDirectory())throw Error('Not an ordinary sessions directory: '+root);
             const prefix=started.toISOString().slice(0,10)+'-';
             const label=command.replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^[-_]+|[-_]+$/g,'').slice(0,64)||'run';
-            // Command suffix differs between processes, so reserve the daily
-            // sequence under a common lock, not via a mkdir of the final name alone.
-            return withLocalFileLock(join(root,'.allocate.lock'),async()=>{
+            // Reserve the final session directory atomically. Different commands
+            // may share a number during a race, but full session IDs stay unique.
+            for(;;){
                 const id=prefix+nextSequenceNumber(prefix,await readdir(root),/^-[A-Za-z0-9_-]+$/)+'-'+label;
-                await mkdir(join(root,id));
-                return id;
-            });
+                try{await mkdir(join(root,id));return id;}
+                catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
+            }
         },
         document:async(id:string,name:DocumentName,data:unknown)=>{
             if(!['session.json','plan.json','result.json'].includes(name))throw Error('Invalid session document');

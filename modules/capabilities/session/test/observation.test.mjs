@@ -1,7 +1,7 @@
 import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,appendFile,readFile,rm,stat} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,appendFile,readFile,rm,stat,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -86,15 +86,15 @@ async function fixture(t){
     const parent=await mkdtemp(join(tmpdir(),'laoban-history-'));t.after(()=>rm(parent,{recursive:true,force:true}));
     const root=join(parent,'.laoban');return {root,store:localObservationStore(root)};
 }
-test('Haskell local storage: lazy creation, two concurrent independent sessions, newline/Unicode and large records',async t=>{
+test('Haskell local storage: lazy creation, two concurrent in-process adapters, newline/Unicode and large records',async t=>{
     const {root,store}=await fixture(t),second=localObservationStore(root);
     assert.throws(()=>localObservationStore('relative'),/absolute/);
     assert.deepEqual(ok(await store.readStatus()),[]);assert.deepEqual(ok(await store.readProfile()),[]);
     await assert.rejects(stat(root),{code:'ENOENT'});
     await assert.rejects(observeExecution(store,harness().clock,true,identity,async()=>{throw Error('interrupt');}),/interrupt/);
     await assert.rejects(stat(root),{code:'ENOENT'});
-    const all=Array.from({length:100},(_,i)=>({...identity,session:i%2?identity.session:'20261222-history2',instance:String(i)}));
-    const command={value:{kind:'exited',code:0},warnings:['line one\nline two '+'x'.repeat(40000)+' ✔']};
+    const all=Array.from({length:16},(_,i)=>({...identity,session:i%2?identity.session:'20261222-history2',instance:String(i)}));
+    const command={value:{kind:'exited',code:0},warnings:['line one\nline two '+'x'.repeat(600000)+' ✔']};
     await Promise.all(all.map(async(i,n)=>{
         const adapter=n%2?store:second;
         await adapter.appendStatus(statusRecord(i,finishedAt,command));
@@ -105,6 +105,15 @@ test('Haskell local storage: lazy creation, two concurrent independent sessions,
     assert.deepEqual(sort(ok(await store.readProfile())),all.map(i=>({...i,schemaVersion:1,finishedAt,durationNs:123456})));
     const path=join(root,'status','by-module','modules','alpha.jsonl');
     assert.ok((await readFile(path,'utf8')).endsWith('\n'));
+    assert.deepEqual(await readdir(join(root,'status','by-module','modules')),['alpha.jsonl']);
+    assert.deepEqual(await readdir(join(root,'profile','by-module','modules')),['alpha.jsonl']);
+    // Leftover locks from older releases no longer obstruct readers or writers.
+    const staleLock=path+'.lock';
+    await writeFile(staleLock,'old lock');
+    const extra=statusRecord({...identity,instance:'after-lock'},finishedAt,done);
+    await second.appendStatus(extra);
+    assert.ok(ok(await store.readStatus()).some(r=>r.instance==='after-lock'));
+    assert.equal(await readFile(staleLock,'utf8'),'old lock');
     const external={...identity,instance:'external',directory:'../outside'};
     const record=statusRecord(external,finishedAt,done);
     await store.appendStatus(record);
@@ -140,7 +149,7 @@ test('Haskell read histories: legacy flat and sharded, collisions, independent s
     await writeFile(pf,rows({...profile,durationNs:-1}));assert.match((await store.readProfile()).errors.join(' '),/durationNs/);
 });
 
-test('independent processes append large records to the same module files without interleaving',async t=>{
+test('separate sequential processes append large records to the same module files',async t=>{
     const {root,store}=await fixture(t);
     const script=`const {localObservationStore}=require('./src/local');
 const root=process.argv[1],session=process.argv[2],store=localObservationStore(root);
@@ -154,7 +163,7 @@ const root=process.argv[1],session=process.argv[2],store=localObservationStore(r
             {cwd:fileURLToPath(new URL('..',import.meta.url)),stdio:['ignore','ignore','pipe']});
         let stderr='';p.stderr.on('data',b=>stderr+=b);p.on('error',reject);p.on('close',code=>code===0?resolve():reject(Error(stderr||String(code))));
     });
-    await Promise.all([child('20261222-process1'),child('20261222-process2')]);
+    await child('20261222-process1');await child('20261222-process2');
     const statuses=ok(await store.readStatus()),profiles=ok(await store.readProfile());
     assert.equal(statuses.length,20);assert.equal(profiles.length,20);
     assert.ok(statuses.every(s=>s.warnings[0].length===80000));
@@ -192,7 +201,7 @@ test('old session-sharded records remain readable and are never modified by new 
     await writeFile(file,JSON.stringify(next)+'\n');assert.match((await store.readStatus()).errors.join(' '),/session does not match shard/);
 });
 
-test('independent processes reserve different daily sequence numbers even for different command names',async t=>{
+test('independent processes atomically reserve distinct session directories',async t=>{
     const {root}=await fixture(t);
     const script=`const {localSessionStore}=require('./src/local');
 const store=localSessionStore(process.argv[1],()=>new Date('2026-12-24T12:00:00Z'));
@@ -203,8 +212,9 @@ const store=localSessionStore(process.argv[1],()=>new Date('2026-12-24T12:00:00Z
         let stdout='',stderr='';p.stdout.on('data',b=>stdout+=b);p.stderr.on('data',b=>stderr+=b);
         p.on('error',reject);p.on('close',code=>code===0?resolve(stdout.trim().split(/\r?\n/)):reject(Error(stderr||String(code))));
     });
-    const ids=(await Promise.all([child('compile'),child('test')])).flat();
-    assert.deepEqual(ids.map(id=>Number(id.split('-')[3])).sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i+1));
+    const ids=(await Promise.all([child('compile'),child('compile'),child('test')])).flat();
+    assert.equal(new Set(ids).size,24);
+    assert.deepEqual((await readdir(join(root,'sessions'))).sort(),ids.sort());
 });
 
 test('new observations preserve the actual readable log path; unsafe paths are rejected',()=>{
