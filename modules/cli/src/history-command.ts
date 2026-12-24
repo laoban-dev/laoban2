@@ -89,10 +89,9 @@ export function renderStatus(root:string,options:HistoryOptions,series:HistorySe
 // only at the presentation boundary. Durations remain exact in the library.
 export function formatHistoryDuration(ns:bigint|Rational):string{
     const {numerator,denominator}=typeof ns==='bigint'?{numerator:ns,denominator:1n}:ns;
-    const seconds=numerator>=denominator*1000000000n;
-    const divisor=denominator*(seconds?1000000000n:1000000n);
+    const divisor=denominator*1000000000n;
     const cents=(numerator*200n+divisor)/(divisor*2n);
-    return String(cents/100n)+'.'+String(cents%100n).padStart(2,'0')+(seconds?'s':'ms');
+    return String(cents/100n)+'.'+String(cents%100n).padStart(2,'0')+'s';
 }
 const jsonNs=(ns:bigint):number|string=>ns<=BigInt(Number.MAX_SAFE_INTEGER)?Number(ns):String(ns);
 export function renderProfile(root:string,options:HistoryOptions,order:ProfileSort,series:HistorySeries<ProfileRecord>):string{

@@ -40,7 +40,7 @@ test('metrics table right-aligns dynamic numeric columns, missing cells, duratio
         assert.equal(line.slice(end-value.length,end),value,column+' on '+line);
     };
     for(const [directory,tests,passed,score,duration] of [
-        ['modules/a','7','6','-1.25','9.00ms'],['modules/b','120','120','3','12.34s'],
+        ['modules/a','7','6','-1.25','0.01s'],['modules/b','120','120','3','12.34s'],
         ['TOTAL','127','126','1.75','12.35s']
     ]){
         const line=row(directory);assert.ok(line);

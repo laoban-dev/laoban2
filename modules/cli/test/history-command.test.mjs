@@ -168,7 +168,7 @@ test('presentation preserves exact large cumulative counts and sanitises termina
     const row=JSON.parse(renderProfile('/root',{json:true},'directory',profileHistory([one,two]))).rows[0];
     assert.equal(row.lastNs,String(BigInt(Number.MAX_SAFE_INTEGER)*2n));
     assert.equal(formatHistoryDuration(1000000000n),'1.00s');
-    assert.equal(formatHistoryDuration({numerator:10050000n,denominator:2n}),'5.03ms');
+    assert.equal(formatHistoryDuration({numerator:10050000n,denominator:2n}),'0.01s');
     assert.equal(historyTable([['X'],['a\nb\x1b']]),'X\na b\n');
 });
 
@@ -181,4 +181,13 @@ test('status detail uses the recorded readable log path rather than recomputing 
     const detail=await success('status','--full','--session',status.session);
     assert.ok(detail.includes('.laoban/sessions/'+status.session+'/'+logPath));
     assert.equal((await json('status','--session',status.session,'--full')).records[0].logPath,logPath);
+});
+
+test('history displays seconds consistently, rounding only at the presentation boundary',()=>{
+    for(const [ns,expected] of [[0n,'0.00s'],[4999999n,'0.00s'],[5000000n,'0.01s'],[445360000n,'0.45s'],
+        [994999999n,'0.99s'],[995000000n,'1.00s'],[1000000000n,'1.00s'],[107400000000n,'107.40s'],
+        [90071992547409930000000n,'90071992547409.93s']])
+        assert.equal(formatHistoryDuration(ns),expected);
+    assert.equal(formatHistoryDuration({numerator:9999999n,denominator:2n}),'0.00s');
+    assert.equal(formatHistoryDuration({numerator:10000000n,denominator:2n}),'0.01s');
 });
