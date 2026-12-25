@@ -14,3 +14,4 @@ session:
 # patches:
 #   directory: C:/Users/Phil/Downloads
 #   gitHistoryDepth: 10
+#   scanLimit: 20 # newest patch-named ZIPs by modification time

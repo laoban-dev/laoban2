@@ -62,7 +62,7 @@ export function parsePackage(path:string,files:readonly Member[],parse:(file:str
 
 export interface PatchAccess {
     root(directory:string):Promise<string>;defaultDirectory():string;directory(root:string,path:string):string;
-    read(path:string):Promise<Uint8Array>;list(directory:string):Promise<readonly string[]>;
+    read(path:string):Promise<Uint8Array>;list(directory:string,scanLimit:number):Promise<readonly string[]>;
     head(root:string):Promise<string>;status(root:string):Promise<string>;tree(root:string):Promise<string>;idle(root:string):Promise<void>;
     recent(root:string,depth:number):Promise<readonly string[]>;history(root:string,id:string):Promise<readonly string[]>;
     applyCheck(root:string,patch:Uint8Array,reverse?:boolean):Promise<string|null>;apply(root:string,patch:Uint8Array):Promise<void>;
@@ -73,15 +73,15 @@ export interface PatchAccess {
     commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;threads(root:string):Promise<readonly string[]>;
 }
 export interface PatchServices {
-    readonly patchAccess:PatchAccess;readonly decodeDelivery:(bytes:Uint8Array)=>readonly Member[];
+    readonly patchAccess:PatchAccess;readonly hasDeliveryManifest:(file:string)=>Promise<boolean>;readonly decodeDelivery:(bytes:Uint8Array)=>readonly Member[];
     readonly configFiles:LocalFileAccess;readonly formats:StructuredFileFormats;readonly defaultWorkers:number;
     readonly cwd:()=>string;readonly output:Output;readonly error:Output;
     readonly verifyPatch:(context:ExecutionContext,root:string)=>Promise<void>;
     readonly rebaseArchive:(context:ExecutionContext,root:string)=>Promise<string>;
 }
-type Options={directory?:string;file?:string;json?:boolean};
+type Options={directory?:string;file?:string;json?:boolean;all?:boolean};
 type Candidate={readonly path:string;readonly state:'new'|'conflict'|'committed'|'applied'|'wrong-project'|'blocked'|'present'|'invalid'|'superseded';readonly manifest?:ChangeManifest;readonly reason?:string;readonly pkg?:Package};
-interface Scope {root:string;project:string;incoming:string;depth:number;head:string}
+interface Scope {root:string;project:string;incoming:string;depth:number;scanLimit:number;head:string}
 async function scope(s:PatchServices,o:Options):Promise<Scope>{
     const root=await s.patchAccess.root(o.directory??s.cwd());
     const file=s.patchAccess.directory(root,'.laoban/laoban.yaml');
@@ -89,7 +89,7 @@ async function scope(s:PatchServices,o:Options):Promise<Scope>{
     if(!isDocumentObject(doc)||!nonblank(doc.name))throw Error('Delivery intake requires an explicit project name in '+file);
     const config=reportOutcome(await loadRuntimeConfig(s.configFiles,root,s.formats,s.defaultWorkers),s.error).patches;
     return {root,project:doc.name,incoming:config.directory?s.patchAccess.directory(root,config.directory):s.patchAccess.defaultDirectory(),
-        depth:config.gitHistoryDepth,head:await s.patchAccess.head(root)};
+        depth:config.gitHistoryDepth,scanLimit:config.scanLimit,head:await s.patchAccess.head(root)};
 }
 function parseReceipt(raw:unknown):Receipt|undefined{
     if(raw===undefined)return undefined;
@@ -108,10 +108,11 @@ async function packageAt(s:PatchServices,path:string):Promise<Package|undefined>
 async function scan(s:PatchServices,q:Scope,o:Options):Promise<Candidate[]>{
     const a=s.patchAccess,raw=await a.readReceipt(q.root),pending=parseReceipt(raw);
     const status=await a.status(q.root),recent=await a.recent(q.root,q.depth);
-    const paths=o.file?[a.directory(s.cwd(),o.file)]:await a.list(q.incoming);
+    const paths=o.file?[a.directory(s.cwd(),o.file)]:await a.list(q.incoming,q.scanLimit);
     const candidates:Candidate[]=[];
     for(const path of paths){
         try{
+            if(!o.file&&!await s.hasDeliveryManifest(path))continue;
             const p=await packageAt(s,path);
             if(!p){if(o.file)candidates.push({path,state:'invalid',reason:'Not a delivery ZIP'});continue;}
             const m=p.manifest,base={path,manifest:m,pkg:p};
@@ -134,9 +135,12 @@ async function scan(s:PatchServices,q:Scope,o:Options):Promise<Candidate[]>{
         other.manifest&&same(c.manifest!,other.manifest)&&other.manifest.change.attempt>c.manifest!.change.attempt&&['new','conflict','present'].includes(other.state))
         ?{...c,state:'superseded'}:c);
 }
+function relevant(rows:readonly Candidate[],o:Options){
+    return o.file||o.all?rows:rows.filter(r=>!['committed','wrong-project','superseded'].includes(r.state));
+}
 function show(s:PatchServices,rows:readonly Candidate[]){
     const view=rows.map(({pkg,...row})=>row);
-    if(!view.length)s.output('No delivery packages found\n');
+    if(!view.length)s.output('No actionable delivery packages found\n');
     for(const row of view)s.output(row.state.toUpperCase()+' '+(row.manifest?row.manifest.thread.id+'/'+row.manifest.change.id+' #'+row.manifest.change.attempt+' ':'')+row.path+
         (row.reason?'\n  '+row.reason.replace(/\n/g,'\n  '):'')+'\n');
 }
@@ -159,7 +163,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options){
     if(await a.readReceipt(q.root)!==undefined)throw Error('A delivery is pending; use patch verify or patch commit');
     if(await a.status(q.root))throw Error('Working tree or index is not clean; no delivery applied');
     const rows=await scan(s,q,o),eligible=rows.filter(r=>r.state==='new'||r.state==='conflict');
-    if(eligible.length!==1){show(s,rows);throw Error(eligible.length?'Multiple deliveries; select one with --file':'No eligible delivery');}
+    if(eligible.length!==1){show(s,relevant(rows,o));throw Error(eligible.length?'Multiple deliveries; select one with --file':'No eligible delivery');}
     const row=eligible[0]!,p=row.pkg!;
     if(row.state==='conflict'){
         show(s,[row]);
@@ -216,11 +220,11 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         registerCommand(cli,parent,{name,description:{status:'Inspect incoming and pending deliveries',receive:'Apply one delivery and run check, or make a rebase archive',verify:'Retry the pending delivery check',commit:'Commit the verified delivery and advance its thread',discard:'Discard the unmodified pending delivery',threads:'List integrated development threads'}[name],
             options:[{flags:'--directory <path>',description:'Directory within the target Git project'},
                 ...(['status','receive'].includes(name)?[{flags:'--file <path>',description:'Explicit delivery ZIP'}]:[]),
-                ...(name==='status'?[{flags:'--json',description:'Emit structured delivery states'}]:[])],
+                ...(name==='status'?[{flags:'--json',description:'Emit structured delivery states'},{flags:'--all',description:'Include integrated, superseded and other-project deliveries in the scan window'}]:[])],
             action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
                 const q=await scope(s,o);
                 if(name==='status'){
-                    const rows=await scan(s,q,o),r=parseReceipt(await s.patchAccess.readReceipt(q.root));
+                    const rows=relevant(await scan(s,q,o),o),r=parseReceipt(await s.patchAccess.readReceipt(q.root));
                     if(o.json)s.output(JSON.stringify({project:q.project,revision:q.head,pending:r?{manifest:r.manifest,path:r.path,phase:r.phase}:null,deliveries:rows.map(({pkg,...row})=>row)},null,2)+'\n');
                     else {show(s,rows);if(r)s.output('Pending: '+r.manifest.thread.id+'/'+r.manifest.change.id+' ('+r.phase+')\n');}
                 }else if(name==='threads'){const threads=await s.patchAccess.threads(q.root);s.output(threads.length?threads.join('\n')+'\n':'No development threads\n');}

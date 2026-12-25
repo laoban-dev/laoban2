@@ -1,3 +1,7 @@
 localWorkers: 20
 pnpmWorkspaceConcurrency: 8
 nodeTestConcurrency: 8
+patches:
+  directory: C:/Users/Phil/Downloads
+  scanLimit: 20
+  gitHistoryDepth: 10

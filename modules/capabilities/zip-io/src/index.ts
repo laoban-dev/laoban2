@@ -109,3 +109,5 @@ export function decodeArchive(bytes:Uint8Array,maxExpandedBytes=64*1024*1024):Ar
         return {path,bytes:contents[path]!,modifiedAt:new Date(0)};
     });
 }
+
+export * from "./archive-probe";

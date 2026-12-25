@@ -9,8 +9,8 @@ import {defaultSessionRecording} from '@laoban/session';
 import type {SessionRecording} from '@laoban/session';
 
 export type WorkerSource='cpu-default'|'config'|'cli';
-export interface PatchSettings {readonly directory?:string;readonly gitHistoryDepth:number}
-export const defaultPatchSettings:PatchSettings=Object.freeze({gitHistoryDepth:10});
+export interface PatchSettings {readonly directory?:string;readonly gitHistoryDepth:number;readonly scanLimit:number}
+export const defaultPatchSettings:PatchSettings=Object.freeze({gitHistoryDepth:10,scanLimit:20});
 export interface RuntimeConfig {readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number}
 export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),patches:defaultPatchSettings,session:defaultSessionRecording,workerSource:'cpu-default'});
 export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr<RuntimeConfig>{
@@ -34,14 +34,16 @@ export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr
         return errors('nodeTestConcurrency must be a positive safe integer');
     const patchInput=Object.hasOwn(input,'patches')?input.patches:{};
     if(!isDocumentObject(patchInput))return errors('Expected patches configuration object');
-    const patchFields=Object.keys(patchInput).filter(key=>!['directory','gitHistoryDepth'].includes(key));
+    const patchFields=Object.keys(patchInput).filter(key=>!['directory','gitHistoryDepth','scanLimit'].includes(key));
     if(patchFields.length)return errors(...patchFields.map(key=>'Unknown patches configuration field: '+key));
     const directory=patchInput.directory;
     if(Object.hasOwn(patchInput,'directory')&&(typeof directory!=='string'||!directory.trim()||directory.includes('\0')))
         return errors('patches.directory must be a non-empty path');
     const depth=Object.hasOwn(patchInput,'gitHistoryDepth')?patchInput.gitHistoryDepth:10;
     if(typeof depth!=='number'||!validWorkerCount(depth))return errors('patches.gitHistoryDepth must be a positive safe integer');
-    const patches:PatchSettings={gitHistoryDepth:depth,...(typeof directory==='string'?{directory}:{})};
+    const scanLimit=Object.hasOwn(patchInput,'scanLimit')?patchInput.scanLimit:defaultPatchSettings.scanLimit;
+    if(typeof scanLimit!=='number'||!validWorkerCount(scanLimit))return errors('patches.scanLimit must be a positive safe integer');
+    const patches:PatchSettings={gitHistoryDepth:depth,scanLimit,...(typeof directory==='string'?{directory}:{})};
     const recording=Object.hasOwn(input,'session')?input.session:{};
     if(!isDocumentObject(recording))return errors('Expected session configuration object');
     const session={...defaultSessionRecording};

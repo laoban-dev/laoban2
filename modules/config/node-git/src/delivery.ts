@@ -43,9 +43,17 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         defaultDirectory:()=>join(homedir(),'Downloads'),
         directory:(root:string,path:string)=>isAbsolute(path)?path:resolve(root,path),
         read:ordinaryBytes,
-        list:async(directory:string)=>{
-            try{return (await readdir(directory,{withFileTypes:true})).filter(e=>e.isFile()&&e.name.toLowerCase().endsWith('.zip')).map(e=>join(directory,e.name)).sort();}
-            catch(e){if(missing(e))return [];throw e;}
+        list:async(directory:string,scanLimit:number)=>{
+            try{
+                const entries=(await readdir(directory,{withFileTypes:true})).filter(e=>e.isFile()&&/patch.*\.zip$/i.test(e.name));
+                const dated:{path:string;modified:number}[]=[];
+                for(const e of entries){
+                    const path=join(directory,e.name);
+                    try{const stat=await lstat(path);if(stat.isFile())dated.push({path,modified:stat.mtimeMs});}
+                    catch(error){if(!missing(error))throw error;}
+                }
+                return dated.sort((a,b)=>b.modified-a.modified||(a.path<b.path?-1:a.path>b.path?1:0)).slice(0,scanLimit).map(e=>e.path);
+            }catch(e){if(missing(e))return [];throw e;}
         },
         head,status,tree,idle,
         commitInfo:async(root:string,sha:string)=>({parents:(await git(root,'show','-s','--format=%P',sha)).trim().split(' ').filter(Boolean),message:await git(root,'show','-s','--format=%B',sha)}),

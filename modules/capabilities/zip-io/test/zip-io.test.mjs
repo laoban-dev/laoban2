@@ -58,3 +58,15 @@ test('reusable archive bytes round trip; reader rejects truncated data, expansio
     const {zipSync}=await import('fflate');
     assert.throws(()=>decodeArchive(zipSync({'../escape':new Uint8Array([1])})),/Unsafe archive/);
 });
+
+
+test('metadata-only probe recognises exact root members, not directory or nested matches',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-probe-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const {archiveContainsMember}=require('../src/index');const {zipSync}=await import('fflate');
+    const path=join(root,'probe.zip');
+    for(const [entries,expected] of [[{'change.yaml':new Uint8Array([1]),'modules/':new Uint8Array()},true],[{'nested/change.yaml':new Uint8Array([1]),'modules/':new Uint8Array()},false],[{'change.yaml/':new Uint8Array()},false],[{'README.md':new Uint8Array()},false]]){
+        await writeFile(path,zipSync(entries));assert.equal(await archiveContainsMember(path,'change.yaml'),expected);
+    }
+    await writeFile(path,'bad ZIP');assert.equal(await archiveContainsMember(path,'change.yaml'),false);
+    await rm(path);assert.equal(await archiveContainsMember(path,'change.yaml'),false);
+});

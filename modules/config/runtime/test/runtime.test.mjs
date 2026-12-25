@@ -63,8 +63,8 @@ test('CPU defaults are supplied by each caller, never acquired by runtime config
 });
 
 test('patch delivery defaults and strict machine-local settings',()=>{
-    assert.deepEqual(parseRuntimeConfig({}).value.patches,{gitHistoryDepth:10});
-    assert.deepEqual(parseRuntimeConfig({patches:{directory:'C:/Users/Phil/Downloads',gitHistoryDepth:20}}).value.patches,{directory:'C:/Users/Phil/Downloads',gitHistoryDepth:20});
-    for(const patches of [null,[],{directory:''},{directory:2},{gitHistoryDepth:0},{gitHistoryDepth:1.5},{gitHistoryDepth:'10'},{other:true}])
+    assert.deepEqual(parseRuntimeConfig({}).value.patches,{gitHistoryDepth:10,scanLimit:20});
+    assert.deepEqual(parseRuntimeConfig({patches:{directory:'C:/Users/Phil/Downloads',gitHistoryDepth:20,scanLimit:5}}).value.patches,{directory:'C:/Users/Phil/Downloads',gitHistoryDepth:20,scanLimit:5});
+    for(const patches of [null,[],{directory:''},{directory:2},{gitHistoryDepth:0},{gitHistoryDepth:1.5},{gitHistoryDepth:'10'},{scanLimit:0},{scanLimit:1.5},{scanLimit:'20'},{other:true}])
         assert.ok(parseRuntimeConfig({patches}).errors,JSON.stringify(patches));
 });

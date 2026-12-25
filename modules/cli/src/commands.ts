@@ -28,7 +28,7 @@ import {createLocalInit,nativeInitServices} from '@laoban/node-init';
 import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess} from '@laoban/node-git';
 import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
-import {localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
+import {localFiles,zipWriter,decodeArchive,archiveContainsMember} from '@laoban/zip-io';
 import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput} from '@laoban/node-session';
 import {registerPatchCommands} from '@laoban/command-patch';
 import type {PatchServices} from '@laoban/command-patch';
@@ -38,7 +38,7 @@ import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=ZipCommandServices & InitCommandServices & CleanCommandServices &
-    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'rebaseArchive'> & InspectCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
+    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'> & InspectCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
@@ -80,7 +80,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,nativePathOperations,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return {patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,
+    return {patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:(context,directory)=>observedZip(context,directory,walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),
         ...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),init:nativeInitServices(init),...inspect,
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
