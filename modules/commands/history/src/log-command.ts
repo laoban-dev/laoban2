@@ -9,7 +9,7 @@ import {reportOutcome} from '@laoban/command-support';
 import type {HistoryCommandServices} from './index';
 
 export type {ClipboardWriter} from '@laoban/command-support';
-export interface LogOptions {directory?:string;package?:string;session?:string;clip?:boolean}
+export interface LogOptions {directory?:string;package?:string;session?:string}
 
 /** Exact IDs win; otherwise use the same chronological order as admin sessions. */
 export function resolveLogSession(records:readonly SessionHistoryRecord[],partial?:string):ErrorsOr<string>{
@@ -40,7 +40,6 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
         return true;
     };
     const warn=(message:string)=>services.error('Warning: '+message+'\n');
-    const clipboard:string[]|undefined=options.clip?[]:undefined;
     // Validate every directory before descending, including when using an
     // explicit observation path rather than enumerating the session.
     try{
@@ -83,18 +82,10 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
             if(await ordinary(join(directory,'logs',owner),'directory')&&await ordinary(join(directory,'logs',owner,file),'file'))available.push(path);
         }
         if(!available.length)throw Error('No recorded logs in session '+session+(options.package===undefined?'':' for package '+options.package));
-        // Clipboard is a single publication, after every selected file has
-        // been read. A missing or unreadable log leaves the clipboard alone.
-        const emit=(text:string)=>{context.output(text);clipboard?.push(text);};
-        emit('Session: '+session+'\n');
+        context.output('Session: '+session+'\n');
         for(const path of available){
             const data=new TextDecoder().decode(await services.configFiles.readBytes(join(directory,...path.split('/'))));
-            emit('--- '+path+' ---\n'+data+(data.endsWith('\n')?'':'\n'));
+            context.output('--- '+path+' ---\n'+data+(data.endsWith('\n')?'':'\n'));
         }
     }catch(e){report(makeErrorFromException('Read logs',e));}
-    if(clipboard){
-        if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
-        try{await services.copyToClipboard!(clipboard.join(''));}
-        catch(e){report(makeErrorFromException('Copy logs to clipboard',e));}
-    }
 }

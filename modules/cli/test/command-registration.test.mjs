@@ -17,7 +17,7 @@ test('actual application command description and handler tested without Commande
         calls.push(directory);assert.equal(ctx.metrics('files').enabled,false);increment(ctx.metrics('zip'),'demo');
     }});
     assert.deepEqual(root.children.map(c=>c.name),['zip','init','clean','config','admin','update','log','script','run','*']);
-    assert.deepEqual(root.options.map(o=>o.flags),['--metrics','--profile','--debug','--focus <systems>']);
+    assert.deepEqual(root.options.map(o=>o.flags),['--metrics','--profile','--debug','--focus <systems>','--clip']);
     const zip=root.children[0];assert.equal(zip.rejectExcess,true);assert.equal(zip.options[0].flags,'--directory <path>');
     assert.deepEqual(calls,[]);
     await invokeMemoryAction(zip,[],{directory:'/explicit'});await invokeMemoryAction(zip);

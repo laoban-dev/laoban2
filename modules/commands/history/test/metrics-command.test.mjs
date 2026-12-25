@@ -1,10 +1,6 @@
 import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {runHistory} from '../test-support/history-fixture.mjs';
 const {renderMetrics}=createRequire(import.meta.url)('../src/history-command');
 const old={schemaVersion:1,session:'2000-01-01-001-check',instance:'old',invocation:'check',script:'test',step:1,directory:'modules/a',
     attribution:{project:'fixture',module:'a',component:null},finishedAt:'2000-01-01T10:00:00Z',succeeded:true,exitCode:0,errors:[],warnings:[],
@@ -106,33 +102,4 @@ test('arbitrary qualified metrics preserve dots within scopes, blanks and separa
     assert.equal(col(b,'count'),'');assert.match(b,/^module\.b\s+-1.25$/);
     const total=lines.indexOf('test / module / TOTAL (2) — other');
     assert.match(lines[total+2],/^module\.a\s+4\s+2$/);assert.match(lines[total+3],/^module\.b\s+-1.25$/);
-});
-
-test('metrics --clip tees exact text or JSON once, with filters, and preserves output on clipboard failure',async t=>{
-    const root=await mkdtemp(join(tmpdir(),'laoban-metric-clip-'));t.after(()=>rm(root,{recursive:true,force:true}));
-    await mkdir(join(root,'.laoban'));await writeFile(join(root,'.laoban','laoban.yaml'),'not read: [');
-    const session='2026-12-25-011-check';
-    const statuses=[{...old,session,instance:'one',directory:'modules/日本語',
-        metrics:{'architecture.hexagonal.cli':13}},{...old,session,instance:'two',script:'compile',metrics:{files:123}}];
-    const observationSource=()=>({readStatus:async()=>({value:statuses}),readProfile:async()=>({value:[]})});
-    const copied=[],copyToClipboard=async text=>{await Promise.resolve();copied.push(text);};
-    const run=(args,overrides={})=>runHistory(root,['metrics',...args],{observationSource,copyToClipboard,...overrides});
-    for(const args of [[],['--json'],['--script','test'],['--script','test','--json']]){
-        const normal=await run(args);assert.equal(normal.code,0,normal.stderr);
-        const before=copied.length;
-        const clipped=await run([...args,'--clip']);assert.equal(clipped.code,0,clipped.stderr);
-        assert.equal(clipped.stdout,normal.stdout);assert.deepEqual(copied.slice(before),[normal.stdout]);
-        assert.match(clipped.stdout,/日本語/);
-        if(args.includes('--json'))assert.ok(JSON.parse(clipped.stdout).rows.length);
-    }
-    const normal=await run([]);
-    const failed=await run(['--clip'],{copyToClipboard:async()=>{throw Error('clipboard busy');}});
-    assert.notEqual(failed.code,0);assert.equal(failed.stdout,normal.stdout);assert.match(failed.stderr,/Copy metrics report to clipboard.*clipboard busy/);
-    const unavailable=await run(['--clip'],{copyToClipboard:undefined});
-    assert.notEqual(unavailable.code,0);assert.equal(unavailable.stdout,normal.stdout);assert.match(unavailable.stderr,/Clipboard output is unavailable/);
-    const before=copied.length;
-    const readFailure=await run(['--clip'],{observationSource:()=>({readStatus:async()=>({errors:['bad observations']})})});
-    assert.notEqual(readFailure.code,0);assert.equal(readFailure.stdout,'');assert.equal(copied.length,before);
-    const invalid=await run(['--session','../bad','--clip']);
-    assert.notEqual(invalid.code,0);assert.equal(invalid.stdout,'');assert.equal(copied.length,before);
 });

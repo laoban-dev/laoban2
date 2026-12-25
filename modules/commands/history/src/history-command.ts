@@ -3,7 +3,7 @@ import {findWorkspaceRoot} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import {compileSelection,matchesSelectionFields,normalPath} from '@laoban/module-discovery';
 import type {ModuleSelection,SelectionOptions} from '@laoban/module-discovery';
-import {errors,makeErrorFromException,value} from '@laoban/errors';
+import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
@@ -19,12 +19,10 @@ import {inspectCriticalPath} from './critical-path';
 import {inspectTimeline} from './timeline';
 import {historyTable,formatHistoryDuration} from './history-format';
 import {renderMetricTables} from './metrics-format';
-import type {ClipboardWriter} from './log-command';
 export {historyTable,formatHistoryDuration} from './history-format';
 
 export interface HistoryOptions extends SelectionOptions,ListingPresentationOptions {
     readonly script?:string;
-    readonly clip?:boolean;
     readonly invocation?:string;
     readonly session?:string;
     readonly full?:boolean;
@@ -130,7 +128,7 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
 
 /** Read-only boundary: nearest .laoban marker; only critical-path mode loads the current graph. */
 export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,
-                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string,loadProject?:(root:string)=>Promise<ErrorsOr<ProjectFragment>>,copyToClipboard?:ClipboardWriter):Promise<void>{
+                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string,loadProject?:(root:string)=>Promise<ErrorsOr<ProjectFragment>>):Promise<void>{
     const current=options.session==='current';
     if(current){
         if(!currentSession)reportOutcome(errors('--session current requires an enclosing Laoban execution'),errorOutput);
@@ -160,11 +158,6 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
         const profiles=selected(await source.readProfile());
         const text=renderMetrics(normalPath(root),options,session,statuses,profiles,session?await readSessionGit(files,root,session):undefined);
         context.output(text);
-        if(options.clip){
-            if(!copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
-            try{await copyToClipboard!(text);}
-            catch(e){report(makeErrorFromException('Copy metrics report to clipboard',e));}
-        }
     }else{
         const profiles=profileHistory(selected(await source.readProfile()));
         const eligible=options.successful?successfulProfiles(statusHistory(selected(await source.readStatus())),profiles):profiles;

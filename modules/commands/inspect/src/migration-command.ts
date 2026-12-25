@@ -4,9 +4,9 @@ import type {MigrationInventory,MigrationCounts,MigrationPair} from './migration
 import type {InspectCommandServices} from './index';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
-import {errors,makeErrorFromException} from '@laoban/errors';
+import {errors} from '@laoban/errors';
 
-export interface MigrationStatusOptions {readonly directory?:string;readonly full?:boolean;readonly json?:boolean;readonly clip?:boolean}
+export interface MigrationStatusOptions {readonly directory?:string;readonly full?:boolean;readonly json?:boolean}
 const title=(status:MigrationInventory['status'])=>({
     'not-started':'Not started','in-progress':'In progress','new-only':'New only','partial':'Partial'
 })[status];
@@ -64,9 +64,4 @@ export async function migrationStatus(context:ExecutionContext,services:InspectC
     const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true);
     const text=options.json?JSON.stringify(inventory)+'\n':renderMigrationStatus(inventory,!!options.full);
     context.output(text);
-    if(options.clip){
-        if(!services.copyToClipboard)reportOutcome(errors('Clipboard output is unavailable in this environment'),services.error);
-        try{await services.copyToClipboard!(text);}
-        catch(e){reportOutcome(makeErrorFromException('Copy migration status to clipboard',e),services.error);}
-    }
 }

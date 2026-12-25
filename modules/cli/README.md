@@ -14,9 +14,32 @@ pnpm run laoban admin systems
 
 The ZIP command archives the enclosing Git working tree, not just the invocation directory; it prints the published archive path. Uncommitted selected ordinary files are included. Git must be installed.
 
+## Global output options
+
+```sh
+pnpm laoban --clip admin architecture --summary
+pnpm laoban admin metrics --json --clip
+pnpm laoban check --clip
+```
+
+`--clip` is a global stdout tee. It can precede or follow any command, and is
+applied once per invocation, after the command and its observation summaries
+finish. Normal output streams immediately. The clipboard receives exactly
+the displayed UTF-8 stdout (including streamed script output, help and JSON).
+Stderr stays separate; script output already directed to stdout remains part
+of the report. Nonzero exits with some stdout still copy that output, while
+an invocation without stdout never overwrites the clipboard. Clipboard
+failure is reported on stderr and makes an otherwise successful invocation
+fail; it does not undo command side effects or hide the primary error.
+Use `--` before script arguments that literally contain `--clip`.
+
+On Windows this uses the native PowerShell clipboard adapter, on macOS
+`pbcopy`, and on Linux `wl-copy` or `xclip`. Only clipped invocations buffer
+stdout in memory; the clipboard is text, not a binary archive format.
+
 ## Observability
 
-Global options can precede or follow a command:
+These global options can also precede or follow a command:
 
 - `--metrics`: attempts, failure counts, visited/ignored directories, ignored files, zipped files.
 - `--profile`: elapsed stage durations, summarized in milliseconds.
@@ -559,9 +582,8 @@ Text reports group ordinary metrics by script, so test and compile tables have
 only the relevant columns. Scoped keys in the form `family.metric.scope` are
 presented as separate family matrices (scopes down the rows, metrics across
 the columns); the full flat keys remain unchanged in JSON and recorded history.
-Use `--clip` with a text or JSON report to copy the exact console output
-without suppressing it; a clipboard error is reported with a nonzero exit
-code. The live `admin metrics check` also supports `--clip`.
+The global `--clip` option also works with either historical or live metrics,
+including `--json`. See Global output options above for failure semantics.
 
 Totals sum reported additive values per script and ownership scope; missing fields stay blank in rows and
 do not fabricate zeros. Workspace totals and module totals remain separate;

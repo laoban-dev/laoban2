@@ -23,7 +23,7 @@ The root test command runs all workspace Node test suites against source without
 Laoban prints copyable log commands when execution fails. Use `laoban log`
 for the newest session, `laoban log -p @laoban/session` for a particular
 package, or `laoban log --session 002-test` for the newest session matching a
-partial ID. Add `--clip` to copy the selected logs to the clipboard as well as printing them. Use `laoban admin sessions` to find earlier runs. See the
+partial ID. The global `--clip` option copies the stdout of any command to the clipboard as well as printing it (including partial output on failure). Use `laoban admin sessions` to find earlier runs. See the
 [history commands](modules/commands/history/README.md) for details.
 
 ## Foundation

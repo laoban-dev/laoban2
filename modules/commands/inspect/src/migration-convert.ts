@@ -2,7 +2,7 @@ import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-dis
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
 import {duplicateModuleNameErrors,encodeVersionState,nonBlank,parseModule} from '@laoban/module-discovery';
 import {parseVersionState,setVersionState} from '@laoban/script-config';
-import {errors,isErrors,value,valueOrThrow,makeErrorFromException} from '@laoban/errors';
+import {errors,isErrors,value,valueOrThrow} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
@@ -15,7 +15,7 @@ export interface MigrationAccess {
     observe(directory:string,filename:string):Promise<MigrationObservation>;
     create(directory:string,filename:string,bytes:Uint8Array):Promise<void>;
 }
-export interface MigrationConvertOptions {readonly directory?:string;readonly dryRun?:boolean;readonly full?:boolean;readonly json?:boolean;readonly clip?:boolean}
+export interface MigrationConvertOptions {readonly directory?:string;readonly dryRun?:boolean;readonly full?:boolean;readonly json?:boolean}
 
 export function sameDocument(a:DocumentValue,b:DocumentValue):boolean{
     if(a===b)return true;
@@ -128,9 +128,4 @@ export async function migrationConvert(context:ExecutionContext,services:Inspect
         'Version configuration: '+result.version.create+(options.dryRun?' to create':' created')+', '+result.version.unchanged+' unchanged\n'+
         (options.full?files.map(f=>'  '+f.action+' '+f.target+' (from '+f.source+')\n').join(''):'');
     context.output(text);
-    if(options.clip){
-        if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
-        try{await services.copyToClipboard!(text);}
-        catch(e){report(makeErrorFromException('Copy migration conversion report to clipboard',e));}
-    }
 }

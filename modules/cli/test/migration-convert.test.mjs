@@ -177,7 +177,7 @@ test('clipboard errors preserve the complete preview; unsuccessful conversion ne
     assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,plain.stdout);
     let attempts=0;
     const failure=await f.run([...args,'--clip'],{copyToClipboard:async()=>{attempts++;throw Error('clipboard busy');}});
-    assert.notEqual(failure.status,0);assert.match(failure.stderr,/Copy migration conversion report to clipboard.*clipboard busy/);assert.equal(failure.stdout,plain.stdout);assert.equal(attempts,1);
+    assert.notEqual(failure.status,0);assert.match(failure.stderr,/Copy stdout to clipboard.*clipboard busy/);assert.equal(failure.stdout,plain.stdout);assert.equal(attempts,1);
     assert.deepEqual(await snapshot(f.root),before);
     await f.put('a/module.laoban.yaml',{name:'a',template:'node',custom:'edited'});
     const invalid=await f.run(['--clip'],{copyToClipboard:async()=>{attempts++;}});

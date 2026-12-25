@@ -254,7 +254,7 @@ test('quality subcommands honour directory, reject history selectors, and retain
     assert.deepEqual(JSON.parse(warning.stdout).metrics,{});
 });
 
-test('live metrics check honours the parent --clip in text and JSON, even on enforcement failure',async t=>{
+test('live metrics check honours global --clip in text and JSON, even on enforcement failure',async t=>{
     const {root,write}=await workspace(t);
     await write('.laoban/metrics.yaml',policy('gate'));
     const copied=[],copyToClipboard=async text=>{copied.push(text);};
@@ -268,8 +268,11 @@ test('live metrics check honours the parent --clip in text and JSON, even on enf
     }
     const before=copied.length;
     const error=await run(['--clip'],{copyToClipboard:async()=>{throw Error('busy');}});
-    assert.equal(error.status,1);assert.match(error.stderr,/Quality metrics check failed/);assert.match(error.stderr,/Copy quality metrics report to clipboard.*busy/);
+    assert.equal(error.status,1);assert.match(error.stderr,/Quality metrics check failed/);assert.match(error.stderr,/Copy stdout to clipboard.*busy/);
     assert.equal(error.stdout,(await run([])).stdout);
-    const invalid=await runCli(root,['admin','metrics','ratchet','--initial','--clip'],{copyToClipboard});
-    assert.equal(invalid.status,1);assert.match(invalid.stderr,/--clip is not supported/);assert.equal(copied.length,before);
+    await write('.laoban/metrics.yaml',policy('ratchet'));
+    const initial=await runCli(root,['admin','metrics','ratchet','--initial','--clip'],{copyToClipboard});
+    assert.equal(initial.status,0,initial.stderr);assert.match(initial.stdout,/uninitialised -> 1/);
+    assert.deepEqual(copied.slice(before),[initial.stdout]);
+    assert.match(await readFile(join(root,'.laoban','metrics.yaml'),'utf8'),/core: 1/);
 });

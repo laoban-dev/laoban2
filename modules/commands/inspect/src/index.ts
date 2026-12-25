@@ -43,7 +43,6 @@ export interface InspectCommandServices {
     readonly packageManagerMigrationAccess?:(root:string)=>PackageManagerMigrationAccess;
     readonly migrationAccess?:(root:string)=>MigrationAccess;
     readonly legacyResources:ReadonlyMap<string,string>;
-    readonly copyToClipboard?:(text:string)=>Promise<void>;
     readonly formats:StructuredFileFormats;
     readonly architectureSources?:ArchitectureSources;
     readonly architectureLanguages?:()=>ReadonlyMap<string,LanguageAcquirer>;
@@ -81,8 +80,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
         name:'status',description:'Report migration progress from the filesystem (read-only)',
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
             {flags:'--full',description:'Show individual files, references and diagnostics'},
-            {flags:'--json',description:'Emit the full structured inventory'},
-            {flags:'--clip',description:'Also copy the report to the system clipboard'}],
+            {flags:'--json',description:'Emit the full structured inventory'}],
         action:async(_args:[],options:MigrationStatusOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationStatus(context,services,options))
     });
@@ -92,8 +90,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--dry-run',description:'Preview conversion without writing files'},
             {flags:'--dryRun',description:'Alias for --dry-run'},
             {flags:'--full',description:'Show individual source and target paths'},
-            {flags:'--json',description:'Emit the structured conversion report'},
-            {flags:'--clip',description:'Also copy the report to the system clipboard'}],
+            {flags:'--json',description:'Emit the structured conversion report'}],
         action:async(_args:[],options:MigrationConvertOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationConvert(context,services,options))
     });
@@ -103,8 +100,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--dry-run',description:'Preview conversion without writing files'},
             {flags:'--dryRun',description:'Alias for --dry-run'},
             {flags:'--full',description:'Show individual planned files'},
-            {flags:'--json',description:'Emit structured conversion report'},
-            {flags:'--clip',description:'Also copy the report to the system clipboard'}],
+            {flags:'--json',description:'Emit structured conversion report'}],
         action:async(_args:[],options:MigrationConvertOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationTemplates(context,services,options))
     });
@@ -115,7 +111,6 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--dryRun',description:'Alias for --dry-run'},
             {flags:'--full',description:'Show planned files, property names and omitted scripts'},
             {flags:'--json',description:'Emit structured conversion report'},
-            {flags:'--clip',description:'Also copy the report to the system clipboard'},
             {flags:'--scripts <names>',description:'Comma-separated legacy script names to migrate'},
             {flags:'--test-runner <name>',description:'V2 test runner (node or jest)'}],
         action:async(_args:[],options:MigrationProjectOptions)=>
@@ -128,7 +123,6 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--dryRun',description:'Alias for --dry-run'},
             {flags:'--full',description:'Show planned files, workspace patterns and overrides'},
             {flags:'--json',description:'Emit structured migration report'},
-            {flags:'--clip',description:'Also copy the report to the system clipboard'},
             {flags:'--pnpm-version <version>',description:'Exact pnpm version (required unless already pinned)'}],
         action:async(_args:[],options:PackageManagerMigrationOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationPackageManager(context,services,options))
@@ -187,12 +181,11 @@ export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,met
         const parent=cli.options<Record<string,unknown>>(metrics);
         for(const key of ['module','component','project','folder','script','invocation','session'])
             if(parent[key]!==undefined)reportOutcome(errors('Quality metrics require a complete workspace; --'+key+' is a history selector'),services.error);
-        return parent as {directory?:string;json?:boolean;clip?:boolean};
+        return parent as {directory?:string;json?:boolean};
     };
     registerCommand(cli,metrics,{
         name:'check',description:'Measure and enforce configured workspace quality metrics',
         options:[directory,{flags:'--json',description:'Emit complete structured quality evidence'},
-            {flags:'--clip',description:'Also copy the quality report to the system clipboard'},
             {flags:'--record',description:'Write the result for the calling script to acquire'}],
         action:async(_args:[],options:QualityOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>qualityCheckCommand(context,services,{...parentOptions(),...options}))
@@ -205,7 +198,7 @@ export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,met
         action:async(_args:[],options:RatchetOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>{
                 const parent=parentOptions();
-                if(parent.json||parent.clip)reportOutcome(errors((parent.json?'--json':'--clip')+' is not supported for ratchet maintenance'),services.error);
+                if(parent.json)reportOutcome(errors('--json is not supported for ratchet maintenance'),services.error);
                 return ratchetCommand(context,services,{...parent,...options});
             })
     });

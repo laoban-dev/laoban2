@@ -1,6 +1,6 @@
 import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
-import {errors,makeErrorFromException,valueOrThrow} from '@laoban/errors';
+import {errors,valueOrThrow} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
@@ -140,8 +140,4 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         (options.full?result.files.map(f=>'  '+f.action+' '+f.target+'\n').join('')+patterns.map(p=>'  package '+p+'\n').join('')+result.overrides.map(k=>'  override '+k+'\n').join(''):'')+
         renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
-    if(options.clip){
-        if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
-        try{await services.copyToClipboard!(text);}catch(e){report(makeErrorFromException('Copy package manager migration report to clipboard',e));}
-    }
 }

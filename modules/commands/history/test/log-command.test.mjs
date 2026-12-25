@@ -60,11 +60,6 @@ test('package selection finds readable and legacy direct logs plus shared produc
     const r=await run('-p',module,'--session','002');assert.equal(r.code,0,r.stderr);
     for(const s of ['DIRECT','LEGACY','SHARED'])assert.equal(r.stdout.split(s).length,2);
     assert.doesNotMatch(r.stdout,/OTHER|OLD|UNRELATED/);
-    const copied=[];
-    const clipped=await runLog(state,['-p',module,'--session','002','--clip'],{copyToClipboard:async text=>{copied.push(text);}});
-    assert.equal(clipped.code,0,clipped.stderr);
-    assert.deepEqual(copied,[r.stdout]);
-    assert.equal(clipped.stdout,r.stdout);
     const all=await run();assert.equal(all.code,0,all.stderr);assert.match(all.stdout,/OTHER/);assert.match(all.stdout,/UNRELATED/);
     const missing=await run('-p','@laoban/missing');assert.notEqual(missing.code,0);assert.match(missing.stderr,/No recorded logs/);
     const corrupt=await runLog(state,['-p',module],{observationSource:()=>({readStatus:async()=>({errors:['broken history']})})});
@@ -99,39 +94,15 @@ test('failure hints pin the session, deduplicate, sort, and exclude unsafe shell
     assert.match(failureLogHints(ids[1],[],true),/^Recording failed.*\n   laoban log --session /);
 });
 
-test('clipboard receives the complete Unicode replay once, and normal log never calls the port',async t=>{
-    const {root,run,put}=await fixture(t);
-    await put(ids[0],direct,'ignored older log');
-    await put(ids[1],direct,'日本語 🧪\r\nsecond line');
-    await put(ids[1],legacy,'more logs\n');
-    const copied=[];
-    const overrides={copyToClipboard:async text=>{await Promise.resolve();copied.push(text);}};
-    const normal=await runLog(root,['test'],overrides);assert.equal(normal.code,0,normal.stderr);
-    assert.deepEqual(copied,[]);
-    const result=await runLog(root,['test','--clip'],overrides);
-    assert.equal(result.code,0,result.stderr);assert.deepEqual(copied,[normal.stdout]);
-    assert.equal(result.stdout,normal.stdout);
-});
-test('clipboard is not touched on selection or read errors; copy failures never claim success',async t=>{
+test('read failures still stream already displayed log text and report the primary error',async t=>{
     const {root,put}=await fixture(t);
     await put(ids[0],direct,'first');await put(ids[0],legacy,'second');
-    const copied=[],copyToClipboard=async text=>{copied.push(text);};
-    for(const args of [['--session','does-not-exist'],['-p','missing'],['../escape']]){
-        const r=await runLog(root,[...args,'--clip'],{copyToClipboard});
-        assert.notEqual(r.code,0);assert.equal(r.stdout,'');
-    }
     const {localFileAccess}=require('@laoban/filesystem-local');
     const configFiles={...localFileAccess,readBytes:async path=>{
-            if(path.endsWith(legacy.split('/').at(-1)))throw Error('cannot read second log');
-            return localFileAccess.readBytes(path);
+        if(path.endsWith(legacy.split('/').at(-1)))throw Error('cannot read second log');
+        return localFileAccess.readBytes(path);
     }};
-    const plainReadFailure=await runLog(root,[],{configFiles});
-    const r=await runLog(root,['--clip'],{copyToClipboard,configFiles});
-    assert.notEqual(r.code,0);assert.match(r.stderr,/cannot read second log/);assert.equal(r.stdout,plainReadFailure.stdout);
-    assert.match(r.stdout,/Session: /);
-    assert.deepEqual(copied,[]);
-    const plain=await runLog(root,[]);assert.equal(plain.code,0,plain.stderr);
-    const failed=await runLog(root,['--clip'],{copyToClipboard:async()=>{throw Error('clipboard busy');}});
-    assert.notEqual(failed.code,0);assert.match(failed.stderr,/Copy logs to clipboard.*clipboard busy/);assert.equal(failed.stdout,plain.stdout);
-    const unavailable=await runLog(root,['--clip']);assert.notEqual(unavailable.code,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,plain.stdout);
+    const result=await runLog(root,[],{configFiles});
+    assert.notEqual(result.code,0);assert.match(result.stderr,/cannot read second log/);
+    assert.match(result.stdout,/Session: /);
 });

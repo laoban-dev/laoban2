@@ -3,7 +3,7 @@ import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output} from '@laoban/observability';
 import {observationSystems,observationOptions,runWithObservability} from '@laoban/command-support';
-import type {GlobalOptions} from '@laoban/command-support';
+import type {GlobalOptions,ClipboardWriter} from '@laoban/command-support';
 import {registerZipCommands,nativeZipServices} from '@laoban/command-zip';
 import type {ZipCommandServices} from '@laoban/command-zip';
 import {registerInitCommands} from '@laoban/command-init';
@@ -33,10 +33,11 @@ import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=ZipCommandServices & InitCommandServices & CleanCommandServices &
-    InspectCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'>;
+    InspectCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
+    cli.option(root,'--clip','Also copy stdout to the system clipboard');
     registerZipCommands(cli,root,services);
     registerInitCommands(cli,root,services);
     registerCleanCommands(cli,root,services);
@@ -48,7 +49,6 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerInspectAdminCommands(cli,root,admin,services);
     const metrics=registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
         observationSource:services.observationSource,cwd:services.cwd,output:services.output,error:services.error,
-        ...(services.copyToClipboard?{copyToClipboard:services.copyToClipboard}:{}),
         ...(services.currentSession?{currentSession:services.currentSession}:{}),
         ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});
     registerQualityMetricsCommands(cli,root,metrics,services);

@@ -109,11 +109,12 @@ module's status was extracted from a workspace-wide command (e.g. pnpm),
 the entire shared producer log is replayed once, not line-filtered. No Git
 or current YAML is required.
 
-Add `--clip` to any log selection to copy the same complete text (including
-session and file headers) to the system clipboard as well as printing it.
-The clipboard is updated once, after all selected files have been read.
-Console output is unchanged, even if copying fails. Selection, read or
-clipboard errors are still reported with a nonzero exit code.
+The CLI's global `--clip` option copies the same displayed log text
+(including session and file headers) once, as well as printing it. If a read
+fails after some logs have been printed, that partial stdout is copied for
+diagnosis; selection or read failures with no stdout leave the clipboard
+unchanged. Clipboard failure never suppresses console output or hides an
+earlier error.
 
 The native adapter uses Windows PowerShell, macOS `pbcopy`, or the Linux
 desktop's `wl-copy` (Wayland) or `xclip` (X11). No additional npm dependency

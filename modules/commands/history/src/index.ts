@@ -9,7 +9,7 @@ import type {ReadDirectoryEntries} from '@laoban/filesystem';
 import {listingOptions,runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions} from '@laoban/command-support';
 import {inspectLogs} from './log-command';
-import type {LogOptions,ClipboardWriter} from './log-command';
+import type {LogOptions} from './log-command';
 import {inspectHistory} from './history-command';
 import type {HistoryOptions} from './history-command';
 import {inspectSessionHistory} from './session-history-command';
@@ -20,7 +20,6 @@ export interface HistoryCommandServices {
     readonly loadProject?: (root:string)=>Promise<ErrorsOr<ProjectFragment>>;
     readonly list: ReadDirectoryEntries;
     readonly observationSource: (root:string)=>ObservationSource;
-    readonly copyToClipboard?: ClipboardWriter;
     readonly cwd: ()=>string;
     readonly output: Output;
     readonly error: Output;
@@ -36,8 +35,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
         options:[
             {flags:'-p, --package <name>',description:'Exact package name (including shared producer logs)'},
             {flags:'--session <id>',description:'Exact session ID or substring; newest match wins'},
-            {flags:'--directory <directory>',description:'Start workspace discovery here'},
-            {flags:'--clip',description:'Also copy the selected logs to the system clipboard'}
+            {flags:'--directory <directory>',description:'Start workspace discovery here'}
         ],
         action:async([session]:[string?],options:LogOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectLogs(context,services,options,session))
@@ -51,7 +49,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             {flags:'--script <name>',description:'Exact leaf script name'},
             {flags:'--invocation <name>',description:'Exact root invocation name'},
             {flags:'--session <id>',description:'Select one recorded session (or current inside an execution)'},
-            ...(name==='metrics'?[{flags:'--clip',description:'Also copy the metrics report to the system clipboard'}]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
+            ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
             ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
                 {flags:'--timeline',description:'Show actual workspace command intervals and overlapping groups (latest matching step)'},
                 {flags:'--critical-path',description:'Estimate the longest dependency chain from one workspace execution (default script: compile)'},
@@ -61,7 +59,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             ]:[])],
         action:async(_args:[],options:HistoryOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject,services.copyToClipboard))
+                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject))
         });
         if(name==='metrics')metricsCommand=command;
     }

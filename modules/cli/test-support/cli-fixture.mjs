@@ -1,5 +1,4 @@
 // Shared fixtures for the cli integration test files.
-import {runCommandFixture} from '../../commands/support/test-support/command-fixture.mjs';
 import {createRequire} from 'node:module';
 import {spawnSync} from 'node:child_process';
 import { fileURLToPath } from "node:url";
@@ -10,11 +9,15 @@ const sourcePreload=['--conditions=development',createRequire(import.meta.url).r
 // launcher in a separate Node process for every assertion. Each invocation owns
 // its services, output and working directory; never change process.cwd/env.
 async function runCli(cwd,args,overrides={},formats){
-    const {nativeCommandServices,registerCommands}=createRequire(import.meta.url)('../src/commands');
-    return runCommandFixture(args,(cli,root,output,scriptOutput)=>{
-        const services={...nativeCommandServices(output.writeOut,output.writeErr,scriptOutput,formats),cwd:()=>cwd,...overrides};
-        registerCommands(cli,root,services);
-    });
+    const {nativeCommandServices}=createRequire(import.meta.url)('../src/commands');
+    const {runLaoban}=createRequire(import.meta.url)('../src/launcher');
+    const stdout=[],stderr=[];
+    const status=await runLaoban(args,{
+        writeOut:text=>stdout.push(Buffer.from(text)),
+        writeErr:text=>stderr.push(text),
+        writeBytes:async bytes=>{stdout.push(Buffer.from(bytes));}
+    },(output,error,scriptOutput)=>({...nativeCommandServices(output,error,scriptOutput,formats),cwd:()=>cwd,...overrides}));
+    return {status,code:status,stdout:Buffer.concat(stdout).toString('utf8'),stderr:stderr.join('')};
 }
 
 // Use this for assertions about the real process boundary (e.g. OS-relative cwd).

@@ -1,6 +1,6 @@
 import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
-import {valueOrThrow,makeErrorFromException,errors} from '@laoban/errors';
+import {valueOrThrow,errors} from '@laoban/errors';
 import {portablePath,parseTemplate,resolveTemplates} from '@laoban/template-config';
 import type {TemplateDefinition} from '@laoban/template-config';
 import type {ExecutionContext} from '@laoban/observability';
@@ -220,8 +220,4 @@ export async function migrationTemplates(context:ExecutionContext,services:Inspe
         (options.full?result.files.map(p=>'  '+p.action+' '+p.target+'\n').join(''):'')+
         result.warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
-    if(options.clip){
-        if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
-        try{await services.copyToClipboard!(text);}catch(e){report(makeErrorFromException('Copy template migration report to clipboard',e));}
-    }
 }

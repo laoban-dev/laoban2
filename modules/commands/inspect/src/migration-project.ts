@@ -1,7 +1,7 @@
 import {canonicaliseContribution,configurationReferences,decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,DocumentValue,LocalFileAccess} from '@laoban/config-discovery';
 import {parseProject,nonBlank,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
-import {valueOrThrow,errors,makeErrorFromException} from '@laoban/errors';
+import {valueOrThrow,errors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {deepCombineTwoObject} from '@laoban/records';
 import {compileTextTemplate} from '@laoban/template';
@@ -271,8 +271,4 @@ export async function migrationProject(context:ExecutionContext,services:Inspect
         result.omittedScripts.map(n=>'  omit script '+n+'\n').join(''):'')+
         result.warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
-    if(options.clip){
-        if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
-        try{await services.copyToClipboard!(text);}catch(e){report(makeErrorFromException('Copy project migration report to clipboard',e));}
-    }
 }

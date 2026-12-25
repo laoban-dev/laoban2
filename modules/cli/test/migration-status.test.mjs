@@ -237,7 +237,7 @@ test('clipboard failure, missing clipboard service and discovery failure do not 
     assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,plain.stdout);
     let calls=0;
     const failing=await runCli(f.root,args,{copyToClipboard:async()=>{calls++;throw Error('simulated clipboard failure');}});
-    assert.notEqual(failing.status,0);assert.match(failing.stderr,/Copy migration status to clipboard.*simulated clipboard failure/);assert.equal(failing.stdout,plain.stdout);assert.equal(calls,1);
+    assert.notEqual(failing.status,0);assert.match(failing.stderr,/Copy stdout to clipboard.*simulated clipboard failure/);assert.equal(failing.stdout,plain.stdout);assert.equal(calls,1);
     const missing=await runCli(f.root,[...args,'-d',join(f.root,'missing')],{copyToClipboard:async()=>{calls++;}});
     assert.notEqual(missing.status,0);assert.equal(missing.stdout,'');assert.equal(calls,1);
 });
