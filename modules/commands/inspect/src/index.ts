@@ -80,7 +80,8 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--dry-run',description:'Preview conversion without writing files'},
             {flags:'--dryRun',description:'Alias for --dry-run'},
             {flags:'--full',description:'Show individual source and target paths'},
-            {flags:'--json',description:'Emit the structured conversion report'}],
+            {flags:'--json',description:'Emit the structured conversion report'},
+            {flags:'--clip',description:'Also copy the report to the system clipboard'}],
         action:async(_args:[],options:MigrationConvertOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationConvert(context,services,options))
     });

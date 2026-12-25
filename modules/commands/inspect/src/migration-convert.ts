@@ -2,7 +2,7 @@ import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-dis
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
 import {duplicateModuleNameErrors,encodeVersionState,nonBlank,parseModule} from '@laoban/module-discovery';
 import {parseVersionState,setVersionState} from '@laoban/script-config';
-import {errors,isErrors,value,valueOrThrow} from '@laoban/errors';
+import {errors,isErrors,value,valueOrThrow,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
@@ -15,7 +15,7 @@ export interface MigrationAccess {
     observe(directory:string,filename:string):Promise<MigrationObservation>;
     create(directory:string,filename:string,bytes:Uint8Array):Promise<void>;
 }
-export interface MigrationConvertOptions {readonly directory?:string;readonly dryRun?:boolean;readonly full?:boolean;readonly json?:boolean}
+export interface MigrationConvertOptions {readonly directory?:string;readonly dryRun?:boolean;readonly full?:boolean;readonly json?:boolean;readonly clip?:boolean}
 
 function sameDocument(a:DocumentValue,b:DocumentValue):boolean{
     if(a===b)return true;
@@ -122,11 +122,15 @@ export async function migrationConvert(context:ExecutionContext,services:Inspect
     const files=plan.map(p=>({kind:p.kind,source:relativeName(p.directory,p.source),target:relativeName(p.directory,p.target),action:p.action}));
     const counts=(kind:Conversion['kind'])=>({create:files.filter(f=>f.kind===kind&&f.action==='create').length,unchanged:files.filter(f=>f.kind===kind&&f.action==='unchanged').length});
     const result={root:inventory.root,dryRun:!!options.dryRun,modules:counts('module'),version:counts('version'),files};
-    if(options.json)context.output(JSON.stringify(result)+'\n');
-    else{
-        context.output('Migration conversion'+(options.dryRun?' (dry run)':'')+': '+inventory.root+'\n'+
-            'Module descriptors: '+result.modules.create+(options.dryRun?' to create':' created')+', '+result.modules.unchanged+' unchanged\n'+
-            'Version configuration: '+result.version.create+(options.dryRun?' to create':' created')+', '+result.version.unchanged+' unchanged\n');
-        if(options.full)for(const f of files)context.output('  '+f.action+' '+f.target+' (from '+f.source+')\n');
+    const text=options.json?JSON.stringify(result)+'\n':
+        'Migration conversion'+(options.dryRun?' (dry run)':'')+': '+inventory.root+'\n'+
+        'Module descriptors: '+result.modules.create+(options.dryRun?' to create':' created')+', '+result.modules.unchanged+' unchanged\n'+
+        'Version configuration: '+result.version.create+(options.dryRun?' to create':' created')+', '+result.version.unchanged+' unchanged\n'+
+        (options.full?files.map(f=>'  '+f.action+' '+f.target+' (from '+f.source+')\n').join(''):'');
+    context.output(text);
+    if(options.clip){
+        if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
+        try{await services.copyToClipboard!(text);}
+        catch(e){report(makeErrorFromException('Copy migration conversion report to clipboard',e));}
     }
 }

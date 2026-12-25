@@ -153,3 +153,50 @@ test('source or target changed after planning aborts before any write; exclusive
     assert.throws(()=>native.create('a','package.details.json',new Uint8Array()),/Not a migration metadata path/);
     assert.throws(()=>native.create('a','package.json',new Uint8Array()),/Not a migration metadata path/);
 });
+
+test('clipboard tees summary, full and JSON previews exactly once, without writing migration files',async t=>{
+    const f=await fixture(t);await f.module('a',{description:'日本語 🧪'});await f.module('b');await f.put('version.txt','2.0.1');
+    const before=await snapshot(f.root),calls=[],copyToClipboard=async text=>{calls.push(text);};
+    for(const options of [[],['--full'],['--json'],['--full','--json']]){
+        const args=['-d',f.root,'--dry-run',...options];
+        const plain=await f.run(args,{copyToClipboard});assert.equal(plain.status,0,plain.stderr);
+        const count=calls.length;
+        const clipped=await f.run([...args,'--clip'],{copyToClipboard});assert.equal(clipped.status,0,clipped.stderr);
+        assert.equal(clipped.stdout,plain.stdout);assert.equal(clipped.stderr,plain.stderr);
+        assert.equal(calls.length,count+1);assert.equal(calls.at(-1),plain.stdout);
+        if(options.includes('--json'))assert.deepEqual(JSON.parse(clipped.stdout),JSON.parse(plain.stdout));
+        assert.deepEqual(await snapshot(f.root),before);
+    }
+    assert.equal(calls.length,4);
+});
+
+test('clipboard errors preserve the complete preview; unsuccessful conversion never copies',async t=>{
+    const f=await fixture(t);await f.module('a');const args=['--dry-run','--full'];
+    const before=await snapshot(f.root),plain=await f.run(args);assert.equal(plain.status,0,plain.stderr);
+    const unavailable=await f.run([...args,'--clip'],{copyToClipboard:undefined});
+    assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,plain.stdout);
+    let attempts=0;
+    const failure=await f.run([...args,'--clip'],{copyToClipboard:async()=>{attempts++;throw Error('clipboard busy');}});
+    assert.notEqual(failure.status,0);assert.match(failure.stderr,/Copy migration conversion report to clipboard.*clipboard busy/);assert.equal(failure.stdout,plain.stdout);assert.equal(attempts,1);
+    assert.deepEqual(await snapshot(f.root),before);
+    await f.put('a/module.laoban.yaml',{name:'a',template:'node',custom:'edited'});
+    const invalid=await f.run(['--clip'],{copyToClipboard:async()=>{attempts++;}});
+    assert.notEqual(invalid.status,0);assert.equal(invalid.stdout,'');assert.equal(attempts,1);
+});
+
+test('real conversion reports actual creations and clipboard receives the same complete report after writing',async t=>{
+    const f=await fixture(t);await f.module('a');await f.put('version.txt','1.0.0');
+    const copied=[];
+    const r=await f.run(['--json','--clip'],{copyToClipboard:async text=>{
+        assert.equal((await readDocument(f.root,'a/module.laoban.yaml')).name,'a');
+        assert.equal((await readDocument(f.root,'.laoban/version.yaml')).version,'1.0.0');
+        copied.push(text);
+    }});
+    assert.equal(r.status,0,r.stderr);assert.deepEqual(copied,[r.stdout]);
+    const result=JSON.parse(r.stdout);assert.deepEqual(result.modules,{create:1,unchanged:0});assert.deepEqual(result.version,{create:1,unchanged:0});
+    const before=await snapshot(f.root);
+    const plain=await f.run(['--full']);assert.equal(plain.status,0,plain.stderr);
+    const repeated=await f.run(['--full','--clip'],{copyToClipboard:async text=>{copied.push(text);}});
+    assert.equal(repeated.status,0,repeated.stderr);assert.equal(repeated.stdout,plain.stdout);assert.equal(copied.at(-1),plain.stdout);
+    assert.deepEqual(await snapshot(f.root),before);
+});

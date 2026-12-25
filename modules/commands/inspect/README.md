@@ -64,7 +64,7 @@ No files, migration state or sessions are created.
 ## Convert module descriptors and version
 
 ```sh
-laoban admin migration convert -d path/to/project --dry-run --full
+laoban admin migration convert -d path/to/project --dry-run --full --clip
 laoban admin migration convert -d path/to/project
 laoban admin migration convert -d path/to/project --json
 ```
@@ -80,6 +80,10 @@ Guard expressions are not evaluated. The version's prerelease counter is
 seeded by the existing V2 version logic.
 
 Dry-run performs the same preflight but writes nothing, including directories.
+Add `--clip` to copy the complete report to the system clipboard as well as
+printing it. Console output (including JSON) is unchanged; clipboard errors
+leave the report visible and return a nonzero exit code. On a real conversion
+the files have already been created before the clipboard is updated.
 Equivalent existing descriptors and matching version states are unchanged
 (regardless of formatting, including retained higher version counters).
 Differing or invalid targets, duplicate identities, invalid inputs and unsafe
