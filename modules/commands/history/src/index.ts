@@ -37,7 +37,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
             ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
                 {flags:'--critical-path',description:'Estimate the longest dependency chain from one workspace execution (default script: compile)'},
-                {flags:'--last <count>',description:'Recent sessions per directory and script (default: 10)'},
+                {flags:'--last <count>',description:'Recent sessions per directory, script and step (default: 10)'},
                 {flags:'--successful',description:'Use only successful sessions'},
                 {flags:'--sort <order>',description:'directory (default), last, mean, min or max'}
             ]:[])],

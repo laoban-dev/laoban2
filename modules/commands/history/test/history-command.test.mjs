@@ -52,7 +52,7 @@ async function setup(t){
 test('missing history has headers only, even with malformed or absent current YAML',async t=>{
     const {config,success,json}=await setup(t);
     assert.equal(await success('status'),'DIRECTORY\n');
-    assert.equal(await success('profile'),'DIRECTORY  SCRIPT  LAST  MEAN  MIN  MAX  N\n');
+    assert.equal(await success('profile'),'DIRECTORY  SCRIPT  STEP  LAST  MEAN  MIN  MAX  N\n');
     assert.deepEqual(await readdir(config),['laoban.yaml']);
     await rm(join(config,'laoban.yaml'));
     assert.deepEqual((await json('status')).rows,[]);
@@ -98,12 +98,14 @@ test('full status retains exact latest attempts, errors, warnings and attributed
     assert.match(await success('status','--session',s1,'--script','test','--full'),/warning/);
     assert.doesNotMatch(await success('status','--folder','legacy','--full'),/\.laoban\/sessions\//);
 });
-test('profile summarises cumulative session times, sorts, filters success before applying limit, and exposes raw attempts',async t=>{
+test('profile summarises individual durations per recorded step, sorts, filters success before applying limit, and exposes raw attempts',async t=>{
     const {populate,success,json}=await setup(t);await populate();
     const {rows}=await json('profile','--last','2','--sort','mean');
-    assert.deepEqual(rows.map(r=>r.script),['publish','compile','compile','test','test']);
-    assert.deepEqual(rows.find(r=>r.directory==='a'&&r.script==='test'),{
-        directory:'a',script:'test',lastNs:500000000,meanNs:300000000,minNs:100000000,maxNs:500000000,samples:2});
+    assert.deepEqual(rows.map(r=>r.script),['publish','compile','compile','test','test','test']);
+    assert.deepEqual(rows.find(r=>r.directory==='a'&&r.script==='test'&&r.step===1),{
+        directory:'a',script:'test',step:1,lastNs:200000000,meanNs:150000000,minNs:100000000,maxNs:200000000,samples:2});
+    assert.deepEqual(rows.find(r=>r.directory==='a'&&r.script==='test'&&r.step===2),{
+        directory:'a',script:'test',step:2,lastNs:300000000,meanNs:300000000,minNs:300000000,maxNs:300000000,samples:1});
     const clean=await json('profile','--successful','--last','1','--script','test');
     assert.equal(clean.rows.find(r=>r.directory==='a').lastNs,100000000);
     assert.deepEqual((await json('profile','--session',s2,'--script','test','--full')).records,[aTest2[1],aTest3[1]]);
@@ -145,11 +147,11 @@ test('default profile limit is ten sessions per series; real module observations
     const result=await json('status');assert.equal(result.root,root.replaceAll('\\','/'));
     assert.equal(result.rows[0].cells[0].session,'20261224-session-11');
 });
-test('presentation preserves exact large cumulative counts and sanitises terminal controls',()=>{
+test('presentation preserves individual large measured durations and sanitises terminal controls',()=>{
     const one={...aTest2[1],durationNs:Number.MAX_SAFE_INTEGER};
     const two={...aTest3[1],durationNs:Number.MAX_SAFE_INTEGER};
-    const row=JSON.parse(renderProfile('/root',{json:true},'directory',profileHistory([one,two]))).rows[0];
-    assert.equal(row.lastNs,String(BigInt(Number.MAX_SAFE_INTEGER)*2n));
+    const rows=JSON.parse(renderProfile('/root',{json:true},'directory',profileHistory([one,two]))).rows;
+    assert.deepEqual(rows.map(r=>[r.step,r.lastNs,r.samples]),[[1,Number.MAX_SAFE_INTEGER,1],[2,Number.MAX_SAFE_INTEGER,1]]);
     assert.equal(formatHistoryDuration(1000000000n),'1.00s');
     assert.equal(formatHistoryDuration({numerator:10050000n,denominator:2n}),'0.01s');
     assert.equal(historyTable([['X'],['a\nb\x1b']]),'X\na b\n');
@@ -173,4 +175,22 @@ test('history displays seconds consistently, rounding only at the presentation b
         assert.equal(formatHistoryDuration(ns),expected);
     assert.equal(formatHistoryDuration({numerator:9999999n,denominator:2n}),'0.00s');
     assert.equal(formatHistoryDuration({numerator:10000000n,denominator:2n}),'0.01s');
+});
+
+test('workspace profile does not sum repeated attempts or distinct steps in a session',async t=>{
+    const {config,json,success}=await setup(t),store=localObservationStore(config);
+    const owner={project:'demo',module:null,component:null};
+    const events=[
+        event(s1,'slow','check','test','.',2,1,true,[],50e9,owner),
+        event(s1,'other','check','test','.',2,2,true,[],18e9,owner),
+        event(s1,'different-step','check','test','.',3,3,true,[],12e9,owner)
+    ];
+    for(const [status,profile] of events){await store.appendStatus(status);await store.appendProfile(profile);}
+    const {rows}=await json('profile','--session',s1);
+    assert.deepEqual(rows.map(r=>[r.directory,r.step,r.lastNs,r.meanNs,r.minNs,r.maxNs,r.samples]),[
+        ['.',2,18e9,34e9,18e9,50e9,2],['.',3,12e9,12e9,12e9,12e9,1]
+    ]);
+    assert.equal((await json('profile','--full','--session',s1)).records.length,3);
+    const text=await success('profile','--session',s1);
+    assert.match(text,/STEP/);assert.doesNotMatch(text,/68\.00s/);
 });

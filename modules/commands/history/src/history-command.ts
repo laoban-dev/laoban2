@@ -103,9 +103,9 @@ export function renderProfile(root:string,options:HistoryOptions,order:ProfileSo
     }
     return options.json?json({root,rows:rows.map(({key,summary:s})=>({...key,lastNs:jsonNs(s.lastNs),
         meanNs:Number(s.meanNs.numerator)/Number(s.meanNs.denominator),minNs:jsonNs(s.minNs),maxNs:jsonNs(s.maxNs),samples:s.samples}))}):
-        historyTable([['DIRECTORY','SCRIPT','LAST','MEAN','MIN','MAX','N'],...rows.map(({key,summary:s})=>[
-            key.directory,key.script,formatHistoryDuration(s.lastNs),formatHistoryDuration(s.meanNs),formatHistoryDuration(s.minNs),formatHistoryDuration(s.maxNs),String(s.samples)
-        ])]);
+        historyTable([['DIRECTORY','SCRIPT','STEP','LAST','MEAN','MIN','MAX','N'],...rows.map(({key,summary:s})=>[
+            key.directory,key.script,String(key.step??''),formatHistoryDuration(s.lastNs),formatHistoryDuration(s.meanNs),formatHistoryDuration(s.minNs),formatHistoryDuration(s.maxNs),String(s.samples)
+        ])],column=>column>=2);
 }
 
 /** A readable projection of the same generic numeric event fields.

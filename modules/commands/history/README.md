@@ -6,6 +6,19 @@ Registers `admin status`, `admin profile`, `admin metrics` and `admin sessions` 
 
 Run locally with `pnpm --filter @laoban/command-history test` (no dist required).
 
+## Elapsed-time profiles
+
+`admin profile` summarises actual measured durations per directory, script
+and step. The last ten observed sessions per series are selected by default;
+`N` counts individual measurements, not sessions. Multiple attempts in one
+session remain separate samples, so even overlapping attempts are never
+summed to estimate elapsed time. `--full` retains the original individual
+observations. Existing JSONL records require no migration.
+
+`admin metrics` still explicitly labels the sum of module report times as
+cumulative work. `--critical-path` continues using one recorded workspace
+producer and its attributed module timings.
+
 ## Critical path
 
 ```sh

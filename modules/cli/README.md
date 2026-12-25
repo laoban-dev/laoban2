@@ -361,14 +361,17 @@ the individual records of the selected latest sessions, including errors,
 warnings and the expected Laoban 2 log location for attributed records.
 Imported history does not guarantee that a corresponding log exists.
 
-Profile shows last, mean, minimum and maximum cumulative command time per
-directory and leaf script, plus the number of sessions (N). The default is
-the last ten observed sessions per series; `--last N` accepts a positive
-integer. Concurrent attempts still contribute their individual durations,
-not elapsed wall-clock session time. `--sort directory|last|mean|min|max`
-sorts by directory/script or descending duration. `--successful` requires
-matching successful status evidence for every observed attempt before
-applying the sample limit. Warnings alone are successful.
+Profile shows last, mean, minimum and maximum **measured elapsed durations**
+per directory, leaf script and recorded step, plus the number of individual
+measurements (N). The default is the last ten observed sessions per step
+series; `--last N` accepts a positive integer. Multiple observations within a
+session are independent measurements, never summed into a supposed elapsed
+time. To measure a concurrent group as a whole, record the actual elapsed
+duration of the logical operation. `--sort directory|last|mean|min|max`
+sorts by directory/script/step or descending duration. `--successful`
+requires matching successful status evidence for every observed attempt
+of the script/session before applying the sample limit. Warnings alone
+are successful.
 
 Both commands accept `--directory`, `--module/-m`, `--component/-c`,
 `--project`, `--folder` (case-sensitive regex selectors; folder matches the
@@ -381,10 +384,10 @@ workspace even if its current YAML is missing or invalid.
 
 Status JSON contains root, columns and rows, with each present cell
 containing session, finishedAt, status and attempts. Profile JSON contains
-root and rows with directory, script, lastNs, meanNs, minNs, maxNs and samples.
-Durations are nanoseconds; cumulative integer durations exceeding JavaScript's
-safe integer range are decimal strings rather than lossy JSON numbers.
-Mean is a JSON number, while sorting and text rounding use the exact ratio.
+root and rows with directory, script, step, lastNs, meanNs, minNs, maxNs and samples.
+Durations are nanoseconds. Mean is a JSON number, while sorting and text
+rounding use the exact ratio. Cumulative work (e.g. the metrics total) is
+a separate statistic, not the profile elapsed duration.
 Full JSON contains root and individual schema-1 records. Omit optional global
 observability flags when consuming JSON. Inspection never creates or mutates
 history or runs scripts; historical failures are not command failures.

@@ -185,7 +185,8 @@ const timings = profileRows('mean', recentHistory(10, successfulProfiles(statuse
 ```
 
 Here `source` is an injected `ObservationSource`. The histories comprise
-sorted structural-key entries (directory, leaf script), each with a nonempty
+sorted structural-key entries (directory, leaf script for status; directory,
+leaf script, step for profiles), each with a nonempty
 chronological list of observed session samples. A sample retains every
 observed concrete attempt, sorted by completion time then instance ID;
 samples sort by their last completion time then session ID. Raw storage
@@ -206,13 +207,20 @@ legacy Haskell events. Grouping and filtering do not modify caller records.
   attempt IDs are excluded. Filter successful samples *before* limiting the
   profile window if querying the last n successful sessions. Matching
   observations are not proof that all intended commands actually ran.
-- `sampleDuration` sums measured command durations within one series/session,
-  not elapsed wall time. `summariseProfile` gives latest, mean, minimum,
-  maximum and count across observed sessions. `profileRows` sorts by
-  directory/script or descending last, mean, min or max, with stable key
-  tie-breaks.
+- `summariseProfile` gives latest, mean, minimum, maximum and count of
+  individually measured elapsed durations in the selected sessions. Repeated
+  attempts are separate measurements; their durations are never summed into
+  a fabricated elapsed time. A step has its own series. `profileRows` sorts
+  by directory/script/step or descending last, mean, min or max, with stable
+  key tie-breaks.
+- `sampleWorkDuration` explicitly sums measured work when that is wanted,
+  not elapsed wall time (the former `sampleDuration` name is a compatibility
+  alias). This is not used by profile summaries.
+- `successfulProfiles` preserves whole-script/session status correlation
+  before splitting the eligible observations into step series, so a missing
+  or failed sibling cannot appear as a successful session.
 
-Like Haskell's Integer and Rational, cumulative durations use `bigint` and
+Like Haskell's Integer and Rational, measured durations and intermediate totals use `bigint` and
 the mean is a reduced exact ratio of two bigints. This prevents overflow even
 when individually safe durations sum beyond Number.MAX_SAFE_INTEGER, and
 sorts exact means without double rounding. These pure results are not directly

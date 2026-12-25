@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
 const {groupHistory,statusHistory,profileHistory,recentHistory,failedHistory,failingModuleScripts,sampleStatus,statusColumns,statusRows,
-    successfulProfiles,sampleDuration,summariseProfile,profileRows}=require('../src/index');
+    successfulProfiles,sampleWorkDuration,sampleDuration,summariseProfile,profileRows}=require('../src/index');
 const s1='20261222-120000-first',s2='20261222-120001-second',s3='20261222-120002-third';
 const time=seconds=>new Date(Date.UTC(2026,11,22,12,0,seconds)).toISOString();
 const identity=(session,instance,directory,script,step)=>({session,instance,invocation:'check',script,step,directory,
@@ -15,7 +15,7 @@ const profile=(r,durationNs)=>{
     return {...common,durationNs};
 };
 const key=(directory,script)=>({directory,script});
-const lookup=(series,k)=>series.find(e=>e.key.directory===k.directory&&e.key.script===k.script)?.samples;
+const lookup=(series,k)=>series.find(e=>e.key.directory===k.directory&&e.key.script===k.script&&(k.step===undefined||e.key.step===k.step))?.samples;
 const compile=key('a','compile'),testKey=key('b','test'),publish=key('b','publish');
 const sessions=samples=>samples.map(s=>s.session);
 const levels=samples=>samples.map(sampleStatus);
@@ -72,27 +72,49 @@ test('Haskell status projection: every permutation yields the same ordered serie
     assert.throws(()=>recentHistory(1.5,series),/integer/);
     assert.deepEqual(sessions(lookup(statusHistory([{...records[3],finishedAt:time(2)},records[2]]),compile)),[s2,s3]);
 });
-test('Haskell profile projections: cumulative durations, mean per observed session, recent samples and ordering',()=>{
+test('profile projections: each recorded step, measured durations, recent sessions and ordering',()=>{
     const {statuses,profiles}=profileFixture();
     const series=profileHistory([...profiles].reverse()),statusSeries=statusHistory(statuses);
-    assert.deepEqual(getSummary(series),summary(200,320,3,20,200,3));
-    assert.deepEqual(lookup(series,compile).map(sampleDuration),[100n,20n,200n]);
-    assert.deepEqual(getSummary(recentHistory(2,series)),summary(200,110,1,20,200,2));
-    for(const order of ['mean','last','min','max'])assert.deepEqual(profileRows(order,series).map(r=>r.key),[testKey,compile]);
-    assert.deepEqual(profileRows('directory',series).map(r=>r.key),[compile,testKey]);
-    assert.deepEqual(getSummary(successfulProfiles(statusSeries,series)),summary(200,150,1,100,200,2));
+    const one={...compile,step:1},two={...compile,step:2},other={...testKey,step:1};
+    assert.deepEqual(getSummary(series,one),summary(200,260,3,20,200,3));
+    assert.deepEqual(getSummary(series,two),summary(60,60,1,60,60,1));
+    assert.deepEqual(lookup(series,one).map(sampleDuration),[40n,20n,200n]);
+    assert.deepEqual(getSummary(recentHistory(2,series),one),summary(200,110,1,20,200,2));
+    for(const order of ['mean','last','max'])assert.deepEqual(profileRows(order,series).map(r=>r.key),[other,one,two]);
+    assert.deepEqual(profileRows('min',series).map(r=>r.key),[other,two,one]);
+    assert.deepEqual(profileRows('directory',series).map(r=>r.key),[one,two,other]);
+    assert.deepEqual(getSummary(successfulProfiles(statusSeries,series),one),summary(200,120,1,40,200,2));
+    assert.deepEqual(getSummary(successfulProfiles(statusSeries,series),two),summary(60,60,1,60,60,1));
     assert.deepEqual(getSummary(successfulProfiles(statusHistory(statuses.filter((_,i)=>i!==1)),series)),summary(200,200,1,200,200,1));
     assert.deepEqual(getSummary(successfulProfiles(statusSeries,profileHistory(profiles.filter((_,i)=>i===0||i===2||i===3)))),summary(200,200,1,200,200,1));
     assert.deepEqual(successfulProfiles(statusHistory([]),series),[]);
     assert.deepEqual(successfulProfiles(statusSeries,profileHistory([])),[]);
     assert.deepEqual(profileRows('mean',profileHistory([])),[]);
+    for(const order of permutations(profiles))assert.deepEqual(profileHistory(order),series);
 });
-test('Haskell integer accumulation avoids overflow; exact ratio and zero duration',()=>{
+test('repeated overlapping attempts remain independent durations; cumulative work is explicit',()=>{
+    const r=profileFixture().statuses[0],one={...compile,step:1};
+    const runs=[profile({...r,directory:'.',finishedAt:time(4)},50e9),
+        profile({...r,directory:'.',instance:'another',finishedAt:time(5)},18e9),
+        profile({...r,directory:'.',instance:'other-step',step:2,finishedAt:time(6)},12e9)];
+    const series=profileHistory(runs),workspace={...one,directory:'.'};
+    assert.deepEqual(getSummary(series,workspace),summary(18e9,34e9,1,18e9,50e9,2));
+    assert.equal(sampleWorkDuration(lookup(series,workspace)[0]),68_000_000_000n);
+    assert.equal(sampleDuration,sampleWorkDuration);
+    assert.deepEqual(getSummary(series,{...workspace,step:2}),summary(12e9,12e9,1,12e9,12e9,1));
+    for(const order of permutations(runs))assert.deepEqual(profileRows('last',profileHistory(order)),profileRows('last',series));
+    assert.deepEqual(profileHistory(series.flatMap(e=>e.samples.flatMap(s=>s.records))),series);
+    const next=profile({...r,directory:'.',session:s2,finishedAt:time(7)},10e9);
+    const later=profileHistory([...runs,next]);
+    assert.deepEqual(getSummary(recentHistory(1,later),workspace),summary(10e9,10e9,1,10e9,10e9,1));
+    assert.deepEqual(getSummary(later,workspace),summary(10e9,26e9,1,10e9,50e9,3));
+});
+test('exact measured means avoid overflow; cumulative work remains available and zero duration is valid',()=>{
     const {statuses}=profileFixture(),maximum=Number.MAX_SAFE_INTEGER;
-    const huge=profileHistory([profile(statuses[0],maximum),profile(statuses[1],maximum)]);
+    const huge=profileHistory([profile(statuses[0],maximum),profile({...statuses[0],instance:'second'},maximum)]);
     const exact=2n*BigInt(maximum);
     assert.equal(sampleDuration(lookup(huge,compile)[0]),exact);
-    assert.deepEqual(getSummary(huge),summary(exact,exact,1,exact,exact,1));
+    assert.deepEqual(getSummary(huge),summary(maximum,maximum,1,maximum,maximum,2));
     assert.deepEqual(getSummary(profileHistory([profile(statuses[0],0)])),summary(0,0,1,0,0,1));
 });
 test('times compare chronologically including sub-millisecond legacy precision, equivalent padded times and stable instance ties',()=>{
@@ -125,9 +147,9 @@ test('correlation checks complete identity, not just session/instance; reordered
         {attribution:undefined}
     ])assert.deepEqual(successfulProfiles(statusHistory(records),profileHistory([{...timings[0],...change},timings[1]])),[],JSON.stringify(change));
     const reordered={component:'component',module:'owner',project:'project'};
-    assert.deepEqual(successfulProfiles(statusHistory(records),profileHistory([{...timings[0],attribution:reordered},timings[1]])).length,1);
+    assert.deepEqual(successfulProfiles(statusHistory(records),profileHistory([{...timings[0],attribution:reordered},timings[1]])).length,2);
     // Identity does not include finish time (correlation is not a timestamp join).
-    assert.equal(successfulProfiles(statusHistory(records),profileHistory([{...timings[0],finishedAt:time(9)},timings[1]])).length,1);
+    assert.equal(successfulProfiles(statusHistory(records),profileHistory([{...timings[0],finishedAt:time(9)},timings[1]])).length,2);
     assert.deepEqual(successfulProfiles(statusHistory([records[0],records[0]]),profileHistory([timings[0],timings[0]])),[]);
     const {attribution,...legacyStatus}=records[0],{attribution:_,...legacyProfile}=timings[0];
     assert.deepEqual(successfulProfiles(statusHistory([legacyStatus]),profileHistory([legacyProfile])),profileHistory([legacyProfile]));
@@ -155,7 +177,7 @@ test('profile sort uses exact means, all duration sort ties break by directory t
     assert.equal(rounded('a'),rounded('b'));
     assert.deepEqual(profileRows('mean',series).map(e=>e.key.directory),['b','a']);
     const tied=profileHistory([profile({...r,directory:'b'},0),profile({...r,directory:'a',script:'z'},0),profile({...r,directory:'a',script:'a'},0)]);
-    for(const order of ['directory','last','min','max','mean'])assert.deepEqual(profileRows(order,tied).map(e=>e.key),[key('a','a'),key('a','z'),key('b','compile')]);
+    for(const order of ['directory','last','min','max','mean'])assert.deepEqual(profileRows(order,tied).map(e=>e.key),[key('a','a'),key('a','z'),key('b','compile')].map(k=>({...k,step:1})));
 });
 
 test('each profile order uses its own statistic; filter successful sessions before taking the latest',()=>{

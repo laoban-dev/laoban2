@@ -3,7 +3,7 @@
 import type {Observation,ObservationIdentity,StatusRecord,ProfileRecord} from './observation';
 
 export type NonEmpty<T> = readonly [T,...T[]];
-export interface HistoryKey {readonly directory:string;readonly script:string}
+export interface HistoryKey {readonly directory:string;readonly script:string;readonly step?:number}
 export interface HistorySample<T> {
     readonly session:string;
     readonly finishedAt:string;
@@ -16,8 +16,8 @@ export interface HistoryEntry<T> {
 /** Sorted structural-key entries, not a Map keyed by JS object identity. */
 export type HistorySeries<T> = readonly HistoryEntry<T>[];
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
-const compareKey=(a:HistoryKey,b:HistoryKey)=>compare(a.directory,b.directory)||compare(a.script,b.script);
-const keyOf=(key:HistoryKey)=>JSON.stringify([key.directory,key.script]);
+const compareKey=(a:HistoryKey,b:HistoryKey)=>compare(a.directory,b.directory)||compare(a.script,b.script)||(a.step??0)-(b.step??0);
+const scriptKeyOf=(key:HistoryKey)=>JSON.stringify([key.directory,key.script]);
 const last=<T>(xs:NonEmpty<T>):T=>xs[xs.length-1]!;
 const nonEmpty=<T>(xs:T[]):NonEmpty<T>|undefined=>xs.length?[xs[0]!,...xs.slice(1)]:undefined;
 
@@ -51,7 +51,9 @@ export function groupHistory<T extends Observation>(records:readonly T[]):Histor
     return groupByKey(records,record=>({directory:record.directory,script:record.script}),compareKey);
 }
 export const statusHistory=(records:readonly StatusRecord[])=>groupHistory(records);
-export const profileHistory=(records:readonly ProfileRecord[])=>groupHistory(records);
+/** Profiles distinguish recorded steps. Status remains a directory/script matrix. */
+export const profileHistory=(records:readonly ProfileRecord[]):HistorySeries<ProfileRecord>=>
+    groupByKey(records,r=>({directory:r.directory,script:r.script,step:r.step}),compareKey);
 
 /** Most recent observed sessions per series, still in chronological order.
  * Zero and negative limits yield no entries (Haskell take semantics). */
@@ -85,9 +87,9 @@ export interface StatusRow<T> {
 }
 /** Keep absent cells null, not a fabricated success or failure. */
 export function statusRows<T>(columns:readonly string[],series:HistorySeries<T>):readonly StatusRow<T>[]{
-    const indexed=new Map(series.map(e=>[keyOf(e.key),e.samples]));
+    const indexed=new Map(series.map(e=>[scriptKeyOf(e.key),e.samples]));
     return [...new Set(series.map(e=>e.key.directory))].sort(compare).map(directory=>({
-        directory,cells:columns.map(script=>indexed.get(keyOf({directory,script}))??null)
+        directory,cells:columns.map(script=>indexed.get(scriptKeyOf({directory,script}))??null)
     }));
 }
 
@@ -101,9 +103,13 @@ export function sameIdentity(a:ObservationIdentity,b:ObservationIdentity):boolea
  * and no failing status in the sample. Warnings count as success. An incomplete
  * sample says nothing about steps that were never observed in either stream. */
 export function successfulProfiles(statuses:HistorySeries<StatusRecord>,profiles:HistorySeries<ProfileRecord>):HistorySeries<ProfileRecord>{
-    const indexed=new Map(statuses.map(e=>[keyOf(e.key),new Map(e.samples.map(s=>[s.session,s]))]));
-    return profiles.flatMap(({key,samples})=>{
-        const bySession=indexed.get(keyOf(key));
+    const indexed=new Map(statuses.map(e=>[scriptKeyOf(e.key),new Map(e.samples.map(s=>[s.session,s]))]));
+    // Preserve the existing whole-script/session success contract, even though
+    // profiles are now presented per step. A failed or missing sibling must not
+    // turn an unsuccessful session into a successful one.
+    const byScript=groupHistory(profiles.flatMap(e=>e.samples.flatMap(s=>s.records)));
+    const eligible=byScript.flatMap(({key,samples})=>{
+        const bySession=indexed.get(scriptKeyOf(key));
         const selected=samples.filter(profile=>{
             const status=bySession?.get(profile.session);
             if(!status||sampleStatus(status)==='failed'||status.records.length!==profile.records.length)return false;
@@ -119,11 +125,15 @@ export function successfulProfiles(statuses:HistorySeries<StatusRecord>,profiles
         const retained=nonEmpty(selected);
         return retained?[{key,samples:retained}]:[];
     });
+    return profileHistory(eligible.flatMap(e=>e.samples.flatMap(s=>s.records)));
 }
 
-/** Exact cumulative command time (not elapsed session wall-clock time). */
-export const sampleDuration=(sample:HistorySample<ProfileRecord>):bigint=>
+/** Exact cumulative work, not elapsed time. Retained for callers explicitly
+ * analysing work. Normal profiling never uses this sum. */
+export const sampleWorkDuration=(sample:HistorySample<ProfileRecord>):bigint=>
     sample.records.reduce((sum,record)=>sum+BigInt(record.durationNs),0n);
+/** @deprecated Use sampleWorkDuration for cumulative work, not elapsed time. */
+export const sampleDuration=sampleWorkDuration;
 export interface Rational {readonly numerator:bigint;readonly denominator:bigint}
 export interface ProfileSummary {
     readonly lastNs:bigint;
@@ -141,12 +151,15 @@ function rational(numerator:bigint,denominator:bigint):Rational{
     return {numerator:numerator/divisor,denominator:denominator/divisor};
 }
 export function summariseProfile(samples:NonEmpty<HistorySample<ProfileRecord>>):ProfileSummary{
-    let minNs=sampleDuration(samples[0]),maxNs=minNs,lastNs=minNs,total=minNs;
-    for(const sample of samples.slice(1)){
-        lastNs=sampleDuration(sample);total+=lastNs;
+    // Every record is an independently measured elapsed duration. Even when
+    // multiple attempts share a session, no timing for their union is known.
+    const first=BigInt(samples[0].records[0].durationNs);
+    let minNs=first,maxNs=first,lastNs=first,total=0n,count=0;
+    for(const sample of samples)for(const record of sample.records){
+        lastNs=BigInt(record.durationNs);total+=lastNs;count++;
         if(lastNs<minNs)minNs=lastNs;if(lastNs>maxNs)maxNs=lastNs;
     }
-    return {lastNs,meanNs:rational(total,BigInt(samples.length)),minNs,maxNs,samples:samples.length};
+    return {lastNs,meanNs:rational(total,BigInt(count)),minNs,maxNs,samples:count};
 }
 export type ProfileSort='directory'|'last'|'mean'|'min'|'max';
 export interface ProfileRow {readonly key:HistoryKey;readonly summary:ProfileSummary}
