@@ -4,8 +4,8 @@ import {randomUUID} from 'node:crypto';
 import type {InspectPath,ReadBinaryFile,ReadDirectoryEntries} from '@laoban/filesystem';
 import {portablePath} from '@laoban/template-config';
 import {valueOrThrow} from '@laoban/errors';
-import {sameObservation} from './update';
-import type {Observation,UpdateAccess} from './update';
+import {sameObservation} from '@laoban/generation';
+import type {Observation,UpdateAccess} from '@laoban/generation';
 
 /** No path follows a link. Reject both existing spelling aliases and nested
  * ownership boundaries, even if the nested module was not selected. */

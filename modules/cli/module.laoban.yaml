@@ -20,13 +20,14 @@ links:
 - '@laoban/config-discovery'
 - '@laoban/directory-walker-local'
 - '@laoban/errors'
-- '@laoban/execution'
 - '@laoban/filesystem-local'
-- '@laoban/generation'
 - '@laoban/init'
 - '@laoban/module-discovery'
+- '@laoban/node-execution'
+- '@laoban/node-generation'
 - '@laoban/observability'
 - '@laoban/session'
+- '@laoban/zip-io'
 publish: true
 
 contributions:

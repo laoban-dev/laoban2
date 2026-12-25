@@ -18,12 +18,13 @@ import {registerScriptCommands,nativeScriptServices} from '@laoban/command-scrip
 import type {ScriptCommandServices} from '@laoban/command-script';
 import {registerHistoryCommands,copyLocalClipboard} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
-import {nativeExecutors,nativeFileAccess} from '@laoban/execution/local';
+import {nativeExecutors,nativeFileAccess} from '@laoban/node-execution';
 import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit} from '@laoban/init/local';
-import {localUpdateAccess} from '@laoban/generation/local';
+import {localUpdateAccess} from '@laoban/node-generation';
+import {gitProjectRoot,localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
 import {localInstanceLogStore,localObservationStore} from '@laoban/session/local';
 import {standardFileFormats} from '@laoban/config-discovery';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
@@ -69,8 +70,8 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const loadWorkspace=(directory:string)=>loadLocalWorkspace(directory,executors.syntax);
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,nativePathOperations,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
-    const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,listProjectFiles);
-    return {...nativeZipServices(walkProjectFilesWith),...nativeInitServices(init),...inspect,
+    const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
+    return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),...nativeInitServices(init),...inspect,
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
         architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),

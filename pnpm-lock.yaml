@@ -232,10 +232,6 @@ importers:
       '@laoban/script-config':
         specifier: workspace:*
         version: link:../../config/scripts
-    devDependencies:
-      '@laoban/filesystem-local':
-        specifier: workspace:*
-        version: link:../../utils/filesystem-local
     linkDirectory: false
     publishDirectory: dist
 
@@ -262,10 +258,6 @@ importers:
       '@laoban/template-config':
         specifier: workspace:*
         version: link:../../config/templates
-    devDependencies:
-      '@laoban/filesystem-local':
-        specifier: workspace:*
-        version: link:../../utils/filesystem-local
     linkDirectory: false
     publishDirectory: dist
 
@@ -280,13 +272,52 @@ importers:
       '@laoban/zip':
         specifier: workspace:*
         version: link:../zip
-      '@laoban/zip-io':
-        specifier: workspace:*
-        version: link:../zip-io
     devDependencies:
       '@laoban/directory-walker-local':
         specifier: workspace:*
         version: link:../directory-walker-local
+      '@laoban/filesystem-local':
+        specifier: workspace:*
+        version: link:../../utils/filesystem-local
+      '@laoban/zip-io':
+        specifier: workspace:*
+        version: link:../zip-io
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/capabilities/node-execution:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/execution':
+        specifier: workspace:*
+        version: link:../execution
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+    devDependencies:
+      '@laoban/filesystem-local':
+        specifier: workspace:*
+        version: link:../../utils/filesystem-local
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/capabilities/node-generation:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+      '@laoban/generation':
+        specifier: workspace:*
+        version: link:../generation
+      '@laoban/template-config':
+        specifier: workspace:*
+        version: link:../../config/templates
+    devDependencies:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
@@ -414,27 +445,30 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../utils/errors
-      '@laoban/execution':
-        specifier: workspace:*
-        version: link:../capabilities/execution
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../utils/filesystem-local
-      '@laoban/generation':
-        specifier: workspace:*
-        version: link:../capabilities/generation
       '@laoban/init':
         specifier: workspace:*
         version: link:../capabilities/init
       '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../config/modules
+      '@laoban/node-execution':
+        specifier: workspace:*
+        version: link:../capabilities/node-execution
+      '@laoban/node-generation':
+        specifier: workspace:*
+        version: link:../capabilities/node-generation
       '@laoban/observability':
         specifier: workspace:*
         version: link:../utils/observability
       '@laoban/session':
         specifier: workspace:*
         version: link:../capabilities/session
+      '@laoban/zip-io':
+        specifier: workspace:*
+        version: link:../capabilities/zip-io
     linkDirectory: false
     publishDirectory: dist
 
@@ -471,6 +505,9 @@ importers:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
+      '@laoban/node-execution':
+        specifier: workspace:*
+        version: link:../../capabilities/node-execution
     linkDirectory: false
     publishDirectory: dist
 
@@ -540,21 +577,24 @@ importers:
       '@laoban/directory-walker-local':
         specifier: workspace:*
         version: link:../../capabilities/directory-walker-local
-      '@laoban/execution':
-        specifier: workspace:*
-        version: link:../../capabilities/execution
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
-      '@laoban/generation':
-        specifier: workspace:*
-        version: link:../../capabilities/generation
       '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../../config/modules
+      '@laoban/node-execution':
+        specifier: workspace:*
+        version: link:../../capabilities/node-execution
+      '@laoban/node-generation':
+        specifier: workspace:*
+        version: link:../../capabilities/node-generation
       '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session
+      '@laoban/zip-io':
+        specifier: workspace:*
+        version: link:../../capabilities/zip-io
     linkDirectory: false
     publishDirectory: dist
 
@@ -657,6 +697,9 @@ importers:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
+      '@laoban/node-execution':
+        specifier: workspace:*
+        version: link:../../capabilities/node-execution
       yaml:
         specifier: 2.8.2
         version: 2.8.2
@@ -717,6 +760,9 @@ importers:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
+      '@laoban/node-generation':
+        specifier: workspace:*
+        version: link:../../capabilities/node-generation
       yaml:
         specifier: 2.8.2
         version: 2.8.2
@@ -746,9 +792,6 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      '@laoban/execution':
-        specifier: workspace:*
-        version: link:../../capabilities/execution
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
@@ -758,6 +801,9 @@ importers:
       '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../../config/modules
+      '@laoban/node-execution':
+        specifier: workspace:*
+        version: link:../../capabilities/node-execution
       '@laoban/script-config':
         specifier: workspace:*
         version: link:../../config/scripts
@@ -787,9 +833,6 @@ importers:
       '@laoban/zip':
         specifier: workspace:*
         version: link:../../capabilities/zip
-      '@laoban/zip-io':
-        specifier: workspace:*
-        version: link:../../capabilities/zip-io
     devDependencies:
       '@laoban/directory-walker-local':
         specifier: workspace:*
@@ -797,6 +840,9 @@ importers:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
+      '@laoban/zip-io':
+        specifier: workspace:*
+        version: link:../../capabilities/zip-io
       fflate:
         specifier: 0.8.2
         version: 0.8.2

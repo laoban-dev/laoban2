@@ -17,6 +17,7 @@ devLinks:
 - '@laoban/directory-walker-local'
 - '@laoban/execution'
 - '@laoban/filesystem-local'
+- '@laoban/node-generation'
 publish: true
 
 contributions:

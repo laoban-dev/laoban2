@@ -32,3 +32,4 @@ export function shellExecutor(check:CheckDirectory,run:ShellRunner):Executor{
     };
 }
 export * from './file';
+export {publicationManifest} from './publication';

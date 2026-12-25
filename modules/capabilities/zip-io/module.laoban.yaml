@@ -3,6 +3,7 @@ description: Local filesystem archive adapter
 language: typescript
 template: typescript
 component: workspace
+roles: [adapter]
 links:
 - '@laoban/zip'
 - '@laoban/filesystem'

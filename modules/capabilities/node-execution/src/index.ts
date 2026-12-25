@@ -6,11 +6,9 @@ import {createReadStream,constants} from 'node:fs';
 import {mkdir,rmdir,unlink,copyFile,open,readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import type {InspectPath,ReadDirectoryEntries} from '@laoban/filesystem';
 import {errors,value,makeErrorFromException,valueOrThrow} from '@laoban/errors';
-import {createExecutorRegistry,shellExecutor} from './index';
+import {createExecutorRegistry,shellExecutor,fileExecutor} from '@laoban/execution';
 import {npmPrepareExecutor} from './publication';
-import {fileExecutor} from './file';
-import type {FileAccess} from './file';
-import type {ShellRunner,Executor,OutputSink,OutputChunk,ExecutionResult} from './index';
+import type {FileAccess,ShellRunner,Executor,OutputSink,OutputChunk,ExecutionResult} from '@laoban/execution';
 import type {ErrorsOr} from '@laoban/errors';
 
 /** Use the host shell with explicit child cwd, closed stdin, both output
@@ -117,3 +115,5 @@ export const nativeExecutors=(files:FileAccess,inspectLocalTarget:InspectPath)=>
     ['npm-prepare',npmPrepareExecutor(files.inspect)],
     ['npm-publish',npmPublishExecutor(nativeShellRunner,localPublishToken)]
 ])));
+
+export {npmPrepareExecutor} from './publication';

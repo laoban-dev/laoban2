@@ -113,7 +113,7 @@ initialisation matters.
 `prepareUpdates` acquires shared template bytes once per invocation, renders and
 preflights all selected modules before any mutation. `applyUpdates` rechecks
 the entire relevant snapshot before the first write and each affected target
-before applying. The native adapter walks ordinary path segments, rejects case
+before applying. The native adapter in `@laoban/node-generation` walks ordinary path segments, rejects case
 aliases, symlinks, other special files and nested module/workspace boundaries,
 creates missing directories only during application, uses exclusive creation
 for new files and temporary sibling/rename for replacing managed files. The

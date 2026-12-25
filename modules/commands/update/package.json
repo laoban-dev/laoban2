@@ -16,6 +16,7 @@
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/execution": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
+    "@laoban/node-generation": "workspace:*",
     "yaml": "2.8.2"
   },
   "peerDependencies": {},

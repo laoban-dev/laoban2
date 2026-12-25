@@ -12,9 +12,10 @@ import {fileURLToPath} from 'node:url';
 const {validProjectName,validDemoName,planInstallation,initialisationPlan,initialisationPlanAll,install,initialise}=require('../src/index');
 
 const {createLocalInit,embeddedDemoSource,digest}=require('../src/local');
+const {localFiles,decodeArchive}=require('@laoban/zip-io');
 const {inspectLocalPath,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
 const {listProjectFiles}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
-const {directoryDemoSource,installLocal,nukeLocal,defaultDemoSource}=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,listProjectFiles);
+const {directoryDemoSource,installLocal,nukeLocal,defaultDemoSource}=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
 
 const file=(path,contents)=>({path,bytes:Buffer.from(contents),modifiedAt:new Date(2000,0,1)});
 const config=file('.laoban/laoban.yaml','parents: []\n');
@@ -138,7 +139,7 @@ test('packaged sources match live selected bytes, no machine config or generated
     const catalogue=join(root,'catalogue');
     const {packCatalogue}=await import('../scripts/pack-catalogue.mjs');
     await packCatalogue(live,catalogue,{valueOrThrow:require('@laoban/errors').valueOrThrow,encodeArchive:require('@laoban/zip-io').encodeArchive,initialisationPlan,digest});
-    const embedded=embeddedDemoSource(catalogue);
+    const embedded=embeddedDemoSource(decodeArchive,catalogue);
     assert.deepEqual((await defaultDemoSource().listDemos()).value,['java','react','standard','typescript']);
     assert.deepEqual((await embedded.listDemos()).value,['java','react','standard','typescript']);
     for(const name of ['java','react','standard','typescript']){
@@ -153,11 +154,11 @@ test('packaged sources match live selected bytes, no machine config or generated
         assert.ok(!b.files.some(f=>f.path==='.laoban/config.yaml'||f.path.split('/').includes('node_modules')||f.path.split('/').includes('dist')));
     }
     const copied=join(root,'packaged');await cp(catalogue,copied,{recursive:true});
-    const standalone=embeddedDemoSource(copied);assert.ok((await standalone.loadDemo('typescript')).value);
+    const standalone=embeddedDemoSource(decodeArchive,copied);assert.ok((await standalone.loadDemo('typescript')).value);
     await writeFile(join(copied,'typescript.zip'),'corrupt');
     assert.match((await standalone.loadDemo('typescript')).errors[0],/checksum/);
     assert.ok((await standalone.loadDemo('unknown')).errors);
-    assert.ok((await embeddedDemoSource(join(root,'missing')).listDemos()).errors);
+    assert.ok((await embeddedDemoSource(decodeArchive,join(root,'missing')).listDemos()).errors);
 });
 
 test('demo packaging command uses sources and writes only the generated dist catalogue',async t=>{
@@ -181,7 +182,7 @@ test('demo packaging command uses sources and writes only the generated dist cat
         TS_NODE_PROJECT:join(workspace,'tsconfig.json'),
         NODE_PATH:[join(project,'node_modules'),join(workspace,'node_modules'),process.env.NODE_PATH].filter(Boolean).join(delimiter)}});
     assert.equal(result.status,0,result.stderr||String(result.error));
-    const catalogue=embeddedDemoSource(join(module,'dist','demos'));
+    const catalogue=embeddedDemoSource(decodeArchive,join(module,'dist','demos'));
     assert.deepEqual((await catalogue.listDemos()).value,['standard','typescript']);
     assert.ok((await catalogue.loadDemo('typescript')).value);
     await assert.rejects(stat(join(module,'src','demos')),{code:'ENOENT'});

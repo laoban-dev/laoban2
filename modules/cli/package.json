@@ -17,13 +17,14 @@
     "@laoban/config-discovery": "workspace:*",
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/errors": "workspace:*",
-    "@laoban/execution": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
-    "@laoban/generation": "workspace:*",
     "@laoban/init": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
+    "@laoban/node-execution": "workspace:*",
+    "@laoban/node-generation": "workspace:*",
     "@laoban/observability": "workspace:*",
-    "@laoban/session": "workspace:*"
+    "@laoban/session": "workspace:*",
+    "@laoban/zip-io": "workspace:*"
   },
   "devDependencies": {},
   "peerDependencies": {},

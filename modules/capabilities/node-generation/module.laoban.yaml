@@ -1,0 +1,14 @@
+name: '@laoban/node-generation'
+description: Node.js module update adapter
+language: typescript
+template: typescript
+component: execution
+roles: [adapter]
+links:
+- '@laoban/errors'
+- '@laoban/filesystem'
+- '@laoban/generation'
+- '@laoban/template-config'
+devLinks:
+- '@laoban/filesystem-local'
+publish: true

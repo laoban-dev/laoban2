@@ -2,7 +2,7 @@
 
 An executor knows only its absolute working directory, command body and byte-output sink. It does not know about modules, templates or graphs. The acquired result distinguishes a process exit (including nonzero codes) from a completed file operation. ErrorsOr represents infrastructure errors and warnings; the caller decides failure and blocking policy.
 
-`createExecutorRegistry` derives the supported authoring syntax from registered executor names. `dispatch` looks up the canonical executor identity; adding an executor only requires registration. `shellExecutor` and `fileExecutor` use injected ports; `@laoban/execution/local` provides native adapters.
+`createExecutorRegistry` derives the supported authoring syntax from registered executor names. `dispatch` looks up the canonical executor identity; adding an executor only requires registration. `shellExecutor` and `fileExecutor` use injected ports; `@laoban/node-execution` provides native adapters. The pure `publicationManifest` transformation remains in this module.
 
 Shell commands run through the host shell with child cwd and closed stdin. Both output channels are streamed as bytes; the parent cwd is unchanged. Authored shell commands are intentional shell commands, not escaped arguments. Detached processes retaining output pipes are unsupported.
 

@@ -22,6 +22,7 @@ devLinks:
 - '@laoban/cli-commander'
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
+- '@laoban/node-execution'
 publish: true
 
 contributions:

@@ -4,12 +4,12 @@
   "dependencies": {
     "@laoban/errors": "workspace:*",
     "@laoban/filesystem": "workspace:*",
-    "@laoban/zip": "workspace:*",
-    "@laoban/zip-io": "workspace:*"
+    "@laoban/zip": "workspace:*"
   },
   "devDependencies": {
     "@laoban/directory-walker-local": "workspace:*",
-    "@laoban/filesystem-local": "workspace:*"
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/zip-io": "workspace:*"
   },
   "peerDependencies": {},
   "version": "0.0.0",

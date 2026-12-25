@@ -47,7 +47,7 @@ test('native pnpm pack consumes the prepared release manifest, not the developme
     await writeFile(join(dir,'dist/index.js'),'module.exports=42;');
     const prep=spawnSync(process.execPath,['--conditions=development','--require',createRequire(import.meta.url).resolve('ts-node/register/transpile-only'),'-e',
         'require(process.argv[1]).npmPrepareExecutor(require(process.argv[2]).inspectLocalPath)({directory:process.cwd(),command:"1.2.3"},()=>{}).then(r=>{if(r.errors){console.error(r.errors);process.exitCode=1}})',
-        join(root,'modules/capabilities/execution/src/publication.ts'),createRequire(import.meta.url).resolve('@laoban/filesystem-local')],{cwd:dir,encoding:'utf8',env:{...process.env,TS_NODE_PROJECT:join(root,'tsconfig.json')}});
+        createRequire(import.meta.url).resolve('@laoban/node-execution'),createRequire(import.meta.url).resolve('@laoban/filesystem-local')],{cwd:dir,encoding:'utf8',env:{...process.env,TS_NODE_PROJECT:join(root,'tsconfig.json')}});
     assert.equal(prep.status,0,prep.stderr);
     const pack=spawnSync('pnpm',['pack','--pack-destination',process.platform==='win32'?'"'+dir+'"':dir],{cwd:dir,encoding:'utf8',shell:process.platform==='win32',timeout:60000});
     assert.equal(pack.status,0,pack.stderr+'\n'+pack.stdout);

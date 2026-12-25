@@ -11,10 +11,10 @@ devLinks:
 - '@laoban/command-support'
 - '@laoban/directory-walker-local'
 - '@laoban/errors'
-- '@laoban/execution'
 - '@laoban/filesystem'
 - '@laoban/filesystem-local'
 - '@laoban/module-discovery'
+- '@laoban/node-execution'
 - '@laoban/script-config'
 - '@laoban/session'
 publish: false

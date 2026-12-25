@@ -13,7 +13,7 @@ const localObservationStore=root=>createObservationStore(root,{inspect:observati
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {prepareReports,collectReports}=require('@laoban/command-script');
 const {compileReportExtract}=require('@laoban/script-config');
-const {nativeFileAccess}=require('@laoban/execution/local');
+const {nativeFileAccess}=require('@laoban/node-execution');
 const {readLocalTextFile,inspectLocalPath,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
 const access={...nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile};
 const file='report.txt';

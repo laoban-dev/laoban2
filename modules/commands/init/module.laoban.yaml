@@ -13,9 +13,10 @@ devLinks:
 - '@laoban/command-script'
 - '@laoban/command-update'
 - '@laoban/directory-walker-local'
-- '@laoban/execution'
 - '@laoban/filesystem-local'
-- '@laoban/generation'
 - '@laoban/module-discovery'
+- '@laoban/node-execution'
+- '@laoban/node-generation'
 - '@laoban/session'
+- '@laoban/zip-io'
 publish: true

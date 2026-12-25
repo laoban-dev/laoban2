@@ -9,7 +9,7 @@ import {runCli} from '../test-support/cli-fixture.mjs';
 const {registerCommands}=require('../test-support/commands.cjs');
 const {planOperationalCleanup,planRetainedCleanup,planEmptyCleanup,applyCleanup}=require('../src/cleanup-command');
 const {findEmptyDirectories,noFilter,gitFilter,emptyRules}=require('@laoban/directory-walker');
-const {nativeFileAccess}=require('@laoban/execution/local');
+const {nativeFileAccess}=require('@laoban/node-execution');
 const {readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,inspectLocalPath,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
 const {memoryCli,memoryCommand,invokeMemoryAction}=require('@laoban/cli-transport');
 const access={...nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};

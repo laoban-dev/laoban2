@@ -1,0 +1,13 @@
+name: '@laoban/node-execution'
+description: Node.js execution adapters
+language: typescript
+template: typescript
+component: execution
+roles: [adapter]
+links:
+- '@laoban/errors'
+- '@laoban/execution'
+- '@laoban/filesystem'
+devLinks:
+- '@laoban/filesystem-local'
+publish: true

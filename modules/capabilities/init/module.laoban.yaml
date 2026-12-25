@@ -7,11 +7,11 @@ links:
 - '@laoban/errors'
 - '@laoban/filesystem'
 - '@laoban/zip'
-- '@laoban/zip-io'
 
 devLinks:
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
+- '@laoban/zip-io'
 publish: true
 
 contributions:

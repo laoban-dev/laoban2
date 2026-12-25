@@ -6,12 +6,12 @@
     "@laoban/command-support": "workspace:*",
     "@laoban/directory-walker": "workspace:*",
     "@laoban/observability": "workspace:*",
-    "@laoban/zip": "workspace:*",
-    "@laoban/zip-io": "workspace:*"
+    "@laoban/zip": "workspace:*"
   },
   "devDependencies": {
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
+    "@laoban/zip-io": "workspace:*",
     "fflate": "0.8.2"
   },
   "peerDependencies": {},

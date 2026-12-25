@@ -15,4 +15,5 @@ links:
 - '@laoban/session'
 devLinks:
 - '@laoban/filesystem-local'
+- '@laoban/node-execution'
 publish: true

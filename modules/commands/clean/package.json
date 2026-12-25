@@ -13,7 +13,8 @@
     "@laoban/session": "workspace:*"
   },
   "devDependencies": {
-    "@laoban/filesystem-local": "workspace:*"
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/node-execution": "workspace:*"
   },
   "peerDependencies": {},
   "version": "0.0.0",

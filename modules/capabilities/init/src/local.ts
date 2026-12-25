@@ -3,7 +3,7 @@ import {mkdir,writeFile,rename,rm,readFile,realpath,rmdir,unlink} from 'node:fs/
 import {join,resolve,dirname,parse,basename,relative,isAbsolute,sep} from 'node:path';
 import {homedir} from 'node:os';
 import type {InspectPath,ReadDirectoryEntries} from '@laoban/filesystem';
-import {localFiles,decodeArchive} from '@laoban/zip-io';
+import type {FileSource,ArchiveFile} from '@laoban/zip';
 import {errors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {install,validDemoName,isInstallationPlan} from './index';
@@ -27,7 +27,7 @@ async function readCatalogue(root:string):Promise<readonly PackagedDemo[]>{
 }
 /** Only the build artefact is required at runtime, not the live source demos.
  * The digest detects incomplete/mismatched generated archives. */
-export function embeddedDemoSource(root=embeddedCatalogueDirectory):DemoSource{
+export function embeddedDemoSource(decodeArchive:(bytes:Uint8Array)=>readonly ArchiveFile[],root=embeddedCatalogueDirectory):DemoSource{
     return {
         listDemos:async()=>{try{return value((await readCatalogue(root)).map(e=>e.name));}catch(e){return makeErrorFromException('Read packaged demos (run pnpm build)',e);}},
         loadDemo:async name=>{
@@ -43,9 +43,9 @@ export function embeddedDemoSource(root=embeddedCatalogueDirectory):DemoSource{
     };
 }
 
-export function createLocalInit(inspectLocalPath:InspectPath,readLocalDirectoryEntries:ReadDirectoryEntries,listProjectFiles:(root:string)=>Promise<string[]>){
+export function createLocalInit(inspectLocalPath:InspectPath,readLocalDirectoryEntries:ReadDirectoryEntries,source:FileSource,decodeArchive:(bytes:Uint8Array)=>readonly ArchiveFile[]){
     function defaultDemoSource():DemoSource{
-        return basename(__dirname)==='src'?directoryDemoSource(defaultDemoRoot):embeddedDemoSource();
+        return basename(__dirname)==='src'?directoryDemoSource(defaultDemoRoot):embeddedDemoSource(decodeArchive);
     }
     function directoryDemoSource(root:string):DemoSource{
         const catalogue=async()=>{
@@ -57,7 +57,7 @@ export function createLocalInit(inspectLocalPath:InspectPath,readLocalDirectoryE
             loadDemo:async name=>{
                 try{
                     if(!validDemoName(name)||!(await catalogue()).includes(name))return errors('Unknown demo: '+name);
-                    const demo=join(root,name),source=localFiles(listProjectFiles),result=[];
+                    const demo=join(root,name),result=[];
                     for(const path of await source.listFiles(demo))result.push({path,...await source.readFileContent(demo,path)});
                     return value(result);
                 }catch(e){return makeErrorFromException('Read demo '+name,e);}
