@@ -46,6 +46,18 @@ The TypeScript configuration uses workspace commands guarded by `${hasValidation
 
 An entirely undefined root script fails once before session allocation, without per-module missing-script warnings. Partial script availability still reports which selected modules lack the script. An empty internal failing-mode probe remains a no-op.
 
+### Workspace composition boundaries
+
+Selection derives the group's template dictionary and the distinct eligible
+and validation memberships. A partition decision describes either an
+unchanged group or a split into member lists in materialisation order. Profile history is the
+existing partition strategy. A shared materialiser renders concrete commands,
+allocates split identities, resolves and validates reports (including archive
+collisions across partitions), and exposes each member's dependency frontiers.
+The recursive composition planner joins these frontiers. These internal
+boundaries are technology-independent; the authored command, executor and
+report definitions remain unchanged.
+
 ### Profile-guided workspace partitioning
 
 A non-singleton workspace command can opt in with `profilePartition: {slowFactor: 4, minimumMs: 5000}`. A profile estimate is the median of up to five recent recorded attempts for the module's effective script and step. Within each compatible group, compare estimates with the lower median of known estimates (the lower middle value for even sample counts) (including unaffected members as reference timings, never as additional work): a module is slow if its estimate is at least the minimum and strictly greater than that reference times the factor. With fewer than two known estimates, keep the original group. Unknown modules join the fast group. Each slow module gets an independent group, ordered longest first; all others form one fast group. Make/build/failing selection takes place first. The existing template variables are recomputed per group, and per-module report files and archives must be independent. All groups use the ordinary dependency frontiers and worker pool; no extra pnpm-specific executor exists. A subsequent step depends on its applicable groups. Workspace step profiling measures the elapsed span of all dispatched groups in the same occurrence; module report timings are unchanged.
