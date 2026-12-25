@@ -3,7 +3,7 @@ import type {LabelledGraph, GraphEdge} from '@laoban/graph';
 import {topologicalSort, reduceAcyclicGraph, exclusiveVertices} from '@laoban/topological-sort';
 import {errors, value, flatMapErrorsOr, mapErrorsOr, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import type {GuardDecision, Scope, ResultDefinition} from '@laoban/script-config';
+import type {GuardDecision, Scope, ResultDefinition, LinksOrder} from '@laoban/script-config';
 import {isAbsolute} from 'node:path';
 
 export interface CallSite {readonly step: number; readonly script: string}
@@ -19,7 +19,7 @@ export interface Candidate {
     readonly target: {readonly scope: Scope; readonly module: string | null};
     readonly members: readonly string[];
     readonly singleton: boolean;
-    readonly linksOrder: boolean;
+    readonly linksOrder: LinksOrder;
     readonly action: {readonly kind:'ready'; readonly executor:string; readonly command:string; readonly directory:string;
         readonly stopOnError:boolean; readonly status:boolean; readonly results?:readonly ResultDefinition[]; readonly validationMembers?:readonly string[]; readonly reports?:readonly PlannedReport[]}
         | {readonly kind:'skipped'; readonly reason:SkipReason; readonly reference:boolean};

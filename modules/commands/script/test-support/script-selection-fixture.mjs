@@ -13,6 +13,7 @@ async function fixture(t){
     const scripts={
         impact:def({command:'file:pwd',make:true,linksOrder:true}),
         pwd:def('file:pwd'),
+        reversed:{description:'reverse dependency order',linksOrder:'reverse',script:'file:pwd'},
         intent:def(['script:probe',{command:'global:echo unexpected',guard:'${options.clean}'}]),
         probe:def([{command:'global:echo ${options.mode} ${options.clean} ${args0}'},{command:'global:echo build-only',guard:{value:'${options.mode}',equals:'build'}}]),
         ordered:def([step('prepare','file:pwd'),step('compile','file:pwd',['prepare'],{linksOrder:true,guard:{value:'${module.enabled}'}}),step('test','file:pwd',['compile'])]),

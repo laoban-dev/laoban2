@@ -33,6 +33,7 @@ export function sessionHistoryRow(record:SessionHistoryRecord):SessionHistoryRow
     const flags=['module','component','project','folder','directory','workers'].flatMap(key=>{
         const v=selection?.[key];return typeof v==='string'?['--'+key,quote(v)]:[];
     });
+    if(options?.linksOrder==='reverse'||typeof options?.linksOrder==='boolean')flags.push('--links-order',options.linksOrder==='reverse'?'reverse':options.linksOrder?'forward':'none');
     if(selection?.all===true)flags.push('--all');
     const commandLine=command===null?null:[quote(command),...(command==='run'&&typeof request?.command==='string'?[quote(request.command)]:[]),...args.map(quote)].join(' ')+mode+(flags.length?' '+flags.join(' '):'');
     const completion=isDocumentObject(record.completionMetadata)?record.completionMetadata.git:undefined;

@@ -53,6 +53,10 @@ test('session history uses regex command, status, dirty, commit and full-message
 test('legacy request name, metadata precedence, no inferred result and query validation',()=>{
     const decoded=decodeSessionHistory(id(1),{schema:1,session:id(1),started:at(1),invocation:{request:{name:'test'},git:git(1)}},undefined).value;
     const row=sessionHistoryRow(decoded);assert.equal(row.command,'test');assert.equal(row.status,'unknown');assert.deepEqual(row.git,git(1));
+    for(const [linksOrder,flag] of [['reverse','reverse'],[true,'forward'],[false,'none']]){
+        const withOrder={...decoded,invocation:{request:{name:'test'},options:{mode:'build',linksOrder}}};
+        assert.equal(sessionHistoryRow(withOrder).commandLine,'test --build --links-order '+flag);
+    }
     assert.ok(compileSessionQuery({status:'unknown'}).value.matches(row));
     assert.ok(!compileSessionQuery({failed:true}).value.matches(row));
     assert.ok(compileSessionQuery({clean:true}).value.matches(row));

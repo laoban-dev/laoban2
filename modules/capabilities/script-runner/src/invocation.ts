@@ -2,13 +2,13 @@ import {errors,isErrors,flatMapErrorsOr,mapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {moduleContextsMatching, buildModuleGraph,ownedModules} from '@laoban/module-discovery';
 import type {LoadedWorkspace,ModulePredicate,ModuleContext,ModuleGraph,LinkKind} from '@laoban/module-discovery';
-import {dependencyClosure} from '@laoban/graph';
+import {dependencyClosure,reverseGraph} from '@laoban/graph';
 import {expandScriptComposition,scriptMemberFromContext} from './composition';
 import type {ScriptRequest,CompositionOptions} from './composition';
 import {edge,occurrence,restrictExpansion} from './plan';
 import type {Candidate,Expansion,CandidateEdge} from './plan';
 
-const orderedSeeds=(expanded:Expansion)=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&c.target.module!==null?[c.target.module]:[]))];
+const orderedSeeds=(expanded:Expansion,order?:true|'reverse')=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&(order===undefined||c.linksOrder===order)&&c.target.module!==null?[c.target.module]:[]))];
 const slot=(candidate:Candidate,name:string)=>JSON.stringify([occurrence(candidate),name]);
 /** Wire equivalent concrete occurrences, even across incompatible groups.
  * Follow transparent modules and retain skipped call placeholders. */
@@ -18,7 +18,8 @@ export function wireModuleLinks(graph:ModuleGraph,expanded:Expansion):Expansion 
     const edges:CandidateEdge[]=[...expanded.edges];
     for(const c of expanded.candidates){
         if(!c.linksOrder||c.target.module===null)continue;
-        const pending=[...graph.outgoing.get(c.target.module)??[]].map(([name,kinds])=>[name,new Set(kinds)] as const);
+        const adjacency=c.linksOrder==='reverse'?graph.incoming:graph.outgoing;
+        const pending=[...adjacency.get(c.target.module)??[]].map(([name,kinds])=>[name,new Set(kinds)] as const);
         const visited=new Map<string,Set<LinkKind>>();
         while(pending.length){
             const [name,kinds]=pending.pop()!;
@@ -33,7 +34,7 @@ export function wireModuleLinks(graph:ModuleGraph,expanded:Expansion):Expansion 
             }
             if(combined.size===previous.size)continue;
             visited.set(name,combined);
-            for(const [next,labels] of graph.outgoing.get(name)??[])pending.push([next,new Set([...combined,...labels])]);
+            for(const [next,labels] of adjacency.get(name)??[])pending.push([next,new Set([...combined,...labels])]);
         }
     }
     return {...expanded,edges};
@@ -56,9 +57,10 @@ export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptR
         const warnings:string[]=[];
         for(;;){
             if(isErrors(expanded))return {...expanded,...(warnings.length?{warnings:[...warnings,...expanded.warnings??[]]}:{})};
-            const closure=dependencyClosure(graph.value,orderedSeeds(expanded.value));
-            if(!closure)return errors('Unknown module in links ordering');
-            const extra=new Set([...closure].filter(n=>!known.has(n)));
+            const forward=dependencyClosure(graph.value,orderedSeeds(expanded.value,true));
+            const reverse=dependencyClosure(reverseGraph(graph.value),orderedSeeds(expanded.value,'reverse'));
+            if(!forward||!reverse)return errors('Unknown module in links ordering');
+            const extra=new Set([...forward,...reverse].filter(n=>!known.has(n)));
             if(!extra.size){
                 return flatMapErrorsOr({...expanded,...(warnings.length?{warnings:[...warnings,...expanded.warnings??[]]}:{})},
                     candidates=>restrictExpansion(wireModuleLinks(graph.value,candidates),selected));

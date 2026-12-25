@@ -83,3 +83,14 @@ test('JSON result extraction accepts jq queries and rejects invalid shape or syn
     for(const invalid of [{extract:'{'},{extract:{}},{extract:''},{optional:'true'}])
         assert.ok('errors' in parse({...result,...invalid}));
 });
+
+test('linksOrder supports reverse defaults, per-step overrides and strict validation',()=>{
+    const base=parse({x:{description:'X',linksOrder:'reverse',script:['one',{command:'two',linksOrder:false},{command:'three',linksOrder:true}]}});
+    assert.deepEqual(resolve(base).x.steps.map(s=>s.policy.linksOrder),['reverse',false,true]);
+    const later=parse({x:{linksOrder:false,script:{command:'four',linksOrder:'reverse'}}});
+    assert.deepEqual(resolve(mergeScriptFragments(base,later)).x.steps.map(s=>s.policy.linksOrder),[false,false,true,'reverse']);
+    for(const linksOrder of [null,0,'true','forward','backwards',{}]){
+        for(const script of [{linksOrder,script:'one'},{script:{command:'one',linksOrder}}])
+            assert.match(parseScriptFragments('bad',{x:script}).errors.join(' '),/linksOrder.*expected boolean or reverse/);
+    }
+});

@@ -4,7 +4,7 @@ import {errors,value,isErrors,flattenArrayOfErrorsOr,mapErrorsOr} from '@laoban/
 import type {ErrorsOr} from '@laoban/errors'
 import {buildGraph} from '@laoban/graph'
 import {cyclicComponents} from '@laoban/topological-sort'
-import type {Guard,Scope,ScriptFragment,ScriptFragments,StepOptions,ResultDefinition,ProfilePartition} from './fragment'
+import type {Guard,Scope,ScriptFragment,ScriptFragments,StepOptions,ResultDefinition,ProfilePartition,LinksOrder} from './fragment'
 import {compileGuard} from './guard'
 
 export type ExecutorSyntax=ReadonlyMap<string,{scope:Scope;executor:string}>
@@ -16,7 +16,7 @@ export function executorSyntax(registered:readonly string[]=[]):ErrorsOr<Executo
 }
 export const standardExecutorSyntax:ExecutorSyntax=new Map([['shell',{scope:'module',executor:'shell'}],['file',{scope:'module',executor:'file'}],['global',{scope:'workspace',executor:'shell'}],['npm-prepare',{scope:'module',executor:'npm-prepare'}],['npm-publish',{scope:'module',executor:'npm-publish'}]])
 export type StepAction={scope:Scope;executor:string;command:string}|{script:string}
-export interface StepPolicy {profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:boolean;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
+export interface StepPolicy {profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:LinksOrder;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
 export interface Step {result?:readonly ResultDefinition[];id:number;name:string|null;action:StepAction;dependsOn:number[];policy:StepPolicy}
 export interface Script {description:string;steps:readonly [Step,...Step[]]}
 export type Scripts=Readonly<Record<string,Script>>

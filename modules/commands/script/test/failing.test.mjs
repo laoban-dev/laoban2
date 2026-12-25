@@ -45,6 +45,9 @@ test('per-module retry executes only failed owners, keeps links order and record
     assert.deepEqual(p.impact.affected,['b','d']);
     assert.deepEqual(p.nodes.map(n=>n.target.module),['b','d']);
     assert.ok(p.edges.some(e=>e.from===p.nodes[1].id&&e.to===p.nodes[0].id));
+    const reverse=await plan('retry','--links-order','reverse');
+    assert.deepEqual(reverse.nodes.map(n=>n.target.module),['d','b']);
+    assert.ok(reverse.edges.some(e=>e.from===reverse.nodes[1].id&&e.to===reverse.nodes[0].id));
     await success('retry','--failing');
     for(const name of ['b','d'])assert.ok((await stat(join(root,'modules',name,'ran'))).isDirectory());
     for(const name of ['a','c','e','f'])await assert.rejects(stat(join(root,'modules',name,'ran')),{code:'ENOENT'});

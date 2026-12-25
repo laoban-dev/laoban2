@@ -38,3 +38,21 @@ test('Haskell CLI reduction and generation views agree; singleton selection and 
     assert.equal((await success('omitted')).stdout,'');
     await success('mutate','--dry-run');for(const name of ['alpha','beta','gamma'])await assert.rejects(stat(join(root,'modules',name,'created')));
 });
+
+test('reverse ordering expands to dependants, honours CLI overrides and never adds unrelated modules',async t=>{
+    const {success,inspect,run}=await fixture(t);
+    for(const [script,extra] of [['reversed',[]],['pwd',['--links-order','reverse']]]){
+        const p=await inspect(script,'-m','^alpha$',...extra,'--plan','normalised');
+        assert.deepEqual(p.nodes.map(n=>n.target.module),['beta','alpha']);
+        const [beta,alpha]=p.nodes;
+        assert.ok(p.edges.some(e=>e.from===alpha.id&&e.to===beta.id&&e.reasons.includes('links:links')));
+        const lines=(await success(script,'-m','^alpha$',...extra)).stdout.trim().split(/\r?\n/).map(s=>s.replaceAll('\\','/').split('/').at(-1));
+        assert.deepEqual(lines,['beta','alpha']);
+    }
+    const forward=await inspect('reversed','-m','^beta$','--links-order','forward','--plan','normalised');
+    assert.deepEqual(forward.nodes.map(n=>n.target.module),['alpha','beta']);
+    const none=await inspect('reversed','-m','^alpha$','--links-order','none','--plan','normalised');
+    assert.deepEqual(none.nodes.map(n=>n.target.module),['alpha']);
+    const invalid=await run('pwd','--links-order','backwards','--dry-run');
+    assert.notEqual(invalid.status,0);assert.match(invalid.stderr,/--links-order/);
+});

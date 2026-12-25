@@ -27,6 +27,8 @@ A language contribution may supply compile steps while a common fragment supplie
 
 Executor syntax is open: `executorSyntax(['http'])` adds a recognized prefix without changing the parser. Recognized standard prefixes: `shell:` and `file:` (module scope), `global:` (workspace shell). Unrecognized prefixes remain shell text (including Windows paths and URLs). `script:` is composition, not an executor; an individual reference cannot set scope. Executor bodies must be nonblank.
 
+For module commands, `linksOrder: true` executes dependencies before their consumers, `linksOrder: reverse` executes consumers before their dependencies, and `linksOrder: false` disables module ordering. Set it on a script as a default or on an individual concrete module step as an override. Script references and workspace commands do not own module ordering.
+
 Resolved defaults: guard true, linksOrder false, make false, stopOnError true, status false; singleton, directory and osGuard remain unset (null in the effective view). Scope override is separate from policy. Script references retain their names/templates; expansion and execution are later phases.
 
 ## Guards

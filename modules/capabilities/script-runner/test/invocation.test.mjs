@@ -265,3 +265,9 @@ test('identical explicit workspace singletons coalesce across inherited groups a
     const different={...b,scripts:member('b',{main:fragment(['before',{command:'global:different',singleton:true},'after'])}).scripts};
     assert.equal(valueOrThrow(expandScriptComposition('main',[a,different],{platform:'linux'})).candidates.filter(n=>n.singleton).length,2);
 });
+
+test('CLI intent validates ordering override values',()=>{
+    for(const [flag,linksOrder] of [['forward',true],['reverse','reverse'],['none',false]])
+        assert.deepEqual(valueOrThrow(resolveInvocationIntent({linksOrder:flag})),{mode:'make',clean:false,linksOrder});
+    assert.match(resolveInvocationIntent({linksOrder:'backwards'}).errors.join(' '),/--links-order/);
+});

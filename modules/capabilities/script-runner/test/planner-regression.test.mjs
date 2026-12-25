@@ -30,7 +30,8 @@ const deps=(p,n)=>p.graph.outgoing.get(n.id);
 const ids=xs=>[...new Set(xs.map(x=>typeof x==='string'?x:x.id))].sort();
 const expectDeps=(p,n,required)=>assert.deepEqual(ids([...deps(p,n).keys()]),ids(required));
 const skipped=n=>({...n,action:{kind:'skipped',reason:'rejected',reference:false}});
-const graph=(edges)=>({outgoing:new Map(names.map(n=>[n,new Map(edges.filter(([a])=>a===n).map(([,b,k])=>[b,new Set(k)]))]))});
+const graph=(edges)=>({outgoing:new Map(names.map(n=>[n,new Map(edges.filter(([a])=>a===n).map(([,b,k])=>[b,new Set(k)]))])),
+    incoming:new Map(names.map(n=>[n,new Map(edges.filter(([,b])=>b===n).map(([a,,k])=>[a,new Set(k)]))]))});
 const basic=(n)=>ok(expand([member('alpha',{check:def(Array.from({length:n},(_,i)=>step('s'+i,'echo '+i)))})])).candidates;
 const signature=p=>({nodes:ids(nodes(p)),edges:graphEdges(p.graph).map(([a,b,r])=>[a,b,[...r].sort()]),skips:ids(p.skipped),singleton:[...p.singletons].sort()});
 
@@ -374,4 +375,40 @@ test('sparse profile history: isolate a known slow module even with only two kno
     // Two fast and two slow measurements still reference the faster half.
     const four=['a','b','c','d'],duration=n=>[1000,2000,20000,40000][four.indexOf(n)];
     assert.deepEqual(partitionByProfile(four,duration,policy),[['d'],['c'],['a','b']]);
+});
+
+test('reverse links order is per occurrence, crosses guarded and transparent modules, and leaves script edges forward',()=>{
+    const defs={check:def([step('prepare','file:prepare'),step('remove','file:remove',['prepare'],{guard:{value:'${enabled}'},linksOrder:'reverse'}),step('finish','file:finish',['remove'])])};
+    const links=graph([['gamma','beta',['devLinks']],['beta','alpha',['links','peerLinks']]]);
+    const expansion=ok(expand(names.map(n=>member(n,defs,{enabled:n!=='beta'}))));
+    const p=ok(normaliseExecutionPlan(ok(restrictExpansion(wireModuleLinks(links,expansion),new Set(['alpha']))),false));
+    const a=find(p,'alpha',2),g=find(p,'gamma',2),omitted=p.skipped[0];
+    assert.equal(omitted.target.module,'beta');
+    assert.deepEqual([...deps(p,a).get(g.id)].sort(),['links:devLinks','links:links','links:peerLinks','via-skipped:'+omitted.id].sort());
+    assert.ok(deps(p,a).has(find(p,'alpha',1).id));
+    assert.ok(deps(p,find(p,'alpha',3)).has(a.id));
+    assert.equal(nodes(p).some(n=>n.step===3&&n.target.module!=='alpha'),false);
+    const transparent=ok(expand(['alpha','gamma'].map(n=>member(n,defs,{enabled:true}))));
+    const direct=ok(normaliseExecutionPlan(wireModuleLinks(links,transparent),false));
+    assert.deepEqual([...deps(direct,find(direct,'alpha',2)).get(find(direct,'gamma',2).id)].sort(),['links:devLinks','links:links','links:peerLinks']);
+    const cyclic=graph([['alpha','beta',['links']],['beta','alpha',['links']]]);
+    assert.ok(normaliseExecutionPlan(wireModuleLinks(cyclic,expansion)).errors);
+});
+test('CLI override changes module leaves, including nested scripts, without ordering workspace commands or reversing script steps',()=>{
+    const defs={check:def(['global:prepare','script:child']),child:def([{command:'file:one',linksOrder:true},{command:'file:two',linksOrder:false}])};
+    const members=names.map(n=>member(n,defs));
+    const links=graph([['gamma','beta',['links']],['beta','alpha',['links']]]);
+    for(const order of ['reverse',true,false]){
+        const expanded=ok(expandScriptComposition('check',members,{platform:'linux',intent:{mode:'build',clean:false,linksOrder:order}}));
+        const p=ok(normaliseExecutionPlan(wireModuleLinks(links,expanded),false));
+        assert.equal(find(p,null,1).linksOrder,false);
+        for(const n of names){
+            const first=find(p,n,1,[2]),second=find(p,n,2,[2]);
+            assert.equal(first.linksOrder,order); assert.equal(second.linksOrder,order);
+            assert.ok(deps(p,second).has(first.id));
+            assert.ok(deps(p,first).has(find(p,null,1).id));
+        }
+        assert.equal(deps(p,find(p,'alpha',1,[2])).has(find(p,'beta',1,[2]).id),order==='reverse');
+        assert.equal(deps(p,find(p,'beta',1,[2])).has(find(p,'alpha',1,[2]).id),order===true);
+    }
 });

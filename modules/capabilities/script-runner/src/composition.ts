@@ -108,7 +108,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     const intent=options.intent??defaultInvocationIntent;
     // Invocation knowledge is authoritative in both scopes and every nested call.
     // Replace authored options before grouping so they cannot split workspace work.
-    const knowledge={options:{mode:intent.mode,clean:intent.clean}};
+    const knowledge={options:{mode:intent.mode,clean:intent.clean,linksOrder:intent.linksOrder??null}};
     const runtime=options.runtime??{localWorkers:null,pnpmWorkspaceConcurrency:null,nodeTestConcurrency:null};
     const members=inputMembers.map(member=>({...member,variables:{...mergeVariables(member.variables,knowledge),runtime},
         programVariables:{...mergeVariables(member.programVariables,knowledge),runtime}}));
@@ -119,7 +119,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     const candidate=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,action:Candidate['action']):Candidate=>({
         id:JSON.stringify([rootScript,path,step.id,group.id,module]),group:group.id,rootScript,path,step:step.id,
         ...(step.policy.profilePartition?{profilePartition:true}:{}),
-        target:{scope,module},members:group.members.map(m=>m.name),singleton:step.policy.singleton===true,linksOrder:step.policy.linksOrder,action
+        target:{scope,module},members:group.members.map(m=>m.name),singleton:step.policy.singleton===true,linksOrder:scope==='module'&&!(action.kind==='skipped'&&action.reference)?intent.linksOrder??step.policy.linksOrder:step.policy.linksOrder,action
     });
     const dictionary=(group:Group,member:ScriptMember,scope:Scope):DocumentObject=>{
         const impacted=group.members.filter(m=>options.impactedModules?.has(m.name)??true);

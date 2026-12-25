@@ -6,13 +6,14 @@ import type {JsonValue} from '@laoban/template'
 import {errors,value,mapErrorsOr} from '@laoban/errors'
 import type {ErrorsOr} from '@laoban/errors'
 
+export type LinksOrder=boolean|'reverse'
 export type Scope='module'|'workspace'
 export interface Guard {readonly value:JsonValue;readonly default?:JsonValue;readonly equals?:JsonValue}
 export interface ProfilePartition {readonly slowFactor:number;readonly minimumMs:number}
 export interface StepOptions {
     readonly profilePartition?:ProfilePartition
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
-    readonly linksOrder?:boolean;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
+    readonly linksOrder?:LinksOrder;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
 }
 export type ReportExtraction = {readonly extractor:"grep";readonly extract:GrepSpec} | {readonly extractor:"jq";readonly extract:string}
 export type FileResultDefinition = {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly archive?:string;readonly optional?:boolean} & ReportExtraction
@@ -45,11 +46,12 @@ function guard(v:JsonValue,path:string):Guard {
 }
 function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(e instanceof ParseFailure)return errors(e.message);throw e}}
 export const parseGuard=(v:JsonValue,path='guard'):ErrorsOr<Guard>=>parsed(()=>guard(v,path))
-const boolKeys=['linksOrder','make','stopOnError','singleton','status'] as const
-const optionKeys=['guard','osGuard','scope','directory','profilePartition',...boolKeys]
+const boolKeys=['make','stopOnError','singleton','status'] as const
+const optionKeys=['guard','osGuard','scope','directory','profilePartition','linksOrder',...boolKeys]
 function options(o:Obj,path:string):StepOptions {
     const g=optional(o,'guard',path,guard),osGuard=optional(o,'osGuard',path,nonempty),directory=optional(o,'directory',path,nonempty)
     const scope=optional(o,'scope',path,(v,p):Scope=>v==='module'||v==='workspace'?v:fail(p,'expected module or workspace'))
+    const linksOrder=optional(o,'linksOrder',path,(v,p):LinksOrder=>typeof v==='boolean'||v==='reverse'?v:fail(p,'expected boolean or reverse'))
     const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
     const profilePartition=optional(o,'profilePartition',path,(v,p):ProfilePartition=>{
         const o=object(v,p);rejectUnknown(o,['slowFactor','minimumMs'],p);
@@ -58,7 +60,7 @@ function options(o:Obj,path:string):StepOptions {
         if(typeof minimumMs!=='number'||!Number.isSafeInteger(minimumMs)||minimumMs<0)return fail(p+'.minimumMs','expected nonnegative integer');
         return {slowFactor,minimumMs};
     });
-    return {...bools,...(profilePartition?{profilePartition}:{}),...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
+    return {...bools,...(linksOrder===undefined?{}:{linksOrder}),...(profilePartition?{profilePartition}:{}),...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
 }
 /** Both report adapters return the same pure text-to-object contract. */
 export function compileReportExtract(definition:ReportExtraction):ErrorsOr<(text:string)=>ErrorsOr<JsonObject>>{
