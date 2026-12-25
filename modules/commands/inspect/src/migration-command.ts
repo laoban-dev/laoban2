@@ -53,13 +53,13 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
 }
 
 export async function migrationStatus(context:ExecutionContext,services:InspectCommandServices,options:MigrationStatusOptions):Promise<void>{
-    if(options.clip&&!services.copyToClipboard)reportOutcome(errors('Clipboard output is unavailable in this environment'),services.error);
     const root=reportOutcome(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()),services.error);
     const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources);
     const text=options.json?JSON.stringify(inventory)+'\n':renderMigrationStatus(inventory,!!options.full);
+    context.output(text);
     if(options.clip){
+        if(!services.copyToClipboard)reportOutcome(errors('Clipboard output is unavailable in this environment'),services.error);
         try{await services.copyToClipboard!(text);}
         catch(e){reportOutcome(makeErrorFromException('Copy migration status to clipboard',e),services.error);}
-        context.output('Copied migration status to clipboard.\n');
-    }else context.output(text);
+    }
 }

@@ -27,7 +27,6 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
     const report=<T>(x:ErrorsOr<T>)=>reportOutcome(x,services.error);
     if(positional!==undefined&&options.session!==undefined)report(errors('Choose a positional session or --session'));
     if(options.package!==undefined&&!options.package.trim())report(errors('Package name must not be empty'));
-    if(options.clip&&!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
     const inspect=services.configFiles.inspectEntry??services.configFiles.inspect;
     const records=report(await readSessionHistory({inspect,readBytes:services.configFiles.readBytes,list:services.list},root));
@@ -86,7 +85,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
         if(!available.length)throw Error('No recorded logs in session '+session+(options.package===undefined?'':' for package '+options.package));
         // Clipboard is a single publication, after every selected file has
         // been read. A missing or unreadable log leaves the clipboard alone.
-        const emit=(text:string)=>clipboard?clipboard.push(text):context.output(text);
+        const emit=(text:string)=>{context.output(text);clipboard?.push(text);};
         emit('Session: '+session+'\n');
         for(const path of available){
             const data=new TextDecoder().decode(await services.configFiles.readBytes(join(directory,...path.split('/'))));
@@ -94,8 +93,8 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
         }
     }catch(e){report(makeErrorFromException('Read logs',e));}
     if(clipboard){
+        if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
         try{await services.copyToClipboard!(clipboard.join(''));}
         catch(e){report(makeErrorFromException('Copy logs to clipboard',e));}
-        context.output('Copied logs from session '+session+' to clipboard.\n');
     }
 }

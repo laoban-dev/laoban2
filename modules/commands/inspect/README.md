@@ -33,8 +33,9 @@ without their corresponding root configuration.
 
 The default report shows counts; `--full` shows files and findings; `--json`
 emits the full inventory, including diagnostic severity, code and path. Add
-`--clip` to copy the selected report to the system clipboard instead of
-printing it (a successful copy prints a confirmation). A
+`--clip` to also copy the selected report to the system clipboard, unchanged.
+Console output (including JSON) is identical with or without `--clip`.
+Clipboard failures leave the report visible and return a nonzero exit code. A
 report containing findings is a successful inspection (exit zero); inability
 to locate a project fails. Discovery is recalculated on every invocation.
 

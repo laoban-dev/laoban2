@@ -67,7 +67,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
             {flags:'--full',description:'Show individual files, references and diagnostics'},
             {flags:'--json',description:'Emit the full structured inventory'},
-            {flags:'--clip',description:'Copy the report to the system clipboard instead of printing it'}],
+            {flags:'--clip',description:'Also copy the report to the system clipboard'}],
         action:async(_args:[],options:MigrationStatusOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationStatus(context,services,options))
     });

@@ -64,7 +64,7 @@ test('package selection finds readable and legacy direct logs plus shared produc
     const clipped=await runLog(state,['-p',module,'--session','002','--clip'],{copyToClipboard:async text=>{copied.push(text);}});
     assert.equal(clipped.code,0,clipped.stderr);
     assert.deepEqual(copied,[r.stdout]);
-    assert.equal(clipped.stdout,'Copied logs from session '+id+' to clipboard.\n');
+    assert.equal(clipped.stdout,r.stdout);
     const all=await run();assert.equal(all.code,0,all.stderr);assert.match(all.stdout,/OTHER/);assert.match(all.stdout,/UNRELATED/);
     const missing=await run('-p','@laoban/missing');assert.notEqual(missing.code,0);assert.match(missing.stderr,/No recorded logs/);
     const corrupt=await runLog(state,['-p',module],{observationSource:()=>({readStatus:async()=>({errors:['broken history']})})});
@@ -110,8 +110,7 @@ test('clipboard receives the complete Unicode replay once, and normal log never 
     assert.deepEqual(copied,[]);
     const result=await runLog(root,['test','--clip'],overrides);
     assert.equal(result.code,0,result.stderr);assert.deepEqual(copied,[normal.stdout]);
-    assert.equal(result.stdout,'Copied logs from session '+ids[1]+' to clipboard.\n');
-    assert.doesNotMatch(result.stdout,/日本語|second line/);
+    assert.equal(result.stdout,normal.stdout);
 });
 test('clipboard is not touched on selection or read errors; copy failures never claim success',async t=>{
     const {root,put}=await fixture(t);
@@ -122,15 +121,17 @@ test('clipboard is not touched on selection or read errors; copy failures never 
         assert.notEqual(r.code,0);assert.equal(r.stdout,'');
     }
     const {localFileAccess}=require('@laoban/filesystem-local');
-    const r=await runLog(root,['--clip'],{
-        copyToClipboard,configFiles:{...localFileAccess,readBytes:async path=>{
+    const configFiles={...localFileAccess,readBytes:async path=>{
             if(path.endsWith(legacy.split('/').at(-1)))throw Error('cannot read second log');
             return localFileAccess.readBytes(path);
-        }}
-    });
-    assert.notEqual(r.code,0);assert.match(r.stderr,/cannot read second log/);assert.equal(r.stdout,'');
+    }};
+    const plainReadFailure=await runLog(root,[],{configFiles});
+    const r=await runLog(root,['--clip'],{copyToClipboard,configFiles});
+    assert.notEqual(r.code,0);assert.match(r.stderr,/cannot read second log/);assert.equal(r.stdout,plainReadFailure.stdout);
+    assert.match(r.stdout,/Session: /);
     assert.deepEqual(copied,[]);
+    const plain=await runLog(root,[]);assert.equal(plain.code,0,plain.stderr);
     const failed=await runLog(root,['--clip'],{copyToClipboard:async()=>{throw Error('clipboard busy');}});
-    assert.notEqual(failed.code,0);assert.match(failed.stderr,/Copy logs to clipboard.*clipboard busy/);assert.equal(failed.stdout,'');
-    const unavailable=await runLog(root,['--clip']);assert.notEqual(unavailable.code,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);
+    assert.notEqual(failed.code,0);assert.match(failed.stderr,/Copy logs to clipboard.*clipboard busy/);assert.equal(failed.stdout,plain.stdout);
+    const unavailable=await runLog(root,['--clip']);assert.notEqual(unavailable.code,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,plain.stdout);
 });

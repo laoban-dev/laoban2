@@ -222,7 +222,7 @@ test('clipboard copies the exact selected migration report once, including JSON 
         assert.equal(plain.status,0,plain.stderr);
         const count=calls.length;
         const clipped=await runCli(f.root,['admin','migration','status',...options,'--clip'],{copyToClipboard});
-        assert.equal(clipped.status,0,clipped.stderr);assert.equal(clipped.stdout,'Copied migration status to clipboard.\n');
+        assert.equal(clipped.status,0,clipped.stderr);assert.equal(clipped.stdout,plain.stdout);
         assert.equal(calls.length,count+1);assert.equal(calls.at(-1),plain.stdout);
     }
     await runCli(f.root,['admin','migration','status'],{copyToClipboard});
@@ -232,11 +232,12 @@ test('clipboard copies the exact selected migration report once, including JSON 
 test('clipboard failure, missing clipboard service and discovery failure do not claim a successful copy',async t=>{
     const f=await fixture(t);await f.start();
     const args=['admin','migration','status','--full','--clip'];
+    const plain=await f.run('--full');assert.equal(plain.status,0,plain.stderr);
     const unavailable=await runCli(f.root,args,{copyToClipboard:undefined});
-    assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,'');
+    assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,plain.stdout);
     let calls=0;
     const failing=await runCli(f.root,args,{copyToClipboard:async()=>{calls++;throw Error('simulated clipboard failure');}});
-    assert.notEqual(failing.status,0);assert.match(failing.stderr,/Copy migration status to clipboard.*simulated clipboard failure/);assert.equal(failing.stdout,'');assert.equal(calls,1);
+    assert.notEqual(failing.status,0);assert.match(failing.stderr,/Copy migration status to clipboard.*simulated clipboard failure/);assert.equal(failing.stdout,plain.stdout);assert.equal(calls,1);
     const missing=await runCli(f.root,[...args,'-d',join(f.root,'missing')],{copyToClipboard:async()=>{calls++;}});
     assert.notEqual(missing.status,0);assert.equal(missing.stdout,'');assert.equal(calls,1);
 });

@@ -103,8 +103,9 @@ test('root CLI passes the clipboard service to the history command',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-cli-clip-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const id='2026-12-25-001-check',owner=join(root,'.laoban','sessions',id,'logs','module-test');
     await mkdir(owner,{recursive:true});await writeFile(join(owner,'test.log'),'test output 日本語');
+    const plain=await runCli(root,['log','-p','test']);assert.equal(plain.status,0,plain.stderr);
     const copied=[];
     const r=await runCli(root,['log','-p','test','--clip'],{copyToClipboard:async text=>{copied.push(text);}});
-    assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,'Copied logs from session '+id+' to clipboard.\n');
-    assert.equal(copied.length,1);assert.match(copied[0],/test output 日本語/);
+    assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,plain.stdout);
+    assert.deepEqual(copied,[plain.stdout]);assert.match(copied[0],/test output 日本語/);
 });

@@ -104,10 +104,10 @@ the entire shared producer log is replayed once, not line-filtered. No Git
 or current YAML is required.
 
 Add `--clip` to any log selection to copy the same complete text (including
-session and file headers) to the system clipboard instead of printing it.
+session and file headers) to the system clipboard as well as printing it.
 The clipboard is updated once, after all selected files have been read.
-Successful copies print a short confirmation. Selection, read or clipboard
-errors are still reported with a nonzero exit code.
+Console output is unchanged, even if copying fails. Selection, read or
+clipboard errors are still reported with a nonzero exit code.
 
 The native adapter uses Windows PowerShell, macOS `pbcopy`, or the Linux
 desktop's `wl-copy` (Wayland) or `xclip` (X11). No additional npm dependency

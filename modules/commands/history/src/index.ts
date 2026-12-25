@@ -37,7 +37,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             {flags:'-p, --package <name>',description:'Exact package name (including shared producer logs)'},
             {flags:'--session <id>',description:'Exact session ID or substring; newest match wins'},
             {flags:'--directory <directory>',description:'Start workspace discovery here'},
-            {flags:'--clip',description:'Copy the selected logs to the system clipboard instead of printing them'}
+            {flags:'--clip',description:'Also copy the selected logs to the system clipboard'}
         ],
         action:async([session]:[string?],options:LogOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectLogs(context,services,options,session))
