@@ -22,7 +22,7 @@ Automatic discovery considers ordinary ZIP files (case-insensitive extension),
 newest modification time first, up to `scanLimit`. The ZIP
 central directory is inspected for a root `change.yaml` without extracting
 contents. Unrelated archives are ignored, and recognised malformed deliveries
-are diagnosed. Status hides committed, superseded and other-project deliveries
+are diagnosed. Inbox hides committed, superseded and other-project deliveries
 by default; `--all` includes them within the same scan window. Explicit `--file`
 bypasses the discovery scan window. A delivery is identified by its archive contents,
 not its filename.
@@ -56,7 +56,14 @@ laoban patch thread reopen my-thread
 `inbox` is read-only with respect to the working tree and index. It distinguishes
 applicable, conflicting, integrated, apparently present, pending, superseded,
 closed-thread, wrong-project and invalid packages. It searches recent Git history
-first, then older reachable commits by change ID. For a conflicting delivery
+first, then older reachable commits by change ID, including exact
+`Supersedes: thread/change` trailers. Supersession is effective only when a
+replacement commit is reachable from HEAD, regardless of its later verification
+outcome. It applies to all attempts of the named logical change in the same
+project. A newer, uncommitted or conflicting ZIP does not suppress a distinct
+change. The replacement need not remain in Downloads. Use `inbox --all` or
+`receive --file <path>` to see the superseding commit; explicit receive of an
+already-superseded delivery is a successful no-op, not a rebase. For a conflicting delivery
 without trailers, the recent history window is also searched for a stable Git
 patch ID or matching commit subject. A matching patch ID is shown as already
 applied; a matching subject alone is shown as likely already applied, not proof.
@@ -146,6 +153,9 @@ thread:
 change:
   id: consolidate-schema-checks
   attempt: 1
+supersedes: # optional, all attempts of these logical changes
+  - schema/redundant-validation
+  - validation/old-check
 ```
 
 Use the actual full Git SHA from `.laoban/review.json` in a review ZIP. For older
@@ -154,7 +164,12 @@ non-empty `baseSnapshot` describing the source. Do not invent a SHA. If the revi
 metadata reports dirty files, the ZIP may include uncommitted changes; identify
 that limitation. A rebase retains the thread and change IDs and increments attempt.
 Thread and change IDs use lowercase letters, digits and internal hyphens.
-`Development-Thread`, `Change-Id` and `Change-Attempt` trailers are supplied by Laoban.
+Optional `supersedes` lists unique exact `thread/change` IDs, not filenames,
+commit messages or attempt numbers. It cannot refer to this delivery's own
+logical change. Preserve the list on rebase. When incorporating an uncommitted
+replacement, explicitly include any earlier changes it would have superseded;
+uncommitted declarations are not history.
+`Development-Thread`, `Change-Id`, `Change-Attempt` and `Supersedes` trailers are supplied by Laoban.
 
 The package is deliberately not a shell script, task tracker or remote service.
 The CLI is the local integration and verification boundary; running receive authorises integration; verification follows the commit.

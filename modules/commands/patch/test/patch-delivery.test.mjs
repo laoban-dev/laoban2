@@ -259,3 +259,76 @@ test('failed check is recorded against its retained commit and verify is a separ
     assert.match(rows[0].session,/-patch-verify$/);assert.match(rows[1].session,/-patch-receive$/);
     assert.equal(f.sha(),revision);
 });
+
+
+test('committed supersession is recognised from recent and older Git history even without replacement ZIP',async t=>{
+    const f=await fixture(t);
+    const original=await f.make('original.zip');
+    const laterAttempt=await f.make('original-v2.zip',{change:{id:'first',attempt:2}});
+    const stillApplicable=await f.make('applicable.zip',{change:{id:'applicable',attempt:1}},'other.txt','still applicable\n');
+    const sameIdOtherThread=await f.make('other-thread.zip',{thread:{id:'another',title:'Another'}},'other.txt','other thread\n');
+    const replacement=await f.make('replacement.zip',{thread:{id:'combined',title:'Combined'},change:{id:'replacement',attempt:1},supersedes:['review/first','review/applicable']},'source.txt','combined\n');
+    const before=JSON.parse(await f.ok('inbox','--all','--json')).deliveries;
+    assert.equal(before.find(r=>r.path===laterAttempt).state,'new');
+    assert.equal(before.find(r=>r.path===stillApplicable).state,'new');
+    await f.ok('receive','--file',replacement);const committed=f.sha();
+    assert.match(f.git('log','-1','--format=%B'),/Supersedes: review\/applicable\nSupersedes: review\/first/);
+    const assertSuperseded=async()=>{
+        const rows=JSON.parse(await f.ok('inbox','--all','--json')).deliveries;
+        for(const path of [original,laterAttempt,stillApplicable]){
+            const row=rows.find(r=>r.path===path);
+            assert.equal(row.state,'superseded');
+            assert.deepEqual(row.matchedCommit,{revision:committed,subject:'fix: verified change',evidence:'supersedes'});
+        }
+        assert.equal(rows.find(r=>r.path===sameIdOtherThread).state,'new');
+        assert.doesNotMatch(await f.ok('inbox'),/original.zip|original-v2.zip|applicable.zip/);
+    };
+    await assertSuperseded();
+    await rm(replacement); // Git, not the inbox, is the durable source of truth.
+    await f.put('new-human-file.txt','intervening\n');f.git('add','new-human-file.txt');f.git('commit','-qm','human change');
+    await assertSuperseded();const head=f.sha();
+    const output=await f.ok('receive','--file',original);
+    assert.match(output,/SUPERSEDED  original.zip/);assert.match(output,new RegExp(committed.slice(0,12)));
+    assert.doesNotMatch(output,/REBASE REQUIRED|Running laoban check/);assert.equal(f.sha(),head);
+    assert.equal((await readdir(f.root)).filter(n=>n.startsWith('review-')).length,0);
+    await f.ok('receive','--file',sameIdOtherThread);assert.notEqual(f.sha(),head);
+});
+
+test('uncommitted, conflicting or merely mentioned supersession never hides the original',async t=>{
+    const f=await fixture(t),original=await f.make('original.zip');
+    const replacement=await f.make('conflict.zip',{change:{id:'replacement',attempt:1},supersedes:['review/first']},'other.txt','new\n');
+    await f.put('other.txt','locally changed\n');f.git('add','other.txt');
+    f.git('commit','-qm','Human note','-m','Supersedes: review/first');
+    await f.bad('receive','--file',replacement);
+    const rows=JSON.parse(await f.ok('inbox','--all','--json')).deliveries;
+    assert.equal(rows.find(r=>r.path===replacement).state,'conflict');
+    assert.equal(rows.find(r=>r.path===original).state,'new');
+    await f.ok('receive','--file',original);
+});
+
+test('a committed replacement supersedes even when verification fails, and recovery preserves the trailers',async t=>{
+    const f=await fixture(t,{fail:true}),original=await f.make('old.zip');
+    const replacement=await f.make('replacement.zip',{change:{id:'replacement',attempt:1},supersedes:['review/first']});
+    const {nativeDeliveryAccess,gitProjectRoot}=createRequire(import.meta.url)('@laoban/node-git');
+    const adapter=nativeDeliveryAccess(gitProjectRoot);
+    const before=f.sha();
+    const interrupted=await runCli(f.root,['patch','receive','--file',replacement],{patchAccess:{...adapter,commit:async()=>{throw Error('interrupted');}}});
+    assert.notEqual(interrupted.status,0);assert.equal(f.sha(),before);
+    assert.equal(JSON.parse(await f.ok('inbox','--all','--json')).deliveries.find(r=>r.path===original).state,'blocked');
+    const failed=await f.bad('receive');assert.match(failed.stdout,/check FAILED/);
+    const committed=f.sha();assert.notEqual(committed,before);
+    assert.match(f.git('log','-1','--format=%B'),/Supersedes: review\/first/);
+    assert.equal(JSON.parse(await f.ok('inbox','--all','--json')).deliveries.find(r=>r.path===original).state,'superseded');
+    await f.ok('receive','--file',original);assert.equal(f.sha(),committed);
+});
+
+test('different supersedes lists on otherwise identical packages require explicit selection',async t=>{
+    const f=await fixture(t),before=f.sha();
+    const one=await f.make('one.zip',{supersedes:['review/older']});
+    await f.make('two.zip',{supersedes:['review/other']});
+    assert.match((await f.bad('receive')).stderr,/same change and attempt/);
+    assert.equal(f.sha(),before);
+    await f.ok('receive','--file',one);
+    assert.match(f.git('log','-1','--format=%B'),/Supersedes: review\/older/);
+    assert.doesNotMatch(f.git('log','-1','--format=%B'),/Supersedes: review\/other/);
+});

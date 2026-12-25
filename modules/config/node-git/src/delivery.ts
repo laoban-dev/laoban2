@@ -148,7 +148,8 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         commitTree:async(root:string,sha:string)=>(await git(root,'rev-parse','--verify',sha+'^{tree}')).trim(),
         discard:async(root:string)=>{await git(root,'restore','--source=HEAD','--staged','--worktree','--','.');},
         recent:async(root:string,depth:number)=>logEntries(await git(root,'log','-n',String(depth),'--format=%H%x00%B','-z')),
-        history:async(root:string,id:string)=>logEntries(await git(root,'log','--fixed-strings','--grep=Change-Id: '+id,'--format=%H%x00%B','-z')),
+        history:async(root:string,id:string,thread?:string)=>logEntries(await git(root,'log','--fixed-strings','--grep=Change-Id: '+id,
+            ...(thread?['--grep=Supersedes: '+thread+'/'+id]:[]),'--format=%H%x00%B','-z')),
         patchId:async(root:string,patch:Uint8Array)=>(await patchIds(root,patch)).trim().split(/\s+/)[0]||undefined,
         recentPatchIds:async(root:string,depth:number)=>{
             // Limit to recent non-merge commits. Use Git's binary-safe patch format.

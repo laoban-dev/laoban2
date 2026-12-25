@@ -46,7 +46,7 @@ change:
 ```
 
 When a genuine revision is known, set `baseRevision` to that SHA instead;
-`baseSnapshot` is then optional. Use only the fields shown. Thread and change
+`baseSnapshot` is then optional. Use only the fields shown and the optional `supersedes` field below. Thread and change
 IDs are 1–80 lowercase letters, digits and internal hyphens; the title is
 non-empty. A change attempt is a positive integer.
 
@@ -54,6 +54,25 @@ A development thread is continuing work on a subject, not a Git branch.
 Reuse its ID for related changes, but give every distinct change a new change
 ID and start at attempt 1. On a rebase, keep the same thread and change IDs,
 increment the attempt and use the newly supplied source revision or snapshot.
+Keep the supersession list on a rebase unless the user's intent has changed.
+
+If this delivery replaces or incorporates other distinct changes, declare the
+optional `supersedes` list using their exact thread/change IDs (all attempts),
+for example:
+
+```yaml
+supersedes:
+  - migration/convert-workspace
+  - review/older-fix
+```
+
+Only list changes whose intent is fulfilled or explicitly abandoned by this
+replacement. Include any inherited supersessions if consolidating an uncommitted
+replacement. A ZIP alone does not supersede anything. Laoban records these IDs
+in the replacement commit; once committed, the existing Git history lookup
+recognises the old deliveries even when the replacement ZIP is absent or its
+check failed. Do not list the delivery's own change ID (increment its attempt
+instead), duplicates, filenames or commit subjects.
 If a delivery has already been committed but fails the project check, fix
 forward with a new change ID in the same thread, starting at attempt 1.
 Do not create a development-thread branch or tag; Laoban maintains the local
@@ -76,7 +95,7 @@ thread tag during integration.
 Write `commit.txt` as a meaningful subject, blank line and body explaining
 the intent, behaviour and verification. It is **not** a `git commit` command.
 Do not add the reserved `Development-Thread`, `Change-Id` or
-`Change-Attempt` trailers: Laoban adds them when committing. The message
+`Change-Attempt` or `Supersedes` trailers: Laoban adds them when committing. The message
 must be non-empty, no longer than 32,768 characters, and plain text.
 
 Deliver the ZIP and a concise account of the work and verification. The
