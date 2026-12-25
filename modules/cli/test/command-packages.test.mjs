@@ -12,16 +12,18 @@ const {memoryCli,memoryCommand}=require('@laoban/cli-transport');
 const {registerCommands}=require('../src/commands');
 const workspace=fileURLToPath(new URL('../../../',import.meta.url));
 
-test('composition registers each historical command exactly once through the CLI port',()=>{
+test('composition registers history and patch commands exactly once without filesystem services',()=>{
     const root=memoryCommand('laoban');
     registerCommands(memoryCli,root,{formats:testFormats,});
     const admin=root.children.find(c=>c.name==='admin');
     for(const name of ['status','profile','metrics','sessions','migration']){
         assert.equal(admin.children.filter(c=>c.name===name).length,1,name);
     }
+    const patch=root.children.find(c=>c.name==='patch');
+    for(const name of ['status','inbox','receive','verify'])assert.equal(patch.children.filter(c=>c.name===name).length,1,name);
 });
 
-test('make filters history changes to history and its application consumer; unrelated work excludes history',async()=>{
+test('make filters history changes to history and its consumers; unrelated work excludes history',async()=>{
     // This test runs against the real checkout, but its planning inputs must
     // be deterministic. A developer's local profile history is not a fixture.
     const {value}=require('@laoban/errors');
@@ -40,12 +42,12 @@ test('make filters history changes to history and its application consumer; unre
     ].map(([module,directory,ms])=>({schemaVersion:1,session:'2026-12-25-001-test',instance:module,
         invocation:'test',script:'test',step:2,directory,finishedAt:'2026-12-25T00:00:00Z',durationNs:ms*1e6,
         attribution:{project:'@laoban/laoban2',module,component:null}}));
-    const expected=['./modules/cli','./modules/commands/history','./modules/commands/workflows'];
+    const expected=['./modules/cli','./modules/commands/history','./modules/commands/patch','./modules/commands/workflows'];
     const filters=node=>[...node.action.command.matchAll(/--filter "([^"]+)"/g)].map(m=>m[1]);
     const combined=await plan(changed),split=await plan(changed,profiles);
     for(const history of [combined,split]){
         assert.deepEqual(history.impact.changed,['@laoban/command-history']);
-        assert.deepEqual(history.impact.affected,['@laoban/cli','@laoban/command-history','@laoban/command-workflows']);
+        assert.deepEqual(history.impact.affected,['@laoban/cli','@laoban/command-history','@laoban/command-patch','@laoban/command-workflows']);
         const builds=history.nodes.filter(n=>/pnpm .*run build/.test(n.action.command));
         const tests=history.nodes.filter(n=>/pnpm .*run test/.test(n.action.command));
         assert.equal(builds.length,1);
@@ -56,7 +58,7 @@ test('make filters history changes to history and its application consumer; unre
     }
     const testCommands=p=>p.nodes.filter(n=>/pnpm .*run test/.test(n.action.command));
     assert.equal(testCommands(combined).length,1);
-    assert.deepEqual(testCommands(split).map(filters),[['./modules/cli'],['./modules/commands/history','./modules/commands/workflows']]);
+    assert.deepEqual(testCommands(split).map(filters),[['./modules/cli'],['./modules/commands/history','./modules/commands/patch','./modules/commands/workflows']]);
     const zip=await plan('modules/capabilities/zip/src/index.ts');
     assert.ok(zip.impact.affected.includes('@laoban/zip'));
     assert.ok(zip.impact.affected.includes('@laoban/cli'));

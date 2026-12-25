@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 import {deliveryFixture} from '../test-support/delivery-fixture.mjs';
 
-test('status and receive agree on a delivery whose only baseline drift is CRLF to LF',async t=>{
+test('inbox and receive agree on a delivery whose only baseline drift is CRLF to LF',async t=>{
     const f=await deliveryFixture(runCli,t);
     f.git('config','core.autocrlf','false');
     await f.put('source.txt','original\r\n');
@@ -14,7 +14,7 @@ test('status and receive agree on a delivery whose only baseline drift is CRLF t
     await f.put('source.txt','original\n');
     f.git('add','source.txt');f.git('commit','-qm','LF normalisation');
     const before=f.sha();
-    assert.match(await f.ok('status'),/NEW  line-ending-patch\.zip/);
+    assert.match(await f.ok('inbox'),/NEW  line-ending-patch\.zip/);
     assert.equal(f.git('status','--porcelain'),'');
     assert.equal(f.sha(),before);
     assert.match(await f.ok('receive'),/check PASSED/);

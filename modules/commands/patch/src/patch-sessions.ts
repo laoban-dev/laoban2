@@ -10,14 +10,13 @@ import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
 export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'deliveryHistory'|'verifyPatch'>{
-    const files=services.configFiles,paths=files.paths;
     const snapshot=async(root:string):Promise<GitSnapshot>=>{
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
     };
     return {
         recordDelivery:async(root,action,result,work)=>{
-            const store=services.sessionStores(paths.join(root,'.laoban','sessions')).sessions;
+            const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);
             let failure:unknown,failed=false;
             const session=reportOutcome(await runSession(store,defaultSessionRecording,
@@ -32,12 +31,13 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
             if(!session.succeeded)throw Error('Delivery session evidence could not be recorded');
         },
         verifyPatch:async(context,directory,onSession,parentSession)=>{
-            const root=await files.canonicalPath(directory);
+            const root=await services.configFiles.canonicalPath(directory);
             // Parent membership is invocation-local; no process-global state or alternate checkout.
             await invokeScript(context,{...services,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
                 {name:'check'},[],{directory,all:true},onSession);
         },
         deliveryHistory:async(root,options)=>{
+            const files=services.configFiles,paths=files.paths;
             const query=reportOutcome(compileSessionQuery(options),services.error);
             const records=reportOutcome(await readSessionHistory({paths,inspect:files.inspectEntry??files.inspect,
                 readBytes:files.readBytes,list:directory=>services.cleanup.list(directory)},root),services.error);
