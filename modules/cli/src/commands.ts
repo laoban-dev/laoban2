@@ -77,7 +77,11 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
     return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),init:nativeInitServices(init),...inspect,
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
-        loadProposedMigrationWorkspace:(root,files)=>createLocalModuleServices(files,walkProjectFilesWith,formats).loadLocalWorkspace(root,executors.syntax),
+        loadProposedMigrationWorkspace:(root,files)=>{
+            if(!files.readDirectoryEntries)throw Error('Proposed workspace requires directory listings');
+            const walker=createLocalWalker(files.readDirectoryEntries,async path=>new TextDecoder('utf-8',{ignoreBOM:true}).decode(await files.readBytes(path)));
+            return createLocalModuleServices(files,walker.walkProjectFilesWith,formats).loadLocalWorkspace(root,executors.syntax);
+        },
         packageManagerMigrationAccess:root=>localPackageManagerMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         migrationAccess:root=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),

@@ -576,8 +576,21 @@ laoban admin migration status --json
 The status is derived from the filesystem. Use `--diagnostics` for errors,
 warnings and suggested actions without the full inventory. Use `--directory` to start from
 another directory. See the [inspection command documentation](modules/commands/inspect/README.md#migration-status-laoban-1-to-laoban-2)
-for discovery scope, state definitions and diagnostics. Migration writes and
-completion are not implemented yet.
+for discovery scope, state definitions and diagnostics.
+
+To migrate a V1 project in one command, first preview the whole plan:
+
+```powershell
+laoban admin migration all -d path/to/project --pnpm-version (pnpm --version) --dry-run --full --clip
+laoban admin migration all -d path/to/project --pnpm-version (pnpm --version)
+```
+
+This converts descriptors, templates, project configuration and package manager
+metadata, then generates managed files and reports the resulting migration status.
+It does not install dependencies, execute scripts or delete legacy files.
+Review the diagnostics before installing and testing. See the
+[complete migration command](modules/commands/inspect/README.md#migrate-in-one-command)
+for options and safety guarantees.
 
 ## Qualitative technical debt
 

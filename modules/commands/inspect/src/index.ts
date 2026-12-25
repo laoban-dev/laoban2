@@ -1,4 +1,7 @@
 import {registerDebtCommands} from './debt-command';
+import {migrationAll} from './migration-all';
+import type {MigrationAllOptions} from './migration-all';
+import type {UpdateAccess} from '@laoban/generation';
 import {migrationStatus} from './migration-command';
 import {migrationConvert} from './migration-convert';
 import {migrationTemplates} from './migration-templates';
@@ -43,6 +46,7 @@ export interface InspectCommandServices {
     readonly loadProposedMigrationWorkspace?:(root:string,files:LocalFileAccess)=>ReturnType<LoadWorkspace>;
     readonly packageManagerMigrationAccess?:(root:string)=>PackageManagerMigrationAccess;
     readonly migrationAccess?:(root:string)=>MigrationAccess;
+    readonly updateAccess?:(root:string)=>UpdateAccess;
     readonly legacyResources:ReadonlyMap<string,string>;
     readonly formats:StructuredFileFormats;
     readonly architectureSources?:ArchitectureSources;
@@ -79,6 +83,19 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     const migration=cli.command(admin,'migration');
     cli.description(migration,'Inspect and convert Laoban 1 to Laoban 2 projects');
     registerCommand(cli,migration,{
+        name:'all',description:'Plan and migrate all V1 metadata, templates, pnpm workspace and generated files',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--dry-run',description:'Preflight every stage without writing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--full',description:'Show every stage and individual file'},
+            {flags:'--json',description:'Emit a single structured migration report'},
+            {flags:'--scripts <names>',description:'Comma-separated legacy script names to migrate'},
+            {flags:'--test-runner <name>',description:'V2 test runner (node or jest)'},
+            {flags:'--pnpm-version <version>',description:'Exact pnpm version (required unless already pinned)'}],
+        action:async(_args:[],options:MigrationAllOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationAll(context,services,options))
+    });
+    registerCommand(cli,migration,{
         name:'status',description:'Report migration progress from the filesystem (read-only)',
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
             {flags:'--full',description:'Show individual files, references and diagnostics'},
@@ -95,7 +112,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--full',description:'Show individual source and target paths'},
             {flags:'--json',description:'Emit the structured conversion report'}],
         action:async(_args:[],options:MigrationConvertOptions)=>
-            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationConvert(context,services,options))
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationConvert(context,services,options);})
     });
     registerCommand(cli,migration,{
         name:'templates',description:'Convert legacy templates into .laoban/templates2',
@@ -105,7 +122,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--full',description:'Show individual planned files'},
             {flags:'--json',description:'Emit structured conversion report'}],
         action:async(_args:[],options:MigrationConvertOptions)=>
-            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationTemplates(context,services,options))
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationTemplates(context,services,options);})
     });
     registerCommand(cli,migration,{
         name:'project',description:'Convert legacy project configuration and install standard V2 workflows',
@@ -117,7 +134,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--scripts <names>',description:'Comma-separated legacy script names to migrate'},
             {flags:'--test-runner <name>',description:'V2 test runner (node or jest)'}],
         action:async(_args:[],options:MigrationProjectOptions)=>
-            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationProject(context,services,options))
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationProject(context,services,options);})
     });
     registerCommand(cli,migration,{
         name:'package-manager',description:'Migrate root package metadata to pnpm and create the managed workspace template',
@@ -128,7 +145,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--json',description:'Emit structured migration report'},
             {flags:'--pnpm-version <version>',description:'Exact pnpm version (required unless already pinned)'}],
         action:async(_args:[],options:PackageManagerMigrationOptions)=>
-            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationPackageManager(context,services,options))
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationPackageManager(context,services,options);})
     });
     registerCommand(cli, admin, {
         name:'architecture', description:'Check enabled workspace architecture policies',

@@ -275,3 +275,41 @@ are not simulated.
 
 These are warnings, not blockers. No dependency is moved, replaced, installed
 or upgraded, and no package-manager security policy is changed.
+
+
+### Migrate in one command
+
+```powershell
+laoban admin migration all -d path/to/project --pnpm-version (pnpm --version) --dry-run --full --clip
+laoban admin migration all -d path/to/project --pnpm-version (pnpm --version)
+laoban admin migration all -d path/to/project --pnpm-version (pnpm --version) --dry-run --json
+```
+
+`all` runs the same conversion logic as the individual commands in order:
+
+1. Convert module descriptors and version configuration.
+2. Convert templates into `.laoban/templates2`.
+3. Convert project configuration and install standard workflow definitions.
+4. Migrate package manager metadata and register a managed workspace root template.
+5. Generate the root and module files using the ordinary V2 update pipeline.
+6. Validate and report the resulting migration status, including diagnostics.
+
+The full sequence is planned against an in-memory view of the proposed filesystem.
+Even on a fresh V1 project, later phases see earlier phases' proposed files.
+`--dry-run` makes no filesystem changes; real execution uses the same plan and
+rechecks the native sources, directory listings and targets before the first
+write. A preflight failure in any stage prevents all planned writes. A subsequent
+I/O failure during application is not transactional: already-written paths are
+reported so that Git can be used to review or revert them.
+
+`--full` displays planned file actions and detailed status; `--json` contains
+the six stage reports, root, dry-run flag and number of planned write operations.
+`--clip` copies the report while still printing it. Use `--scripts name1,name2`
+to opt into legacy scripts, `--test-runner node|jest` to choose the test runner,
+and `--pnpm-version` to supply an exact version (not needed if already pinned).
+Earlier compatible conversion stages may already exist; existing conflicting
+files and already-registered workspace root templates are not silently rewritten.
+
+This command does **not** run pnpm install, build, tests, publish, other scripts,
+or remove legacy descriptors, templates or lockfiles. Review diagnostics and Git
+diffs before manually installing and testing. Legacy cleanup is separate.

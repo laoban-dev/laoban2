@@ -90,7 +90,7 @@ function translateScript(name:string,input:DocumentValue,legacyManager:string,wa
     return {description:d.description,...(d.osGuard===undefined?{}:{osGuard:d.osGuard}),script:steps};
 }
 
-export async function migrationProject(context:ExecutionContext,services:InspectCommandServices,options:MigrationProjectOptions):Promise<void>{
+export async function migrationProject(context:ExecutionContext,services:InspectCommandServices,options:MigrationProjectOptions){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services,syntax=services.executors?.syntax??standardExecutorSyntax;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
@@ -247,4 +247,5 @@ export async function migrationProject(context:ExecutionContext,services:Inspect
         result.omittedScripts.map(n=>'  omit script '+n+'\n').join(''):'')+
         result.warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
+    return result;
 }

@@ -58,7 +58,7 @@ const fileBytes=(observation:MigrationObservation,path:string)=>{
     return observation.bytes;
 };
 
-export async function migrationConvert(context:ExecutionContext,services:InspectCommandServices,options:MigrationConvertOptions):Promise<void>{
+export async function migrationConvert(context:ExecutionContext,services:InspectCommandServices,options:MigrationConvertOptions){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const root=report(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()));
     const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources);
@@ -128,4 +128,5 @@ export async function migrationConvert(context:ExecutionContext,services:Inspect
         'Version configuration: '+result.version.create+(options.dryRun?' to create':' created')+', '+result.version.unchanged+' unchanged\n'+
         (options.full?files.map(f=>'  '+f.action+' '+f.target+' (from '+f.source+')\n').join(''):'');
     context.output(text);
+    return result;
 }

@@ -31,7 +31,7 @@ export function migrateTemplateText(text:string,json:boolean):string{
     return result;
 }
 
-export async function migrationTemplates(context:ExecutionContext,services:InspectCommandServices,options:MigrationConvertOptions):Promise<void>{
+export async function migrationTemplates(context:ExecutionContext,services:InspectCommandServices,options:MigrationConvertOptions){
     const report=<T>(r:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(r,services.error);
     const paths=services.migrationPaths,files=services.configFiles,formats=services.formats;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
@@ -220,4 +220,5 @@ export async function migrationTemplates(context:ExecutionContext,services:Inspe
         (options.full?result.files.map(p=>'  '+p.action+' '+p.target+'\n').join(''):'')+
         result.warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
+    return result;
 }

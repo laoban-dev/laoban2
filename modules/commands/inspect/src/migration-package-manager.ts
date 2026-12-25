@@ -60,7 +60,7 @@ function mergeOverrides(...sources:DocumentObject[]):DocumentObject {
     }
     return result;
 }
-export async function migrationPackageManager(context:ExecutionContext,services:InspectCommandServices,options:PackageManagerMigrationOptions):Promise<void>{
+export async function migrationPackageManager(context:ExecutionContext,services:InspectCommandServices,options:PackageManagerMigrationOptions){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
@@ -203,4 +203,5 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         (options.full?result.files.map(f=>'  '+f.action+' '+f.target+'\n').join('')+patterns.map(p=>'  package '+p+'\n').join('')+result.overrides.map(k=>'  override '+k+'\n').join(''):'')+
         renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
+    return result;
 }
