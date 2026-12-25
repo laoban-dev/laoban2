@@ -8,6 +8,7 @@
     "@laoban/command-history": "workspace:*",
     "@laoban/command-script": "workspace:*",
     "@laoban/command-support": "workspace:*",
+    "@laoban/config-discovery": "workspace:*",
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/errors": "workspace:*",
     "@laoban/filesystem": "workspace:*",
@@ -18,6 +19,7 @@
     "@laoban/node-session": "workspace:*",
     "@laoban/script-config": "workspace:*",
     "@laoban/session": "workspace:*",
+    "@laoban/yaml-format": "workspace:*",
     "yaml": "2.8.2"
   },
   "peerDependencies": {},

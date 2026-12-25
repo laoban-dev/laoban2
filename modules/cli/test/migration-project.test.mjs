@@ -8,7 +8,7 @@ import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
 const {decodeDocument,standardFileFormats}=require('@laoban/config-discovery');
 const {valueOrThrow,value}=require('@laoban/errors');
-const formats=standardFileFormats();
+const formats=standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const target='.laoban/laoban.yaml';
 async function fixture(t,legacy={}){
     const root=await mkdtemp(join(tmpdir(),'laoban-project-migration-'));

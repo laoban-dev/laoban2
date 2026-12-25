@@ -1,7 +1,7 @@
 import {errors,value,makeErrorFromException} from '@laoban/errors';
 import {parseDocument,stringify} from 'yaml';
-import {parseStructuredDocument,serialiseStructuredDocument} from './documents';
-import type {StructuredFileFormat} from './structured-formats';
+import {parseStructuredDocument,serialiseStructuredDocument} from '@laoban/config-discovery';
+import type {StructuredFileFormat} from '@laoban/config-discovery';
 
 export const yamlFileFormat:StructuredFileFormat={
     parse:(source,bytes)=>parseStructuredDocument(source,bytes,text=>{

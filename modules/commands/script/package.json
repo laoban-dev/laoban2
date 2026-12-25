@@ -24,6 +24,7 @@
     "@laoban/node-execution": "workspace:*",
     "@laoban/node-git": "workspace:*",
     "@laoban/node-session": "workspace:*",
+    "@laoban/yaml-format": "workspace:*",
     "yaml": "2.8.2"
   },
   "peerDependencies": {},

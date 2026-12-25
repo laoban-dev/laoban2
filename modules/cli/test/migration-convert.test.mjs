@@ -8,7 +8,7 @@ import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
 const {decodeDocument,standardFileFormats}=require('@laoban/config-discovery');
 const {valueOrThrow}=require('@laoban/errors');
-const formats=standardFileFormats();
+const formats=standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const readDocument=async(root,path)=>valueOrThrow(decodeDocument(path,await readFile(join(root,path)),formats));
 async function snapshot(root){
     const files={};

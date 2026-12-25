@@ -1,5 +1,5 @@
 import {createRequire as requireFormats} from 'node:module';
-const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats();
+const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats(requireFormats(import.meta.url)('@laoban/yaml-format').yamlFileFormat);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {memoryCli, memoryCommand, invokeMemoryAction, newMemoryOutput, registerCommands, parseModule, valueOrThrow, run, json, fixture} from '../test-support/module-listing-fixture.mjs';

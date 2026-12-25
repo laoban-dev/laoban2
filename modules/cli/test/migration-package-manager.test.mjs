@@ -9,7 +9,7 @@ const require=createRequire(import.meta.url);
 const {decodeDocument,standardFileFormats}=require('@laoban/config-discovery');
 const {valueOrThrow}=require('@laoban/errors');
 const {nativeCommandServices}=require('../src/commands');
-const formats=standardFileFormats(),version='11.25.0';
+const formats=standardFileFormats(require('@laoban/yaml-format').yamlFileFormat),version='11.25.0';
 const pin=['--pnpm-version',version];
 async function fixture(t,manifest={name:'example',private:true,packageManager:'yarn@4.19.0'}){
     const root=await mkdtemp(join(tmpdir(),'laoban-pm-migration-'));

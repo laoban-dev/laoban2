@@ -13,7 +13,7 @@ async function fixture(t,templates={node:'templates/node'}){
     t.after(()=>rm(root,{recursive:true,force:true}));
     const put=async(path,data)=>{const p=join(root,path);await mkdir(dirname(p),{recursive:true});await writeFile(p,typeof data==='string'||Buffer.isBuffer(data)?data:JSON.stringify(data));};
     const read=path=>readFile(join(root,path));
-    const doc=async path=>valueOrThrow(decodeDocument(path,await read(path),standardFileFormats()));
+    const doc=async path=>valueOrThrow(decodeDocument(path,await read(path),standardFileFormats(require('@laoban/yaml-format').yamlFileFormat)));
     const run=(args=[],overrides={})=>runCli(root,['admin','migration','templates',...args],overrides);
     await put('laoban.json',{name:'example',templates});
     return {root,put,read,doc,run};

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {resolve,join} from 'node:path';
 const require=createRequire(import.meta.url);
-const testFormats=require('@laoban/config-discovery').standardFileFormats();
+const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const {valueOrThrow:ok,value,errors}=require('@laoban/errors');
 const {parseTemplate,resolveTemplates}=require('@laoban/template-config');
 const {decodeDocument}=require('@laoban/config-discovery');
@@ -107,7 +107,7 @@ test('registered third codec participates in template layers, injections and ini
         parse:(source,bytes)=>{calls.push(source);return value(JSON.parse(Buffer.from(bytes).toString().slice(1)));},
         serialise:doc=>value(Buffer.from('!'+JSON.stringify(doc)))
     };
-    const formats=new Map([...standardFileFormats(),['custom',codec]]);
+    const formats=new Map([...standardFileFormats(require('@laoban/yaml-format').yamlFileFormat),['custom',codec]]);
     const parse=(name,document)=>ok(parseTemplate(name,join(base,name,'template.yaml'),document,formats));
     const a=parse('a',{language:'typescript',files:[{file:'a',target:'settings',parse:'custom',inject:[{from:'text',to:'injected'}]}]});
     const b=parse('b',{parent:'a',files:[{file:'b',target:'settings',parse:'custom'}],initialise:{whenMissing:'start',files:[{file:'start',parse:'custom'}]}});

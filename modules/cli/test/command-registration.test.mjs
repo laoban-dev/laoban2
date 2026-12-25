@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const testFormats=require('@laoban/config-discovery').standardFileFormats();
+const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const {memoryCli,memoryCommand,invokeMemoryAction}=require('@laoban/cli-transport');

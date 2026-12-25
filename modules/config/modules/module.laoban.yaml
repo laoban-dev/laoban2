@@ -15,6 +15,7 @@ links:
 devLinks:
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
+- '@laoban/yaml-format'
 publish: true
 
 contributions:

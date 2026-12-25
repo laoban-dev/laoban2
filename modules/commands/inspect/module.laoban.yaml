@@ -22,9 +22,5 @@ links:
 devLinks:
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
+- '@laoban/yaml-format'
 publish: true
-
-contributions:
-  package.json:
-    dependencies:
-      yaml: 2.8.2

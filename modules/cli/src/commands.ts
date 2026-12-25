@@ -29,6 +29,7 @@ import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAcces
 import {localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
 import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/node-session';
 import {standardFileFormats} from '@laoban/config-discovery';
+import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
 
@@ -65,7 +66,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerScriptCommands(cli,root,services);
 }
 
-export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats()):CommandServices=>{
+export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats(yamlFileFormat)):CommandServices=>{
     const {walkProjectFilesWith,listProjectFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
     const {discoverLocalProject,loadLocalWorkspace}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,formats);
     const files=nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries);

@@ -5,7 +5,7 @@ import {join,resolve,dirname} from 'node:path';
 import {mkdtemp,mkdir,writeFile,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
-const testFormats=require('@laoban/config-discovery').standardFileFormats();
+const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {parseTemplate,resolveTemplates,extendTemplate,portablePath,injectionKeys,loadTemplateCatalog,loadFolderTemplateCatalog}=require('../src/index');
 const fail=(r,p)=>assert.match(r.errors?.join('\n')??'',p);

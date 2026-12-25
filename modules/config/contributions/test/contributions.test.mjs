@@ -1,6 +1,7 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const testFormats=require('../src/structured-formats').standardFileFormats();
+const {standardFileFormats,jsonFileFormat}=require('../src/structured-formats');
+const testFormats=standardFileFormats(jsonFileFormat);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtemp,mkdir,writeFile,rm,symlink,realpath} from 'node:fs/promises'

@@ -1,5 +1,5 @@
 import {basename,dirname,isAbsolute,relative,resolve,sep} from 'node:path'
-import {stringify} from 'yaml'
+import {renderYamlView} from './yaml-view'
 import {authoredView,canonicalView,canonicaliseConfiguration,discoverConfiguration,effectiveView,findConfigFile,isDocumentObject,mergedView,readLocalDocument,reducedEdges,resolveProjectDirectory,resolveSelectedScripts,selectContributions,treeData} from '@laoban/config-discovery'
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery'
 import {standardExecutorSyntax} from '@laoban/script-config'
@@ -28,7 +28,7 @@ export async function inspectConfig(context:ExecutionContext,error:Output,files:
         withMetrics(context.metrics('config'),'config.acquire',isValue,()=>discoverConfiguration(files,file,formats)))(),error)
     const directory=dirname(graph.root),root=basename(directory)==='.laoban'?dirname(directory):directory
     const label=(name:string)=>display(root,name)
-    const emit=(v:unknown)=>context.output(options.json?JSON.stringify(v)+'\n':stringify(v))
+    const emit=(v:unknown)=>context.output(options.json?JSON.stringify(v)+'\n':renderYamlView(v,formats,error))
     if(operation==='tree'){
         const keep=options.reduction===false?()=>true:reportOutcome(reducedEdges(graph),error)
         if(options.json)emit(treeData(graph,label,keep));else context.output(renderTree(graph,label,keep))

@@ -25,10 +25,11 @@ Unlike Haskell's regex-tdfa engine, the TypeScript implementation uses JavaScrip
 ```typescript
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {standardFileFormats} from '@laoban/config-discovery';
+import {yamlFileFormat} from '@laoban/yaml-format';
 import {createLocalWalker} from '@laoban/directory-walker-local';
 import {localFileAccess,readLocalDirectoryEntries,readLocalTextFile} from '@laoban/filesystem-local';
 const {walkProjectFilesWith}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
-const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,standardFileFormats());
+const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,standardFileFormats(yamlFileFormat));
 import {compileSelection, projectView} from '@laoban/module-discovery';
 import {valueOrThrow} from '@laoban/errors';
 

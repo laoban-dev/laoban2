@@ -8,7 +8,8 @@
     "@laoban/template": "workspace:*"
   },
   "devDependencies": {
-    "@laoban/filesystem-local": "workspace:*"
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/yaml-format": "workspace:*"
   },
   "peerDependencies": {},
   "version": "0.0.0",

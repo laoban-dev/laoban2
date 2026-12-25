@@ -9,4 +9,6 @@ links:
 - '@laoban/scheduler'
 - '@laoban/session'
 
+devLinks:
+- '@laoban/yaml-format'
 publish: true

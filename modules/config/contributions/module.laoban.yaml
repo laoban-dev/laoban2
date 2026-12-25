@@ -14,8 +14,3 @@ links:
 devLinks:
 - '@laoban/filesystem-local'
 publish: true
-
-contributions:
-  package.json:
-    dependencies:
-      yaml: 2.8.2

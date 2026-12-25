@@ -7,8 +7,7 @@
     "@laoban/graph": "workspace:*",
     "@laoban/script-config": "workspace:*",
     "@laoban/template": "workspace:*",
-    "@laoban/topological-sort": "workspace:*",
-    "yaml": "2.8.2"
+    "@laoban/topological-sort": "workspace:*"
   },
   "devDependencies": {
     "@laoban/filesystem-local": "workspace:*"

@@ -1,5 +1,5 @@
 import {createRequire as requireFormats} from 'node:module';
-const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats();
+const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats(requireFormats(import.meta.url)('@laoban/yaml-format').yamlFileFormat);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join,dirname,resolve} from 'node:path'

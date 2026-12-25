@@ -18,6 +18,7 @@ devLinks:
 - '@laoban/execution'
 - '@laoban/filesystem-local'
 - '@laoban/node-generation'
+- '@laoban/yaml-format'
 publish: true
 
 contributions:

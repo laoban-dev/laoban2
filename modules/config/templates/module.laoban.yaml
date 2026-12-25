@@ -11,4 +11,5 @@ links:
 
 devLinks:
 - '@laoban/filesystem-local'
+- '@laoban/yaml-format'
 publish: true

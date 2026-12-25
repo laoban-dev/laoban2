@@ -17,6 +17,7 @@
     "@laoban/execution": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
     "@laoban/node-generation": "workspace:*",
+    "@laoban/yaml-format": "workspace:*",
     "yaml": "2.8.2"
   },
   "peerDependencies": {},

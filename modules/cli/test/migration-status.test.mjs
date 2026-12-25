@@ -244,7 +244,7 @@ test('migration uses the composition root structured format registry for legacy 
     const {createRequire}=await import('node:module');const require=createRequire(import.meta.url);
     const {standardFileFormats}=require('@laoban/config-discovery');const {value,errors}=require('@laoban/errors');
     const calls=[];
-    const formats=new Map([...standardFileFormats()].map(([name,format])=>[name,{...format,parse:(path,bytes)=>{
+    const formats=new Map([...standardFileFormats(require('@laoban/yaml-format').yamlFileFormat)].map(([name,format])=>[name,{...format,parse:(path,bytes)=>{
         calls.push([name,path]);const prefix=name==='json'?'OLD:':'NEW:',text=Buffer.from(bytes).toString();
         return text.startsWith(prefix)?value(JSON.parse(text.slice(prefix.length))):errors('wrong prefix');
     }}]));

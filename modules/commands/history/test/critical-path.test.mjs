@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
 import {runHistory} from '../test-support/history-fixture.mjs';
 const require=createRequire(import.meta.url);
-const testFormats=require('@laoban/config-discovery').standardFileFormats();
+const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
 const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
 const {discoverLocalProject}=require('@laoban/module-discovery/local').createLocalModuleServices(localFileAccess,walkProjectFilesWith,testFormats);

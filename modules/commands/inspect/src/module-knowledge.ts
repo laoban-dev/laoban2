@@ -1,4 +1,5 @@
-import {stringify} from 'yaml';
+import {renderYamlView} from './yaml-view';
+import type {StructuredFileFormats} from '@laoban/config-discovery';
 import {compileSelection, importantVariables, moduleContexts, normalPath, resolveModuleScripts} from '@laoban/module-discovery';
 import type {LoadedWorkspace, ModuleContext} from '@laoban/module-discovery';
 import {isValue, flattenArrayOfErrorsOr, mapErrorsOr} from '@laoban/errors';
@@ -23,13 +24,13 @@ export function scriptsView(root: string, contexts: readonly ModuleContext[]) {
         modules => ({root: normalPath(root), modules}));
 }
 function renderEntries<T extends {name: string; directory: string}>(view: {root: string; modules: readonly T[]},
-                                                                    dictionary: (entry: T) => unknown, json: boolean): string {
+                                                                    dictionary: (entry: T) => unknown, json: boolean, formats: StructuredFileFormats, error: Output): string {
     if (json) return JSON.stringify(view) + '\n';
     return view.modules.map(entry => entry.name + '  ' + entry.directory + '\n' +
-        stringify(dictionary(entry)).trimEnd().split('\n').map(line => '  ' + line).join('\n') + '\n').join('');
+        renderYamlView(dictionary(entry),formats,error).trimEnd().split('\n').map(line => '  ' + line).join('\n') + '\n').join('');
 }
 export async function inspectModuleKnowledge(context: ExecutionContext, errorOutput: Output, load: LoadWorkspace,
-                                             cwd: () => string, detail: KnowledgeDetail, options: VariablesOptions): Promise<void> {
+                                             cwd: () => string, detail: KnowledgeDetail, options: VariablesOptions, formats: StructuredFileFormats): Promise<void> {
     const selection = reportOutcome(compileSelection(options), errorOutput);
     const directory = options.directory ?? cwd();
     debugMessage(context, 'files', () => 'Loading project and configuration knowledge from ' + directory);
@@ -42,17 +43,17 @@ export async function inspectModuleKnowledge(context: ExecutionContext, errorOut
         (isValue(constructed) ? String(constructed.value.length) : 'failed'));
     const contexts = reportOutcome(constructed, errorOutput);
     if (detail === 'variables') {
-        context.output(renderEntries(variablesView(workspace.root, contexts, !!options.full), entry => entry.variables, !!options.json));
+        context.output(renderEntries(variablesView(workspace.root, contexts, !!options.full), entry => entry.variables, !!options.json, formats, errorOutput));
         return;
     }
     const resolved = await withProfiling(context.clock, context.profiling('scripts'), 'scripts.resolve',
         withMetrics(context.metrics('scripts'), 'scripts.resolve', isValue, async () => scriptsView(workspace.root, contexts)))();
-    context.output(renderEntries(reportOutcome(resolved, errorOutput), entry => entry.scripts, !!options.json));
+    context.output(renderEntries(reportOutcome(resolved, errorOutput), entry => entry.scripts, !!options.json, formats, errorOutput));
 }
 
 /** Read-only canonical catalogue, independent of module selection. */
 export async function inspectTemplates(context:ExecutionContext,errorOutput:Output,load:LoadWorkspace,
-                                       cwd:()=>string,options:{directory?:string;json?:boolean}):Promise<void>{
+                                       cwd:()=>string,options:{directory?:string;json?:boolean},formats:StructuredFileFormats):Promise<void>{
     const workspace=reportOutcome(await load(options.directory??cwd()),errorOutput);
     const projects=workspace.projects.map(project=>({
         name:project.identity.name,
@@ -64,5 +65,5 @@ export async function inspectTemplates(context:ExecutionContext,errorOutput:Outp
         }))})
     }));
     const view={root:normalPath(workspace.root),projects};
-    context.output(options.json?JSON.stringify(view)+'\n':stringify(view));
+    context.output(options.json?JSON.stringify(view)+'\n':renderYamlView(view,formats,errorOutput));
 }

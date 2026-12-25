@@ -1,0 +1,14 @@
+name: '@laoban/yaml-format'
+description: Strict YAML structured file format adapter
+language: typescript
+template: typescript
+component: configuration
+roles: [adapter]
+links:
+- '@laoban/config-discovery'
+- '@laoban/errors'
+publish: true
+contributions:
+  package.json:
+    dependencies:
+      yaml: 2.8.2

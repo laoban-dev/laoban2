@@ -24,7 +24,7 @@ test('composition root registry reaches explicit, folder and module override cat
         parse:(_source,bytes)=>{const text=Buffer.from(bytes).toString();return text.startsWith('!')?value(JSON.parse(text.slice(1))):errors('missing prefix');},
         serialise:document=>value(Buffer.from('!'+JSON.stringify(document)))
     };
-    const formats=new Map([...standardFileFormats(),['prefixed',codec]]);
+    const formats=new Map([...standardFileFormats(require('@laoban/yaml-format').yamlFileFormat),['prefixed',codec]]);
     const run=(...args)=>runCli(root,args,{},formats);
     const success=async(...args)=>{const result=await run(...args);assert.equal(result.status,0,result.stderr);return result;};
     await success('admin','templates','--json');
@@ -80,4 +80,47 @@ test('replacing codecs at composition root controls all structured acquisition a
     ])assert.ok(calls.some(([codec,source])=>codec===name&&source.endsWith('/'+file)),name+' '+file);
     const standard=await runCli(root,['update','--dry-run']);
     assert.notEqual(standard.status,0);
+});
+
+test('structured inspection uses the bound YAML codec without changing the existing view layout or JSON path',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-codec-views-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const write=async(path,data)=>{const file=join(root,path);await mkdir(dirname(file),{recursive:true});await writeFile(file,typeof data==='string'?data:JSON.stringify(data));};
+    await write('.laoban/laoban.yaml',{name:'example',templates:{base:'templates/base.yaml'},scripts:{probe:{description:'Probe 世界',script:'file:pwd'}}});
+    await write('.laoban/components.yaml',{});
+    await write('.laoban/templates/base.yaml',{language:'typescript',files:[]});
+    await write('a/module.laoban.yaml',{name:'a',template:'base'});
+    const {yamlFileFormat}=require('@laoban/yaml-format');
+    const {valueOrThrow}=require('@laoban/errors');
+    const rendered=[];
+    const yaml={...yamlFileFormat,serialise:(doc,options)=>{
+        const result=yamlFileFormat.serialise(doc,options);
+        rendered.push(new TextDecoder().decode(valueOrThrow(result)));
+        return result;
+    }};
+    const formats=standardFileFormats(yaml);
+    const run=async(...args)=>{const r=await runCli(root,args,{},formats);assert.equal(r.status,0,r.stderr);return r;};
+    for(const args of [
+        ['config','view','--stage','fragments'],['config','view','--stage','canonical'],
+        ['config','view','--stage','merged'],['config','view','--stage','effective'],
+        ['admin','templates'],['admin','variables'],['admin','scripts']
+    ]){
+        rendered.length=0;
+        const result=await run(...args);
+        assert.equal(rendered.length,1,args.join(' '));
+        const expected=['variables','scripts'].includes(args[1])
+            ?'a  a\n'+rendered[0].trimEnd().split('\n').map(line=>'  '+line).join('\n')+'\n'
+            :rendered[0];
+        assert.equal(result.stdout,expected,args.join(' '));
+        const native=await runCli(root,args);
+        assert.equal(native.status,0,native.stderr);
+        assert.equal(native.stdout,result.stdout,args.join(' '));
+        rendered.length=0;
+        const json=await run(...args,'--json');
+        JSON.parse(json.stdout);
+        assert.deepEqual(rendered,[],args.join(' ')+' --json must not use YAML serialisation');
+    }
+    await run('config','tree');assert.deepEqual(rendered,[]);
+    const broken=standardFileFormats({...yamlFileFormat,serialise:()=>errors('bad display codec')});
+    const failed=await runCli(root,['config','view'],{},broken);
+    assert.notEqual(failed.status,0);assert.equal(failed.stdout,'');assert.match(failed.stderr,/bad display codec/);
 });

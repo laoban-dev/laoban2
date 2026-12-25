@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const testFormats=require('@laoban/config-discovery').standardFileFormats();
+const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const {memoryCli,memoryCommand}=require('@laoban/cli-transport');
 const {registerCommands}=require('../src/commands');
 const workspace=fileURLToPath(new URL('../../../',import.meta.url));

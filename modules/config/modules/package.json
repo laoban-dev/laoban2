@@ -12,7 +12,8 @@
   },
   "devDependencies": {
     "@laoban/directory-walker-local": "workspace:*",
-    "@laoban/filesystem-local": "workspace:*"
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/yaml-format": "workspace:*"
   },
   "peerDependencies": {},
   "version": "0.0.0",

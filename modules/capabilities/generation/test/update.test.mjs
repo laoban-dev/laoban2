@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
-const testFormats=require('@laoban/config-discovery').standardFileFormats();
+const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {decideFileUpdate,planModuleUpdate,captureModuleUpdate,applyUpdates,validateUpdateTargets,sameObservation,prepareUpdates}=require('../src/index');
 const file=(target,content,ownership='managed')=>({target,bytes:Buffer.from(content),ownership,sources:[]});

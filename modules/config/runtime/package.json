@@ -7,7 +7,9 @@
     "@laoban/scheduler": "workspace:*",
     "@laoban/session": "workspace:*"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@laoban/yaml-format": "workspace:*"
+  },
   "peerDependencies": {},
   "version": "0.0.0",
   "private": false,

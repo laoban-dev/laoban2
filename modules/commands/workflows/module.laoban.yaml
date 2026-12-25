@@ -19,6 +19,8 @@ devLinks:
 - '@laoban/node-session'
 - '@laoban/script-config'
 - '@laoban/session'
+- '@laoban/config-discovery'
+- '@laoban/yaml-format'
 publish: false
 
 contributions:

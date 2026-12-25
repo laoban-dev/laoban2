@@ -27,6 +27,7 @@
     "@laoban/node-session": "workspace:*",
     "@laoban/observability": "workspace:*",
     "@laoban/session": "workspace:*",
+    "@laoban/yaml-format": "workspace:*",
     "@laoban/zip-io": "workspace:*"
   },
   "devDependencies": {},

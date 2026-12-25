@@ -25,6 +25,7 @@ devLinks:
 - '@laoban/node-execution'
 - '@laoban/node-git'
 - '@laoban/node-session'
+- '@laoban/yaml-format'
 publish: true
 
 contributions:

@@ -11,6 +11,7 @@
   "devDependencies": {
     "@laoban/command-script": "workspace:*",
     "@laoban/command-update": "workspace:*",
+    "@laoban/config-discovery": "workspace:*",
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
@@ -20,6 +21,7 @@
     "@laoban/node-init": "workspace:*",
     "@laoban/node-session": "workspace:*",
     "@laoban/session": "workspace:*",
+    "@laoban/yaml-format": "workspace:*",
     "@laoban/zip-io": "workspace:*"
   },
   "peerDependencies": {},

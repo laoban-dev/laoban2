@@ -16,12 +16,12 @@
     "@laoban/script-config": "workspace:*",
     "@laoban/template": "workspace:*",
     "@laoban/template-config": "workspace:*",
-    "@laoban/topological-sort": "workspace:*",
-    "yaml": "2.8.2"
+    "@laoban/topological-sort": "workspace:*"
   },
   "devDependencies": {
     "@laoban/directory-walker-local": "workspace:*",
-    "@laoban/filesystem-local": "workspace:*"
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/yaml-format": "workspace:*"
   },
   "peerDependencies": {},
   "version": "0.0.0",
