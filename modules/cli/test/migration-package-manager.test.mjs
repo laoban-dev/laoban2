@@ -1,0 +1,189 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink,access} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,dirname} from 'node:path';
+import {createRequire} from 'node:module';
+import {runCli} from '../test-support/cli-fixture.mjs';
+const require=createRequire(import.meta.url);
+const {decodeDocument,standardFileFormats}=require('@laoban/config-discovery');
+const {valueOrThrow}=require('@laoban/errors');
+const {nativeCommandServices}=require('../src/commands');
+const formats=standardFileFormats(),version='11.25.0';
+const pin=['--pnpm-version',version];
+async function fixture(t,manifest={name:'example',private:true,packageManager:'yarn@4.19.0'}){
+    const root=await mkdtemp(join(tmpdir(),'laoban-pm-migration-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const put=async(path,data)=>{const dest=join(root,path);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,typeof data==='string'?data:JSON.stringify(data));};
+    const read=path=>readFile(join(root,path));
+    const doc=async path=>valueOrThrow(decodeDocument(path,await read(path),formats));
+    const run=(args=[],overrides={})=>runCli(root,['admin','migration','package-manager',...args],overrides);
+    await put('laoban.json',{});
+    await put('.laoban/laoban.yaml','name: example\n');
+    if(manifest!==null)await put('package.json',manifest);
+    return {root,put,read,doc,run};
+}
+const success=async promise=>{const r=await promise;assert.equal(r.status,0,r.stderr);return r;};
+const failure=async(promise,pattern)=>{const r=await promise;assert.notEqual(r.status,0);assert.match(r.stderr,pattern);return r;};
+async function snapshot(root){
+    const result={};
+    async function walk(dir){
+        for(const e of await readdir(join(root,dir),{withFileTypes:true})){
+            const p=dir?dir+'/'+e.name:e.name;
+            if(e.isDirectory()){result[p]='directory';await walk(p);}
+            else if(e.isFile())result[p]=(await readFile(join(root,p))).toString('base64');
+            else result[p]='nonordinary';
+        }
+    }
+    await walk('');return result;
+}
+test('migrate COBOL-like manifest, preserve unrelated metadata and legacy files, dry-run/JSON/tee and byte-idempotent rerun',async t=>{
+    const manifest={name:'demo',private:true,packageManager:'yarn@4.19.0',workspaces:['modules/**','!modules/examples/**'],resolutions:{
+        '@types/node@npm:*':'22.20.7','cross-spawn@npm:^7.0.0':'7.1.1','cross-spawn@npm:^7.0.3':'7.1.1','@scope/pkg':'^2.0.0'},
+        scripts:{architecture:'yarn workspace @scope/a test',laoban:'laoban',local:'node ./index.js'},devDependencies:{typescript:'6.0.3',alias:'npm:typescript@5.9.3'},custom:{setting:true}};
+    const f=await fixture(t,manifest);
+    await f.put('modules/a/module.laoban.yaml','name: "@scope/a"\nlanguage: typescript\n');
+    await f.put('modules/a/package.json',{name:'@scope/a',dependencies:{external:'^2'}});
+    await f.put('yarn.lock','original lock');await f.put('.yarnrc.yml','npmAuthToken: SECRET_SENTINEL\n');
+    await f.put('.npmrc','//registry.npmjs.org/:_authToken=SECRET_SENTINEL');
+    const before=await snapshot(f.root);
+    let copied;
+    const preview=await success(f.run([...pin,'--dry-run','--json','--clip','-d',join(f.root,'modules/a')],{copyToClipboard:async s=>{copied=s;}}));
+    assert.equal(copied,preview.stdout);assert.doesNotMatch(preview.stdout,/SECRET_SENTINEL/);
+    assert.deepEqual(await snapshot(f.root),before);
+    const plan=JSON.parse(preview.stdout);
+    assert.equal(plan.packageManager,'pnpm@'+version);assert.deepEqual(plan.packages,manifest.workspaces);assert.equal(plan.moduleCount,1);
+    assert.deepEqual(plan.reviewScripts,['architecture','laoban']);assert.deepEqual(plan.files,[{target:'pnpm-workspace.yaml',action:'create'},{target:'package.json',action:'update'}]);
+    assert.ok(plan.warnings.some(w=>w.includes('yarn.lock')));assert.ok(plan.warnings.some(w=>w.includes('.yarnrc.yml')));
+    const applied=JSON.parse((await success(f.run([...pin,'--json']))).stdout);
+    assert.deepEqual(applied,{...plan,dryRun:false});
+    const {workspaces,resolutions,packageManager,...other}=manifest;
+    assert.deepEqual(await f.doc('package.json'),{...other,packageManager:'pnpm@'+version});
+    assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:workspaces,overrides:{'@types/node@*':'22.20.7','cross-spawn@^7.0.0':'7.1.1','cross-spawn@^7.0.3':'7.1.1','@scope/pkg':'^2.0.0'}});
+    const after=await snapshot(f.root);
+    for(const p of Object.keys(before).filter(p=>p!=='package.json'))assert.equal(after[p],before[p],p);
+    const repeat=JSON.parse((await success(f.run(['--json']))).stdout);
+    assert.ok(repeat.files.every(p=>p.action==='unchanged'));assert.deepEqual(await snapshot(f.root),after);
+    const full=await success(f.run(['--dryRun','--full','--clip'],{copyToClipboard:async s=>{copied=s;}}));
+    assert.equal(copied,full.stdout);assert.match(full.stdout,/package modules\/\*\*/);assert.match(full.stdout,/override @types\/node@\*/);
+});
+test('fallback to exact module dirs, excluding root and nested projects; preserve existing pnpm pin',async t=>{
+    const f=await fixture(t,{name:'demo',packageManager:'pnpm@'+version,private:true});
+    await f.put('module.laoban.yaml','name: root\nlanguage: typescript\n');
+    await f.put('modules/deep/a/module.laoban.yaml','name: a\nlanguage: typescript\n');
+    await f.put('modules/b/module.laoban.yaml','name: b\nlanguage: typescript\n');
+    await f.put('nested/.laoban/laoban.yaml','name: nested\n');
+    await f.put('nested/a/module.laoban.yaml','name: nested-a\n');
+    await success(f.run());assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:['modules/b','modules/deep/a']});
+});
+test('Yarn object workspace and existing pnpm configuration merge without losing unrelated settings',async t=>{
+    const f=await fixture(t,{name:'demo',packageManager:'yarn',workspaces:{packages:['modules/*']},resolutions:{'foo@npm:^1':'2'},pnpm:{overrides:{bar:'3'},onlyBuiltDependencies:['abc']}});
+    await f.put('pnpm-workspace.yaml','packages: [modules/*]\ntag: next\noverrides:\n  foo@^1: "2"\n  baz: "4"\n');
+    await f.put('pnpm-lock.yaml','lockfileVersion: 9.0\n');
+    const r=JSON.parse((await success(f.run([...pin,'--json']))).stdout);
+    assert.deepEqual(r.files.map(p=>p.action),['update','update']);
+    assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:['modules/*'],tag:'next',overrides:{'foo@^1':'2',bar:'3',baz:'4'}});
+    assert.deepEqual((await f.doc('package.json')).pnpm,{onlyBuiltDependencies:['abc']});
+    assert.equal((await f.read('pnpm-lock.yaml')).toString(),'lockfileVersion: 9.0\n');
+    const before=await snapshot(f.root);await success(f.run());assert.deepEqual(await snapshot(f.root),before);
+});
+test('preflight rejects every ambiguous or unsupported case without changes',async t=>{
+    const cases=[
+        ['missing manifest',null,undefined,/Expected ordinary file: package.json/],
+        ['invalid manifest','[]',undefined,/expected an object/],
+        ['missing pin',{name:'demo',packageManager:'yarn'},undefined,/Specify --pnpm-version/,[]],
+        ['floating pin',{name:'demo'},undefined,/exact version/,['--pnpm-version','latest']],
+        ['different pin',{name:'demo',packageManager:'pnpm@10.0.0'},undefined,/Existing pnpm version differs/],
+        ['manager',{name:'demo',packageManager:'bun@1.0.0'},undefined,/Unsupported existing package manager/],
+        ['nohoist',{workspaces:{packages:['modules/*'],nohoist:['*']}},undefined,/Unsupported Yarn workspaces/],
+        ['unsafe glob',{workspaces:['../outside/*']},undefined,/portable relative/],
+        ['different patterns',{workspaces:['modules/*']},'packages: [other/*]\n',/workspace packages differ/],
+        ['resolution ancestry',{resolutions:{'parent/child':'2'}},undefined,/Unsupported Yarn resolution selector/],
+        ['override conflict',{resolutions:{'foo@npm:^1':'2'}},'overrides: {"foo@^1": "3"}\n',/Conflicting dependency override/],
+        ['normalised duplicate',{resolutions:{'foo@npm:^1':'2','foo@^1':'3'}},undefined,/Conflicting dependency override/],
+        ['invalid overrides',{resolutions:{foo:1}},undefined,/non-empty override/],
+        ['bad workspace',{name:'demo'},'[]',/expected an object/],
+        ['unsafe keys','{"__proto__":{"x":1}}',undefined,/Unsafe document keys/]
+    ];
+    for(const [name,manifest,workspace,pattern,args=pin] of cases)await t.test(name,async t=>{
+        const f=await fixture(t,manifest);if(workspace!==undefined)await f.put('pnpm-workspace.yaml',workspace);
+        const before=await snapshot(f.root);await failure(f.run(args),pattern);assert.deepEqual(await snapshot(f.root),before);
+    });
+});
+test('requires converted project and all module descriptors; dry-run neither creates nor replaces',async t=>{
+    const f=await fixture(t);
+    await rm(join(f.root,'.laoban'),{recursive:true});
+    await failure(f.run([...pin,'--dry-run']),/Convert the project configuration/);
+    await f.put('.laoban/laoban.yaml','name: example\n');
+    await f.put('a/package.details.json',{name:'a',template:'node'});
+    const before=await snapshot(f.root);await failure(f.run(pin),/Convert all valid module descriptors/);assert.deepEqual(await snapshot(f.root),before);
+});
+test('changed root metadata is detected before any writes',async t=>{
+    const f=await fixture(t);
+    const native=nativeCommandServices(()=>{},()=>{}).packageManagerMigrationAccess(f.root);
+    let observations=0,writes=0;
+    await failure(f.run(pin,{packageManagerMigrationAccess:()=>({
+        observe:async path=>{if(++observations===3)await f.put('package.json',{name:'concurrent change'});return native.observe(path);},
+        write:async(...args)=>{writes++;return native.write(...args);}
+    })}),/target changed/);
+    assert.equal(writes,0);assert.equal((await f.doc('package.json')).name,'concurrent change');
+    await assert.rejects(access(join(f.root,'pnpm-workspace.yaml')));
+});
+test('nonordinary and aliased metadata targets cannot be replaced',async t=>{
+    for(const target of ['directory','alias','symlink'])await t.test(target,async t=>{
+        const f=await fixture(t);
+        if(target==='directory')await mkdir(join(f.root,'pnpm-workspace.yaml'));
+        if(target==='alias')await f.put('PNPM-WORKSPACE.YAML','packages: []\n');
+        if(target==='symlink'){
+            await f.put('outside.yaml','packages: []\n');
+            try{await symlink(join(f.root,'outside.yaml'),join(f.root,'pnpm-workspace.yaml'),'file');}catch(e){if(e.code==='EPERM'||e.code==='EACCES'){t.skip('symlink permission unavailable');return;}throw e;}
+        }
+        const before=await snapshot(f.root);await failure(f.run(pin),/ordinary|Ambiguous/);assert.deepEqual(await snapshot(f.root),before);
+    });
+});
+test('new package manager port cannot write arbitrary root files',async t=>{
+    const f=await fixture(t);const native=nativeCommandServices(()=>{},()=>{}).packageManagerMigrationAccess(f.root);
+    assert.throws(()=>native.write('laoban.json',new Uint8Array(),{kind:'missing'}),/Not a package manager metadata path/);
+});
+test('filesystem status reflects package manager files, including reverted or deleted workspace metadata',async t=>{
+    const f=await fixture(t);await f.put('yarn.lock','old lock');
+    const status=async()=>JSON.parse((await success(runCli(f.root,['admin','migration','status','--json']))).stdout).packageManager;
+    assert.deepEqual(await status(),{declared:'yarn@4.19.0',manifest:'valid',workspace:'missing',lockfiles:['yarn.lock']});
+    await success(f.run(pin));assert.deepEqual(await status(),{declared:'pnpm@'+version,manifest:'valid',workspace:'valid',lockfiles:['yarn.lock']});
+    await rm(join(f.root,'pnpm-workspace.yaml'));assert.equal((await status()).workspace,'missing');
+});
+test('retry after an interrupted write reuses the created workspace safely',async t=>{
+    const f=await fixture(t,{name:'demo',packageManager:'yarn',workspaces:['modules/*'],resolutions:{foo:'2'}});
+    const native=nativeCommandServices(()=>{},()=>{}).packageManagerMigrationAccess(f.root);
+    await failure(f.run(pin,{packageManagerMigrationAccess:()=>({...native,write:async(path,...args)=>{
+        if(path==='package.json')throw Error('simulated I/O failure');
+        return native.write(path,...args);
+    }})}),/simulated I\/O failure/);
+    assert.equal((await f.doc('package.json')).packageManager,'yarn');
+    const r=JSON.parse((await success(f.run([...pin,'--json']))).stdout);
+    assert.deepEqual(r.files.map(p=>p.action),['unchanged','update']);
+});
+test('actual pnpm installs generated workspace links offline without external dependencies',async t=>{
+    const {spawnSync}=await import('node:child_process');
+    const runner=(command,cwd)=>spawnSync(command,{shell:true,cwd,encoding:'utf8',timeout:60000});
+    const detected=runner('pnpm --version',process.cwd());
+    assert.equal(detected.status,0,detected.stderr);
+    const actualVersion=detected.stdout.trim().split(/\r?\n/).at(-1);
+    assert.match(actualVersion,/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+    const f=await fixture(t,{name:'demo',private:true,packageManager:'yarn@4.0.0',workspaces:['modules/**']});
+    await rm(join(f.root,'.laoban'),{recursive:true});
+    await f.put('laoban.json',{name:'example',templates:{node:'templates/node'}});
+    await f.put('templates/node/.template.json',{files:{'package.json':{templated:'${}',postProcess:'packageJson()'}}});
+    await f.put('templates/node/package.json',{name:'${packageDetails.name}',version:'${version}'});
+    await f.put('modules/a/package.details.json',{name:'@demo/a',template:'node',links:['@demo/b']});
+    await f.put('modules/nested/b/package.details.json',{name:'@demo/b',template:'node'});
+    await f.put('version.txt','1.0.0');
+    for(const command of ['convert','templates','project'])await success(runCli(f.root,['admin','migration',command]));
+    await success(f.run(['--pnpm-version',actualVersion]));
+    await success(runCli(f.root,['update']));
+    assert.equal((await f.doc('modules/a/package.json')).dependencies['@demo/b'],'workspace:*');
+    const install=runner('pnpm install --offline --ignore-scripts --no-frozen-lockfile',f.root);
+    assert.equal(install.status,0,install.stderr+'\n'+install.stdout);
+    assert.equal((await f.doc('modules/a/node_modules/@demo/b/package.json')).name,'@demo/b');
+    assert.ok((await f.read('pnpm-lock.yaml')).length);
+});

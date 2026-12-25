@@ -1,6 +1,8 @@
 import {migrationStatus} from './migration-command';
 import {migrationConvert} from './migration-convert';
 import {migrationTemplates} from './migration-templates';
+import {migrationPackageManager} from './migration-package-manager';
+import type {PackageManagerMigrationAccess,PackageManagerMigrationOptions} from './migration-package-manager';
 import {migrationProject} from './migration-project';
 import type {MigrationProjectOptions,MigrationWorkflowSource} from './migration-project';
 import type {MigrationAccess,MigrationConvertOptions} from './migration-convert';
@@ -38,6 +40,7 @@ export interface InspectCommandServices {
     readonly migrationPaths:MigrationPaths;
     readonly migrationWorkflowSource?:MigrationWorkflowSource;
     readonly loadProposedMigrationWorkspace?:(root:string,files:LocalFileAccess)=>ReturnType<LoadWorkspace>;
+    readonly packageManagerMigrationAccess?:(root:string)=>PackageManagerMigrationAccess;
     readonly migrationAccess?:(root:string)=>MigrationAccess;
     readonly legacyResources:ReadonlyMap<string,string>;
     readonly copyToClipboard?:(text:string)=>Promise<void>;
@@ -117,6 +120,18 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--test-runner <name>',description:'V2 test runner (node or jest)'}],
         action:async(_args:[],options:MigrationProjectOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationProject(context,services,options))
+    });
+    registerCommand(cli,migration,{
+        name:'package-manager',description:'Migrate root package metadata and workspace declarations to pnpm',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--dry-run',description:'Preview migration without writing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--full',description:'Show planned files, workspace patterns and overrides'},
+            {flags:'--json',description:'Emit structured migration report'},
+            {flags:'--clip',description:'Also copy the report to the system clipboard'},
+            {flags:'--pnpm-version <version>',description:'Exact pnpm version (required unless already pinned)'}],
+        action:async(_args:[],options:PackageManagerMigrationOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationPackageManager(context,services,options))
     });
     registerCommand(cli, admin, {
         name:'architecture', description:'Check enabled workspace architecture policies',

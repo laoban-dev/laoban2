@@ -31,6 +31,18 @@ export function localMigrationAccess(root:string,inspect:InspectPath,read:ReadBi
         create:(directory:string,target:string,bytes:Uint8Array)=>{allowed(directory,target,true);return access.write(directory,target,bytes,{kind:'missing'});}};
 }
 
+/** Package manager migration is the only migration operation that may replace
+ * these two root metadata files. Reuse guarded observations and atomic writes. */
+export function localPackageManagerMigrationAccess(root:string,inspect:InspectPath,read:ReadBinaryFile,list:ReadDirectoryEntries){
+    const access=localAccess(root,inspect,read,list,true);
+    const allowed=(path:string)=>{
+        if(path!=='package.json'&&path!=='pnpm-workspace.yaml')throw Error('Not a package manager metadata path: '+path);
+        return path;
+    };
+    return {observe:(path:string)=>access.observe('.',allowed(path)),
+        write:(path:string,bytes:Uint8Array,expected:Observation)=>access.write('.',allowed(path),bytes,expected)};
+}
+
 function localAccess(workspaceRoot:string,inspectLocalPath:InspectPath,readLocalBinaryFile:ReadBinaryFile,readLocalDirectoryEntries:ReadDirectoryEntries,migration:boolean):UpdateAccess{
     const root=resolve(workspaceRoot);
     const parts=(path:string,allowRoot=false)=>allowRoot&&path==='.'?[]:valueOrThrow(portablePath(path,true)).split('/');

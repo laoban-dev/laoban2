@@ -25,7 +25,7 @@ import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit,nativeInitServices} from '@laoban/node-init';
 import {gitProjectRoot,localGitChanges,localGitSnapshot} from '@laoban/node-git';
 import {copyLocalClipboard} from '@laoban/node-clipboard';
-import {localUpdateAccess,localMigrationAccess} from '@laoban/node-generation';
+import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
 import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/node-session';
 import {standardFileFormats} from '@laoban/config-discovery';
@@ -77,6 +77,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),init:nativeInitServices(init),...inspect,
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
         loadProposedMigrationWorkspace:(root,files)=>createLocalModuleServices(files,walkProjectFilesWith,formats).loadLocalWorkspace(root,executors.syntax),
+        packageManagerMigrationAccess:root=>localPackageManagerMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         migrationAccess:root=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
         replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,

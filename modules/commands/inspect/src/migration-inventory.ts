@@ -64,6 +64,12 @@ export interface MigrationInventory {
     readonly version:MigrationPair;
     readonly modules:readonly MigrationModule[];
     readonly templates:{readonly legacy:readonly MigrationTemplate[];readonly current:readonly MigrationTemplate[];readonly currentComplete:boolean};
+    readonly packageManager?:{
+        readonly declared?:string;
+        readonly manifest:MigrationFile['state'];
+        readonly workspace:MigrationFile['state'];
+        readonly lockfiles:readonly string[];
+    };
     readonly legacyParents:readonly MigrationReference[];
     readonly legacyTemplateReferences:readonly MigrationTemplateReference[];
     readonly legacyScripts:readonly {readonly name:string;readonly from:string}[];
@@ -492,12 +498,25 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
             }
         }catch(e){err('current-workspace-validation',currentPath,String(e));}
     }
+    const manifest=await document(join(root,'package.json'));
+    const pnpmWorkspace=await document(join(root,'pnpm-workspace.yaml'));
+    const lockfiles:string[]=[];
+    for(const lock of ['yarn.lock','package-lock.json','pnpm-lock.yaml']){
+        try{const kind=await ordinary(join(root,lock));if(kind!==undefined)lockfiles.push(lock);}
+        catch(e){warn('package-manager-lock-inspection',join(root,lock),String(e));}
+    }
+    const manager=manifest.document?.packageManager;
+    // The manifest may contain private settings. Expose only a bounded package-manager identifier.
+    const declared=typeof manager==='string'&&/^[a-zA-Z0-9@.+-]{1,150}$/.test(manager)?manager:undefined;
+    const packageManager=manifest.file.state==='missing'&&pnpmWorkspace.file.state==='missing'&&!lockfiles.length?undefined:{
+        ...(declared===undefined?{}:{declared}),manifest:manifest.file.state,workspace:pnpmWorkspace.file.state,lockfiles
+    };
     const anyOld=present(legacy.file)||present(v1)||legacyTemplates.length>0||modules.some(m=>present(m.legacy));
     const anyNew=await inspect(join(root,'.laoban'))!==undefined||present(current.file)||present(v2)||currentTemplates.length>0||modules.some(m=>present(m.current));
     if(!present(legacy.file)&&anyOld)err('missing-legacy-root',legacyPath,'Legacy artifacts exist without a legacy project configuration');
     if(!present(current.file)&&anyNew)err('missing-current-root',currentPath,'Current artifacts exist without a current project configuration');
     const status=!present(legacy.file)&&anyOld||!present(current.file)&&anyNew?'partial':anyOld&&anyNew?'in-progress':anyOld?'not-started':anyNew?'new-only':'partial';
     return {root:slash(root),status,project,version,modules,templates:{legacy:legacyTemplates,current:currentTemplates,currentComplete},
-        legacyParents,legacyTemplateReferences,legacyScripts,diagnostics,summary:{project:migrationCounts([project]),version:migrationCounts([version]),modules:migrationCounts(modules),
+        ...(packageManager?{packageManager}:{}),legacyParents,legacyTemplateReferences,legacyScripts,diagnostics,summary:{project:migrationCounts([project]),version:migrationCounts([version]),modules:migrationCounts(modules),
             templates:{legacy:legacyTemplates.length,current:currentTemplates.length},errors:diagnostics.filter(d=>d.severity==='error').length,warnings:diagnostics.filter(d=>d.severity==='warning').length}};
 }

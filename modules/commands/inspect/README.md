@@ -176,3 +176,54 @@ All planned files are checked before writes, and the root configuration is
 created last. Unexpected I/O failures can still leave partial results,
 which status derives directly from the filesystem. --clip has tee semantics.
 No legacy files are removed and --complete remains a separate future stage.
+
+
+## Migrate the package manager
+
+After converting the project configuration, move the root package metadata
+to pnpm. Choose an exact installed pnpm version (or omit the option when the
+root already contains a pnpm pin):
+
+```powershell
+laoban admin migration package-manager -d path/to/project --pnpm-version (pnpm --version) --dry-run --full --clip
+laoban admin migration package-manager -d path/to/project --pnpm-version (pnpm --version)
+laoban admin migration package-manager -d path/to/project --json
+```
+
+The command creates or updates `pnpm-workspace.yaml` and updates the root
+`package.json`. It transfers existing Yarn/npm workspace patterns (including
+Yarn's object form); without patterns it uses the converted module directories.
+An existing pnpm workspace keeps its other settings, and disagreeing workspace
+patterns fail preflight. Review retained glob patterns for unmanaged packages,
+ignored modules and generated artifacts. The report gives the module count,
+not a guarantee that every glob matches exactly the intended pnpm packages.
+
+Supported Yarn package-name and npm range resolution selectors become pnpm
+workspace overrides (e.g. `foo@npm:^1` becomes `foo@^1`). Existing compatible
+workspace overrides and root pnpm overrides are merged; contradictory entries,
+unsupported Yarn ancestry/protocol selectors and unsupported workspace settings
+fail preflight instead of losing or broadening dependency constraints.
+Root metadata, dependencies, and scripts are otherwise retained, and old
+workspaces/resolutions are removed once transferred. Root scripts mentioning
+Yarn or Laoban and root dependencies on converted modules are flagged for
+manual review. No arbitrary shell text is rewritten.
+
+This is the first migration command to intentionally update existing root
+package metadata; use Git for rollback. All planned files are observed and
+validated before writes. Symlinks, spelling aliases, conflicting configurations
+and changed targets are rejected. The adapter restricts writes to exactly the
+two root package-manager files. Existing unchanged documents preserve their
+bytes. An unexpected I/O failure can leave the workspace file created before
+the manifest update; retrying safely reuses compatible files. Dry-run never
+writes and --clip tees the exact report to stdout and the clipboard.
+
+Legacy lockfiles, Yarn settings and .npmrc remain unchanged. Credentials are
+neither copied nor printed. The command does not import or generate a lockfile,
+install packages, run scripts, or modify individual package manifests. After
+reviewing the diagnostics, use Laoban 2 update to generate package manifests
+and workspace:* links, review the resulting pnpm workspace membership, then
+run pnpm install and build/test manually. Review any deliberate override of
+workspaceDependencyVersion. Delete legacy package-manager artifacts only after
+successful migration validation. Migration status reports the declared root
+package manager, pnpm workspace document presence/validity and lockfile presence
+directly from the filesystem; it does not infer installation success.

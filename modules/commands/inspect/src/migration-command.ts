@@ -23,6 +23,10 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
         'Legacy script declarations: '+inventory.legacyScripts.length,
         'Diagnostics: '+s.errors+' error(s), '+s.warnings+' warning(s)'
     ];
+    if(inventory.packageManager){
+        const pm=inventory.packageManager;
+        lines.push('Package manager: '+(pm.declared??'not declared')+'; pnpm workspace: '+pm.workspace+'; lockfiles: '+(pm.lockfiles.join(', ')||'none'));
+    }
     if(!inventory.templates.currentComplete&&(inventory.project.current.state!=='missing'||inventory.templates.current.length>0))lines.push('Current template inventory is incomplete; see diagnostics.');
     if(full){
         lines.push('','Project configuration: '+pairText(inventory.project),
