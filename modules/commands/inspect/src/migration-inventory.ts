@@ -5,6 +5,8 @@ import {releaseVersion} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
+import type {LoadedWorkspace} from '@laoban/module-discovery';
+import {inspectPackageCompatibility} from './migration-package-compatibility';
 import type {LoadWorkspace} from './module-knowledge';
 
 /** Native paths are supplied by the composition root, just like file access. */
@@ -22,6 +24,11 @@ export interface MigrationDiagnostic {
     readonly code:string;
     readonly path:string;
     readonly message:string;
+    readonly module?:string;
+    readonly dependency?:string;
+    readonly dependencyField?:string;
+    readonly source?:string;
+    readonly sourceKind?:string;
 }
 export interface MigrationFile {
     readonly path:string;
@@ -133,7 +140,7 @@ export async function findMigrationRoot(files:LocalFileAccess,paths:MigrationPat
  * aborting discovery of the rest of the workspace. No document contents are
  * included in output (in particular template .env/.npmrc contents). */
 export async function discoverMigration(files:LocalFileAccess,paths:MigrationPaths,formats:StructuredFileFormats,root:string,
-                                        loadWorkspace:LoadWorkspace,syntax?:ExecutorSyntax,legacyResources:ReadonlyMap<string,string>=new Map()):Promise<MigrationInventory>{
+                                        loadWorkspace:LoadWorkspace,syntax?:ExecutorSyntax,legacyResources:ReadonlyMap<string,string>=new Map(),packageCompatibility=false):Promise<MigrationInventory>{
     const {dirname,join,relative,resolve,isAbsolute,sep}=paths;
     const within=(base:string,path:string)=>{const r=relative(base,path);return !isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep);};
     const inspect=files.inspectEntry??files.inspect;
@@ -396,6 +403,8 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     if(versionConflict)warn('version-difference',newVersion,'Legacy and current versions differ');
     const version=migrationPair(v1,v2,versionConflict);
     const modules:MigrationModule[]=[];
+    const packageDescriptors:{directory:string;path:string;document:DocumentObject}[]=[];
+    let loadedWorkspace:LoadedWorkspace|undefined;
     const registrations=current.document?.templates;
     if(typeof registrations==='string'){
         const folder=resolve(dirname(currentPath),registrations);
@@ -425,6 +434,8 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
                 if(legacyParentsUnresolved)warn('unresolved-module-template',a,'Template may be declared by an unresolved parent: '+old.file.template);
                 else err('unknown-legacy-template',a,'Unregistered template: '+old.file.template);
             }
+            const descriptor=fresh.document?fresh:old;
+            if(packageCompatibility&&descriptor.document)packageDescriptors.push({directory:label(dir),path:descriptor.file.path,document:descriptor.document});
             modules.push({directory:label(dir),...migrationPair(old.file,fresh.file,conflict)});
         }
         for(const e of [...entries].sort((a,b)=>compare(a.name,b.name)))
@@ -478,6 +489,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
         try{
             const loaded=await loadWorkspace(root);
             if(report('current-workspace-validation',currentPath,loaded)&&!isErrors(loaded)){
+                loadedWorkspace=loaded.value;
                 currentComplete=true;
                 currentTemplates.splice(0);
                 for(const p of loaded.value.projects){
@@ -511,6 +523,18 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     const packageManager=manifest.file.state==='missing'&&pnpmWorkspace.file.state==='missing'&&!lockfiles.length?undefined:{
         ...(declared===undefined?{}:{declared}),manifest:manifest.file.state,workspace:pnpmWorkspace.file.state,lockfiles
     };
+    if(packageCompatibility){
+        diagnostics.push(...await inspectPackageCompatibility(files,formats,loadedWorkspace,packageDescriptors,{
+            observe:async(directory,target)=>{
+                const path=join(root,directory,target);
+                const kind=await ordinary(path);
+                if(kind===undefined)return {kind:'missing'};
+                if(kind==='directory')return {kind:'directory'};
+                if(kind!=='file')throw Error('Nonordinary package preview target');
+                return {kind:'file',bytes:await files.readBytes(path)};
+            }
+        }));
+    }
     const anyOld=present(legacy.file)||present(v1)||legacyTemplates.length>0||modules.some(m=>present(m.legacy));
     const anyNew=await inspect(join(root,'.laoban'))!==undefined||present(current.file)||present(v2)||currentTemplates.length>0||modules.some(m=>present(m.current));
     if(!present(legacy.file)&&anyOld)err('missing-legacy-root',legacyPath,'Legacy artifacts exist without a legacy project configuration');

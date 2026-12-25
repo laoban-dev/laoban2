@@ -187,3 +187,91 @@ test('actual pnpm installs generated workspace links offline without external de
     assert.equal((await f.doc('modules/a/node_modules/@demo/b/package.json')).name,'@demo/b');
     assert.ok((await f.read('pnpm-lock.yaml')).length);
 });
+
+const compatibilityCode='package-manager-incompatibility';
+const findings=r=>r.diagnostics.filter(d=>d.code===compatibilityCode);
+const status=async f=>JSON.parse((await success(runCli(f.root,['admin','migration','status','--json']))).stdout);
+
+test('early status finds legacy literal dependencies, retains normal dependencies and redacts authenticated sources',async t=>{
+    const f=await fixture(t);
+    await rm(join(f.root,'.laoban'),{recursive:true});
+    await f.put('laoban.json',{});
+    await f.put('a/package.details.json',{name:'a',template:'node',packageJson:{
+        dependencies:{xlsx:'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz',normal:'^1',alias:'npm:normal@^1'},
+        devDependencies:{git:'git+https://user:SECRET_SENTINEL@example.com/a.git?token=SECRET_SENTINEL#ref'},
+        optionalDependencies:{local:'file:../x'},peerDependencies:{framework:'workspace:*'}}});
+    const before=await snapshot(f.root);
+    const report=await status(f);
+    const found=findings(report);
+    assert.equal(found.length,3);assert.ok(found.every(d=>d.severity==='warning'&&d.module==='a'&&d.path==='a/package.details.json'));
+    assert.equal(found.find(d=>d.dependency==='xlsx').source,'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz');
+    assert.equal(found.find(d=>d.dependency==='git').source,'git+https://example.com/a.git');
+    assert.doesNotMatch(JSON.stringify(report),/SECRET_SENTINEL/);
+    assert.deepEqual(await snapshot(f.root),before);
+});
+
+test('status and package-manager share findings from real generated manifests, not stale package.json; warnings do not block migration',async t=>{
+    const f=await fixture(t,{name:'demo',private:true,packageManager:'yarn@4.0.0',workspaces:['modules/**'],
+        dependencies:{rootChoice:'https://example.org/direct.tgz'}});
+    await rm(join(f.root,'.laoban'),{recursive:true});
+    await f.put('laoban.json',{name:'example',properties:{download:'https://example.org/from-property.tgz'},templates:{base:'templates/base',node:'templates/node'}});
+    await f.put('templates/base/.template.json',{files:{'package.json':{templated:'${}',postProcess:'packageJson()'}}});
+    await f.put('templates/base/package.json',{name:'${packageDetails.name}',version:'${version}',dependencies:{fromProperty:'${properties.download}',overridden:'https://example.org/old.tgz',normal:'^1'}});
+    await f.put('templates/node/.template.json',{parent:'../base',files:{}});
+    await f.put('modules/a/package.details.json',{name:'a',template:'node',links:['b'],packageJson:{dependencies:{overridden:'^2',xlsx:'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz'}}});
+    await f.put('modules/b/package.details.json',{name:'b',template:'base',packageJson:{dependencies:{fromProperty:'^3',overridden:'^2'}}});
+    await f.put('modules/a/package.json',{name:'a',dependencies:{stale:'https://example.org/stale.tgz'}});
+    await f.put('version.txt','1.0.0');
+    for(const command of ['convert','templates','project'])await success(runCli(f.root,['admin','migration',command]));
+    const before=await snapshot(f.root);
+    const s=await status(f);
+    const found=findings(s);
+    assert.deepEqual(found.map(d=>d.dependency),['fromProperty','xlsx']);
+    assert.ok(found.every(d=>d.path==='modules/a/package.json'&&d.module==='modules/a'));
+    assert.ok(found.every(d=>d.severity==='warning'));
+    const summary=await success(runCli(f.root,['admin','migration','status']));
+    assert.match(summary.stdout,/Package manager compatibility: 2 warning\(s\)/);
+    assert.doesNotMatch(summary.stdout,/from-property\.tgz/);
+    const full=await success(runCli(f.root,['admin','migration','status','--full']));
+    assert.match(full.stdout,/\[package-manager-incompatibility\] modules\/a\/package.json: dependencies\.xlsx/);
+    const preview=JSON.parse((await success(f.run([...pin,'--dry-run','--json']))).stdout);
+    assert.deepEqual(findings(preview),found);
+    assert.deepEqual(await snapshot(f.root),before);
+    const real=await success(f.run(pin));
+    assert.match(real.stdout,/Package manager compatibility: 2 warning\(s\)/);
+    assert.match(real.stdout,/dependencies\.xlsx/);
+    assert.equal((await f.doc('package.json')).packageManager,'pnpm@'+version);
+    assert.deepEqual(await f.read('modules/a/package.json'),Buffer.from(before['modules/a/package.json'],'base64'));
+    assert.deepEqual(findings(await status(f)),found);
+});
+
+test('a generation failure reports incomplete preview but does not hide other module findings or stop package migration',async t=>{
+    const f=await fixture(t);
+    await f.put('.laoban/laoban.yaml','name: example\ntemplates: templates\n');
+    await f.put('.laoban/templates/broken/template.yaml','language: typescript\nfiles:\n  - file: package.json\n    parse: json\n    template: dollarsBrace\n');
+    await f.put('.laoban/templates/broken/package.json','{"name":"${unknownVariable}"}');
+    await f.put('a/module.laoban.yaml','name: a\ntemplate: broken\nlanguage: typescript\n');
+    await f.put('a/package.json',{name:'a',dependencies:{external:'https://example.org/fallback.tgz'}});
+    await f.put('b/module.laoban.yaml','name: b\nlanguage: typescript\n');
+    await f.put('b/package.json',{name:'b',optionalDependencies:{other:'github:org/repo'}});
+    const s=await status(f);
+    assert.ok(s.diagnostics.some(d=>d.code==='package-manager-compatibility-unavailable'&&d.path==='a/package.json'));
+    assert.deepEqual(findings(s).map(d=>d.dependency),['external','other']);
+    const preview=JSON.parse((await success(f.run([...pin,'--dry-run','--json']))).stdout);
+    assert.deepEqual(findings(preview),findings(s));
+});
+
+test('create-if-missing package manifests are checked as preserved by the real update planner',async t=>{
+    const f=await fixture(t);
+    await f.put('.laoban/laoban.yaml','name: example\ntemplates: templates\n');
+    await f.put('.laoban/templates/node/template.yaml','language: typescript\nfiles:\n  - file: package.json\n    parse: json\n    ownership: create-if-missing\n');
+    await f.put('.laoban/templates/node/package.json',{name:'a',dependencies:{templateOnly:'https://example.org/template.tgz'}});
+    await f.put('a/module.laoban.yaml','name: a\ntemplate: node\nlanguage: typescript\n');
+    await f.put('a/package.json',{name:'a',dependencies:{retained:'github:org/repo'}});
+    const before=await snapshot(f.root);
+    assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['retained']);
+    assert.deepEqual(await snapshot(f.root),before);
+    await rm(join(f.root,'a/package.json'));
+    assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['templateOnly']);
+    await assert.rejects(access(join(f.root,'a/package.json')));
+});

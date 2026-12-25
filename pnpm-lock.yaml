@@ -671,6 +671,9 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
+      '@laoban/generation':
+        specifier: workspace:*
+        version: link:../../capabilities/generation
       '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph

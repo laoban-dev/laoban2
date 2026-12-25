@@ -4,6 +4,7 @@ import {errors,makeErrorFromException,valueOrThrow} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
+import {packageCompatibilityDiagnostics,renderPackageCompatibility} from './migration-package-compatibility';
 import {discoverMigration,findMigrationRoot} from './migration-inventory';
 import {sameDocument,sameObservation} from './migration-convert';
 import type {MigrationConvertOptions,MigrationObservation} from './migration-convert';
@@ -60,7 +61,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
     if(!services.packageManagerMigrationAccess)throw Error('Package manager migration services are unavailable');
     const access=services.packageManagerMigrationAccess(root);
-    const inventory=await discoverMigration(files,paths,formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources);
+    const inventory=await discoverMigration(files,paths,formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true);
     if(inventory.project.current.state!=='valid'||inventory.project.state==='conflict'||inventory.project.state==='invalid')
         throw Error('Convert the project configuration before package manager migration');
     if(inventory.modules.some(m=>m.current.state!=='valid'||m.state==='invalid'||m.state==='conflict')||
@@ -130,14 +131,14 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         for(const p of plan)if(!sameObservation(p.before,await access.observe(p.path)))throw Error('Package manager migration target changed: '+p.path);
         for(const p of plan)if(p.action!=='unchanged')await access.write(p.path,p.bytes,p.before);
     }
-    const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,
+    const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,diagnostics:packageCompatibilityDiagnostics(inventory.diagnostics),
         files:plan.map(p=>({target:p.path,action:p.action}))};
     const count=(action:string)=>result.files.filter(p=>p.action===action).length;
     const text=options.json?JSON.stringify(result)+'\n':'Package manager migration'+(options.dryRun?' (dry run)':'')+': '+result.root+'\n'+
         'Package manager: '+manager+'\nFiles: '+count('create')+(options.dryRun?' to create':' created')+', '+count('update')+(options.dryRun?' to update':' updated')+', '+count('unchanged')+' unchanged\n'+
         'Workspace patterns: '+patterns.length+'; module descriptors: '+result.moduleCount+'; overrides: '+result.overrides.length+'\n'+
         (options.full?result.files.map(f=>'  '+f.action+' '+f.target+'\n').join('')+patterns.map(p=>'  package '+p+'\n').join('')+result.overrides.map(k=>'  override '+k+'\n').join(''):'')+
-        warnings.map(w=>'Warning: '+w+'\n').join('');
+        renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
     if(options.clip){
         if(!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));

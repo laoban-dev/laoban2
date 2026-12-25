@@ -227,3 +227,33 @@ workspaceDependencyVersion. Delete legacy package-manager artifacts only after
 successful migration validation. Migration status reports the declared root
 package manager, pnpm workspace document presence/validity and lockfile presence
 directly from the filesystem; it does not infer installation success.
+
+### Package-manager incompatibility diagnostics
+
+`admin migration status` and `admin migration package-manager` share the same
+read-only pnpm compatibility checks. Summary output counts warnings;
+`status --full` identifies the module, manifest, dependency field, name and
+source. Package-manager migration displays warnings even without `--full`.
+`--json` includes structured `package-manager-incompatibility` diagnostics.
+Clipboard output follows the usual tee semantics.
+
+The checks flag URL tarballs, Git sources, local paths/protocols and
+other non-standard protocols for manual review. Registry ranges, npm aliases,
+workspace links and catalog references are not flagged. URL/Git sources
+explicitly chosen at the workspace root are not treated as exotic
+subdependencies. Credentials in URL userinfo, query strings and fragments
+are redacted in the reports.
+
+Once V2 configuration is available, the normal update planner previews
+effective manifests with their resolved template inheritance, properties,
+module contributions and file ownership. Existing sample files that update
+would preserve are checked as-is. Before then, status checks the literal
+declarations in module descriptors and available package manifests as a
+best-effort early warning. If an individual module cannot be generated,
+a separate incomplete-preview warning is reported and checks continue.
+A clean report does not prove that dependency installation will succeed:
+external transitive dependencies, lockfile resolution and registry policy
+are not simulated.
+
+These are warnings, not blockers. No dependency is moved, replaced, installed
+or upgraded, and no package-manager security policy is changed.

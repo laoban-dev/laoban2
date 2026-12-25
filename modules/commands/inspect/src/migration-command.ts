@@ -1,3 +1,4 @@
+import {renderPackageCompatibility} from './migration-package-compatibility';
 import {findMigrationRoot,discoverMigration} from './migration-inventory';
 import type {MigrationInventory,MigrationCounts,MigrationPair} from './migration-inventory';
 import type {InspectCommandServices} from './index';
@@ -27,6 +28,8 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
         const pm=inventory.packageManager;
         lines.push('Package manager: '+(pm.declared??'not declared')+'; pnpm workspace: '+pm.workspace+'; lockfiles: '+(pm.lockfiles.join(', ')||'none'));
     }
+    lines.push(renderPackageCompatibility(inventory.diagnostics,false).trimEnd()+
+        (!inventory.templates.currentComplete?' (literal declarations only; convert project for generated preview)':''));
     if(!inventory.templates.currentComplete&&(inventory.project.current.state!=='missing'||inventory.templates.current.length>0))lines.push('Current template inventory is incomplete; see diagnostics.');
     if(full){
         lines.push('','Project configuration: '+pairText(inventory.project),
@@ -58,7 +61,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
 
 export async function migrationStatus(context:ExecutionContext,services:InspectCommandServices,options:MigrationStatusOptions):Promise<void>{
     const root=reportOutcome(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()),services.error);
-    const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources);
+    const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true);
     const text=options.json?JSON.stringify(inventory)+'\n':renderMigrationStatus(inventory,!!options.full);
     context.output(text);
     if(options.clip){

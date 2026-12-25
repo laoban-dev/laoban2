@@ -10,6 +10,7 @@ links:
 - '@laoban/config-discovery'
 - '@laoban/errors'
 - '@laoban/quality-metrics'
+- '@laoban/generation'
 - '@laoban/graph'
 - '@laoban/module-discovery'
 - '@laoban/observability'
