@@ -1,5 +1,7 @@
 # Authored configuration, not local execution evidence.
 /.laoban/laoban.yaml
+/.laoban/AI_DELIVERY.md
+/demos/*/.laoban/AI_DELIVERY.md
 /.laoban/components.yaml
 /.laoban/debt-types.yaml
 /.laoban/debt.yaml

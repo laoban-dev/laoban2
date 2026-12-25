@@ -1,0 +1,97 @@
+# AI change delivery
+
+When asked to deliver a code change to this project, produce a Laoban change
+delivery ZIP. This document describes the format expected by `laoban patch`.
+Follow the user's requested scope; the developer, not the AI, decides whether
+to receive a delivery, which commits it before running the project check.
+
+## Identify the project and revision
+
+- Read the explicit `name` in the project's root `.laoban/laoban.yaml`.
+  Use that exact value for `project`, not a directory or package name inferred
+  from elsewhere.
+- If the supplied review ZIP contains `.laoban/review.json`, use its genuine
+  `commitSha` as `baseRevision` (the full lowercase Git SHA, 40 or 64 hex
+  characters). Read its `dirty` flag; if true, state that the snapshot includes
+  uncommitted changes and do not claim the patch was verified on a clean HEAD.
+- If the revision is unavailable (including older review archives), use
+  `baseRevision: null` and a non-empty `baseSnapshot` identifying the supplied
+  source. Never invent or use a synthetic local baseline commit SHA.
+
+## Delivery ZIP (version 1)
+
+Create a ZIP with exactly three ordinary files at its root. Do not wrap them in
+a folder, include additional members, or include executable scripts.
+
+| File | Contents |
+| --- | --- |
+| `change.yaml` | UTF-8 YAML metadata |
+| `change.patch` | Git-compatible patch, relative to the repository root |
+| `commit.txt` | Plain UTF-8 commit message (subject and explanatory body) |
+
+Example metadata for an older snapshot; replace the example values with the
+actual project, source and change identity:
+
+```yaml
+version: 1
+project: '@example/project'
+baseRevision: null
+baseSnapshot: review-example-2026-01-01-001.zip
+thread:
+  id: migration
+  title: Migration
+change:
+  id: convert-workspace
+  attempt: 1
+```
+
+When a genuine revision is known, set `baseRevision` to that SHA instead;
+`baseSnapshot` is then optional. Use only the fields shown. Thread and change
+IDs are 1–80 lowercase letters, digits and internal hyphens; the title is
+non-empty. A change attempt is a positive integer.
+
+A development thread is continuing work on a subject, not a Git branch.
+Reuse its ID for related changes, but give every distinct change a new change
+ID and start at attempt 1. On a rebase, keep the same thread and change IDs,
+increment the attempt and use the newly supplied source revision or snapshot.
+If a delivery has already been committed but fails the project check, fix
+forward with a new change ID in the same thread, starting at attempt 1.
+Do not create a development-thread branch or tag; Laoban maintains the local
+thread tag during integration.
+
+## Produce and verify the change
+
+- Preserve the original source as the patch baseline. Include new files and
+  deletions in the Git diff; a binary-capable `git diff --binary` is suitable
+  (use intent-to-add for new files, or diff the correct staged tree).
+- Change authored Laoban configuration, templates and module descriptors
+  rather than bypassing their generated outputs. Follow project conventions.
+- Keep the patch focused; exclude local configuration, secrets, logs,
+  dependencies and temporary/build artifacts unless explicitly required.
+- Check the diff against an unchanged copy of the supplied baseline. Run the
+  relevant tests and compilation/check when available. Report the commands,
+  actual results and any checks you could not run. Do not claim verification
+  that did not occur or weaken a check just to make it pass.
+
+Write `commit.txt` as a meaningful subject, blank line and body explaining
+the intent, behaviour and verification. It is **not** a `git commit` command.
+Do not add the reserved `Development-Thread`, `Change-Id` or
+`Change-Attempt` trailers: Laoban adds them when committing. The message
+must be non-empty, no longer than 32,768 characters, and plain text.
+
+Deliver the ZIP and a concise account of the work and verification. The
+developer can inspect and receive it using:
+
+```powershell
+laoban patch status
+laoban patch receive
+```
+
+Receive checks patch applicability before changing the working tree. If the
+patch applies, Laoban commits it, advances the local thread tag and then runs
+the project check. A patch conflict leaves the working tree unchanged and
+produces a new review archive and rebase request. A failed project check
+retains the commit and tag; fix forward rather than treating it as a rebase.
+Use `laoban patch verify` to retry the check; `patch commit` is for recovery
+only, not an ordinary delivery step.
+Do not publish, push, sign, or commit on behalf of the developer unless asked.

@@ -41,6 +41,8 @@ The compiled runtime locates the generated catalogue relative to its own compile
 
 `--demo-root DIRECTORY` uses the live directory source, allowing developers to edit a demo and immediately install it without repackaging. Both sources obey the same plan/installer contract. The directory walker honours Git ignores and explicit `.laobanKeep` rules: authored config and its example are included, while the machine-local config and session/operational evidence are excluded. All built-in demos keep `.laoban/components.yaml`, `.laoban/debt-types.yaml` and `.laoban/debt.yaml` when authored, so subsequent review archives preserve qualitative debt and its vocabulary.
 
+Every built-in demo also includes `.laoban/AI_DELIVERY.md`, the AI change delivery instructions, and its keep rule so future review ZIPs retain the instructions. Keep the demo copies identical to the repository guide.
+
 ## Installation guarantees
 
 - Require `.laoban/laoban.yaml`; reject traversal, absolute paths, Git metadata, control characters, Windows device names, trailing dots/spaces, duplicate paths, ambiguous case, and file/directory clashes.

@@ -1,5 +1,7 @@
 # AI change delivery
 
+AI contributors should follow [the project delivery guide](../../../.laoban/AI_DELIVERY.md), shipped with every built-in init demo.
+
 A development thread is continuing work on a subject, not a Git branch. Deliveries
 are integrated into the current checked-out branch before quality verification. Local
 lightweight tags under `laoban/thread/` identify the last successfully delivered

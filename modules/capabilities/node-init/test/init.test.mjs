@@ -66,6 +66,12 @@ test('Haskell linked parent and target refused; outside directory untouched',asy
 });
 test('packaged sources match live selected bytes, no machine config or generated artifacts, digest checks before install',async t=>{
     const root=await fixture(t),live=directoryDemoSource(fileURLToPath(new URL('../../../../demos/',import.meta.url)));
+    const repository=fileURLToPath(new URL('../../../../',import.meta.url));
+    const delivery=await readFile(join(repository,'.laoban','AI_DELIVERY.md'));
+    const reviewPaths=await listProjectFiles(repository);
+    assert.ok(reviewPaths.includes('.laoban/AI_DELIVERY.md'));
+    for(const name of ['java','react','standard','typescript'])
+        assert.ok(reviewPaths.includes('demos/'+name+'/.laoban/AI_DELIVERY.md'),name+' review guide');
     const catalogue=join(root,'catalogue');
     const {packCatalogue}=await import('../scripts/pack-catalogue.mjs');
     await packCatalogue(live,catalogue,{valueOrThrow:require('@laoban/errors').valueOrThrow,encodeArchive:require('@laoban/zip-io').encodeArchive,initialisationPlan,digest});
@@ -78,7 +84,8 @@ test('packaged sources match live selected bytes, no machine config or generated
         for(const [i,f] of b.files.entries())assert.deepEqual(f.bytes,a.files[i].bytes,f.path);
         assert.ok(b.files.some(f=>f.path.startsWith('.laoban/templates/')&&f.path.endsWith('/template.yaml')));
         const keep=Buffer.from(b.files.find(f=>f.path==='.laobanKeep').bytes).toString('utf8').split(/\r?\n/);
-        for(const path of ['/.laoban/components.yaml','/.laoban/debt-types.yaml','/.laoban/debt.yaml'])
+        assert.deepEqual(Buffer.from(b.files.find(f=>f.path==='.laoban/AI_DELIVERY.md').bytes),delivery,name+' guide differs');
+        for(const path of ['/.laoban/components.yaml','/.laoban/debt-types.yaml','/.laoban/debt.yaml','/.laoban/AI_DELIVERY.md'])
             assert.ok(keep.includes(path),name+' packaged keep rules omit '+path);
         if(name==='standard'||name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
         if(name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/reporters/node-test-json.mjs'));

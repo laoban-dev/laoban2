@@ -13,8 +13,10 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
     execFileSync('git',['init','-q',root]);
     await mkdir(join(root,'modules'));await mkdir(join(root,'.laoban'));
     await writeFile(join(root,'.gitignore'),'*.zip\n*.log\n');
-    await writeFile(join(root,'.laobanKeep'),'/.laoban/laoban.yaml\n');
+    await writeFile(join(root,'.laobanKeep'),'/.laoban/laoban.yaml\n/.laoban/AI_DELIVERY.md\n');
     await writeFile(join(root,'.laoban','laoban.yaml'),'name: sample\n');
+    const guide=await readFile(new URL('../../../../.laoban/AI_DELIVERY.md',import.meta.url));
+    await writeFile(join(root,'.laoban','AI_DELIVERY.md'),guide);
     await writeFile(join(root,'.laoban','config.yaml'),'private');
     await writeFile(join(root,'modules','a.ts'),'export {}');
     await writeFile(join(root,'modules','private.log'),'not included');
@@ -24,7 +26,8 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
     const second=execFileSync(process.execPath,[...sourcePreload,cli,'zip'],{cwd:join(root,'modules'),encoding:'utf8'}).trim();
     assert.match(basename(first),/-001\.zip$/);assert.match(basename(second),/-002\.zip$/);
     const archive=unzipSync(await readFile(second));
-    assert.deepEqual(Object.keys(archive).sort(),['.gitignore','.laoban/laoban.yaml','.laoban/review.json','.laobanKeep','modules/a.ts'].sort());
+    assert.deepEqual(Object.keys(archive).sort(),['.gitignore','.laoban/AI_DELIVERY.md','.laoban/laoban.yaml','.laoban/review.json','.laobanKeep','modules/a.ts'].sort());
+    assert.deepEqual(Buffer.from(archive['.laoban/AI_DELIVERY.md']),guide);
     assert.equal(Buffer.from(archive['modules/a.ts']).toString(),'export {}');
     const review=JSON.parse(Buffer.from(archive['.laoban/review.json']).toString());
     assert.equal(review.commitSha,null);assert.equal(review.dirty,true);

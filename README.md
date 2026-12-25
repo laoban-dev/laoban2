@@ -64,7 +64,9 @@ checks whether they apply, commits the newest eligible change and advances its
 local development-thread tag before running the project check. A failed check
 retains the commit for fix-forward development. A conflict produces a fresh
 review ZIP and rebase request instead. See the
-[delivery format and workflow](modules/commands/patch/README.md).
+[delivery format and workflow](modules/commands/patch/README.md). The
+[AI delivery instructions](.laoban/AI_DELIVERY.md) are included in every
+initialised project and its review archives.
 
 ## CLI and observations
 

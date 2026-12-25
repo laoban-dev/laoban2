@@ -153,7 +153,8 @@ if you can verify it, you can build it.
 
 ## Delivering changes
 
-When asked for a delivery ZIP, follow the [package contract](modules/commands/patch/README.md).
+When asked for a delivery ZIP, follow the self-contained
+[AI delivery instructions](.laoban/AI_DELIVERY.md).
 Use the actual Git revision recorded in the review ZIP, preserve the thread and
 change IDs during a rebase, and increment the attempt. For a legacy snapshot
 without Git metadata, record the snapshot name and a null revision. Include the
