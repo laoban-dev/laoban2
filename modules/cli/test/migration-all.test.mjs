@@ -55,6 +55,8 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.deepEqual(plan.stages.project.omittedScripts,['other']);
     assert.equal(plan.stages.project.testRunner,'jest');
     assert.equal(plan.stages.packageManager.packageManager,'pnpm@11.25.0');
+    assert.equal(plan.stages.packageManager.rootTemplate,'.laoban/templates/workspace');
+    assert.ok(plan.stages.templates.files.every(f=>f.target.startsWith('.laoban/templates/')));
     assert.equal(plan.stages.generate.modules.length,3);
     assert.equal(plan.stages.status.summary.errors,0);
     assert.equal(plan.stages.status.readiness.state,'ready-for-verification');
@@ -80,6 +82,10 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.equal((await f.doc('modules/b/package.json')).dependencies.xlsx,'https://example.org/xlsx.tgz');
     assert.equal((await f.doc('package.json')).packageManager,'pnpm@11.25.0');
     const after=await snapshot(f.root);
+    assert.equal((await f.doc('.laoban/laoban.yaml')).templates,'templates');
+    assert.ok(after['.laoban/templates/node/template.yaml']);
+    assert.ok(after['.laoban/templates/workspace/template.yaml']);
+    assert.ok(!Object.keys(after).some(p=>p.startsWith('.laoban/templates2')));
     for(const path of Object.keys(before).filter(p=>!['package.json','modules/a/package.json'].includes(p)))assert.equal(after[path],before[path],path);
     const update=JSON.parse((await success(runCli(f.root,['update','--dry-run','--json']))).stdout);
     assert.ok(update.modules.every(m=>m.files.every(f=>f.action==='unchanged')));

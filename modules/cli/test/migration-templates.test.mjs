@@ -46,12 +46,12 @@ test('dry-run, clipboard tee, real conversion, rerun, filesystem status and real
     assert.deepEqual(actual,{...plan,dryRun:false});
     assert.deepEqual(await f.doc('templates/node/.template.json'),old);
     assert.deepEqual(await f.doc('templates/node/package.json'),pkg);
-    assert.deepEqual(await f.read('.laoban/templates2/node/logo.bin'),Buffer.from([0,255,1,254]));
+    assert.deepEqual(await f.read('.laoban/templates/node/logo.bin'),Buffer.from([0,255,1,254]));
     const again=JSON.parse((await success(f.run(['--json']))).stdout);assert.ok(again.files.every(p=>p.action==='unchanged'));
     const s=JSON.parse((await success(runCli(f.root,['admin','migration','status','--json']))).stdout);
     assert.equal(s.summary.templates.current,1);
     await success(runCli(f.root,['admin','migration','convert']));
-    await f.put('.laoban/laoban.yaml',{name:'example',templates:'templates2',properties:{license:'MIT',repository:'repo','external.version':'3.0.0',workspaceDependencyVersion:'1.2.3'}});
+    await f.put('.laoban/laoban.yaml',{name:'example',templates:'templates',properties:{license:'MIT',repository:'repo','external.version':'3.0.0',workspaceDependencyVersion:'1.2.3'}});
     await f.put('a/src/seed.txt','user edit');
     await success(runCli(f.root,['update']));
     const generated=await f.doc('a/package.json');
@@ -73,10 +73,10 @@ test('registered parent retained; delete and structured merge flattened; diagnos
     await f.put('templates/merged/data.json',{fromChild:true,arr:[2]});await f.put('templates/merged/.npmrc','token');
     const r=JSON.parse((await success(f.run(['--json']))).stdout);
     assert.ok(r.warnings.some(x=>x.includes('checkEnv')));assert.ok(r.warnings.some(x=>x.includes('empty directory')));assert.ok(r.warnings.some(x=>x.includes('flattened')));
-    assert.equal((await f.doc('.laoban/templates2/child/template.yaml')).parent,'base');
-    const merged=await f.doc('.laoban/templates2/merged/template.yaml');
+    assert.equal((await f.doc('.laoban/templates/child/template.yaml')).parent,'base');
+    const merged=await f.doc('.laoban/templates/merged/template.yaml');
     assert.equal(merged.parent,undefined);assert.equal(merged.files.filter(x=>x.target==='data.json').length,2);
-    await f.put('.laoban/laoban.yaml',{name:'example',templates:'templates2'});
+    await f.put('.laoban/laoban.yaml',{name:'example',templates:'templates'});
     await f.put('a/module.laoban.yaml',{name:'a',template:'merged'});await f.put('b/module.laoban.yaml',{name:'b',template:'child'});
     await success(runCli(f.root,['update']));
     assert.deepEqual(await f.doc('a/data.json'),{fromBase:true,fromChild:true,arr:[1,2]});
@@ -86,14 +86,14 @@ test('preflight rejects missing resources, unknown processors and conflicting ex
     for(const [label,setup,expected] of [
         ['missing',async f=>f.put('templates/b/.template.json',{files:{missing:{}}}),/Invalid or unresolved/],
         ['unsupported',async f=>f.put('templates/b/.template.json',{files:{'x.txt':{postProcess:'unknown()'}}}),/unsupported post-processor/],
-        ['conflict',async f=>f.put('.laoban/templates2/b/x.txt','edited'),/Existing template differs/],
-        ['extra',async f=>f.put('.laoban/templates2/b/extra','edited'),/Unexpected existing template entry/],
+        ['conflict',async f=>f.put('.laoban/templates/b/x.txt','edited'),/Existing template differs/],
+        ['extra',async f=>f.put('.laoban/templates/b/extra','edited'),/Unexpected existing template entry/],
         ['traversal',async f=>f.put('templates/b/.template.json',{files:{'../escape':{file:'x.txt'}}}),/Unsafe portable/],
     ])await t.test(label,async t=>{
         const f=await fixture(t,{a:'templates/a',b:'templates/b'});
         for(const n of ['a','b']){await f.put('templates/'+n+'/.template.json',{files:{'x.txt':{}}});await f.put('templates/'+n+'/x.txt','original');}
         await setup(f);
-        for(const args of [[],['--dry-run']]){const r=await f.run(args);assert.notEqual(r.status,0);assert.match(r.stderr,expected);await absent(f,'.laoban/templates2/a');}
+        for(const args of [[],['--dry-run']]){const r=await f.run(args);assert.notEqual(r.status,0);assert.match(r.stderr,expected);await absent(f,'.laoban/templates/a');}
     });
 });
 test('source changed after preflight and linked destination fail before creation',async t=>{
@@ -111,7 +111,7 @@ test('source changed after preflight and linked destination fail before creation
     assert.notEqual(r.status,0);assert.match(r.stderr,/source changed/);assert.equal(writes,0);await absent(f,'.laoban');
     const outside=await mkdtemp(join(tmpdir(),'laoban-template-outside-'));t.after(()=>rm(outside,{recursive:true,force:true}));
     await mkdir(join(f.root,'.laoban'));
-    try{await symlink(outside,join(f.root,'.laoban/templates2'),'junction');}catch(e){if(['EPERM','EACCES','ENOSYS'].includes(e.code)){t.skip('links unavailable');return;}throw e;}
+    try{await symlink(outside,join(f.root,'.laoban/templates'),'junction');}catch(e){if(['EPERM','EACCES','ENOSYS'].includes(e.code)){t.skip('links unavailable');return;}throw e;}
     const linked=await f.run();assert.notEqual(linked.status,0);assert.deepEqual(await readdir(outside),[]);
 });
 test('bundled registrations inherited from legacy project config are converted offline',async t=>{
@@ -119,5 +119,5 @@ test('bundled registrations inherited from legacy project config are converted o
     await f.put('laoban.json',{name:'example',parents:['@laoban@/laoban.json/javascript.laoban.json','@laoban@/laoban.json/typescript.laoban.json','@laoban@/laoban.json/react.laoban.json']});
     const r=JSON.parse((await success(f.run(['--json']))).stdout);
     assert.ok(r.templates.length>=2);
-    for(const name of r.templates)assert.ok((await f.doc('.laoban/templates2/'+name+'/template.yaml')).files.length);
+    for(const name of r.templates)assert.ok((await f.doc('.laoban/templates/'+name+'/template.yaml')).files.length);
 });

@@ -8,6 +8,7 @@ import {reportOutcome} from '@laoban/command-support';
 import {discoverMigration,findMigrationRoot,bundledTarget} from './migration-inventory';
 import type {InspectCommandServices} from './index';
 import type {MigrationConvertOptions} from './migration-convert';
+import {migrationCatalogue} from './migration-catalogue';
 
 const prefix='@laoban@/';
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
@@ -41,6 +42,8 @@ export async function migrationTemplates(context:ExecutionContext,services:Inspe
         throw Error('Cannot establish complete legacy template registrations: unresolved project parent (see migration status --full)');
     if(!services.migrationAccess)throw Error('Migration write access is unavailable');
     const access=services.migrationAccess(root),inspect=files.inspectEntry??files.inspect;
+    const catalogue=await migrationCatalogue(root,services);
+    const cataloguePath='.laoban/'+catalogue;
     const warnings=new Set<string>(),problems:string[]=[];
     const sourceCache=new Map<string,Uint8Array>();
     const read=async(path:string):Promise<Uint8Array>=>{
@@ -145,7 +148,7 @@ export async function migrationTemplates(context:ExecutionContext,services:Inspe
                 const findings=inventory.diagnostics.filter(d=>d.path===entry.path||d.path.startsWith(base+'/')).map(d=>d.path+': '+d.message);
                 throw Error('Invalid or unresolved legacy template: '+entry.path+' (see migration status --full)'+(findings.length?'\n  '+findings.join('\n  '):''));
             }
-            const legacy=await load(entry.path),folder='.laoban/templates2/'+name;
+            const legacy=await load(entry.path),folder=cataloguePath+'/'+name;
             // Keep V2 inheritance for nonoverlapping single-parent cases.
             // V1 deletes or replacement layers require effective flattening.
             const parentPath=legacy.parents.length===1?legacy.parents[0]:undefined;
@@ -200,7 +203,7 @@ export async function migrationTemplates(context:ExecutionContext,services:Inspe
         if(before.kind!=='missing'&&(before.kind!=='file'||!bytesEqual(before.bytes,p.bytes)))throw Error('Existing template differs; leaving it untouched: '+p.target);
         plan.push({...p,action:before.kind==='missing'?'create':'unchanged'});
     }
-    for(const entry of templates)await checkExtras('.laoban/templates2/'+entry.name);
+    for(const entry of templates)await checkExtras(cataloguePath+'/'+entry.name);
     if(!options.dryRun){
         for(const [source,bytes] of [...sourceCache]){
             sourceCache.delete(source);

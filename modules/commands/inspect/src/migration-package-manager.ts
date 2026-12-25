@@ -15,6 +15,7 @@ import {acquireGenerationSources,generateModule} from '@laoban/generation';
 import {proposedProjectFiles} from './migration-proposed-files';
 import type {InspectCommandServices} from './index';
 import {selectPnpmVersion,pnpmVersionSourceLabel} from './migration-pnpm-version';
+import {defaultMigrationCatalogue} from './migration-catalogue';
 
 const manifestPath='package.json',workspacePath='pnpm-workspace.yaml',projectPath='.laoban/laoban.yaml';
 export type PackageManagerMigrationFile=typeof manifestPath|typeof workspacePath|typeof projectPath|`.laoban/${string}/workspace/${'template.yaml'|typeof manifestPath|typeof workspacePath}`;
@@ -88,7 +89,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     if(inventory.modules.some(m=>m.current.template==='workspace'))throw Error('Template name workspace is already used by a module; choose a different root template manually');
     if(project.templates!==undefined&&typeof project.templates!=='string')throw Error('Package manager migration requires a folder template catalogue; register the root template manually');
     if(project.templates===undefined&&inventory.templates.current.length)throw Error('Existing inherited or unregistered template catalogue requires manual root template registration');
-    const catalogue=valueOrThrow(portablePath(typeof project.templates==='string'?project.templates:'templates2'));
+    const catalogue=valueOrThrow(portablePath(typeof project.templates==='string'?project.templates:defaultMigrationCatalogue));
     const templateDir='.laoban/'+catalogue+'/workspace';
     const templatePath=`.laoban/${catalogue}/workspace/template.yaml` as const;
     const templateManifest=`.laoban/${catalogue}/workspace/package.json` as const;

@@ -117,7 +117,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationConvert(context,services,options);})
     });
     registerCommand(cli,migration,{
-        name:'templates',description:'Convert legacy templates into .laoban/templates2',
+        name:'templates',description:'Convert legacy templates into .laoban/templates',
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
             {flags:'--dry-run',description:'Preview conversion without writing files'},
             {flags:'--dryRun',description:'Alias for --dry-run'},

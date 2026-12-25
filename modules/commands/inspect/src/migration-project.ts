@@ -15,6 +15,7 @@ import type {MigrationConvertOptions,MigrationObservation} from './migration-con
 import {migrateTemplateText} from './migration-templates';
 import type {InspectCommandServices} from './index';
 import {proposedProjectFiles} from './migration-proposed-files';
+import {migrationCatalogue} from './migration-catalogue';
 
 export interface MigrationProjectOptions extends MigrationConvertOptions {
     readonly scripts?:string;
@@ -165,17 +166,18 @@ export async function migrationProject(context:ExecutionContext,services:Inspect
     const expected=inventory.templates.legacy.map(t=>t.name).sort();
     // A folder catalogue permits implicit definitions, but migration requires
     // the explicit descriptor created by the previous stage for every template.
+    const catalogue=await migrationCatalogue(root,services),cataloguePath='.laoban/'+catalogue;
     let catalogNames:string[]=[];
-    if(expected.length||await inspect(paths.join(root,'.laoban','templates2'))!==undefined){
+    if(expected.length||await inspect(paths.join(root,'.laoban',catalogue))!==undefined){
         // Guard directory ancestors before loading the native folder catalogue.
-        for(const folder of ['.laoban','.laoban/templates2']){
+        for(const folder of ['.laoban',cataloguePath]){
             if(await inspect(paths.join(root,...folder.split('/')))!=='directory')throw Error('Convert legacy templates first: missing or nonordinary '+folder);
         }
-        const catalog=valueOrThrow(await loadFolderTemplateCatalog(files,paths.join(root,'.laoban'),'templates2',formats));
+        const catalog=valueOrThrow(await loadFolderTemplateCatalog(files,paths.join(root,'.laoban'),catalogue,formats));
         catalogNames=[...catalog.definitions.keys()].sort();
         if(expected.some(name=>!catalog.definitions.has(name)))throw Error('Convert all legacy templates first; missing: '+expected.filter(name=>!catalog.definitions.has(name)).join(', '));
         for(const [name,def] of catalog.definitions){
-            if((await access.observe('.', '.laoban/templates2/'+name+'/template.yaml')).kind!=='file')throw Error('Missing converted descriptor for '+name);
+            if((await access.observe('.', cataloguePath+'/'+name+'/template.yaml')).kind!=='file')throw Error('Missing converted descriptor for '+name);
             for(const f of [...def.files,...def.initialise.flatMap(g=>g.files)])valueOrThrow(await readTemplateBytes(files,f.sourceBase,f.sourcePath));
         }
     }
@@ -212,7 +214,7 @@ export async function migrationProject(context:ExecutionContext,services:Inspect
     valueOrThrow(resolveScripts(syntax,valueOrThrow(parseScriptFragments(target,migrated))));
     const doc:DocumentObject={
         ...(legacy.name===undefined?{}:{name:legacy.name}),...(legacy.description===undefined?{}:{description:legacy.description}),
-        ...(catalogNames.length?{templates:'templates2'}:{}),
+        ...(catalogNames.length?{templates:catalogue}:{}),
         parents:bundlePaths.map(p=>p.slice('.laoban/'.length,-'.yaml'.length)),
         properties:{...properties,packageManager:'pnpm',testRunner:runner},
         ...(selected.length?{scripts:migrated}:{})

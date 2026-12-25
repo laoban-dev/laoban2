@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink,access} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink,access,rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {createRequire} from 'node:module';
@@ -56,7 +56,7 @@ test('project migration integrates with previous stages and standard V2 script p
     assert.ok(plan.warnings.some(w=>w.includes('defaultEnv.TOKEN')));assert.ok(plan.warnings.some(w=>w.includes('customField')));
     assert.deepEqual(await snapshot(f.root),before);
     const applied=JSON.parse((await success(f.run(['--json']))).stdout);assert.deepEqual(applied,{...plan,dryRun:false});
-    const doc=await f.doc(target);assert.equal(doc.name,'demo');assert.equal(doc.description,'project description');assert.equal(doc.templates,'templates2');
+    const doc=await f.doc(target);assert.equal(doc.name,'demo');assert.equal(doc.description,'project description');assert.equal(doc.templates,'templates');
     assert.deepEqual(doc.properties,{external:'^2.0.0',license:'MIT',nested:{a:1},jest:'^30.0.0',packageManager:'pnpm',testRunner:'jest'});
     assert.deepEqual(doc.parents,['bundles/common','bundles/typescript','bundles/node-test','bundles/jest']);
     assert.equal(doc.scripts,undefined);
@@ -100,7 +100,7 @@ test('bundled parents and canonical legacy version path resolve without network'
     await success(runCli(f.root,['admin','migration','templates']));
     const r=JSON.parse((await success(f.run(['--json']))).stdout);
     assert.deepEqual(r.templates,['javascript']);assert.ok(r.omittedScripts.includes('clean'));
-    const d=await f.doc(target);assert.equal(d.properties.license,'Apache-2.0');assert.equal(d.templates,'templates2');
+    const d=await f.doc(target);assert.equal(d.properties.license,'Apache-2.0');assert.equal(d.templates,'templates');
 });
 test('preflight refuses missing work, unsupported requested scripts, invalid parent, and changed targets with zero writes',async t=>{
     for(const [label,setup,args,expected] of [
@@ -156,7 +156,7 @@ test('proposed configuration is loaded by the real V2 loader before any filesyst
         ['unknown link',f=>f.put('a/module.laoban.yaml',{name:'a',template:'node',links:['missing']}),/Unknown dependency/],
         ['language conflict',f=>f.put('a/module.laoban.yaml',{name:'a',template:'node',language:'custom'}),/authored language conflicts/],
         ['duplicate name',f=>f.put('b/module.laoban.yaml',{name:'a',template:'node'}),/Invalid or incomplete module inventory/],
-        ['missing template source',f=>rm(join(f.root,'.laoban/templates2/node/package.json')),/Expected non-linked template file/],
+        ['missing template source',f=>rm(join(f.root,'.laoban/templates/node/package.json')),/Expected non-linked template file/],
     ])await t.test(name,async t=>{
         const f=await fixture(t,{name:'demo',templates:{node:'templates/node'},properties:{external:'1.0.0'}});
         await setupTemplates(f);await edit(f);
@@ -165,4 +165,39 @@ test('proposed configuration is loaded by the real V2 loader before any filesyst
             const r=await f.run(args);assert.notEqual(r.status,0);assert.match(r.stderr,expected);assert.deepEqual(await snapshot(f.root),before);
         }
     });
+});
+
+test('existing templates2 catalogue can resume conversion without creating a second catalogue',async t=>{
+    const f=await fixture(t,{name:'demo',templates:{node:'templates/node'},properties:{external:'1.0.0'}});
+    await setupTemplates(f);
+    await rename(join(f.root,'.laoban/templates'),join(f.root,'.laoban/templates2'));
+    const before=await snapshot(f.root);
+    const result=JSON.parse((await success(runCli(f.root,['admin','migration','templates','--json']))).stdout);
+    assert.ok(result.files.every(file=>file.action==='unchanged'&&file.target.startsWith('.laoban/templates2/')));
+    assert.deepEqual(await snapshot(f.root),before);
+    await f.put('package.json',{name:'demo',private:true,workspaces:['a']});
+    await success(f.run());
+    assert.equal((await f.doc(target)).templates,'templates2');
+    // A registered older catalogue still works if the standard folder exists.
+    await f.put('.laoban/templates/unrelated/template.yaml',{language:'custom'});
+    const registered=JSON.parse((await success(runCli(f.root,['admin','migration','templates','--json']))).stdout);
+    assert.deepEqual(registered.files,result.files);
+    const pm=JSON.parse((await success(runCli(f.root,['admin','migration','package-manager','--pnpm-version','11.25.0','--json']))).stdout);
+    assert.equal(pm.rootTemplate,'.laoban/templates2/workspace');
+    await success(runCli(f.root,['update']));
+    assert.equal((await f.doc('a/package.json')).version,'2.3.4');
+    await missing(f,'.laoban/templates/node');
+    await missing(f,'.laoban/templates/workspace');
+});
+test('unregistered standard and previous catalogues are ambiguous and are not modified',async t=>{
+    const f=await fixture(t,{name:'demo',templates:{node:'templates/node'},properties:{external:'1.0.0'}});
+    await setupTemplates(f);
+    await f.put('.laoban/templates2/node/template.yaml',{language:'custom'});
+    const before=await snapshot(f.root);
+    for(const stage of ['templates','project'])for(const args of [[],['--dry-run']]){
+        const r=await runCli(f.root,['admin','migration',stage,...args]);
+        assert.notEqual(r.status,0);
+        assert.match(r.stderr,/Both \.laoban\/templates and \.laoban\/templates2 exist/);
+        assert.deepEqual(await snapshot(f.root),before);
+    }
 });
