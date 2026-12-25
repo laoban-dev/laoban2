@@ -399,19 +399,31 @@ Malformed or unreadable required evidence is an error. Profile without
 ```powershell
 pnpm laoban clean --dry-run
 pnpm laoban clean
+pnpm laoban clean --last 20
+pnpm laoban clean --full
 pnpm laoban clean --directory demos/typescript --dry-run
 ```
 
 `clean` discovers the nearest .laoban marker without reading current YAML.
-It removes only ordinary directory-local .log files in the selected scan
-and the reserved .laoban/sessions, .laoban/profile and .laoban/status trees.
-It uses Git ignore directory pruning, but a file ignore for .log does not
-protect an ordinary .log inside a visited directory. Independent nested
-Git repositories/worktrees and Laoban projects are not scanned. The command
-does not touch build outputs, configuration, quality or worker state.
-It is silent on successful deletion; use `--dry-run`, `--dryRun` or `-d`
-to list planned removals. A missing history directory is harmless; an
-unexpected non-directory history path is a preflight error.
+By default, retain the latest ten session IDs across session directories and
+observations (including observation-only sessions). `--last <count>` changes
+that positive count. Delete older session directories and legacy shards,
+and compact current and legacy JSONL files to keep only observations from
+the retained sessions. Old timings/status for modules not seen in that
+window expire too. Partial cleanup preserves current raw report archives
+and directory-local .log files because these are latest-only snapshots.
+
+`--full` explicitly removes all reserved session, profile, status and
+results trees and ordinary .log files in the selected scan; it cannot be
+combined with --last. It uses Git ignore directory pruning, but a file
+ignore for .log does not protect an ordinary .log inside a visited
+directory. Independent nested projects are not scanned. Neither mode
+touches build outputs, configuration, quality or worker state. It is silent
+on success; use `--dry-run`, `--dryRun` or `-d` to preview removals and
+compaction. A missing history directory is harmless; a non-directory
+history root or active session is a preflight error. Corrupt observations
+prevent partial cleanup; --full can remove corrupt history after the
+workspace is idle. Do not run cleanup concurrently with scripts.
 
 ### Empty directory cleanup
 
@@ -543,8 +555,8 @@ Sessions use `YYYY-MM-DD-NNN-command` names, e.g.
 append-only JSONL file per owning module under `by-module/` (mirroring its
 workspace-relative directory), with a separate `__workspace.jsonl` and
 `by-project/` for child workspaces. Older session-sharded and flat histories
-remain readable. `pnpm laoban clean` removes sessions, status, profile,
-results and local logs; do not clean while a script is still running.
+remain readable. `pnpm laoban clean` retains ten recent sessions and associated history;
+`pnpm laoban clean --full` removes all sessions, status, profile, results and local logs.
 
 ## Project versions, root templates and publication
 

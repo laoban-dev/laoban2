@@ -110,3 +110,22 @@ export function selectSessionHistory<T extends SessionHistoryRecord>(records:rea
     const ordered=records.filter(predicate).sort(compareSessionHistory);
     return count===null?ordered:ordered.slice(0,count);
 }
+
+/** Choose recent session IDs from both session directories and observations.
+ * Observation-only sessions remain eligible (recording may have been disabled).
+ * Recorded start/completion is authoritative when available; otherwise use
+ * observation time for IDs without recorded timestamps. */
+export function retainedSessionIds(sessions:readonly SessionHistoryRecord[],observations:readonly import('./observation').Observation[],count:number):ReadonlySet<string>{
+    const rows=new Map(sessions.map(r=>[r.session,r] as const));
+    const observed=new Map<string,string>();
+    for(const r of observations){
+        const previous=observed.get(r.session);
+        if(previous===undefined||compareTime(r.finishedAt,previous)>0)observed.set(r.session,r.finishedAt);
+    }
+    for(const [session,completed] of observed){
+        const known=rows.get(session);
+        if(!known)rows.set(session,{session,started:null,completed,succeeded:null,commandsSucceeded:null,evidenceSucceeded:null,invocation:null});
+        else if(known.started===null&&known.completed===null)rows.set(session,{...known,completed});
+    }
+    return new Set(selectSessionHistory([...rows.values()],()=>true,count).map(r=>r.session));
+}

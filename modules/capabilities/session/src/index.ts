@@ -227,3 +227,5 @@ export function sessionLogPath(session:Session,path:string):string{
 }
 
 export * from "./session-history";
+
+export * from './observation-files';

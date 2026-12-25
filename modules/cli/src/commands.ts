@@ -21,7 +21,7 @@ import type {UpdateOptions} from './update-command';
 import {inspectModuleKnowledge, inspectTemplates} from './module-knowledge';
 import type {LoadWorkspace, VariablesOptions} from './module-knowledge';
 import {nativeExecutors,nativeFileAccess} from '@laoban/execution/local';
-import {readLocalTextFile} from '@laoban/filesystem/local';
+import {readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile} from '@laoban/filesystem/local';
 import {cleanCommand,cleanEmptyCommand} from './cleanup-command';
 import type {CleanupAccess,CleanOptions,CleanEmptyOptions} from './cleanup-command';
 import type {ExecutorRegistry} from '@laoban/execution';
@@ -90,11 +90,13 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             context=>initCommand(context,services.error,services.cwd(),services.init,options,name))
     });
     registerCommand(cli,root,{
-        name:'clean',description:'Remove Laoban session history, status, profile, results and local logs',
+        name:'clean',description:'Retain recent Laoban history or remove all operational state',
         options:[
             {flags:'--directory <path>',description:'Start workspace discovery here'},
             {flags:'-d, --dry-run',description:'List removals without changing files'},
-            {flags:'--dryRun',description:'Alias for --dry-run'}
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--last <count>',description:'Keep the last N sessions and their observations (default: 10)'},
+            {flags:'--full',description:'Remove all sessions, history, results and local logs'}
         ],
         action:async(_args:[],options:CleanOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>cleanCommand(context,services.error,services.configFiles,services.cleanup,services.cwd,options))
@@ -217,6 +219,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {copyToClipboard:copyLocalClipboard,updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env), executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {copyToClipboard:copyLocalClipboard,updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env), executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };

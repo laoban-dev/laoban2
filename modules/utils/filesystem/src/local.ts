@@ -1,4 +1,6 @@
-import {lstat, stat, realpath, readdir, readFile, rename} from 'node:fs/promises';
+import {lstat, stat, realpath, readdir, readFile, rename, open, rm} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {dirname,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Dirent, Stats} from 'node:fs';
 import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile} from './index';
@@ -55,3 +57,16 @@ export function createLocalRename(platform:string,attempt:RenameFile=rename,wait
     };
 }
 export const renameLocalFile=createLocalRename(process.platform);
+
+/** Replace a verified ordinary text file atomically within its own directory.
+ * No fallback deletes the destination; Windows sharing errors use the normal retry. */
+export async function replaceLocalTextFile(path:string,text:string):Promise<void>{
+    const original=await lstat(path);
+    if(!original.isFile())throw Error('Not an ordinary file: '+path);
+    const temp=join(dirname(path),'.laoban-rewrite-'+randomUUID()+'.tmp');
+    const handle=await open(temp,'wx',original.mode);
+    try{
+        try{await handle.writeFile(text,'utf8');}finally{await handle.close();}
+        await renameLocalFile(temp,path);
+    }finally{await rm(temp,{force:true});}
+}

@@ -255,12 +255,14 @@ The source projects live in `demos/` (standard, typescript, java and react). Eac
 ```powershell
 pnpm laoban clean --dry-run
 pnpm laoban clean
+pnpm laoban clean --last 20
+pnpm laoban clean --full
 pnpm laoban admin clean-empty
 pnpm laoban admin clean-empty --all
 ```
 
-Operational cleanup removes session, status and profile history and ordinary
-local .log files, not build artifacts. Empty directory cleanup previews trees
+Operational cleanup retains the last ten session IDs and their status/profile records by default.
+Use --last to change retention or --full to remove all sessions, history, latest report archives and ordinary local .log files. Neither mode removes build artifacts. Empty directory cleanup previews trees
 without visible content; only --nuke enables deletion, including hidden
 contents in selected trees. Review the preview first. Both commands respect
 Git pruning by default and protect nested projects. See the

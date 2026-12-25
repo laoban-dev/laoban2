@@ -156,8 +156,12 @@ duplicate (session, instance) observations and IO errors are explicit with
 file/line context where applicable. Legacy observations may omit attribution.
 Status and profile reads are separate. Histories are machine-local and
 excluded from Git. CLI internal `--profile` and optional session events are
-independent of durable history. `laoban clean` removes both status and profile
-trees, including older layouts, and sessions and results.
+independent of durable history. `laoban clean` retains the latest ten session
+IDs (override with --last) and associated status/profile records across all
+supported layouts. It removes older sessions and compacts JSONL files.
+`laoban clean --full` removes the full trees, including latest results and
+local logs. Compaction preserves original retained rows; it is not a
+transaction across multiple files. Do not clean while scripts are running.
 
 Tests port the Haskell observation/reader contracts plus concurrent in-process publication, sequential independent
 process publication, concurrent session allocation, clock faults and CLI dispatch integration. Pure historical
