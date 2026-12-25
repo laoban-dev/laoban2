@@ -3,8 +3,9 @@ const require=createRequire(import.meta.url);
 // Ported from COBOL-TS: diagnostics/errors/src/error.monad.spec.ts
 import { describe, it, test, mock } from "node:test";
 import { expect } from "expect";
+import assert from "node:assert/strict";
 // tests/error.monad.test.ts
-const { errorObjectOrThrow, ErrorsException, errorsOrThrow, flatMapErrorsOr, flatMapErrorsOrK, isErrors, isValue, makeErrorFromException, mapErrorsOr, mapErrorsOrK, partitionNameAndErrorsOr, recover, valueOrDefault, valueOrThrow }=require("../src/error.monad");
+const { errorObjectOrThrow, isErrorsException, errorsOrThrow, flatMapErrorsOr, flatMapErrorsOrK, isErrors, isValue, makeErrorFromException, mapErrorsOr, mapErrorsOrK, partitionNameAndErrorsOr, recover, valueOrDefault, valueOrThrow }=require("../src/error.monad");
 
 // adjust path as needed
 // Helpers for constructing test data
@@ -49,12 +50,12 @@ describe("error.monad.ts ", () => {
         });
         it("throws ErrorsException when given Errors", () => {
             const e = createErrors(["bad", "worse"], "REF");
-            expect(() => valueOrThrow(e)).toThrow(ErrorsException);
+            assert.throws(() => valueOrThrow(e), isErrorsException);
             expect(() => valueOrThrow(e)).toThrow("bad, worse");
         });
         it('throws ErrorsException when given Errors with extras', () => {
             const e = createErrors(["bad", "worse"], "REF", { info: true });
-            expect(() => valueOrThrow(e)).toThrow(ErrorsException);
+            assert.throws(() => valueOrThrow(e), isErrorsException);
             expect(() => valueOrThrow(e)).toThrow("bad, worse");
             try {
                 valueOrThrow(e);
@@ -73,7 +74,7 @@ describe("error.monad.ts ", () => {
         });
         it("throws ErrorsException when given Value<T>", () => {
             const v = createValue(7);
-            expect(() => errorsOrThrow(v)).toThrow(ErrorsException);
+            assert.throws(() => errorsOrThrow(v), isErrorsException);
             expect(() => errorsOrThrow(v)).toThrow('Expected errors but got value {"value":7}');
         });
     });
@@ -84,7 +85,7 @@ describe("error.monad.ts ", () => {
         });
         it("throws ErrorsException when given Value<T>", () => {
             const v = createValue("nope");
-            expect(() => errorObjectOrThrow(v)).toThrow(ErrorsException);
+            assert.throws(() => errorObjectOrThrow(v), isErrorsException);
             expect(() => errorObjectOrThrow(v)).toThrow('Expected errors but got value {"value":"nope"}');
         });
     });

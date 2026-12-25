@@ -53,23 +53,26 @@ export function makeErrorFromException(
     extras?: any,
 ): Errors {
     const message = err instanceof Error ? err.message : String(err);
-    return {errors: [`${context} error ${message}`], extras, ...collectWarnings(err instanceof ErrorsException ? [err] : [])};
+    return {errors: [`${context} error ${message}`], extras, ...collectWarnings(isErrorsException(err) ? [err] : [])};
 }
 
-/**
- * Exception type used to throw structured error lists.
- */
-export class ErrorsException extends Error {
-    declare warnings?: string[];
-    /**
-     * @param errors - The array of error messages.
-     * @param reference - Optional reference ID for debugging.
-     */
-    constructor(public errors: string[], public reference?: string, public extras?: any, warnings?: string[]) {
-        super(errors.join(', '));
-        this.name = 'ErrorsException';
-        if (warnings?.length) this.warnings = [...warnings];
-    }
+/** Structured diagnostic data attached to an ordinary Error at exception boundaries. */
+export type ErrorsException = Error & Omit<Errors, 'reference'> & {reference?: string | undefined};
+const errorsExceptionTag = Symbol('ErrorsException');
+
+/** Create an exception without a subclass. The private tag distinguishes our
+ * own diagnostics from unrelated errors that happen to have similar fields. */
+export function errorsException(errors: string[], reference?: string, extras?: any, warnings?: string[]): ErrorsException {
+    const exception = Object.assign(new Error(errors.join(', ')), {
+        name: 'ErrorsException', errors, reference, extras,
+        ...(warnings?.length ? {warnings: [...warnings]} : {})
+    });
+    Object.defineProperty(exception, errorsExceptionTag, {value: true});
+    return exception;
+}
+
+export function isErrorsException(error: unknown): error is ErrorsException {
+    return error instanceof Error && Object.hasOwn(error, errorsExceptionTag);
 }
 
 /**
@@ -99,7 +102,7 @@ export function isErrors(
  * @returns The unwrapped value of type T.
  */
 export function valueOrThrow<T>(e: ErrorsOr<T>): T {
-    if (isErrors(e)) throw new ErrorsException(e.errors, e.reference, e.extras, e.warnings);
+    if (isErrors(e)) throw errorsException(e.errors, e.reference, e.extras, e.warnings);
     return e.value;
 }
 
@@ -146,7 +149,7 @@ export function partitionNameAndErrorsOr<T>(
  */
 export function errorsOrThrow<T>(e: ErrorsOr<T>): string[] {
     if (isValue(e))
-        throw new ErrorsException([
+        throw errorsException([
             `Expected errors but got value ${JSON.stringify(e)}`,
         ], undefined, undefined, e.warnings);
     return e.errors;
@@ -160,7 +163,7 @@ export function errorsOrThrow<T>(e: ErrorsOr<T>): string[] {
  */
 export function errorObjectOrThrow<T>(e: ErrorsOr<T>): Errors {
     if (isValue(e))
-        throw new ErrorsException([
+        throw errorsException([
             `Expected errors but got value ${JSON.stringify(e)}`,
         ], undefined, undefined, e.warnings);
     return e;

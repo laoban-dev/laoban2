@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const {
     value, errors, mapErrorsOr, flatMapErrorsOr, mapErrorsOrK,
     flatMapErrorsOrK, flattenArrayOfErrorsOr, partitionNameAndErrorsOr,
-    isErrors, isValue, valueOrThrow, makeErrorFromException, ErrorsException
+    isErrors, isValue, valueOrThrow, makeErrorFromException, errorsException, isErrorsException
 }=require('../src/index');
 
 
@@ -51,12 +51,34 @@ describe('ErrorsOr warnings', () => {
     });
     it('retains warnings across explicit exception conversion', () => {
         assert.throws(() => valueOrThrow(err), e => {
-            assert.ok(e instanceof ErrorsException);
+            assert.ok(isErrorsException(e));
             assert.deepEqual(e.warnings, err.warnings);
             assert.equal(e.reference, err.reference);
             assert.deepEqual(makeErrorFromException('boundary', e).warnings, err.warnings);
             return true;
         });
+    });
+    it('creates ordinary errors with structured diagnostics and exact identity', () => {
+        const warnings=['notice'];
+        const exception=errorsException(['bad','worse'],'reference',{details:true},warnings);
+        assert.ok(exception instanceof Error);
+        assert.equal(Object.getPrototypeOf(exception),Error.prototype);
+        assert.ok(isErrorsException(exception));
+        assert.equal(exception.name,'ErrorsException');
+        assert.equal(exception.message,'bad, worse');
+        assert.ok(exception.stack.includes('bad, worse'));
+        assert.deepEqual(exception.errors,['bad','worse']);
+        assert.equal(exception.reference,'reference');
+        assert.deepEqual(exception.extras,{details:true});
+        warnings.push('later');
+        assert.deepEqual(exception.warnings,['notice']);
+        assert.equal(Object.hasOwn(errorsException(['bad'],undefined,undefined,[]),'warnings'),false);
+        const lookalike=Object.assign(new Error('unrelated'),{name:'ErrorsException',errors:['other'],warnings:['unrelated']});
+        assert.equal(isErrorsException(lookalike),false);
+        assert.equal(isErrorsException({errors:['other']}),false);
+        assert.equal(isErrorsException(null),false);
+        assert.equal(isErrorsException(undefined),false);
+        assert.deepEqual(makeErrorFromException('boundary',lookalike),{errors:['boundary error unrelated'],extras:undefined});
     });
     it('async variants agree with sync, including failure and short-circuiting', async () => {
         for (const sample of samples) {

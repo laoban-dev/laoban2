@@ -53,8 +53,9 @@ function lookup(dictionary:JsonValue,keys:readonly string[],functions:ReadonlyMa
     return 'errors' in result?{...result,errors:result.errors.map(e=>'Variable '+key+': '+e)}:result
 }
 // Parse authored templates only; rendered values are never reparsed.
-class SyntaxError extends Error {}
-const invalid=(message:string):never=>{throw new SyntaxError(message)}
+const templateSyntaxError=Symbol('TemplateSyntaxError')
+const isTemplateSyntaxError=(error:unknown):error is Error=>error instanceof Error&&Object.hasOwn(error,templateSyntaxError)
+const invalid=(message:string):never=>{throw Object.defineProperty(new Error(message),templateSyntaxError,{value:true})}
 function quoted(text:string):string|undefined {
     if(!/^['"]/.test(text))return undefined
     const q=text[0];let out=''
@@ -194,7 +195,7 @@ function compileTemplate(source:string,functions:ReadonlyMap<string,TemplateFunc
             if(end===i+2)continue // empty markers are literal
             if(i>start)chunks.push(source.slice(start,i))
             try{chunks.push(expression(source.slice(i+2,end),functions,warnings))}
-            catch(e){if(e instanceof SyntaxError)issues.push(source.slice(i,end+1)+': '+e.message);else throw e}
+            catch(e){if(isTemplateSyntaxError(e))issues.push(source.slice(i,end+1)+': '+e.message);else throw e}
             start=end+1;i=end
         }
         if(start<source.length)chunks.push(source.slice(start))
@@ -205,7 +206,7 @@ function compileTemplate(source:string,functions:ReadonlyMap<string,TemplateFunc
             return mapErrorsOr(flattenArrayOfErrorsOr(results),vals=>vals.some(v=>v===undefined)?undefined:vals.map(v=>valueText(v!)).join(''))
         }
         return {...value(evaluator),...notices()}
-    }catch(e){if(e instanceof SyntaxError)return {errors:[e.message],...notices()};throw e}
+    }catch(e){if(isTemplateSyntaxError(e))return {errors:[e.message],...notices()};throw e}
 }
 
 export const compileValueTemplate=(source:string,functions=defaultFunctions):ErrorsOr<ValueEvaluator> =>

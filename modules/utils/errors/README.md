@@ -114,7 +114,9 @@ const err = makeErrorFromException('parseJson', new Error('invalid'));
 
 ## Extracting Values & Errors
 
-* `valueOrThrow(e: ErrorsOr<T>): T` — returns the value or throws an `ErrorsException`
+* `valueOrThrow(e: ErrorsOr<T>): T` — returns the value or throws a structured `ErrorsException`
+* `errorsException(errors, reference?, extras?, warnings?)` — creates a tagged ordinary `Error` with diagnostic data
+* `isErrorsException(e: unknown): e is ErrorsException` — recognises that tagged error at an exception boundary
 * `errorsOrThrow(e: ErrorsOr<T>): string[]` — returns the errors array or throws if a value is present
 * `valueOrDefault(e: ErrorsOr<T>, defaultVal: T): T` — returns the value or a default on errors/nullish
 
@@ -142,7 +144,7 @@ See the JSDoc comments in [error.monad.ts](src/error.monad.ts) for detailed API 
 
 ## Error boundaries
 
-Keep recoverable validation and domain failures in `ErrorsOr` until the caller decides how to present or recover from them. `valueOrThrow` is useful at an exception-based boundary, not as a replacement for composition within the library. Exception conversion can retain diagnostic details; the delivery layer must decide which details are safe to expose externally.
+Keep recoverable validation and domain failures in `ErrorsOr` until the caller decides how to present or recover from them. `valueOrThrow` is useful at an exception-based boundary, not as a replacement for composition within the library. Exception conversion can retain diagnostic details; the delivery layer must decide which details are safe to expose externally. Use `isErrorsException(error)` to recognise structured exceptions, not `instanceof ErrorsException`. The type is an ordinary `Error` with an `Errors` payload, not a class.
 
 ## Warnings
 

@@ -113,6 +113,19 @@ test('unknown syntax fails at compilation and invalid operations fail without co
         assert.ok(queryStream(source,input).errors,source);
     assert.match(compileStreamQuery('.foo[').errors[0],/column/);
 });
+test('parser cursor is invocation-local and syntax errors retain their exact columns',()=>{
+    const expected=parseQuery('1+2*3');
+    for(const [source,message] of [
+        ['.x?', 'JQ-lite syntax: Unsupported token "?" at column 3'],
+        ['.x trailing', 'JQ-lite syntax: Unexpected token trailing at column 4'],
+        ['(1', 'JQ-lite syntax: Expected ) at column 3'],
+        ['"bad', 'JQ-lite syntax: Unclosed string at column 1']
+    ]){
+        assert.deepEqual(parseQuery(source),{errors:[message]});
+        assert.deepEqual(parseQuery('1+2*3'),expected);
+        assert.equal(run('1+2*3'),7);
+    }
+});
 test('ordinary JSON properties including prototype-looking keys are safe data, not inherited properties or mutations',()=>{
     const input=JSON.parse('{"__proto__":{"polluted":true},"constructor":3,"prototype":4}');
     const out=run('to_entries | from_entries',input);

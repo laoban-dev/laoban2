@@ -3,7 +3,7 @@ const require=createRequire(import.meta.url);
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 const {compileValueTemplate,compileTextTemplate,defaultFunctions,truthy}=require('../src/index');
-const {valueOrThrow}=require('@laoban/errors');
+const {valueOrThrow,errorsException}=require('@laoban/errors');
 const run=(source,d={},functions=defaultFunctions)=>valueOrThrow(valueOrThrow(compileValueTemplate(source,functions))(d))
 const marker=s=>'$'+'{'+s+'}'
 test('Haskell typed template: whole placeholder retains native values, absence differs from null',()=>{
@@ -58,6 +58,20 @@ test('compile and evaluation warnings survive custom pipeline and independent pl
     const bad=compileValueTemplate(marker('x|notice')+marker('x|unknown')+marker('a||bad'),registry)
     assert.equal(bad.errors.length,2);assert.deepEqual(bad.warnings,['bound'])
 })
+
+test('only deliberate template syntax errors become diagnostics',()=>{
+    const bad=marker('x|unknown')+marker('x..y');
+    assert.deepEqual(compileValueTemplate(bad),{errors:[
+        marker('x|unknown')+': Unknown function: unknown',
+        marker('x..y')+': Empty path segment'
+    ]});
+    for(const error of [new SyntaxError('binder fault'),new Error('binder fault'),errorsException(['binder fault'])]){
+        const registry=new Map(defaultFunctions);
+        registry.set('broken',()=>{throw error});
+        assert.throws(()=>compileValueTemplate(marker('x|broken'),registry),caught=>caught===error);
+        assert.throws(()=>compileTextTemplate(marker('x|broken'),registry),caught=>caught===error);
+    }
+});
 
 test('strict text shares the template parser but refuses missing/null interpolation',()=>{
     const render=valueOrThrow(compileTextTemplate(marker('v')));

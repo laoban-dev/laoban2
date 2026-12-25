@@ -4,8 +4,11 @@ import {identity,literal} from './ast';
 import type {BinaryOperator,Expression,Field} from './ast';
 
 type Token={readonly kind:'symbol'|'identifier'|'number'|'string'|'end';readonly text:string;readonly offset:number};
-class QuerySyntaxError extends Error {}
-const invalid=(message:string,offset:number):never=>{throw new QuerySyntaxError(message+' at column '+(offset+1));};
+const querySyntaxError=Symbol('QuerySyntaxError');
+const isQuerySyntaxError=(error:unknown):error is Error=>error instanceof Error&&Object.hasOwn(error,querySyntaxError);
+const invalid=(message:string,offset:number):never=>{
+    throw Object.defineProperty(new Error(message+' at column '+(offset+1)),querySyntaxError,{value:true});
+};
 function tokens(source:string):Token[]{
     const result:Token[]=[];
     let offset=0;
@@ -35,52 +38,47 @@ const arities:Readonly<Record<string,number>>=Object.freeze({
     length:0,keys:0,keys_unsorted:0,add:0,min:0,max:0,type:0,not:0,empty:0,values:0,
     to_entries:0,from_entries:0
 });
-class Parser{
-    private cursor=0;
-    constructor(private readonly input:readonly Token[]){}
-    private peek():Token{return this.input[this.cursor]!;}
-    private take():Token{return this.input[this.cursor++]!;}
-    private accept(text:string):boolean{
-        if(this.peek().text!==text||this.peek().kind==='end')return false;
-        this.take();return true;
+/** A cursor belongs only to this invocation; the grammar is unchanged. */
+function parseTokens(input:readonly Token[]):Expression{
+    let cursor=0;
+    function peek():Token{return input[cursor]!;}
+    function take():Token{return input[cursor++]!;}
+    function accept(text:string):boolean{
+        if(peek().text!==text||peek().kind==='end')return false;
+        take();return true;
     }
-    private expect(text:string):void{if(!this.accept(text))invalid('Expected '+text,this.peek().offset);}
-    parse():Expression{
-        const result=this.expression();
-        if(this.peek().kind!=='end')invalid('Unexpected token '+this.peek().text,this.peek().offset);
-        return result;
-    }
-    private expression(min=1):Expression{
-        let left=this.prefix();
+    function expect(text:string):void{if(!accept(text))invalid('Expected '+text,peek().offset);}
+    function expression(min=1):Expression{
+        let left=prefix();
         while(true){
-            const next=this.peek(),op=next.text as BinaryOperator;
+            const next=peek(),op=next.text as BinaryOperator;
             const rank=(next.kind==='symbol'||next.kind==='identifier')&&Object.hasOwn(precedence,op)?precedence[op]:undefined;
             if(rank===undefined||rank<min)break;
-            this.take();
-            const right=this.expression(rank+(op==='|'||op==='//'?0:1));
+            take();
+            const right=expression(rank+(op==='|'||op==='//'?0:1));
             left={kind:'binary',op,left,right};
         }
         return left;
     }
-    private prefix():Expression{
-        if(this.accept('-'))return {kind:'negate',operand:this.prefix()};
-        let result=this.primary();
+    function prefix():Expression{
+        if(accept('-'))return {kind:'negate',operand:prefix()};
+        let result=primary();
         while(true){
-            if(this.accept('[')){
-                if(this.accept(']'))result={kind:'iterate',target:result};
-                else {const key=this.expression();this.expect(']');result={kind:'index',target:result,key};}
-            }else if(this.accept('.')){
-                result=this.property(result);
+            if(accept('[')){
+                if(accept(']'))result={kind:'iterate',target:result};
+                else {const key=expression();expect(']');result={kind:'index',target:result,key};}
+            }else if(accept('.')){
+                result=property(result);
             }else return result;
         }
     }
-    private property(target:Expression):Expression{
-        const key=this.take();
+    function property(target:Expression):Expression{
+        const key=take();
         if(key.kind!=='identifier'&&key.kind!=='string')return invalid('Expected property name',key.offset);
         return {kind:'index',target,key:literal(key.kind==='string'?JSON.parse(key.text):key.text)};
     }
-    private primary():Expression{
-        const token=this.take();
+    function primary():Expression{
+        const token=take();
         if(token.kind==='number'){
             const n=Number(token.text);
             return Number.isFinite(n)?literal(n):invalid('Non-finite number',token.offset);
@@ -91,49 +89,52 @@ class Parser{
             if(!Object.hasOwn(arities,token.text))return invalid('Unsupported function '+token.text,token.offset);
             const arity=arities[token.text]!;
             let args:Expression[]=[];
-            if(this.accept('(')){
-                if(this.accept(')'))return invalid('Empty function argument list',token.offset);
-                args=[this.expression()];this.expect(')');
+            if(accept('(')){
+                if(accept(')'))return invalid('Empty function argument list',token.offset);
+                args=[expression()];expect(')');
             }
             if(args.length!==arity)return invalid(token.text+' expects '+arity+' argument(s)',token.offset);
             return {kind:'call',name:token.text,args};
         }
         switch(token.text){
-            case '.':return (this.peek().kind==='identifier'||this.peek().kind==='string')&&this.peek().offset===token.offset+1?
-                this.property(identity):identity;
-            case '(':{const body=this.expression();this.expect(')');return body;}
-            case '[':{if(this.accept(']'))return {kind:'array',body:null};const body=this.expression();this.expect(']');return {kind:'array',body};}
-            case '{':return this.object();
+            case '.':return (peek().kind==='identifier'||peek().kind==='string')&&peek().offset===token.offset+1?
+                property(identity):identity;
+            case '(':{const body=expression();expect(')');return body;}
+            case '[':{if(accept(']'))return {kind:'array',body:null};const body=expression();expect(']');return {kind:'array',body};}
+            case '{':return object();
             default:return invalid('Expected expression',token.offset);
         }
     }
-    private object():Expression{
+    function object():Expression{
         const fields:Field[]=[];
-        if(this.accept('}'))return {kind:'object',fields};
+        if(accept('}'))return {kind:'object',fields};
         do{
             let key:Expression,shorthand:string|undefined;
-            if(this.accept('(')){key=this.expression();this.expect(')');}
+            if(accept('(')){key=expression();expect(')');}
             else {
-                const token=this.take();
+                const token=take();
                 if(token.kind!=='identifier'&&token.kind!=='string')return invalid('Expected object key (dynamic keys require parentheses)',token.offset);
                 shorthand=token.kind==='string'?JSON.parse(token.text):token.text;
                 key=literal(shorthand!);
             }
-            let expression:Expression;
-            if(this.accept(':')){
+            let fieldValue:Expression;
+            if(accept(':')){
                 // jq requires parentheses around arithmetic, comma, comparisons
                 // and alternatives in field values. A pipe of terms is legal.
-                expression=this.prefix();
-                while(this.accept('|'))expression={kind:'binary',op:'|',left:expression,right:this.prefix()};
-            }else if(shorthand!==undefined)expression={kind:'index',target:identity,key:literal(shorthand)};
-            else return invalid('Expected : after computed key',this.peek().offset);
-            fields.push({key,value:expression});
-        }while(this.accept(','));
-        this.expect('}');
+                fieldValue=prefix();
+                while(accept('|'))fieldValue={kind:'binary',op:'|',left:fieldValue,right:prefix()};
+            }else if(shorthand!==undefined)fieldValue={kind:'index',target:identity,key:literal(shorthand)};
+            else return invalid('Expected : after computed key',peek().offset);
+            fields.push({key,value:fieldValue});
+        }while(accept(','));
+        expect('}');
         return {kind:'object',fields};
     }
+    const result=expression();
+    if(peek().kind!=='end')invalid('Unexpected token '+peek().text,peek().offset);
+    return result;
 }
 export function parseQuery(source:string):ErrorsOr<Expression>{
-    try{return value(new Parser(tokens(source)).parse());}
-    catch(e){if(e instanceof QuerySyntaxError||e instanceof RangeError)return errors('JQ-lite syntax: '+e.message);throw e;}
+    try{return value(parseTokens(tokens(source)));}
+    catch(e){if(isQuerySyntaxError(e)||e instanceof RangeError)return errors('JQ-lite syntax: '+e.message);throw e;}
 }
