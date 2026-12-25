@@ -6,7 +6,7 @@ import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output} from '@laoban/observability';
 import {observationSystems,observationOptions,runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions,ClipboardWriter} from '@laoban/command-support';
-import {registerZipCommands,nativeZipServices} from '@laoban/command-zip';
+import {registerZipCommands,nativeZipServices,observedZip} from '@laoban/command-zip';
 import type {ZipCommandServices} from '@laoban/command-zip';
 import {registerInitCommands} from '@laoban/command-init';
 import type {InitCommandServices} from '@laoban/command-init';
@@ -16,7 +16,7 @@ import {registerInspectCommands,registerInspectAdminCommands,registerQualityMetr
 import type {InspectCommandServices} from '@laoban/command-inspect';
 import {registerUpdateCommands,nativeUpdateServices} from '@laoban/command-update';
 import type {UpdateCommandServices} from '@laoban/command-update';
-import {registerScriptCommands,nativeScriptServices} from '@laoban/command-script';
+import {registerScriptCommands,nativeScriptServices,invokeScript} from '@laoban/command-script';
 import type {ScriptCommandServices} from '@laoban/command-script';
 import {registerHistoryCommands} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
@@ -25,24 +25,27 @@ import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit,nativeInitServices} from '@laoban/node-init';
-import {gitProjectRoot,localGitChanges,localGitSnapshot} from '@laoban/node-git';
+import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess} from '@laoban/node-git';
 import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
 import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput} from '@laoban/node-session';
+import {registerPatchCommands} from '@laoban/command-patch';
+import type {PatchServices} from '@laoban/command-patch';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=ZipCommandServices & InitCommandServices & CleanCommandServices &
-    InspectCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
+    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'rebaseArchive'> & InspectCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
     cli.option(root,'--clip','Also copy stdout to the system clipboard');
     registerZipCommands(cli,root,services);
     registerInitCommands(cli,root,services);
+    registerPatchCommands(cli,root,{...services,verifyPatch:(context,directory)=>invokeScript(context,services,{name:'check'},[],{directory,all:true})});
     registerCleanCommands(cli,root,services);
     registerInspectCommands(cli,root,services);
     const admin=cli.command(root,'admin');
@@ -77,7 +80,9 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,nativePathOperations,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),init:nativeInitServices(init),...inspect,
+    return {patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,
+        rebaseArchive:(context,directory)=>observedZip(context,directory,walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),
+        ...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),init:nativeInitServices(init),...inspect,
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
         loadProposedMigrationWorkspace:(root,files)=>{
             if(!files.readDirectoryEntries)throw Error('Proposed workspace requires directory listings');

@@ -24,8 +24,10 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
     const second=execFileSync(process.execPath,[...sourcePreload,cli,'zip'],{cwd:join(root,'modules'),encoding:'utf8'}).trim();
     assert.match(basename(first),/-001\.zip$/);assert.match(basename(second),/-002\.zip$/);
     const archive=unzipSync(await readFile(second));
-    assert.deepEqual(Object.keys(archive).sort(),['.gitignore','.laoban/laoban.yaml','.laobanKeep','modules/a.ts'].sort());
+    assert.deepEqual(Object.keys(archive).sort(),['.gitignore','.laoban/laoban.yaml','.laoban/review.json','.laobanKeep','modules/a.ts'].sort());
     assert.equal(Buffer.from(archive['modules/a.ts']).toString(),'export {}');
+    const review=JSON.parse(Buffer.from(archive['.laoban/review.json']).toString());
+    assert.equal(review.commitSha,null);assert.equal(review.dirty,true);
 });
 
 test('actual ZIP reports metrics and profile; focus independent of enablement and position', async t => {

@@ -463,6 +463,9 @@ importers:
       '@laoban/command-inspect':
         specifier: workspace:*
         version: link:../commands/inspect
+      '@laoban/command-patch':
+        specifier: workspace:*
+        version: link:../commands/patch
       '@laoban/command-script':
         specifier: workspace:*
         version: link:../commands/script
@@ -735,6 +738,26 @@ importers:
       '@laoban/command-support':
         specifier: workspace:*
         version: link:../support
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/patch:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+      '@laoban/runtime-config':
+        specifier: workspace:*
+        version: link:../../config/runtime
     linkDirectory: false
     publishDirectory: dist
 

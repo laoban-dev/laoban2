@@ -13,6 +13,7 @@ links:
 - '@laoban/command-history'
 - '@laoban/command-init'
 - '@laoban/command-inspect'
+- '@laoban/command-patch'
 - '@laoban/command-script'
 - '@laoban/command-support'
 - '@laoban/command-update'

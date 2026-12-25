@@ -59,3 +59,5 @@ export async function gitProjectRoot(directory: string): Promise<string> {
     const {stdout} = await run('git', ['-C', directory, 'rev-parse', '--show-toplevel']);
     return realpath(stdout.replace(/\r?\n$/, ''));
 }
+
+export * from "./delivery";

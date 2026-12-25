@@ -9,3 +9,8 @@ session:
   plan: false
   events: false
   result: true
+
+# Incoming AI change delivery packages (defaults to the user's Downloads).
+# patches:
+#   directory: C:/Users/Phil/Downloads
+#   gitHistoryDepth: 10

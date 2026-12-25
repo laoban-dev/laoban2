@@ -80,7 +80,7 @@ test('shared command support runtime and test dependencies stay at the CLI found
     const pkg=require('../../commands/support/package.json');
     assert.deepEqual(Object.keys(pkg.dependencies).sort(),['@laoban/errors','@laoban/observability']);
     assert.deepEqual(Object.keys(pkg.devDependencies),['@laoban/cli-commander']);
-    const commandNames=['clean','history','init','inspect','script','update','zip'];
+    const commandNames=['clean','history','init','inspect','patch','script','update','zip'];
     const cli=require('../package.json');
     assert.deepEqual(Object.keys(cli.dependencies).filter(n=>n.startsWith('@laoban/command-')).sort(),
         [...commandNames,'support'].map(n=>'@laoban/command-'+n).sort());

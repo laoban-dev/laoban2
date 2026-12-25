@@ -49,7 +49,7 @@ function cleanBindings(require,clean){
 }
 function zipBindings(require,zip){
     const {localFiles,zipWriter}=require('@laoban/zip-io');
-    const {gitProjectRoot}=require('@laoban/node-git');
-    return zip.nativeZipServices(walkerBindings(require).walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter);
+    const {gitProjectRoot,localGitSnapshot}=require('@laoban/node-git');
+    return zip.nativeZipServices(walkerBindings(require).walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot);
 }
 module.exports={walkerBindings,projectBindings,fileBindings,scriptBindings,initBindings,updateBindings,inspectBindings,cleanBindings,zipBindings};

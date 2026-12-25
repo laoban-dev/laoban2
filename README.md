@@ -49,6 +49,23 @@ pnpm run laoban zip
 
 Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [local walker adapter](modules/capabilities/directory-walker-local/README.md), [local filesystem adapter](modules/utils/filesystem-local/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).
 
+Review ZIPs include `.laoban/review.json` with the Git revision and working-tree status.
+
+### Receive an AI change delivery
+
+```powershell
+laoban patch status
+laoban patch receive
+laoban patch commit
+laoban patch threads
+```
+
+Laoban finds incoming delivery ZIPs in the configured Downloads directory,
+checks whether they apply, stages the selected change and runs the project check.
+A conflict produces a new review ZIP instead. Commit is explicit and advances a
+local development-thread tag on the same integration branch. See the
+[delivery format and workflow](modules/commands/patch/README.md).
+
 ## CLI and observations
 
 ```sh
