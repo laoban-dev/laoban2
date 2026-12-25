@@ -142,3 +142,16 @@ test('execution defaults preserve host facts and strict structural equality',()=
     assert.equal(equal({a:0},{a:-0}),false);
     assert.equal(equal({a:undefined},{}),false);
 });
+
+test('native command capacity uses conservative shell budgets in host-specific units and is registered',()=>{
+    const {nativeCommandCapacity}=require('../src/index');
+    const request=command=>({directory:process.cwd(),command});
+    const win=nativeCommandCapacity('win32'),posix=nativeCommandCapacity('linux');
+    assert.equal(valueOrThrow(win('shell',request('x'.repeat(7000)))),true);
+    assert.equal(valueOrThrow(win('shell',request('x'.repeat(7001)))),false);
+    assert.equal(valueOrThrow(win('shell',request('😀'.repeat(3501)))),false);
+    assert.equal(valueOrThrow(posix('shell',request('é'.repeat(50000)))),true);
+    assert.equal(valueOrThrow(posix('shell',request('é'.repeat(50001)))),false);
+    assert.match(win('file',request('pwd')).errors[0],/not defined/);
+    assert.equal(valueOrThrow(nativeExecutors().commandCapacity('shell',request('echo hi'))),true);
+});

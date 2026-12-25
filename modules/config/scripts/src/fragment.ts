@@ -11,7 +11,7 @@ export type Scope='module'|'workspace'
 export interface Guard {readonly value:JsonValue;readonly default?:JsonValue;readonly equals?:JsonValue}
 export interface ProfilePartition {readonly slowFactor:number;readonly minimumMs:number}
 export interface StepOptions {
-    readonly selectModules?:string;readonly profilePartition?:ProfilePartition
+    readonly commandPartition?:boolean;readonly selectModules?:string;readonly profilePartition?:ProfilePartition
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
     readonly linksOrder?:LinksOrder;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
 }
@@ -47,7 +47,7 @@ function guard(v:JsonValue,path:string):Guard {
 }
 function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(isParseFailure(e))return errors(e.message);throw e}}
 export const parseGuard=(v:JsonValue,path='guard'):ErrorsOr<Guard>=>parsed(()=>guard(v,path))
-const boolKeys=['make','stopOnError','singleton','status'] as const
+const boolKeys=['make','stopOnError','singleton','status','commandPartition'] as const
 const optionKeys=['guard','osGuard','scope','directory','selectModules','profilePartition','linksOrder',...boolKeys]
 function options(o:Obj,path:string):StepOptions {
     const selectModules=optional(o,'selectModules',path,nonempty);

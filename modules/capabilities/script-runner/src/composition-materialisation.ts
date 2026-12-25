@@ -1,5 +1,6 @@
 import {errors,value,flatMapErrorsOr,mapErrorsOr,flattenArrayOfErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
+import type {ExecutionRequest} from '@laoban/execution';
 import type {PathOperations} from '@laoban/config-discovery';
 import {mergeVariables} from '@laoban/module-discovery';
 import type {Step,Scope} from '@laoban/script-config';
@@ -39,19 +40,34 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
     });
     const skipped=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,reason:SkipReason,reference:boolean)=>
         leaf(candidate(group,path,step,scope,module,{kind:'skipped',reason,reference}));
+    type Prepared={kind:'skipped';reason:SkipReason}|{kind:'ready';request:ExecutionRequest};
+    function prepare(group:Group,member:Group['members'][number],step:Step,action:ConcreteAction):ErrorsOr<Prepared>{
+        const scope=action.scope,dict=dictionary(group,member,scope);
+        return flatMapErrorsOr(eligibility(options.platform,dict,step.policy,functions),(reason):ErrorsOr<Prepared>=>{
+            if(reason!==undefined)return value({kind:'skipped',reason});
+            if(step.policy.make&&scope==='workspace')return errors('make requires module scope');
+            if(step.policy.make&&intent.mode!=='build'){
+                if(!options.impactedModules)return errors('make requires impact knowledge');
+                if(!options.impactedModules.has(member.name))return value({kind:'skipped',reason:'unaffected'});
+            }
+            if(step.policy.linksOrder&&scope==='workspace')return errors('linksOrder requires module scope');
+            return mapErrorsOr(resolveRequest(options.paths,dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),request=>({kind:'ready',request}));
+        });
+    }
+    const preview=(group:Group,step:Step,action:ConcreteAction):ErrorsOr<ExecutionRequest|undefined>=>
+        mapErrorsOr(prepare(group,group.members[0]!,step,action),p=>p.kind==='ready'?p.request:undefined);
     function materialise(group:Group,path:readonly CallSite[],step:Step,action:ConcreteAction):ErrorsOr<Chunk>{
         const scope=action.scope,targets=scope==='workspace'?[group.members[0]!]:group.members;
         return mapErrorsOr(flattenArrayOfErrorsOr(targets.map(member=>{
-            const module=scope==='module'?member.name:null,dict=dictionary(group,member,scope),label=group.name+' step '+step.id+' ('+(module??'workspace')+')';
-            return contextual(label,flatMapErrorsOr(eligibility(options.platform,dict,step.policy,functions),reason=>{
-                if(reason!==undefined)return value(skipped(group,path,step,scope,module,reason,false));
-                if(step.policy.make&&scope==='workspace')return errors('make requires module scope');
-                if(step.policy.make&&intent.mode!=='build'){
-                    if(!options.impactedModules)return errors('make requires impact knowledge');
-                    if(!options.impactedModules.has(member.name))return value(skipped(group,path,step,scope,module,'unaffected',false));
-                }
-                if(step.policy.linksOrder&&scope==='workspace')return errors('linksOrder requires module scope');
-                return flatMapErrorsOr(resolveRequest(options.paths,dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),request=>{
+            const module=scope==='module'?member.name:null,label=group.name+' step '+step.id+' ('+(module??'workspace')+')';
+            return contextual(label,flatMapErrorsOr(prepare(group,member,step,action),prepared=>{
+                if(prepared.kind==='skipped')return value(skipped(group,path,step,scope,module,prepared.reason,false));
+                const request=prepared.request;
+                const capacity=step.policy.commandPartition
+                    ?options.commandCapacity?.(action.executor,request)??errors('Command capacity port is unavailable')
+                    :value(true);
+                return flatMapErrorsOr(capacity,fits=>{
+                    if(!fits)return errors('Rendered command exceeds executor capacity');
                     const validation=validationMembers(group,options,intent);
                     const reports=flattenArrayOfErrorsOr((step.result??[]).flatMap((definition,index)=>{
                         if(!('file' in definition))return [];
@@ -86,5 +102,5 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
             return mapErrorsOr(validateReportPaths(options.paths,options.workspaceRoot??group.members[0]!.projectDirectory,reports),()=>combined);
         });
     }
-    return {skipped,materialisePartitions};
+    return {skipped,preview,materialisePartitions};
 }

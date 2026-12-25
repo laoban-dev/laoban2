@@ -65,3 +65,19 @@ A non-singleton workspace command can opt in with `profilePartition: {slowFactor
 History is optional: the CLI reads it only for a ready opt-in step, and missing or unreadable history leaves the original plan intact. The built-in TypeScript test step opts in (including the TypeScript demo). Native pnpm and test-runner concurrency remain per command, so multiple producers can increase total CPU load. Each workspace command retains its own elapsed measurement and log; overlapping durations are not summed.
 
 An entirely undefined root script fails once before session allocation, without per-module missing-script warnings. Partial script availability still reports which selected modules lack the script. An empty internal failing-mode probe remains a no-op.
+
+### Command capacity partitioning
+
+An opt-in `commandPartition: true` refines the existing workspace profile
+groups (or the original group when profiling does not split). The planner
+asks an injected executor capacity port about a fully rendered request,
+then repeatedly bisects rejected member lists. It does not count package
+manager filters, inspect command syntax or assume a technology-specific
+limit. Unchanged groups retain identity. Actual splits use the shared
+materialiser and report/frontier machinery; no capacity probe runs a process
+or touches reports. Every final command is checked before execution. The
+native shell adapter applies conservative host budgets (7,000 UTF-16 units
+on Windows, 100,000 UTF-8 bytes elsewhere), not a guarantee against shell
+expansion or environment-size limits. This option is only safe for independent
+operations until ordered workspace splitting is supported. Built-in workflows
+do not enable it yet.

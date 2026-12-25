@@ -100,3 +100,96 @@ test('materialisation validates report archives across independent partitions, n
     const result=materialiser.materialisePartitions(g,[],step,step.action,{kind:'split',groups:[[g.members[0]],[g.members[1]]]});
     assert.deepEqual(result.errors,['Conflicting report archives: .laoban/results/shared.json']);
 });
+
+const capacityConfig=(impacted,limit,ms)=>({...config(impacted,ms),commandCapacity:(executor,request)=>{
+    assert.equal(executor,'shell');assert.equal(request.directory.replaceAll('\\','/'),root.replaceAll('\\','/'));
+    return {value:request.command.length<=limit};
+}});
+const ready=exp=>exp.candidates.filter(c=>c.action.kind==='ready');
+test('capacity splits a large technology-neutral command and attributes each module exactly once',()=>{
+    const g=makeGroup({commandPartition:true,command:'global:mvn -pl "${validationModuleNames|join(",")}" verify'});
+    const members=Array.from({length:270},(_,i)=>({...g.members[0],name:'project-'+String(i).padStart(3,'0'),directory:resolve(root,'project-'+String(i).padStart(3,'0'))}));
+    const all=memberNames(members),opts={...capacityConfig(all,200),intent:build,projectModuleNames:new Map([[root,new Set(all)]])};
+    const exp=ok(expandScriptComposition('check',members,opts)),groups=ready(exp);
+    assert.ok(groups.length>1);
+    assert.deepEqual(groups.flatMap(c=>c.members),all);
+    assert.equal(new Set(groups.map(c=>c.id)).size,groups.length);
+    for(const c of groups){
+        assert.equal(c.action.command,'mvn -pl "'+c.members.join(',')+'" verify');
+        assert.ok(c.action.command.length<=200);
+        assert.deepEqual(c.action.validationMembers,c.members);
+        assert.deepEqual(c.action.reports.map(r=>r.module),c.members);
+    }
+    assert.equal(new Set(groups.flatMap(c=>c.action.reports.map(r=>r.definition.archive))).size,270);
+    assert.deepEqual(ok(expandScriptComposition('check',[...members].reverse(),opts)),exp);
+});
+
+test('capacity respects make/build/failing selection, keeps skipped frontiers, and refines profile groups',()=>{
+    const g=makeGroup({commandPartition:true,profilePartition:policy,selectModules:select});
+    for(const intent of [make,failing]){
+        const exp=ok(expandScriptComposition('check',g.members,{...capacityConfig(['a','d'],21),intent}));
+        assert.deepEqual(ready(exp).flatMap(c=>c.action.validationMembers),['a','d']);
+        assert.deepEqual(ready(exp).flatMap(c=>c.action.reports.map(r=>r.module)),['a','d']);
+        assert.deepEqual(exp.candidates.flatMap(c=>c.members).sort(),names);
+    }
+    const exp=ok(expandScriptComposition('check',g.members,{...capacityConfig(names,21,[['a',100],['b',200],['c',8000],['d',9000]]),intent:build}));
+    assert.deepEqual(ready(exp).map(c=>c.members),[['d'],['c'],['a'],['b']]);
+    assert.ok(ready(exp).every(c=>c.action.command.length<=21));
+    const excluded=makeGroup({commandPartition:true,selectModules:select},new Set(['b']));
+    assert.deepEqual(ready(ok(expandScriptComposition('check',excluded.members,{...capacityConfig(names,21),intent:build}))).flatMap(c=>c.action.validationMembers),['a','c','d']);
+});
+
+test('capacity is opt-in; accepted groups retain identity, no work does not render a command, and failures are explicit',()=>{
+    const g=makeGroup({commandPartition:true}),opts={...capacityConfig(names,1000),intent:build};
+    const accepted=ok(expandScriptComposition('check',g.members,opts));
+    const original=ok(expandScriptComposition('check',makeGroup().members,{...opts,commandCapacity:()=>{throw Error('unexpected capacity call')}}));
+    assert.deepEqual(accepted,original);
+    assert.match(expandScriptComposition('check',g.members,{...config(names),intent:build}).errors[0],/port is unavailable/);
+    assert.match(expandScriptComposition('check',g.members,{...capacityConfig(names,1),intent:build}).errors[0],/exceeds executor capacity for a/);
+    assert.match(expandScriptComposition('check',g.members,{...opts,commandCapacity:()=>({errors:['unsupported executor']})}).errors[0],/unsupported executor/);
+    assert.match(expandScriptComposition('check',g.members,{...opts,intent:{...build,linksOrder:'reverse'}}).errors[0],/does not yet support linksOrder/);
+    const skipped=makeGroup({commandPartition:true,guard:false,command:'global:${missing}'});
+    assert.equal(ready(ok(expandScriptComposition('check',skipped.members,{...opts,commandCapacity:()=>{throw Error('unexpected probe')}}))).length,0);
+    const changing=makeGroup({commandPartition:true,guard:'${allValidationModules}'});
+    assert.match(expandScriptComposition('check',changing.members,{...capacityConfig(names,21),intent:build}).errors[0],/changed step eligibility/);
+});
+
+test('capacity slices preserve per-member prerequisites and report collision safety',()=>{
+    const script={description:'test',script:[{name:'before',command:'file:pwd'},{
+        name:'middle',command,commandPartition:true,result:report},{name:'after',command:'file:pwd'}]};
+    const scripts=ok(parseScriptFragments('fixture',{check:script}));
+    const g=makeGroup(),opts={...capacityConfig(names,21),intent:build};
+    const exp=ok(expandScriptComposition('check',g.members.map(m=>({...m,scripts})),opts));
+    for(const c of exp.candidates.filter(c=>c.step===2)){
+        const n=c.members[0],before=exp.candidates.find(x=>x.step===1&&x.target.module===n),after=exp.candidates.find(x=>x.step===3&&x.target.module===n);
+        assert.ok(exp.edges.some(([from,to])=>from===c.id&&to===before.id));
+        assert.ok(exp.edges.some(([from,to])=>from===after.id&&to===c.id));
+    }
+    const collision=makeGroup({commandPartition:true,result:[{...report,archive:'.laoban/results/shared.json'}]});
+    assert.match(expandScriptComposition('check',collision.members,opts).errors[0],/Conflicting report archives/);
+});
+
+test('commandPartition is a boolean option with script defaults and step opt-out; unsafe combinations rejected',()=>{
+    const resolve=script=>resolveScript(standardExecutorSyntax,'check',ok(parseScriptFragments('f',{check:{description:'test',...script}})).check);
+    assert.deepEqual(ok(resolve({commandPartition:true,script:['global:tool',{command:'file:pwd',commandPartition:false}]})).steps.map(s=>s.policy.commandPartition),[true,false]);
+    for(const step of ['file:pwd','script:other',{command:'global:tool',singleton:true},{command:'global:tool',linksOrder:true},{command:'global:tool',linksOrder:'reverse'},{command:'global:tool',result:{...report,scope:'workspace'}}])
+        assert.match(resolve({commandPartition:true,script:step}).errors[0],/commandPartition/);
+    assert.match(parseScriptFragments('f',{check:{description:'test',commandPartition:'yes',script:'global:tool'}}).errors[0],/expected boolean/);
+});
+
+test('a later executor can supply a different capacity rule without changing the planner',()=>{
+    const syntax=new Map(standardExecutorSyntax).set('custom',{scope:'workspace',executor:'custom'});
+    const scripts=ok(parseScriptFragments('fixture',{check:{description:'custom executor',script:{
+        command:'custom:${validationModuleNames|join(",")}',commandPartition:true,directory:'build'}}}));
+    const g=makeGroup(),calls=[];
+    const result=ok(expandScriptComposition('check',g.members.map(m=>({...m,scripts,syntax})),{
+        ...config(names),intent:build,commandCapacity:(executor,request)=>{
+            assert.equal(executor,'custom');
+            assert.equal(request.directory.replaceAll('\\','/'),resolve(root,'build').replaceAll('\\','/'));
+            calls.push(request.command);
+            return {value:request.command.split(',').length<=2};
+        }
+    }));
+    assert.deepEqual(ready(result).map(c=>[c.action.executor,c.action.command]),[['custom','a,b'],['custom','c,d']]);
+    assert.ok(calls.includes('a,b,c,d'));
+});

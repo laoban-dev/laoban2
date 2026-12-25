@@ -69,7 +69,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
     debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
     const expand=(predicate:ModulePredicate,knowledge:ModuleImpact,profileDurations?:ReadonlyMap<string,number>)=>expandWorkspaceRequest(workspace,request,args,predicate,
-        {paths,platform:services.platform(),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
+        {paths,platform:services.platform(),...(services.executors.commandCapacity?{commandCapacity:services.executors.commandCapacity}:{}),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
             changedModules:knowledge.changed===null?null:new Set(knowledge.changed),...(profileDurations?{profileDurations}:{})} satisfies CompositionOptions);
     let expanded:Expansion;
     let finalPredicate=matches;

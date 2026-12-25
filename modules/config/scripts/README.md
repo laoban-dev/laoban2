@@ -168,3 +168,14 @@ counters remain internal. Any SemVer prerelease maps to `next`; a stable
 version (including build metadata) maps to `latest`.
 
 A workspace command may opt into history-guided grouping using `profilePartition: {slowFactor: 4, minimumMs: 5000}`. The factor must be greater than one, the minimum a nonnegative integer in milliseconds. The policy is invalid on script references, module commands, explicitly exclusive steps and steps with workspace file reports. Partitionable commands must use the group selection variables to restrict their own work; each group is an independent invocation of the rendered command. Only per-module file reports are permitted; execution observations are still supported.
+
+A non-singleton workspace command can opt in to capacity-based splitting with
+`commandPartition: true` (at script or step level; a step can override it with
+`false`). Use the per-group validation variables to constrain actual work, just
+as with profile partitioning. The executor's capacity port judges the complete
+rendered request. Oversized groups are bisected, with all commands and reports
+re-rendered for each group. A command that cannot fit even for one member fails
+planning. Module commands, script references, singleton commands, workspace
+file reports and forward/reverse links ordering are not supported with this
+option. Only enable it for independent operations; dependency-ordered
+workspace partitioning is a later phase.

@@ -9,9 +9,11 @@ export type ExecutionResult = {readonly kind:'exited';readonly code:number}|{rea
 export interface OutputChunk {readonly channel:'stdout'|'stderr';readonly content:Uint8Array}
 export type OutputSink=(chunk:OutputChunk)=>void|Promise<void>;
 export type Executor=(request:ExecutionRequest,sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>;
-export interface ExecutorRegistry {readonly paths:Pick<PathOperations,'isAbsolute'>;readonly executors:ReadonlyMap<string,Executor>;readonly syntax:ExecutorSyntax}
-export function createExecutorRegistry(paths:Pick<PathOperations,'isAbsolute'>,entries:ReadonlyMap<string,Executor>):ErrorsOr<ExecutorRegistry>{
-    return mapErrorsOr(executorSyntax([...entries.keys()]),syntax=>({paths,executors:new Map(entries),syntax}));
+/** Executor-owned capacity decision for a fully rendered request. False means split or reject. */
+export type CommandCapacity=(executor:string,request:ExecutionRequest)=>ErrorsOr<boolean>;
+export interface ExecutorRegistry {readonly paths:Pick<PathOperations,'isAbsolute'>;readonly executors:ReadonlyMap<string,Executor>;readonly syntax:ExecutorSyntax;readonly commandCapacity?:CommandCapacity}
+export function createExecutorRegistry(paths:Pick<PathOperations,'isAbsolute'>,entries:ReadonlyMap<string,Executor>,commandCapacity?:CommandCapacity):ErrorsOr<ExecutorRegistry>{
+    return mapErrorsOr(executorSyntax([...entries.keys()]),syntax=>({paths,executors:new Map(entries),syntax,...(commandCapacity?{commandCapacity}:{})}));
 }
 export const validateRequest=(paths:Pick<PathOperations,'isAbsolute'>,request:ExecutionRequest):ErrorsOr<void>=>
     !paths.isAbsolute(request.directory)?errors('Working directory must be absolute: '+request.directory):

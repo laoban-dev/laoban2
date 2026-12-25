@@ -2,6 +2,7 @@ import {isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {DocumentObject,PathOperations} from '@laoban/config-discovery';
 import type {ScriptFragments,Script,ExecutorSyntax,Step,Scope} from '@laoban/script-config';
+import type {CommandCapacity} from '@laoban/execution';
 import type {TemplateFunction} from '@laoban/template';
 import type {InvocationIntent} from './intent';
 import type {Candidate,Expansion} from './plan';
@@ -12,7 +13,7 @@ export interface ScriptMember {
     readonly contributionNames:readonly string[]; readonly scripts:ScriptFragments; readonly syntax:ExecutorSyntax;
 }
 export type ScriptRequest={readonly name:string}|{readonly command:string};
-export interface CompositionOptions {readonly paths:PathOperations;readonly platform:string;readonly sameScriptData:(a:unknown,b:unknown)=>boolean;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
+export interface CompositionOptions {readonly commandCapacity?:CommandCapacity;readonly paths:PathOperations;readonly platform:string;readonly sameScriptData:(a:unknown,b:unknown)=>boolean;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 export interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 export interface Group {readonly members:readonly ScriptMember[];readonly script:Script;readonly name:string;readonly id:number}

@@ -8,7 +8,7 @@ import type {InspectPath,PathOperations,ReadDirectoryEntries} from '@laoban/file
 import {errors,value,makeErrorFromException,valueOrThrow} from '@laoban/errors';
 import {createExecutorRegistry,shellExecutor,fileExecutor} from '@laoban/execution';
 import {npmPrepareExecutor} from './publication';
-import type {FileAccess,ShellRunner,Executor,OutputSink,OutputChunk,ExecutionResult} from '@laoban/execution';
+import type {FileAccess,ShellRunner,Executor,CommandCapacity,OutputSink,OutputChunk,ExecutionResult} from '@laoban/execution';
 import type {ErrorsOr} from '@laoban/errors';
 
 /** A fixed, bounded host probe (including Windows .cmd shims). Do not execute
@@ -118,12 +118,18 @@ export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Pr
     }catch{return errors('Publication could not be started or completed');}
     finally{if(temp)await rm(temp,{recursive:true,force:true});}
 };
+/** Conservative host-shell budgets, leaving headroom for shell wrapping.
+ * Windows cmd.exe counts UTF-16 units; POSIX exec counts bytes. These are
+ * planning budgets, not a guarantee against shell expansion or environment limits. */
+export const nativeCommandCapacity=(platform:string):CommandCapacity=>(executor,request)=>
+    executor!=='shell'?errors('Command capacity is not defined for executor: '+executor):
+        value(platform==='win32'?request.command.length<=7000:Buffer.byteLength(request.command,'utf8')<=100000);
 export const nativeExecutors=(files:FileAccess,inspectLocalTarget:InspectPath)=>valueOrThrow(createExecutorRegistry(files.paths,new Map<string,Executor>([
     ['shell',shellExecutor(files.paths,async path=>await inspectLocalTarget(path)==='directory',nativeShellRunner)],
     ['file',fileExecutor(files)],
     ['npm-prepare',npmPrepareExecutor(files.inspect)],
     ['npm-publish',npmPublishExecutor(nativeShellRunner,localPublishToken)]
-])));
+]),nativeCommandCapacity(process.platform)));
 
 export {npmPrepareExecutor} from './publication';
 

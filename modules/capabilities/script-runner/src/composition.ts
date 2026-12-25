@@ -14,7 +14,7 @@ import type {Candidate,CandidateEdge,CallSite,Expansion} from './plan';
 import type {ScriptMember,ScriptRequest,CompositionOptions,Group,Chunk,ConcreteAction} from './composition-model';
 import {contextual,joinFrontiers,combineChunks} from './composition-model';
 import {createGroupDictionary,selectWorkspaceMembers} from './composition-selection';
-import {profilePartitions} from './workspace-partition';
+import {capacityPartitions,profilePartitions} from './workspace-partition';
 import {createStepMaterialiser} from './composition-materialisation';
 
 export type {ScriptMember,ScriptRequest,CompositionOptions} from './composition-model';
@@ -76,7 +76,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     const functions=options.functions??defaultFunctions;
     let nextGroup=1;
     const dictionary=createGroupDictionary(options,intent);
-    const {skipped,materialisePartitions}=createStepMaterialiser(rootScript,options,intent,functions,dictionary,()=>nextGroup++);
+    const {skipped,preview,materialisePartitions}=createStepMaterialiser(rootScript,options,intent,functions,dictionary,()=>nextGroup++);
     function expandNamed(requested:readonly {member:ScriptMember;name:string}[],path:readonly CallSite[],active:readonly string[]):ErrorsOr<Chunk>{
         const resolved=flattenArrayOfErrorsOr(requested.map(({member,name}):ErrorsOr<ResolvedMember>=>{
             if(active.includes(name))return errors(member.name+': recursive script reference: '+[...active,name].join(' -> '));
@@ -106,7 +106,11 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         }));
     }
     function partitioned(group:Group,path:readonly CallSite[],step:Step,action:ConcreteAction):ErrorsOr<Chunk>{
-        return materialisePartitions(group,path,step,action,profilePartitions(group,step,options,intent));
+        const profile=profilePartitions(group,step,options,intent);
+        if(!step.policy.commandPartition)return materialisePartitions(group,path,step,action,profile);
+        return contextual(group.name+' step '+step.id+' (workspace capacity)',flatMapErrorsOr(
+            capacityPartitions(group,profile,options,intent,action.executor,g=>preview(g,step,action)),
+            partitions=>materialisePartitions(group,path,step,action,partitions)));
     }
     function reference(group:Group,path:readonly CallSite[],step:Step,source:string,active:readonly string[]):ErrorsOr<Chunk>{
         type Decision={readonly member:ScriptMember;readonly name:string}|{readonly omitted:Chunk};
