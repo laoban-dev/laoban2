@@ -66,7 +66,11 @@ test('Haskell CLI observations: opt-in, repeated references, actual working dire
     assert.deepEqual(failures[0].errors,['Process exited with code 9']);
     assert.equal(ok(await store.readProfile()).filter(s=>s.script==='broken').length,1);
     await assert.rejects(stat(join(alpha,'never')),{code:'ENOENT'});
+    // The new default keeps these recent observations and their sessions.
+    const beforeClean=ok(await store.readStatus());
     await success('clean');
+    assert.deepEqual(ok(await store.readStatus()),beforeClean);
+    await success('clean','--full');
     for(const kind of ['status','profile','sessions'])await assert.rejects(stat(join(config,kind)),{code:'ENOENT'});
 });
 test('history write failure fails evidence, not command readiness; other history still written',async t=>{

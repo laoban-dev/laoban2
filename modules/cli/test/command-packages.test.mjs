@@ -21,23 +21,41 @@ test('composition registers each historical command exactly once through the CLI
 });
 
 test('make filters history changes to history and its application consumer; unrelated work excludes history',async()=>{
-    const plan=async path=>{
+    // This test runs against the real checkout, but its planning inputs must
+    // be deterministic. A developer's local profile history is not a fixture.
+    const {value}=require('@laoban/errors');
+    const plan=async(path,profiles=[])=>{
         const result=await runCli(workspace,['check','--make','--dry-run','--json'],{
-            changes:async()=>({kind:'paths',baseline:'working-tree',paths:[path]})
+            changes:async()=>({kind:'paths',baseline:'working-tree',paths:[path]}),
+            observationSource:()=>({readProfile:async()=>value(profiles),readStatus:async()=>value([])})
         });
         assert.equal(result.status,0,result.stderr);
         return JSON.parse(result.stdout);
     };
-    const history=await plan('modules/commands/history/src/history-command.ts');
-    assert.deepEqual(history.impact.changed,['@laoban/command-history']);
-    assert.deepEqual(history.impact.affected,['@laoban/cli','@laoban/command-history']);
-    for(const node of history.nodes.filter(n=>/pnpm .*run (build|test)/.test(n.action.command))){
-        assert.match(node.action.command,/--filter "\.\/modules\/commands\/history"/);
-        assert.match(node.action.command,/--filter "\.\/modules\/cli"/);
-        assert.doesNotMatch(node.action.command,/--filter "\.\/modules\/commands\/support"/);
-        assert.doesNotMatch(node.action.command,/--filter "\.\/modules\/capabilities\/zip"/);
+    const changed='modules/commands/history/src/history-command.ts';
+    const profiles=[
+        ['@laoban/command-history','modules/commands/history',1830],
+        ['@laoban/cli','modules/cli',65970]
+    ].map(([module,directory,ms])=>({schemaVersion:1,session:'2026-12-25-001-test',instance:module,
+        invocation:'test',script:'test',step:2,directory,finishedAt:'2026-12-25T00:00:00Z',durationNs:ms*1e6,
+        attribution:{project:'@laoban/laoban2',module,component:null}}));
+    const expected=['./modules/cli','./modules/commands/history'];
+    const filters=node=>[...node.action.command.matchAll(/--filter "([^"]+)"/g)].map(m=>m[1]);
+    const combined=await plan(changed),split=await plan(changed,profiles);
+    for(const history of [combined,split]){
+        assert.deepEqual(history.impact.changed,['@laoban/command-history']);
+        assert.deepEqual(history.impact.affected,['@laoban/cli','@laoban/command-history']);
+        const builds=history.nodes.filter(n=>/pnpm .*run build/.test(n.action.command));
+        const tests=history.nodes.filter(n=>/pnpm .*run test/.test(n.action.command));
+        assert.equal(builds.length,1);
+        assert.deepEqual(builds.flatMap(filters).sort(),expected);
+        // The exact same selected modules must each be tested once, no matter
+        // how many profile-guided producer groups the scheduler receives.
+        assert.deepEqual(tests.flatMap(filters).sort(),expected);
     }
-    assert.equal(history.nodes.filter(n=>/pnpm .*run (build|test)/.test(n.action.command)).length,2);
+    const testCommands=p=>p.nodes.filter(n=>/pnpm .*run test/.test(n.action.command));
+    assert.equal(testCommands(combined).length,1);
+    assert.deepEqual(testCommands(split).map(filters),[['./modules/cli'],['./modules/commands/history']]);
     const zip=await plan('modules/capabilities/zip/src/index.ts');
     assert.ok(zip.impact.affected.includes('@laoban/zip'));
     assert.ok(zip.impact.affected.includes('@laoban/cli'));
