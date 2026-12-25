@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const {defaultSessionRecording,runSession,InstanceRecorder,Serial}=require('../src/index');
 
+const {renameLocalFile}=require('@laoban/filesystem-local');
 const {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent,legacyInstanceLogPath,readableLogComponent,instanceLogName}=require('../src/local');
 
 const value=value=>({value}),done=value({kind:'completed'}),summary={commands:{value:{succeeded:true},warnings:['work notice']},evidence:[]};
@@ -18,7 +19,7 @@ const clock=()=>new Date('2026-01-02T03:04:05Z');
 async function fixture(t){
     const parent=await mkdtemp(join(tmpdir(),'laoban-session-'));t.after(()=>rm(parent,{recursive:true,force:true}));
     const root=join(parent,'sessions'),directory=join(parent,'alpha');await mkdir(directory);
-    return {root,directory,store:localSessionStore(root),logs:localInstanceLogStore(root),parent};
+    return {root,directory,store:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile),parent};
 }
 test('Haskell all 16 recording combinations, real allocation even with all off, preserved plan and warnings',async t=>{
     const {root,store}=await fixture(t);

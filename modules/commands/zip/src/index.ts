@@ -5,6 +5,7 @@ import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-sup
 import type {Output} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import {zipCommand} from './zip-command';
+import type {WalkProjectFilesWith} from '@laoban/directory-walker';
 
 export interface ZipCommandServices {
     readonly cwd:()=>string;
@@ -23,5 +24,5 @@ export function registerZipCommands<C>(cli:CliTypeclass<C>,root:C,services:ZipCo
     });
 }
 
-export const nativeZipServices=()=>({zip:zipCommand});
+export const nativeZipServices=(walkProjectFilesWith:WalkProjectFilesWith):Pick<ZipCommandServices,'zip'>=>({zip:(context,directory)=>zipCommand(context,directory,walkProjectFilesWith)});
 export * from './zip-command';

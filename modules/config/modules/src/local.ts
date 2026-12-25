@@ -3,16 +3,15 @@ import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {join} from 'node:path';
 import {matchingFileName} from '@laoban/directory-walker';
-import {walkProjectFilesWith} from '@laoban/directory-walker/local';
+import type {WalkProjectFilesWith} from '@laoban/directory-walker';
 import {makeErrorFromException, value} from '@laoban/errors';
 import {readLocalDocument, workspaceMarker, standardFileFormats} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {localFileAccess} from '@laoban/config-discovery/local';
 import {moduleDetailsName} from './discovery';
 import type {ModuleSource} from './discovery';
 import {discoverProject} from './project';
 
-export function localModuleSource(files: LocalFileAccess = localFileAccess): ModuleSource {
+export function localModuleSource(files: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith): ModuleSource {
     return {
         async findModuleFiles(root) {
             try {
@@ -27,10 +26,13 @@ export function localModuleSource(files: LocalFileAccess = localFileAccess): Mod
         readModuleDocument: file => readLocalDocument(files.readBytes,file)
     };
 }
-export const discoverLocalProject = (directory: string) =>
-    discoverProject(localFileAccess, localModuleSource(), directory);
-
-export const loadLocalWorkspace = (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax, formats:StructuredFileFormats=standardFileFormats()) =>
-    loadWorkspace(localFileAccess, localModuleSource(), directory, syntax,undefined,formats);
+export function createLocalModuleServices(localFileAccess: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith) {
+    const source=localModuleSource(localFileAccess,walkProjectFilesWith);
+    return {
+        discoverLocalProject: (directory: string) => discoverProject(localFileAccess, source, directory),
+        loadLocalWorkspace: (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax, formats:StructuredFileFormats=standardFileFormats()) =>
+            loadWorkspace(localFileAccess, source, directory, syntax,undefined,formats)
+    };
+}
 
 export * from './git-changes';

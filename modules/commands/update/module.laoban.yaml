@@ -14,7 +14,9 @@ links:
 - '@laoban/script-config'
 devLinks:
 - '@laoban/command-inspect'
+- '@laoban/directory-walker-local'
 - '@laoban/execution'
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:

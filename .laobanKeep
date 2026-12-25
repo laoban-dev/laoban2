@@ -22,3 +22,5 @@
 /demos/*/.laoban/templates/**
 /demos/*/.laoban/laoban.yaml
 /demos/*/.laoban/bundles/**
+
+/.laoban/tools/**

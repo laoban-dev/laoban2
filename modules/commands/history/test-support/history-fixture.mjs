@@ -2,9 +2,11 @@ import {createRequire} from 'node:module';
 import {runCommandFixture} from '../../support/test-support/command-fixture.mjs';
 const require=createRequire(import.meta.url);
 const {registerHistoryCommands}=require('../src');
-const {localFileAccess}=require('@laoban/config-discovery/local');
-const {readLocalDirectoryEntries}=require('@laoban/filesystem/local');
-const {localObservationStore}=require('@laoban/session/local');
+const {localFileAccess}=require('@laoban/filesystem-local');
+const {readLocalDirectoryEntries}=require('@laoban/filesystem-local');
+const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const observationFiles=require('@laoban/filesystem-local');
+const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 
 // Deliberately no CLI composition, script runner or project discovery service.
 export function runHistory(cwd,args,overrides={}){

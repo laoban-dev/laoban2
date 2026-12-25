@@ -18,8 +18,13 @@ links:
 - '@laoban/command-update'
 - '@laoban/command-zip'
 - '@laoban/config-discovery'
+- '@laoban/directory-walker-local'
 - '@laoban/errors'
 - '@laoban/execution'
+- '@laoban/filesystem-local'
+- '@laoban/generation'
+- '@laoban/init'
+- '@laoban/module-discovery'
 - '@laoban/observability'
 - '@laoban/session'
 publish: true

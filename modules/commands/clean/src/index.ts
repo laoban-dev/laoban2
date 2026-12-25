@@ -5,10 +5,7 @@ import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-sup
 import type {Output} from '@laoban/observability';
 import {cleanCommand,cleanEmptyCommand} from './cleanup-command';
 import type {CleanupAccess,CleanOptions,CleanEmptyOptions} from './cleanup-command';
-import {localFileAccess} from '@laoban/config-discovery/local';
 import type {LocalFileAccess} from '@laoban/config-discovery';
-import {nativeFileAccess} from '@laoban/execution/local';
-import {readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile} from '@laoban/filesystem/local';
 
 export interface CleanCommandServices {
     readonly cwd:()=>string;
@@ -45,5 +42,5 @@ export function registerCleanAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C
     });
 }
 
-export const nativeCleanServices=():Pick<CleanCommandServices,'cleanup'|'configFiles'>=>({configFiles:localFileAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile}});
+export const nativeCleanServices=(configFiles:LocalFileAccess,cleanup:CleanupAccess):Pick<CleanCommandServices,'cleanup'|'configFiles'>=>({configFiles,cleanup});
 export * from './cleanup-command';

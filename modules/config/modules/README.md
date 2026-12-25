@@ -23,7 +23,11 @@ Optional `.laoban/components.yaml` supplies descriptions and retains other autho
 Unlike Haskell's regex-tdfa engine, the TypeScript implementation uses JavaScript RegExp syntax, without implicit flags. Common anchoring, alternation and substring matching work identically; engine-specific expressions may differ.
 
 ```typescript
-import {discoverLocalProject} from '@laoban/module-discovery/local';
+import {createLocalModuleServices} from '@laoban/module-discovery/local';
+import {createLocalWalker} from '@laoban/directory-walker-local';
+import {localFileAccess,readLocalDirectoryEntries,readLocalTextFile} from '@laoban/filesystem-local';
+const {walkProjectFilesWith}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith);
 import {compileSelection, projectView} from '@laoban/module-discovery';
 import {valueOrThrow} from '@laoban/errors';
 

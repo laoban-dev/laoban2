@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {readSessionGit}=require('../src/session-git');
 const {formatGitSnapshot}=require('@laoban/module-discovery/local');
-const {localFileAccess}=require('@laoban/config-discovery/local');
+const {localFileAccess}=require('@laoban/filesystem-local');
 
 test('old or missing metadata is optional, malformed and mismatched sessions are ignored, display sanitises controls',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-session-git-read-'));t.after(()=>rm(root,{recursive:true,force:true}));

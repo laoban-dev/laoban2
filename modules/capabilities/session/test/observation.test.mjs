@@ -8,7 +8,9 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
 const {observeExecution,statusRecord,decodeStatus,decodeProfile,InstanceRecorder}=require('../src/index');
-const {localObservationStore,historyFileName,historyRelativePath}=require('../src/local');
+const {localObservationStore:createObservationStore,historyFileName,historyRelativePath}=require('../src/local');
+const observationFiles=require('@laoban/filesystem-local');
+const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const {valueOrThrow:ok}=require('@laoban/errors');
 const identity={session:'20261222-history1',instance:'g2/s1/module/alpha',invocation:'check',script:'test',step:1,directory:'modules/alpha',attribution:{project:'p',module:'alpha',component:'example'}};
 const finishedAt='2026-12-22T11:15:00.000Z';
@@ -151,7 +153,9 @@ test('Haskell read histories: legacy flat and sharded, collisions, independent s
 
 test('separate sequential processes append large records to the same module files',async t=>{
     const {root,store}=await fixture(t);
-    const script=`const {localObservationStore}=require('./src/local');
+    const script=`const {localObservationStore:createObservationStore}=require('./src/local');
+const observationFiles=require('@laoban/filesystem-local');
+const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const root=process.argv[1],session=process.argv[2],store=localObservationStore(root);
 (async()=>{for(let i=0;i<10;i++){
  const common={schemaVersion:1,session,instance:String(i),invocation:'check',script:'test',step:1,directory:'modules/alpha',finishedAt:'2026-12-22T11:15:00.000Z'};

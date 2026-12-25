@@ -10,6 +10,9 @@ links:
 - '@laoban/observability'
 - '@laoban/zip'
 - '@laoban/zip-io'
+devLinks:
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:

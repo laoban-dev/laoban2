@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 const {decodeDocument,findWorkspaceRoot,findConfigFile,readLocalDocument}=require('../src/index');
 
-const {localFileAccess}=require('../src/local');
+const {localFileAccess}=require('@laoban/filesystem-local');
 
 const {valueOrThrow}=require('@laoban/errors');
 

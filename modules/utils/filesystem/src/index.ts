@@ -24,3 +24,5 @@ export function nextSequenceNumber(prefix:string,names:readonly string[],suffix:
     }
     return String(max+1n).padStart(3,'0');
 }
+
+export type RenameFile=(from:string,to:string)=>Promise<void>;

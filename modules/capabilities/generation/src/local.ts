@@ -1,7 +1,7 @@
 import {join,resolve,dirname} from 'node:path';
 import {mkdir,writeFile,rename,rm,stat,chmod} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries} from '@laoban/filesystem/local';
+import type {InspectPath,ReadBinaryFile,ReadDirectoryEntries} from '@laoban/filesystem';
 import {portablePath} from '@laoban/template-config';
 import {valueOrThrow} from '@laoban/errors';
 import {sameObservation} from './update';
@@ -9,7 +9,7 @@ import type {Observation,UpdateAccess} from './update';
 
 /** No path follows a link. Reject both existing spelling aliases and nested
  * ownership boundaries, even if the nested module was not selected. */
-export function localUpdateAccess(workspaceRoot:string):UpdateAccess{
+export function localUpdateAccess(workspaceRoot:string,inspectLocalPath:InspectPath,readLocalBinaryFile:ReadBinaryFile,readLocalDirectoryEntries:ReadDirectoryEntries):UpdateAccess{
     const root=resolve(workspaceRoot);
     const parts=(path:string,allowRoot=false)=>allowRoot&&path==='.'?[]:valueOrThrow(portablePath(path,true)).split('/');
     const ordinary=async(parent:string,part:string)=>{

@@ -11,7 +11,10 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const {validProjectName,validDemoName,planInstallation,initialisationPlan,initialisationPlanAll,install,initialise}=require('../src/index');
 
-const {directoryDemoSource,embeddedDemoSource,installLocal,nukeLocal,digest,defaultDemoSource}=require('../src/local');
+const {createLocalInit,embeddedDemoSource,digest}=require('../src/local');
+const {inspectLocalPath,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
+const {listProjectFiles}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+const {directoryDemoSource,installLocal,nukeLocal,defaultDemoSource}=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,listProjectFiles);
 
 const file=(path,contents)=>({path,bytes:Buffer.from(contents),modifiedAt:new Date(2000,0,1)});
 const config=file('.laoban/laoban.yaml','parents: []\n');
@@ -171,6 +174,8 @@ test('demo packaging command uses sources and writes only the generated dist cat
     const [node,...args]=manifest.scripts['package-demos'].split(' ');
     assert.equal(node,'node');
     const workspace=fileURLToPath(new URL('../../../../',import.meta.url));
+    await mkdir(join(root,'.laoban'),{recursive:true});
+    await cp(join(workspace,'.laoban','tools'),join(root,'.laoban','tools'),{recursive:true});
     await assert.rejects(stat(join(module,'dist')),{code:'ENOENT'});
     const result=spawnSync(process.execPath,args,{cwd:module,encoding:'utf8',env:{...process.env,
         TS_NODE_PROJECT:join(workspace,'tsconfig.json'),

@@ -10,7 +10,9 @@
     "@laoban/topological-sort": "workspace:*",
     "yaml": "2.8.2"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@laoban/filesystem-local": "workspace:*"
+  },
   "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
@@ -20,11 +22,6 @@
       "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./local": {
-      "development": "./src/local.ts",
-      "types": "./dist/local.d.ts",
-      "default": "./dist/local.js"
     }
   },
   "scripts": {

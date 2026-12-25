@@ -1,10 +1,10 @@
 import {join} from 'node:path';
-import {walkProjectFilesWith} from '@laoban/directory-walker/local';
+import type {WalkProjectFilesWith} from '@laoban/directory-walker';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import type {ArchitectureSources} from '@laoban/architecture';
 import {errors,makeErrorFromException,value} from '@laoban/errors';
 
-export const nativeArchitectureSources=(files:LocalFileAccess):ArchitectureSources=>({
+export const nativeArchitectureSources=(files:LocalFileAccess,walkProjectFilesWith:WalkProjectFilesWith):ArchitectureSources=>({
     async list(root){
         try{
             return value(await walkProjectFilesWith(strategy=>async(rules,directory,contents)=>{

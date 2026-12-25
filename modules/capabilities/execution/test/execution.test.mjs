@@ -9,7 +9,9 @@ const {value,valueOrThrow}=require('@laoban/errors');
 
 const {createExecutorRegistry,dispatch,fileArguments,relativeParts}=require('../src/index');
 
-const {nativeExecutors,localPublishToken,npmPublishExecutor}=require('../src/local');
+const {nativeExecutors:createNativeExecutors,nativeFileAccess,localPublishToken,npmPublishExecutor}=require('../src/local');
+const {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
+const nativeExecutors=()=>createNativeExecutors(nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries),inspectLocalTarget);
 
 test('file argument grammar',()=>{
     assert.deepEqual(valueOrThrow(fileArguments("(a b, 'a,b', \"a\"\"b\", c\\d)")),['a b','a,b','a"b','c\\d']);

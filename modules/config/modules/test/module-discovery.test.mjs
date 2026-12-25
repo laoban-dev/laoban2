@@ -12,7 +12,11 @@ const {
     compileSelection, matchesOwnedModule, projectView, validateModuleNames
 }=require('../src/index');
 
-const {localModuleSource,discoverLocalProject}=require('../src/local');
+const {localModuleSource:createModuleSource,createLocalModuleServices}=require('../src/local');
+const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
+const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith);
+const localModuleSource=()=>createModuleSource(localFileAccess,walkProjectFilesWith);
 
 const ok=valueOrThrow;
 const failed=(result,pattern)=>assert.match(result.errors?.join('\n')??'',pattern);

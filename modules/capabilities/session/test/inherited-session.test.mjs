@@ -6,6 +6,7 @@ import {join,basename} from 'node:path';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
 const {runSession,defaultSessionRecording,sessionInstanceId,sessionLogPath,sessionEnvironment,inheritedSession}=require('../src/index');
+const {renameLocalFile}=require('@laoban/filesystem-local');
 const {localSessionStore,localInstanceLogStore}=require('../src/local');
 const outcome={commands:{value:{succeeded:true}},evidence:[]};
 const read=async p=>JSON.parse(await readFile(p,'utf8'));
@@ -51,7 +52,7 @@ test('parallel independent adapters project all completed logs once, then next s
     const base=await mkdtemp(join(tmpdir(),'laoban-projection-'));t.after(()=>rm(base,{recursive:true,force:true}));
     const root=join(base,'sessions'),dir=join(base,'module');await mkdir(dir);
     const sessions=localSessionStore(root),id=await sessions.allocate('parent');
-    const adapters=Array.from({length:8},()=>localInstanceLogStore(root));
+    const adapters=Array.from({length:8},()=>localInstanceLogStore(root,renameLocalFile));
     await Promise.all(adapters.map(async (store,i)=>{
         const path='logs/module-a/'+i+'.log',log=await store.acquire(id,path);
         await log.write(Buffer.from(i+'\n'));await log.close();await store.project(id,path,dir);
@@ -80,7 +81,7 @@ test('transient Windows projection rename failure preserves the old log until at
     const base=await mkdtemp(join(tmpdir(),'laoban-projection-retry-'));t.after(()=>rm(base,{recursive:true,force:true}));
     const root=join(base,'sessions'),dir=join(base,'module'),dest=join(dir,'.log');await mkdir(dir);
     await writeFile(dest,'previous session');
-    const {createLocalRename}=require('@laoban/filesystem/local');
+    const {createLocalRename}=require('@laoban/filesystem-local');
     const sessions=localSessionStore(root),id=await sessions.allocate('retry');
     let attempts=0,permanent=false;
     const delays=[];

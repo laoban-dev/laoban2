@@ -11,14 +11,11 @@ links:
 - '@laoban/template'
 - '@laoban/topological-sort'
 
+devLinks:
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:
   package.json:
     dependencies:
       yaml: 2.8.2
-    exports:
-      ./local:
-        development: ./src/local.ts
-        types: ./dist/local.d.ts
-        default: ./dist/local.js

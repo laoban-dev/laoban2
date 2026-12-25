@@ -16,7 +16,10 @@ const {
     importantVariables, contextProgramVariables, currentModuleDirectory, resolveModuleScripts, compileSelection, normalPath
 }=require('../src/index');
 
-const {loadLocalWorkspace, discoverLocalProject}=require('../src/local');
+const {createLocalModuleServices}=require('../src/local');
+const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
+const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+const {loadLocalWorkspace,discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith);
 
 const all = ok(compileSelection({}));
 const select = options => ok(compileSelection(options));
@@ -162,9 +165,9 @@ test('independent guard failures and warnings accumulate only for selected modul
     await write('.laoban/laoban.yaml',{inheritedBy:marker('module|fail')});
     const functions=new Map(defaultFunctions);
     functions.set('fail',()=>({value:(_d,m)=>({errors:['boom '+m.name],warnings:['warning '+m.name]})}));
-    const {localFileAccess}=require('@laoban/config-discovery/local');
+    const {localFileAccess}=require('@laoban/filesystem-local');
     const {localModuleSource}=require('../src/local');
-    const workspace=ok(await loadWorkspace(localFileAccess,localModuleSource(),root,undefined,functions));
+    const workspace=ok(await loadWorkspace(localFileAccess,localModuleSource(localFileAccess,walkProjectFilesWith),root,undefined,functions));
     const result=moduleContexts(select({module:'^(hs-module|ts-module)$'}),workspace);
     assert.equal(result.errors.length,2);failed(result,/hs.*boom hs-module/);failed(result,/ts.*boom ts-module/);
     assert.deepEqual(result.warnings,['warning hs-module','warning ts-module']);

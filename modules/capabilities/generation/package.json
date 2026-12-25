@@ -10,7 +10,9 @@
     "@laoban/template": "workspace:*",
     "@laoban/template-config": "workspace:*"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@laoban/filesystem-local": "workspace:*"
+  },
   "peerDependencies": {},
   "version": "0.0.0",
   "private": false,

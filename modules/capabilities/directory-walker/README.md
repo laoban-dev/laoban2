@@ -4,7 +4,9 @@ Reusable file selection, independent of ZIP and project discovery. The walker co
 
 ```ts
 import { allFiles, matchingFileName, matchingPattern } from '@laoban/directory-walker'
-import { walkAllFiles, walkGitFiles, walkProjectFiles } from '@laoban/directory-walker/local'
+import { createLocalWalker } from '@laoban/directory-walker-local'
+import { readLocalDirectoryEntries, readLocalTextFile } from '@laoban/filesystem-local'
+const {walkAllFiles, walkGitFiles, walkProjectFiles} = createLocalWalker(readLocalDirectoryEntries, readLocalTextFile)
 
 await walkAllFiles(allFiles, '.')
 await walkGitFiles(matchingFileName('module.laoban.yaml'), '.')

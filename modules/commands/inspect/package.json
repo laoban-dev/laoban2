@@ -14,7 +14,10 @@
     "@laoban/topological-sort": "workspace:*",
     "yaml": "2.8.2"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@laoban/directory-walker-local": "workspace:*",
+    "@laoban/filesystem-local": "workspace:*"
+  },
   "peerDependencies": {},
   "version": "0.0.0",
   "private": false,

@@ -1,3 +1,4 @@
+const {initBindings,updateBindings,scriptBindings}=require('../../support/test-support/native-bindings.cjs');
 const {observationOptions}=require('@laoban/command-support');
 const init=require('../src');
 const update=require('@laoban/command-update');
@@ -8,5 +9,5 @@ function registerCommands(cli,root,services){
     update.registerUpdateCommands(cli,root,services);
     script.registerScriptCommands(cli,root,services);
 }
-function nativeCommandServices(output,error,scriptOutput){return {...init.nativeInitServices(),...update.nativeUpdateServices(),...script.nativeScriptServices(),cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};}
+function nativeCommandServices(output,error,scriptOutput){return {...initBindings(require,init),...updateBindings(require,update),...scriptBindings(require,script),cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};}
 module.exports={registerCommands,nativeCommandServices};

@@ -8,7 +8,9 @@ import {dirname,join} from 'node:path';
 const require=createRequire(import.meta.url);
 const {failureLogHints,resolveLogSession}=require('../src/log-command');
 const {instanceLogPath,legacyInstanceLogPath}=require('@laoban/session');
-const {localObservationStore}=require('@laoban/session/local');
+const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const observationFiles=require('@laoban/filesystem-local');
+const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const ids=['2026-12-25-001-test','2026-12-25-002-test','2026-12-26-001-check'];
 const module='@laoban/session',project='@laoban/root';
 const direct=instanceLogPath('i',module,project,{script:'test',step:1,group:1});
@@ -119,7 +121,7 @@ test('clipboard is not touched on selection or read errors; copy failures never 
         const r=await runLog(root,[...args,'--clip'],{copyToClipboard});
         assert.notEqual(r.code,0);assert.equal(r.stdout,'');
     }
-    const {localFileAccess}=require('@laoban/config-discovery/local');
+    const {localFileAccess}=require('@laoban/filesystem-local');
     const r=await runLog(root,['--clip'],{
         copyToClipboard,configFiles:{...localFileAccess,readBytes:async path=>{
             if(path.endsWith(legacy.split('/').at(-1)))throw Error('cannot read second log');

@@ -13,4 +13,6 @@ links:
 - '@laoban/filesystem'
 - '@laoban/observability'
 - '@laoban/session'
+devLinks:
+- '@laoban/filesystem-local'
 publish: true

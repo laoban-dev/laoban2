@@ -12,4 +12,10 @@ links:
 devLinks:
 - '@laoban/command-script'
 - '@laoban/command-update'
+- '@laoban/directory-walker-local'
+- '@laoban/execution'
+- '@laoban/filesystem-local'
+- '@laoban/generation'
+- '@laoban/module-discovery'
+- '@laoban/session'
 publish: true

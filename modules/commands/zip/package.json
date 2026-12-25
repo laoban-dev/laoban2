@@ -10,6 +10,8 @@
     "@laoban/zip-io": "workspace:*"
   },
   "devDependencies": {
+    "@laoban/directory-walker-local": "workspace:*",
+    "@laoban/filesystem-local": "workspace:*",
     "fflate": "0.8.2"
   },
   "peerDependencies": {},

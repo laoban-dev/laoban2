@@ -6,7 +6,7 @@ import {mkdtemp,mkdir,writeFile,rm,symlink,realpath} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,dirname} from 'node:path'
 const {discoverConfiguration,canonicaliseConfiguration,canonicaliseContribution,selectContributions,mergeContributions,resolveSelectedScripts,canonicalView,authoredView,treeData,reducedEdges,configurationReferences}=require('../src/index');
-const {localFileAccess}=require('../src/local');
+const {localFileAccess}=require('@laoban/filesystem-local');
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {standardExecutorSyntax}=require('@laoban/script-config');
 const {defaultFunctions}=require('@laoban/template');

@@ -12,6 +12,9 @@ links:
 - '@laoban/template'
 - '@laoban/template-config'
 
+devLinks:
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:

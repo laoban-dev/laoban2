@@ -1,9 +1,9 @@
 # @laoban/filesystem
 
-Native filesystem observations without application policy. The root entry point contains the portable contracts; `@laoban/filesystem/local` contains the Node adapters.
+Native filesystem observations without application policy. The root entry point contains the portable contracts; `@laoban/filesystem-local` contains the Node adapters.
 
 ```ts
-import { readLocalDirectoryEntries, readLocalTextFile } from '@laoban/filesystem/local'
+import { readLocalDirectoryEntries, readLocalTextFile } from '@laoban/filesystem-local'
 console.log(await readLocalDirectoryEntries('.'))
 console.log(await readLocalTextFile('.gitignore'))
 ```
@@ -14,4 +14,4 @@ Directory entries are sorted immediate children (including hidden names): regula
 
 Injected reader functions allow behaviour tests without physical filesystems. The native adapter converts paths at the boundary; consumers need not know Node's filesystem API.
 
-Tests: `pnpm --filter '@laoban/filesystem' test`. Link tests explicitly skip if the host cannot create links.
+Tests: `pnpm --filter '@laoban/filesystem' --filter '@laoban/filesystem-local' test`. Link tests explicitly skip if the host cannot create links.

@@ -148,3 +148,6 @@ export async function findEmptyDirectories<R>(read:ReadDirectoryEntries,strategy
     }
     return [...(await inspect('',initialRules,true)).paths];
 }
+
+/** Signature of the existing project-walking operation, usable by callers independently of its implementation. */
+export type WalkProjectFilesWith = (decorate: (strategy: DirectoryStrategy<FilterRules>) => DirectoryStrategy<FilterRules>, selector: FileSelector, root: string) => Promise<string[]>;

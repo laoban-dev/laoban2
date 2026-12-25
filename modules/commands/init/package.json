@@ -10,7 +10,13 @@
   },
   "devDependencies": {
     "@laoban/command-script": "workspace:*",
-    "@laoban/command-update": "workspace:*"
+    "@laoban/command-update": "workspace:*",
+    "@laoban/directory-walker-local": "workspace:*",
+    "@laoban/execution": "workspace:*",
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/generation": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/session": "workspace:*"
   },
   "peerDependencies": {},
   "version": "0.0.0",

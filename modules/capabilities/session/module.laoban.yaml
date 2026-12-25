@@ -8,6 +8,8 @@ links:
 - '@laoban/filesystem'
 - '@laoban/errors'
 
+devLinks:
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:

@@ -1,0 +1,9 @@
+name: '@laoban/filesystem-local'
+description: Local Node filesystem adapter
+language: typescript
+template: typescript
+component: foundation
+roles: [adapter]
+links:
+- '@laoban/filesystem'
+publish: true

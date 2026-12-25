@@ -13,4 +13,7 @@ links:
 - '@laoban/observability'
 - '@laoban/session'
 - '@laoban/topological-sort'
+devLinks:
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
 publish: true

@@ -12,6 +12,8 @@ links:
 - '@laoban/template'
 - '@laoban/filesystem'
 
+devLinks:
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:

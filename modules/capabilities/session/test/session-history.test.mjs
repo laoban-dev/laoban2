@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
 const {decodeSessionHistory,readSessionHistory,readSessionInvocation,selectSessionHistory}=require('../src/index');
-const {inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries}=require('@laoban/filesystem/local');
+const {inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
 const access={inspect:inspectLocalPath,readBytes:readLocalBinaryFile,list:readLocalDirectoryEntries};
 const ok=r=>{assert.ok(!r.errors,JSON.stringify(r));return r.value};
 const id=n=>'2026-12-24-'+String(n).padStart(3,'0')+'-check';

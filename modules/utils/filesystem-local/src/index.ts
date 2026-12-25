@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {dirname,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Dirent, Stats} from 'node:fs';
-import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile} from './index';
+import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile, RenameFile} from '@laoban/filesystem';
 
 function kind(entry: Dirent | Stats): EntryKind {
     if (entry.isSymbolicLink()) return 'symlink';
@@ -38,7 +38,6 @@ export const inspectLocalTarget: InspectPath = async path => {
     }
 };
 
-export type RenameFile=(from:string,to:string)=>Promise<void>;
 const windowsRenameDelays=[25,50,100,200,400,400] as const;
 
 /** Atomic rename may temporarily fail on Windows while another process is
@@ -70,3 +69,8 @@ export async function replaceLocalTextFile(path:string,text:string):Promise<void
         await renameLocalFile(temp,path);
     }finally{await rm(temp,{force:true});}
 }
+
+/** Existing configuration file-access binding, using the native observations. */
+export const localFileAccess = {
+    canonicalPath: canonicalLocalPath, inspect: inspectLocalTarget, inspectEntry: inspectLocalPath, readBytes: readLocalBinaryFile, readDirectoryEntries: readLocalDirectoryEntries
+};

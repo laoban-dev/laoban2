@@ -1,3 +1,4 @@
+const {cleanBindings}=require('../../support/test-support/native-bindings.cjs');
 const {observationOptions}=require('@laoban/command-support');
 const clean=require('../src');
 function registerCommands(cli,root,services){
@@ -6,5 +7,5 @@ function registerCommands(cli,root,services){
     const admin=cli.command(root,'admin');
     clean.registerCleanAdminCommands(cli,root,admin,services);
 }
-function nativeCommandServices(output,error,scriptOutput){return {...clean.nativeCleanServices(),cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};}
+function nativeCommandServices(output,error,scriptOutput){return {...cleanBindings(require,clean),cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};}
 module.exports={registerCommands,nativeCommandServices};

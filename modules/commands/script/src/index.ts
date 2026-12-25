@@ -6,17 +6,13 @@ import type {Output} from '@laoban/observability';
 import {invokeScript} from './script-command';
 import type {ScriptOptions} from './script-command';
 import type {ReportAccess} from './script-results';
-import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {standardFileFormats} from '@laoban/config-discovery';
-import {localFileAccess} from '@laoban/config-discovery/local';
+import type {LocalFileAccess} from '@laoban/config-discovery';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
-import {loadLocalWorkspace,localGitChanges,localGitSnapshot} from '@laoban/module-discovery/local';
+import {localGitChanges,localGitSnapshot} from '@laoban/module-discovery/local';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutorRegistry} from '@laoban/execution';
-import {nativeExecutors,nativeFileAccess} from '@laoban/execution/local';
-import {readLocalTextFile} from '@laoban/filesystem/local';
 import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource,InheritedSession} from '@laoban/session';
-import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/session/local';
+import {localSessionStore} from '@laoban/session/local';
 import {sessionEnvironmentVariable,inheritedSession} from '@laoban/session';
 
 export interface ScriptCommandServices {
@@ -63,13 +59,12 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
     });
     cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');}
 
-export const nativeScriptServices=(executors:ExecutorRegistry=nativeExecutors(),formats:StructuredFileFormats=standardFileFormats())=>({
-    executors,configFiles:localFileAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},
+export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:ScriptCommandServices['loadWorkspace'],executors:ExecutorRegistry,cleanup:ReportAccess,logs:(root:string)=>InstanceLogStore,observationStore:(root:string)=>ObservationStore&ObservationSource)=>({
+    executors,configFiles,cleanup,
     changes:localGitChanges,gitSnapshot:localGitSnapshot,platform:()=>process.platform,
     currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env),
-    sessionStores:(root:string)=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}),
-    observationStore:localObservationStore,observationSource:localObservationStore,
-    loadWorkspace:(directory:string)=>loadLocalWorkspace(directory,executors.syntax,formats)
+    sessionStores:(root:string)=>({sessions:localSessionStore(root),logs:logs(root)}),
+    observationStore,observationSource:observationStore,loadWorkspace
 });
 export * from './script-command';
 export * from './script-results';

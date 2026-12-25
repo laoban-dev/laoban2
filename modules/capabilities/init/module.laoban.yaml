@@ -4,12 +4,14 @@ language: typescript
 template: typescript
 component: workspace
 links:
-- '@laoban/directory-walker'
-- '@laoban/filesystem'
 - '@laoban/errors'
+- '@laoban/filesystem'
 - '@laoban/zip'
 - '@laoban/zip-io'
 
+devLinks:
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:
@@ -24,6 +26,6 @@ contributions:
     scripts:
       build: tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1
         && node --conditions=development --require ts-node/register/transpile-only
-        scripts/package-demos.mjs
+        ../../../.laoban/tools/package-demos.mjs
       package-demos: node --conditions=development --require ts-node/register/transpile-only
-        scripts/package-demos.mjs
+        ../../../.laoban/tools/package-demos.mjs

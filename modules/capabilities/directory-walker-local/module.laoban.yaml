@@ -1,0 +1,12 @@
+name: '@laoban/directory-walker-local'
+description: Local directory walker adapter
+language: typescript
+template: typescript
+component: foundation
+roles: [adapter]
+links:
+- '@laoban/directory-walker'
+- '@laoban/filesystem'
+devLinks:
+- '@laoban/filesystem-local'
+publish: true

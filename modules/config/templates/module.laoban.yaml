@@ -9,4 +9,6 @@ links:
 - '@laoban/graph'
 - '@laoban/template'
 
+devLinks:
+- '@laoban/filesystem-local'
 publish: true

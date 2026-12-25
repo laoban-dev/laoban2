@@ -47,7 +47,7 @@ The original TypeScript and standard demos remain fixtures. The TypeScript demo 
 pnpm run laoban zip
 ```
 
-Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).
+Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [local walker adapter](modules/capabilities/directory-walker-local/README.md), [local filesystem adapter](modules/utils/filesystem-local/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).
 
 ## CLI and observations
 

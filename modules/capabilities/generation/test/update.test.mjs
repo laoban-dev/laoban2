@@ -8,6 +8,7 @@ const require=createRequire(import.meta.url);
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {decideFileUpdate,planModuleUpdate,captureModuleUpdate,applyUpdates,validateUpdateTargets,sameObservation,prepareUpdates}=require('../src/index');
 const {localUpdateAccess}=require('../src/local');
+const {inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
 const file=(target,content,ownership='managed')=>({target,bytes:Buffer.from(content),ownership,sources:[]});
 const missing={kind:'missing'};
 const existing=content=>({kind:'file',bytes:Buffer.from(content)});
@@ -102,7 +103,7 @@ test('local adapter protects nested ownership, links, occupied parents and case 
     await writeFile(join(root,'module','untouched'),'untouched');
     await mkdir(join(root,'module','nested'));await writeFile(join(root,'module','nested','module.laoban.yaml'),'name: nested');
     await mkdir(join(root,'module','workspace','.laoban'),{recursive:true});
-    const a=localUpdateAccess(root);
+    const a=localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries);
     await assert.rejects(a.observe('module','nested/x'),/ownership boundary/);
     await assert.rejects(a.observe('module','workspace/x'),/ownership boundary/);
     await assert.rejects(a.observe('module','old/child'),/ancestor/);

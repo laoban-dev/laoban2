@@ -6,8 +6,12 @@ import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
 import {runHistory} from '../test-support/history-fixture.mjs';
 const require=createRequire(import.meta.url);
-const {discoverLocalProject}=require('@laoban/module-discovery/local');
-const {localObservationStore}=require('@laoban/session/local');
+const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
+const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+const {discoverLocalProject}=require('@laoban/module-discovery/local').createLocalModuleServices(localFileAccess,walkProjectFilesWith);
+const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const observationFiles=require('@laoban/filesystem-local');
+const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 
 async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-critical-'));t.after(()=>rm(root,{recursive:true,force:true}));

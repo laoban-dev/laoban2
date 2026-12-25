@@ -7,13 +7,15 @@ import {join} from 'node:path';
 import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
-const {localObservationStore}=require('@laoban/session/local');
+const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const observationFiles=require('@laoban/filesystem-local');
+const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {prepareReports,collectReports}=require('@laoban/command-script');
 const {compileReportExtract}=require('@laoban/script-config');
 const {nativeFileAccess}=require('@laoban/execution/local');
-const {readLocalTextFile}=require('@laoban/filesystem/local');
-const access={...nativeFileAccess,readText:readLocalTextFile};
+const {readLocalTextFile,inspectLocalPath,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
+const access={...nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile};
 const file='report.txt';
 const definition={scope:'modules',file,clean:{file},extractor:'grep',extract:{
     status:{pattern:'^error',operation:'none'},errors:{pattern:'^error',operation:'lines'},

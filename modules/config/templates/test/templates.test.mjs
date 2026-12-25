@@ -75,7 +75,7 @@ test('non-following entry inspection takes precedence over legacy target inspect
 
 test('folder catalogue: recursive implicit files, explicit source ownership, descriptor-free folders and safety',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-folder-templates-'));t.after(()=>rm(root,{recursive:true,force:true}));
-    const {localFileAccess}=require('@laoban/config-discovery/local');
+    const {localFileAccess}=require('@laoban/filesystem-local');
     const write=async(path,content)=>{const file=join(root,path);await mkdir(dirname(file),{recursive:true});await writeFile(file,content);};
     await write('templates/base/template.yaml','language: typescript\nfiles:\n  - file: renamed\n    target: renamed.txt\ninitialise:\n  whenMissing: src/index.ts\n  files:\n    - file: starter\n      target: src/index.ts\n');
     await write('templates/base/renamed','explicit');await write('templates/base/starter','initial');

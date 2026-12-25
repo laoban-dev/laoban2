@@ -4,8 +4,7 @@ import {mkdir,readdir,writeFile,appendFile,open,realpath,lstat,rm,readFile} from
 import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
-import {renameLocalFile} from '@laoban/filesystem/local';
-import type {RenameFile} from '@laoban/filesystem/local';
+import type {RenameFile} from '@laoban/filesystem';
 import {Serial} from './index';
 export {portableComponent,instanceLogPath,legacyInstanceLogPath,readableLogComponent,instanceLogName} from './index';
 import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index';
@@ -85,7 +84,7 @@ export function localSessionStore(root:string,clock=()=>new Date()):SessionStore
         appendEvent:(id,event)=>events.run(()=>appendFile(child(sessionDirectory(root,id),'events.jsonl'),JSON.stringify(event)+'\n'))
     };
 }
-export function localInstanceLogStore(root:string,renameFile:RenameFile=renameLocalFile):InstanceLogStore{
+export function localInstanceLogStore(root:string,renameFile:RenameFile):InstanceLogStore{
     const locks=new Map<string,Serial>();
     const source=(session:string,path:string)=>child(sessionDirectory(root,session),path);
     return {

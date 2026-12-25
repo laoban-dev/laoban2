@@ -19,6 +19,8 @@
   },
   "devDependencies": {
     "@laoban/cli-commander": "workspace:*",
+    "@laoban/directory-walker-local": "workspace:*",
+    "@laoban/filesystem-local": "workspace:*",
     "yaml": "2.8.2"
   },
   "peerDependencies": {},

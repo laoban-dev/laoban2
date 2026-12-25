@@ -20,6 +20,8 @@ links:
 - '@laoban/topological-sort'
 devLinks:
 - '@laoban/cli-commander'
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
 publish: true
 
 contributions:

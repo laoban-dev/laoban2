@@ -5,7 +5,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import {Serial,portableComponent} from './index';
 import {decodeStatus,decodeProfile,validObservationSession} from './observation';
 import type {Observation,ObservationStore,ObservationSource,StatusRecord,ProfileRecord} from './observation';
-import {inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries} from '@laoban/filesystem/local';
+import type {SessionHistoryAccess} from './session-history';
 import {readObservationFiles} from './observation-files';
 import type {ObservationKind} from './observation-files';
 
@@ -40,7 +40,7 @@ async function ordinaryDirectory(path:string){
 const serial=new Serial();
 /** One append-only JSONL per module/project. No cross-process locking;
  * separate CLI invocations may contend. The previous layouts stay readable. */
-export function localObservationStore(root:string):ObservationStore&ObservationSource{
+export function localObservationStore(root:string,access:SessionHistoryAccess):ObservationStore&ObservationSource{
     if(!isAbsolute(root))throw Error('History publication directory must be absolute');
     const append=(kind:ObservationKind,record:Observation,ownerDirectory?:string)=>serial.run(async()=>{
         if(!validObservationSession(record.session))throw Error('Invalid observation session');
@@ -54,7 +54,7 @@ export function localObservationStore(root:string):ObservationStore&ObservationS
         await appendFile(path,JSON.stringify(record)+'\n','utf8');
     });
     const read=<T extends Observation>(kind:ObservationKind,decode:(input:unknown)=>ErrorsOr<T>):Promise<ErrorsOr<readonly T[]>>=>serial.run(async()=>
-        mapErrorsOr(await readObservationFiles({inspect:inspectLocalPath,list:readLocalDirectoryEntries,readBytes:readLocalBinaryFile},root,kind,decode),
+        mapErrorsOr(await readObservationFiles(access,root,kind,decode),
             files=>files.flatMap(file=>file.records.map(line=>line.record))));
     return {
         appendStatus:(r:StatusRecord,ownerDirectory?:string)=>append('status',r,ownerDirectory),

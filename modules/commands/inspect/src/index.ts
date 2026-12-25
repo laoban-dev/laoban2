@@ -15,12 +15,9 @@ import {listModules} from './module-listing';
 import type {ListingOptions,LoadProject} from './module-listing';
 import {inspectModuleKnowledge,inspectTemplates} from './module-knowledge';
 import type {LoadWorkspace,VariablesOptions} from './module-knowledge';
-import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {standardFileFormats} from '@laoban/config-discovery';
-import {localFileAccess} from '@laoban/config-discovery/local';
+import type {LocalFileAccess} from '@laoban/config-discovery';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
-import {discoverLocalProject,loadLocalWorkspace} from '@laoban/module-discovery/local';
 
 export interface InspectCommandServices {
     readonly cwd:()=>string;
@@ -100,7 +97,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     });
 }
 
-export const nativeInspectServices=(syntax:ExecutorSyntax=standardExecutorSyntax,formats:StructuredFileFormats=standardFileFormats())=>({configFiles:localFileAccess,loadProject:discoverLocalProject,loadWorkspace:(directory:string)=>loadLocalWorkspace(directory,syntax,formats),executors:{syntax}});
+export const nativeInspectServices=(configFiles:LocalFileAccess,loadProject:LoadProject,loadWorkspace:LoadWorkspace,syntax:ExecutorSyntax=standardExecutorSyntax)=>({configFiles,loadProject,loadWorkspace,executors:{syntax}});
 export * from './config-command';
 export * from './module-listing';
 export * from './module-graph';
