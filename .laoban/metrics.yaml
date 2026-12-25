@@ -5,10 +5,10 @@ architecture:
     enforcement: ratchet
     values:
       '@workspace': 0
-      configuration: 13
-      execution: 11
-      cli: 10
-      foundation: 0
+      configuration: 14
+      execution: 12
+      cli: 17
+      foundation: 1
       workspace: 0
   no-classes:
     enforcement: gate

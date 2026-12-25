@@ -109,3 +109,47 @@ prereleases, `latest` otherwise) are reserved in module and workspace dictionari
 counters remain internal to version
 acquisition and update. A project-level `template` selects a separate root
 generation context and does not change the dependency graph.
+
+## Qualitative technical debt
+
+The optional workspace files `.laoban/debt-types.yaml` and `.laoban/debt.yaml`
+have different lifecycles. The former defines the review vocabulary; the latter
+records known findings. Missing files mean an empty vocabulary/inventory, not
+proof of code quality.
+
+Debt types use the existing local configuration `parents` graph (including
+relative paths, extension inference, declaration-order precedence, shared
+ancestors and cycle diagnostics). For example:
+
+```yaml
+parents:
+  - bundles/debt-types
+performance:
+  inScope: false
+  reason: Defer performance review until core capabilities are stable.
+```
+
+Each effective named type needs a non-empty description. `inScope` defaults to
+true; `reason` is optional. Explicit fields override earlier contributions,
+so a local scope override does not have to repeat the inherited description.
+Types are workspace-wide, not selected by individual module/language guards.
+
+Example debt inventory (illustrative):
+
+```yaml
+execution:
+  inconsistent-failure-handling:
+    type: error-handling
+    description: Script executors report failures inconsistently.
+    impact: high
+    evidence: Compare the failure paths of the supported executors.
+    resolution: All executor failures have consistent structured diagnostics.
+```
+
+Component names must be declared in `components.yaml` (even if a component has
+no modules yet). Finding IDs are unique within a component; type names must
+exist in the effective vocabulary. Optional fields are `impact`, `evidence`,
+`resolution` (non-empty text) and `affectedModules` (a list of non-empty
+module identifiers for reviewer context). The latter is descriptive, not a
+second source of module membership. Findings remain authored in Git; changing
+a type's scope retains those findings. No ordinary build gates on debt.

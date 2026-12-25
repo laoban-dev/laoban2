@@ -1,0 +1,21 @@
+# Shared qualitative debt vocabulary. Override scope in the project's debt-types.yaml.
+architecture:
+  description: Departures from the intended architecture, boundaries or dependency directions.
+duplication:
+  description: Knowledge or behaviour represented in multiple places that could diverge.
+complexity:
+  description: Unnecessary conceptual or implementation complexity that makes change difficult.
+testing:
+  description: Missing, inadequate, brittle or unnecessarily coupled verification.
+error-handling:
+  description: Inconsistent failure handling, propagation or inadequate diagnostics.
+documentation:
+  description: Missing, misleading or inaccurate documentation.
+performance:
+  description: Unnecessary consumption of time, memory or other computing resources.
+dependencies:
+  description: Problematic dependencies, dependency choices or lifecycle management.
+security:
+  description: Known security weaknesses.
+maintainability:
+  description: Other obstacles to safely understanding and changing software.

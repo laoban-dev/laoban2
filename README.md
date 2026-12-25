@@ -578,3 +578,26 @@ warnings and suggested actions without the full inventory. Use `--directory` to 
 another directory. See the [inspection command documentation](modules/commands/inspect/README.md#migration-status-laoban-1-to-laoban-2)
 for discovery scope, state definitions and diagnostics. Migration writes and
 completion are not implemented yet.
+
+## Qualitative technical debt
+
+Maintain the review vocabulary in `.laoban/debt-types.yaml` and known
+findings in `.laoban/debt.yaml`. Types can inherit shared definitions using
+`parents`; project overrides can mark a type out of scope without deleting
+its findings. Findings are grouped by declared components.
+
+```powershell
+laoban debt
+laoban debt --component execution --type architecture
+laoban debt --summary
+laoban debt --include-out-of-scope
+laoban debt types
+laoban debt --json
+laoban debt --json --clip
+```
+
+The JSON view includes effective type descriptions and selected findings for
+human or AI reviewers. `debt types` lists the effective vocabulary including
+deferred types; add `--json` for structured output. Commands validate the
+authored knowledge and never change files. An empty inventory represents no
+recorded findings, not an assertion that the project is debt-free.

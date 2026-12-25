@@ -31,7 +31,7 @@ export function parseProject(directory: string, document: DocumentValue): Errors
         description: typeof description === 'string' ? description : null, directory},
         references: Array.isArray(projects) ? projects.filter(nonBlank) : [], ...(typeof template==="string"?{template}:{}), ...(architecture!==undefined?{architecture}:{})});
 }
-async function optionalDocument(files: LocalFileAccess, file: string, warnIfMissing: boolean, formats:StructuredFileFormats): Promise<ErrorsOr<DocumentValue>> {
+export async function optionalDocument(files: LocalFileAccess, file: string, warnIfMissing: boolean, formats:StructuredFileFormats): Promise<ErrorsOr<DocumentValue>> {
     try {
         const kind = await files.inspect(file);
         if (kind === undefined) return warnIfMissing ? {value: {}, warnings: ['Missing workspace configuration: ' + file]} : value({});

@@ -9,3 +9,5 @@ export * from './load-workspace';
 export * from './impact';
 
 export * from './git-changes';
+export * from './debt';
+export * from './debt-acquisition';

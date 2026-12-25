@@ -1,3 +1,4 @@
+import {registerDebtCommands} from './debt-command';
 import {migrationStatus} from './migration-command';
 import {migrationConvert} from './migration-convert';
 import {migrationTemplates} from './migration-templates';
@@ -54,6 +55,7 @@ export interface InspectCommandServices {
 }
 
 export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:InspectCommandServices):void{
+    registerDebtCommands(cli, root, services);
     const config = cli.command(root, 'config');
     cli.description(config, 'Inspect recursive configuration contributions');
     const configOptions = [
