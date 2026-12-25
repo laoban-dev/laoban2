@@ -2,7 +2,7 @@ import {extname} from 'node:path';
 import {errors, value, makeErrorFromException, flatMapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ReadBinaryFile} from '@laoban/filesystem';
-import type {StructuredFileFormats,StructuredFileFormat,StructuredFileSerialisationOptions} from './structured-formats';
+import type {StructuredFileFormats,StructuredFileFormat,StructuredFileSerialisationOptions,StructuredFieldEdit} from './structured-formats';
 
 export type DocumentValue = null | boolean | number | string | DocumentValue[] | DocumentObject;
 export interface DocumentObject {readonly [key: string]: DocumentValue}
@@ -47,6 +47,13 @@ export function decodeDocument(file:string,bytes:Uint8Array,formats:StructuredFi
 
 export function encodeDocument(file:string,doc:DocumentObject,formats:StructuredFileFormats,options?:StructuredFileSerialisationOptions):ErrorsOr<Uint8Array>{
     return flatMapErrorsOr(formatForFile(file,formats),codec=>codec.serialise(doc,options));
+}
+
+/** Edit only named fields in authored configuration using the registered
+ * document codec. Refuse if it cannot preserve the existing document. */
+export function editDocumentFields(file:string,bytes:Uint8Array,edits:readonly StructuredFieldEdit[],formats:StructuredFileFormats):ErrorsOr<Uint8Array>{
+    return flatMapErrorsOr(formatForFile(file,formats),codec=>codec.editFields?
+        codec.editFields(file,bytes,edits):errors(file+': structured format does not support scoped edits'));
 }
 
 export async function readLocalDocument(read:ReadBinaryFile,file:string,formats:StructuredFileFormats):Promise<ErrorsOr<DocumentValue>>{

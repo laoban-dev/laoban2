@@ -10,13 +10,26 @@ scripts:
   check:
     description: Check the software
     script:
-      - command: 'global:${releaseCli} admin architecture'
-        singleton: true
-        guard: '${architecture|default(false)}'
-        status: true
-        result: {scope: workspace, source: execution}
+      - script:qualityCheck
       - script:compile
       - script:test
+
+  qualityCheck:
+    description: Measure and enforce workspace quality metrics
+    script: &qualityMetricStep
+      command: 'global:${releaseCli} admin metrics check --record'
+      singleton: true
+      guard: '${qualityMetrics|default(false)}'
+      status: true
+      result:
+        - scope: workspace
+          source: execution
+        - scope: workspace
+          clean: {file: '.laoban/metrics-result.json'}
+          file: '.laoban/metrics-result.json'
+          archive: '.laoban/results/quality-metrics.json'
+          extractor: jq
+          extract: '{status: .status, errors: .errors, warnings: .warnings, metrics: .metrics}'
 
   # Publication is a whole-project operation. Nested invocations deliberately
   # use --build, regardless of the outer invocation's make selection.
@@ -36,6 +49,7 @@ scripts:
   releasePreflight:
     description: Check the release repository and tag before any publication
     script:
+      - *qualityMetricStep
       # The explicit git dir refuses an init example inside another repository.
       - command: 'global:git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD'
         singleton: true

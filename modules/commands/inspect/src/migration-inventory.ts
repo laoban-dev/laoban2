@@ -92,7 +92,7 @@ const bundled=(path:string)=>path.startsWith(bundlePrefix);
 const external=(ref:string)=>ref.startsWith('@laoban@')||/^[a-z][a-z0-9+.-]*:\/\//i.test(ref);
 /** A virtual resource identity is never a native file path. Absolute aliases
  * must be canonical; relative references may ascend only inside the bundle. */
-function bundledTarget(base:string,ref:string):string|undefined{
+export function bundledTarget(base:string,ref:string):string|undefined{
     const explicit=ref.startsWith('@laoban@');
     const tail=explicit?ref.slice(bundlePrefix.length):ref;
     if(explicit&&!bundled(ref)||!tail||/[\\:\x00-\x1f\x7f]/.test(tail)||tail.startsWith('/'))return undefined;

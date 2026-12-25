@@ -4,6 +4,7 @@
   "dependencies": {
     "@laoban/errors": "workspace:*",
     "@laoban/graph": "workspace:*",
+    "@laoban/quality-metrics": "workspace:*",
     "@laoban/topological-sort": "workspace:*"
   },
   "devDependencies": {},

@@ -11,7 +11,7 @@ export interface LocalFileAccess {
     readonly readDirectoryEntries?: ReadDirectoryEntries;
     readonly readBytes: ReadBinaryFile;
 }
-export const workspaceMarker = (directory: string): string => join(directory, '.laoban');
+export const workspaceMarker = (directory: string,...parts:string[]): string => join(directory, '.laoban',...parts);
 
 /** A caller must identify an existing directory; never silently fall upward from a missing path. */
 export async function resolveProjectDirectory(files: LocalFileAccess, directory: string): Promise<ErrorsOr<string>> {

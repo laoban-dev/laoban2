@@ -93,3 +93,86 @@ leave a partially applied conversion, which can be inspected and retried.
 No original files are removed, no templates or project configuration are
 created, and no Laoban scripts are migrated or executed in this stage.
 Migration status will report partial until the V2 root configuration exists.
+
+## Convert legacy templates
+
+```sh
+laoban admin migration templates -d path/to/project --dry-run --full --clip
+laoban admin migration templates -d path/to/project
+laoban admin migration templates -d path/to/project --json
+```
+
+Converts the effective registered legacy catalogue (including bundled
+`@laoban@` templates) to `.laoban/templates2/<name>/template.yaml` and
+its source files. It does not modify the legacy catalogue or root configuration.
+The project configuration migration will register `templates2` later.
+To try generation now, set `templates: templates2` in the V2 root configuration
+and provide its project properties and version.
+
+Legacy file arrays and maps, ordinary copies, dollar-brace templates,
+sample ownership, parent deletions and structured merges are supported.
+A compatible registered parent is retained; inheritance requiring deletion
+or replacement is flattened. The npm packageJson post-processor becomes
+JSON layers and moduleDetails.packageJson injection; the existing TypeScript
+language contributor supplies internal links (using workspaceDependencyVersion,
+which defaults to workspace:*). Legacy property references are promoted to
+the V2 dictionary. Empty directory declarations and checkEnv post-processors
+are explicitly reported for review, not recreated. Other unsupported
+post-processors or template syntax block the conversion. XML is not supported
+by this migration stage.
+
+Dry-run and real conversion perform preflight across the entire catalogue.
+Missing, external or linked inputs, unsafe paths, different existing files
+and unexpected existing source files block writes. Identical targets are
+unchanged on rerun. Writes are exclusive; unexpected I/O failures can still
+leave partial results. The full report contains paths, not source contents;
+--clip prints the report and copies it to the clipboard. No project scripts
+are migrated or executed.
+
+## Convert project configuration
+
+```sh
+laoban admin migration project -d path/to/project --dry-run --full --clip
+laoban admin migration project -d path/to/project
+laoban admin migration project -d path/to/project --json
+laoban admin migration project -d path/to/project --scripts integration,coverage --dry-run --full
+laoban admin migration project -d path/to/project --test-runner jest --dry-run
+```
+
+Run this after converting module descriptors, the version and templates.
+The command recursively resolves local and bundled V1 configuration parents
+offline, merges each subtree in legacy parent order, and preserves effective
+properties (including external dependency versions). It writes the V2 root
+configuration and registers the existing templates2 catalogue. The standard
+TypeScript workflow bundles and Node test reporter come from the same
+packaged/live demo catalogue used by init; they are not a second copy of
+the standard workflow implementation. The runner defaults to an authored
+testRunner, Jest when a jest property exists, otherwise Node; override with
+--test-runner node or jest.
+
+V2's standard compile, test, check and publication workflow replaces old
+Laoban scripts by default. The report lists omitted effective script names
+with --full or --json. Supply --scripts with a comma-separated list to
+translate supported custom legacy commands. Script/module guards, scope,
+link ordering, status, working directory and supported template references
+are translated. Unsupported executors, simultaneous script/command guards,
+nonempty env or commandArgs and names conflicting with standard V2 commands
+are rejected rather than silently changing behaviour. Such scripts require
+manual review. Scripts are never executed by migration.
+
+The root package manifest, workspace file, lockfile and dependencies are not
+changed. V2 workflows use pnpm and its per-package build/test conventions;
+review a legacy Yarn/npm project before actually running any workflow.
+V2 internal links default to workspace:*; existing dependency properties
+are retained. Machine-worker settings, default environment values and
+legacy reporting settings are not copied; the report identifies their keys
+without dumping values. Custom legacy version paths are rejected.
+
+Dry-run validates the proposed root and bundles through the ordinary V2
+workspace loader using an in-memory view; graph validation catches unresolved
+links before creating any files. Existing metadata with identical contents
+is unchanged; differing roots, bundles and reporters are never overwritten.
+All planned files are checked before writes, and the root configuration is
+created last. Unexpected I/O failures can still leave partial results,
+which status derives directly from the filesystem. --clip has tee semantics.
+No legacy files are removed and --complete remains a separate future stage.

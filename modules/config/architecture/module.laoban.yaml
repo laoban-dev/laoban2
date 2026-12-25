@@ -5,6 +5,7 @@ template: typescript
 component: configuration
 links:
 - '@laoban/errors'
+- '@laoban/quality-metrics'
 - '@laoban/graph'
 - '@laoban/topological-sort'
 publish: true

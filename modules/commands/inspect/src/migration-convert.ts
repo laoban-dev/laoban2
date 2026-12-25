@@ -17,13 +17,13 @@ export interface MigrationAccess {
 }
 export interface MigrationConvertOptions {readonly directory?:string;readonly dryRun?:boolean;readonly full?:boolean;readonly json?:boolean;readonly clip?:boolean}
 
-function sameDocument(a:DocumentValue,b:DocumentValue):boolean{
+export function sameDocument(a:DocumentValue,b:DocumentValue):boolean{
     if(a===b)return true;
     if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameDocument(v,b[i]!));
     if(!isDocumentObject(a)||!isDocumentObject(b))return false;
     return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&sameDocument(a[k]!,b[k]!));
 }
-function sameObservation(a:MigrationObservation,b:MigrationObservation):boolean{
+export function sameObservation(a:MigrationObservation,b:MigrationObservation):boolean{
     return a.kind===b.kind&&(a.kind!=='file'||b.kind==='file'&&a.bytes.length===b.bytes.length&&a.bytes.every((v,i)=>v===b.bytes[i]));
 }
 

@@ -23,3 +23,5 @@ test-results.json
 .env
 .env.*
 !.env.example
+
+**/.laoban/metrics-result.json

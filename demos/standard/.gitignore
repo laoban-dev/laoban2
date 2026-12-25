@@ -4,3 +4,5 @@
 .laoban/profile/
 .laoban/.history.lock
 **/.laoban/results/
+
+**/.laoban/metrics-result.json

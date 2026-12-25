@@ -29,7 +29,7 @@ export interface HistoryCommandServices {
 }
 
 /** Register only the historical inspection commands, without the application or native services. */
-export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:HistoryCommandServices):void{
+export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:HistoryCommandServices):C{
     registerCommand(cli,root,{
         name:'log',description:'Replay recorded logs from the latest or a matching session',
         arguments:[{syntax:'[session]',description:'Exact session ID or substring (default: latest)'}],
@@ -42,7 +42,9 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
         action:async([session]:[string?],options:LogOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectLogs(context,services,options,session))
     });
-    for (const name of ['status','profile','metrics'] as const) registerCommand(cli,admin,{
+    let metricsCommand:C;
+    for (const name of ['status','profile','metrics'] as const){
+        const command=registerCommand(cli,admin,{
         name,description:name==='status'?'Inspect latest recorded execution status':name==='profile'?'Inspect historical execution durations':'Summarise recorded numeric metrics and timings',
         options:[...listingOptions.map(option=>option.flags.startsWith('--folder')?
             {...option,description:'Select by recorded working directory (case-sensitive regex)'}:option),
@@ -60,7 +62,9 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
         action:async(_args:[],options:HistoryOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
                 inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject))
-    });
+        });
+        if(name==='metrics')metricsCommand=command;
+    }
     registerCommand(cli,admin,{
         name:'sessions',description:'List recorded session history (latest 10 by default)',
         options:[
@@ -81,6 +85,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
         action:async(_args:[],options:SessionHistoryOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectSessionHistory(context,services,options))
     });
+    return metricsCommand!;
 }
 
 export * from './history-command';

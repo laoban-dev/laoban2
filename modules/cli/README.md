@@ -79,6 +79,10 @@ pnpm laoban admin architecture --by defect
 pnpm laoban admin architecture --by component --summary
 pnpm laoban admin architecture --by defect --summary
 pnpm laoban admin architecture --json
+pnpm laoban admin metrics check --json
+pnpm laoban admin metrics ratchet --initial
+pnpm laoban admin metrics ratchet --tighten
+pnpm laoban admin metrics ratchet --force
 ```
 
 The default report groups failures by declared component and then module, with
@@ -94,9 +98,11 @@ such violations, row totals and a grand total. Columns are sorted by
 policy/defect identity; identical defect codes from different policies are
 qualified by policy. Zero-only columns are omitted for compactness.
 `--by defect --summary` remains a list of defect totals. These
-options affect presentation only: the complete checked workspace and nonzero
-violation exit status remain the same. `--json` returns the original structured
-report and cannot be combined with the text presentation options.
+options affect presentation only: the complete checked workspace and enforcement
+exit status remain the same. `--json` returns structured findings and, for
+metrics.yaml projects, per-scope measurements and decisions. It cannot be
+combined with the text presentation options. The ratchet commands modify
+only explicit baselines; check and report views are read-only.
 
 ## Configuration inspection
 

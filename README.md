@@ -80,18 +80,73 @@ pnpm run laoban admin module-graph --json -m '^@laoban/cli$'
 
 The graph validates the entire acquired workspace before filtering. It retains labelled dependencies and reports cycles rather than refusing inspection. Reduction is a view, never a change to authored knowledge. See [CLI documentation](modules/cli/README.md).
 
-## Opt-in architecture checks
+## Opt-in quality metrics
 
-Architecture governance is independent of compilation and tests. Enable named policies in the project's authored `.laoban/laoban.yaml`:
+Define enforcement in the project's version-controlled `.laoban/metrics.yaml`:
 
 ```yaml
 architecture:
-  policies: [components, hexagonal, no-classes, no-implementation-inheritance]
-  classWhitelist: []
-  inheritanceWhitelist: []
+  components:
+    enforcement: gate
+  hexagonal:
+    enforcement: ratchet
+    values:
+      configuration: 13
+      execution: 11
+      cli: 10
+      foundation: 0
+      workspace: 0
+  no-classes:
+    enforcement: gate
+  no-implementation-inheritance:
+    enforcement: gate
 ```
 
-Omit `architecture` (or set it to `false`) to opt out. Run `laoban admin architecture` for a detailed report grouped by component and module. Use `--by module` or `--by defect` to change the grouping, `--summary` for a compact component/module-by-defect count matrix (or defect totals with `--by defect`), or `--json` for the unchanged machine-readable report. The text options do not filter out violations or change failure status. The common `check` script runs the architecture command as a workspace singleton, before compiling; it checks the entire owning workspace even if make or a module filter selects only part of it. Direct invocation is also available for custom check scripts. Violations fail with a nonzero exit code, not a ratchet. Unknown policy names and unavailable language acquisition fail rather than silently approving code.
+Architecture is the first metric family. Counts are measured per policy and
+component, including clean components. An omitted policy or `ignore` is not
+acquired; `warning` reports debt without failing; `gate` requires the metric
+target (zero for architecture); `ratchet` errors on a regression and warns
+while debt remains within its baseline. Improvements in one component cannot
+offset regressions elsewhere. Workspace-level findings use the reserved
+`@workspace` scope and unassigned modules use `@unassigned`; component names
+beginning with `@` are escaped with `@component:`. New scopes of an
+initialised ratchet start at the metric target. A removed baseline scope needs
+explicit removal from the config; missing observations are never treated as
+zero. Failed/incomplete acquisition fails gate/ratchet and warns for warning
+mode, even when the partial count is within budget.
+
+```sh
+laoban admin architecture --summary
+laoban admin metrics check --json
+laoban admin metrics ratchet --initial
+laoban admin metrics ratchet --tighten
+laoban admin metrics ratchet --force
+```
+
+Initialise after setting `enforcement: ratchet` without `values`. Tighten
+retains improvements only. Force explicitly accepts current values, including
+regressions (identified in the output). Exactly one option is required. Only
+ratchets are updated, and failed/incomplete measurements never update the file.
+Check and publication never modify baselines. Commit intentional baseline changes.
+
+The common bundle measures quality as a workspace singleton before compile/test
+and during release preflight; it does not depend on impacted-module selection.
+The ordinary result recorder publishes complete numeric values and warnings/errors
+to session history, including failed enforcement, and archives the structured
+report to `.laoban/results/quality-metrics.json`. Inspect with
+`laoban admin metrics --script qualityCheck` (or `--script releasePreflight` for release preflight); the existing historical metrics
+command still works. Partial measurements remain in structured evidence, not
+as complete numeric observations. Direct admin inspection is read-only.
+
+Run `laoban admin architecture` for detailed findings, `--by module` or
+`--by defect` for different grouping, `--summary` for the count matrix, or
+`--json` for structured findings, measurements and enforcement decisions.
+Presentation never filters measurements. Projects without metrics.yaml retain
+legacy `architecture.policies` as gates; move the policy list to metrics.yaml
+rather than configuring both. Exact class/inheritance whitelist metadata may
+remain under `architecture.classWhitelist` and `architecture.inheritanceWhitelist`
+in laoban.yaml without `policies`. See
+[quality-metrics](modules/config/quality-metrics/README.md).
 
 - `components`: validates component membership, declared direct dependencies, declared and observed component cycles, unknown module links and module cycles. All link categories participate.
 - `hexagonal`: a module without a role is behaviour. A module can explicitly declare `roles: [adapter]` or `roles: [composition]` in its module details; the two roles are mutually exclusive. Adapters and behaviour may live in the same component. Only adapters may acquire external production or peer dependencies. Behaviour and adapters may depend on behaviour; composition may depend on behaviour and adapters. Development/test edges are exempt from the role rules, not the component rules.

@@ -10,7 +10,11 @@
     "@laoban/graph": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",
+    "@laoban/quality-metrics": "workspace:*",
+    "@laoban/records": "workspace:*",
     "@laoban/script-config": "workspace:*",
+    "@laoban/template": "workspace:*",
+    "@laoban/template-config": "workspace:*",
     "@laoban/topological-sort": "workspace:*",
     "yaml": "2.8.2"
   },

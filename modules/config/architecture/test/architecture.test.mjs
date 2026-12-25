@@ -98,3 +98,20 @@ test('a language adapter can acquire dependency facts from a native manifest via
     assert.deepEqual(readPaths,['java-core/pom.xml']);
     assert.deepEqual(result.violations.map(v=>[v.code,v.message]),[['external-dependency','behaviour module declares production dependency database']]);
 });
+
+test('architecture metrics retain clean scopes and distinguish workspace findings from a workspace component',()=>{
+    const {architectureMeasurements}=require('../src');
+    const modules=[module('a',{component:'workspace'}),module('b',{component:'@workspace'}),module('c',{component:null})];
+    const report={policies:['components','hexagonal'],moduleCount:3,exceptions:[],violations:[
+        {policy:'components',code:'module-cycle',message:'cycle'},
+        {policy:'hexagonal',code:'external-import',module:'a',message:'bad'},
+        {policy:'hexagonal',code:'external-import',module:'b',message:'bad'},
+        {policy:'hexagonal',code:'external-dependency',module:'c',message:'bad'},
+        {policy:'hexagonal',code:'acquisition-failed',module:'b',message:'unreadable'}
+    ]};
+    const {architecture}=architectureMeasurements(report,modules,['empty','workspace']);
+    assert.deepEqual(architecture.components.values,{'@component:@workspace':0,'@unassigned':0,'@workspace':1,empty:0,workspace:0});
+    assert.deepEqual(architecture.hexagonal.values,{'@component:@workspace':1,'@unassigned':1,'@workspace':0,empty:0,workspace:1});
+    assert.deepEqual(architecture.hexagonal.errors,['unreadable']);
+    assert.equal(architecture.components.errors,undefined);
+});

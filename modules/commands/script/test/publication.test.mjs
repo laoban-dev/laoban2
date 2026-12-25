@@ -34,6 +34,7 @@ test('release lifecycle validates before committing, pushes before publishing, t
     const plan=planFor('publish'), commands=plan.nodes.map(n=>n.action.command);
     const version='v'+parseVersionForPlan(commands);
     assert.deepEqual(commands,[
+        'pnpm laoban admin metrics check --record',
         'git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD',
         'git fetch --tags origin',
         'git show-ref --verify --quiet refs/tags/'+version+' && echo Release tag already exists: '+version+' && exit 1 || exit 0',

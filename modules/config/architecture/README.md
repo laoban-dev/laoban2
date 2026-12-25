@@ -14,3 +14,9 @@ Register adapters at the application composition root; do not add language
 branches to the policy evaluator.
 
 See the workspace README for opt-in settings, role directions and exceptions.
+
+`architectureMeasurements` projects each enabled policy into a component count,
+including zero and the reserved workspace/unassigned scopes. Acquisition failures
+remain distinct from debt and make the affected measurement incomplete. Metric
+definitions set lower-is-better and a zero target. Enforcement and baseline
+changes belong to @laoban/quality-metrics, not the architecture evaluator.

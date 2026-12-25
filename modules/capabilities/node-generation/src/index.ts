@@ -18,7 +18,12 @@ export function localUpdateAccess(workspaceRoot:string,inspectLocalPath:InspectP
 export function localMigrationAccess(root:string,inspect:InspectPath,read:ReadBinaryFile,list:ReadDirectoryEntries){
     const access=localAccess(root,inspect,read,list,true);
     const allowed=(directory:string,target:string,create:boolean)=>{
-        if(target==='module.laoban.yaml'||directory==='.'&&target==='.laoban/version.yaml')return;
+        if(target==='module.laoban.yaml'||directory==='.'&&['.laoban/version.yaml','.laoban/laoban.yaml',
+            '.laoban/bundles/common.yaml','.laoban/bundles/typescript.yaml','.laoban/bundles/node-test.yaml','.laoban/bundles/jest.yaml',
+            '.laoban/reporters/node-test-json.mjs'].includes(target))return;
+        if(directory==='.'&&target.startsWith('.laoban/templates2/')&&target.split('/').length>=4){
+            valueOrThrow(portablePath(target.slice('.laoban/templates2/'.length),true));return;
+        }
         if(!create&&(target==='package.details.json'||directory==='.'&&target==='version.txt'))return;
         throw Error('Not a migration metadata path: '+target);
     };

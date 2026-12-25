@@ -1,0 +1,8 @@
+name: '@laoban/quality-metrics'
+description: Pure quality metric enforcement and ratchet maintenance
+language: typescript
+template: typescript
+component: configuration
+links:
+- '@laoban/errors'
+publish: true

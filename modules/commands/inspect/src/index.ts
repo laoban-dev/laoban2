@@ -1,16 +1,21 @@
 import {migrationStatus} from './migration-command';
 import {migrationConvert} from './migration-convert';
+import {migrationTemplates} from './migration-templates';
+import {migrationProject} from './migration-project';
+import type {MigrationProjectOptions,MigrationWorkflowSource} from './migration-project';
 import type {MigrationAccess,MigrationConvertOptions} from './migration-convert';
 import {bundledLegacyResources} from './legacy-common';
 import type {MigrationStatusOptions} from './migration-command';
 import type {MigrationPaths} from './migration-inventory';
 import {architectureCommand} from './architecture-command';
 import type {ArchitectureOptions} from './architecture-report';
+import {qualityCheckCommand,ratchetCommand} from './quality-command';
+import type {QualityOptions,RatchetOptions} from './quality-command';
 import type {ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
 import {errors} from '@laoban/errors';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
-import {runWithObservability,listingOptions} from '@laoban/command-support';
+import {runWithObservability,listingOptions,reportOutcome} from '@laoban/command-support';
 import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-support';
 import type {Output} from '@laoban/observability';
 import {inspectConfig} from './config-command';
@@ -31,12 +36,16 @@ export interface InspectCommandServices {
     readonly error:Output;
     readonly configFiles:LocalFileAccess;
     readonly migrationPaths:MigrationPaths;
+    readonly migrationWorkflowSource?:MigrationWorkflowSource;
+    readonly loadProposedMigrationWorkspace?:(root:string,files:LocalFileAccess)=>ReturnType<LoadWorkspace>;
     readonly migrationAccess?:(root:string)=>MigrationAccess;
     readonly legacyResources:ReadonlyMap<string,string>;
     readonly copyToClipboard?:(text:string)=>Promise<void>;
     readonly formats:StructuredFileFormats;
     readonly architectureSources?:ArchitectureSources;
     readonly architectureLanguages?:()=>ReadonlyMap<string,LanguageAcquirer>;
+    readonly replaceQualityFile?:(file:string,text:string)=>Promise<void>;
+    readonly createQualityReport?:(file:string,text:string)=>Promise<void>;
     readonly loadProject:LoadProject;
     readonly loadWorkspace:LoadWorkspace;
     readonly executors?:{readonly syntax:ExecutorSyntax};
@@ -85,6 +94,30 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
         action:async(_args:[],options:MigrationConvertOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationConvert(context,services,options))
     });
+    registerCommand(cli,migration,{
+        name:'templates',description:'Convert legacy templates into .laoban/templates2',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--dry-run',description:'Preview conversion without writing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--full',description:'Show individual planned files'},
+            {flags:'--json',description:'Emit structured conversion report'},
+            {flags:'--clip',description:'Also copy the report to the system clipboard'}],
+        action:async(_args:[],options:MigrationConvertOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationTemplates(context,services,options))
+    });
+    registerCommand(cli,migration,{
+        name:'project',description:'Convert legacy project configuration and install standard V2 workflows',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--dry-run',description:'Preview conversion without writing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--full',description:'Show planned files, property names and omitted scripts'},
+            {flags:'--json',description:'Emit structured conversion report'},
+            {flags:'--clip',description:'Also copy the report to the system clipboard'},
+            {flags:'--scripts <names>',description:'Comma-separated legacy script names to migrate'},
+            {flags:'--test-runner <name>',description:'V2 test runner (node or jest)'}],
+        action:async(_args:[],options:MigrationProjectOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationProject(context,services,options))
+    });
     registerCommand(cli, admin, {
         name:'architecture', description:'Check enabled workspace architecture policies',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
@@ -93,9 +126,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--json',description:'Emit structured architecture findings'}],
         action:async(_args:[],options:ArchitectureOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                architectureCommand(context,services.error,services.loadWorkspace,services.cwd,
-                    services.architectureSources??{list:async()=>errors('No architecture source acquisition configured'),read:async()=>errors('No architecture source acquisition configured')},
-                    services.architectureLanguages??(()=>new Map()),options))
+                architectureCommand(context,services,options))
     });
     for (const name of ['modules', 'components'] as const) registerCommand(cli, admin, {
         name, description: name === 'modules' ? "List the project's modules by component" : "List the project's components and module counts",
@@ -127,6 +158,40 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
         action:async(_args:[],options:{directory?:string;json?:boolean})=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
                 inspectTemplates(context,services.error,services.loadWorkspace,services.cwd,options))
+    });
+}
+
+/** Attach to the existing historical metrics command; its flags/action remain
+ * available when no subcommand is supplied. */
+export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,metrics:C,services:InspectCommandServices):void{
+    const directory={flags:'--directory <directory>',description:'Start workspace discovery here'};
+    // Commander consumes shared options on the parent metrics command. Merge
+    // those presentation options explicitly and prohibit history selectors:
+    // quality measurements are always for the entire workspace.
+    const parentOptions=()=>{
+        const parent=cli.options<Record<string,unknown>>(metrics);
+        for(const key of ['module','component','project','folder','script','invocation','session'])
+            if(parent[key]!==undefined)reportOutcome(errors('Quality metrics require a complete workspace; --'+key+' is a history selector'),services.error);
+        return parent as {directory?:string;json?:boolean};
+    };
+    registerCommand(cli,metrics,{
+        name:'check',description:'Measure and enforce configured workspace quality metrics',
+        options:[directory,{flags:'--json',description:'Emit complete structured quality evidence'},
+            {flags:'--record',description:'Write the result for the calling script to acquire'}],
+        action:async(_args:[],options:QualityOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>qualityCheckCommand(context,services,{...parentOptions(),...options}))
+    });
+    registerCommand(cli,metrics,{
+        name:'ratchet',description:'Explicitly maintain ratchet baselines in metrics.yaml',
+        options:[directory,{flags:'--initial',description:'Initialise uninitialised ratchets'},
+            {flags:'--tighten',description:'Keep improvements; never relax a baseline'},
+            {flags:'--force',description:'Reset baselines, accepting measured regressions'}],
+        action:async(_args:[],options:RatchetOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>{
+                const parent=parentOptions();
+                if(parent.json)reportOutcome(errors('--json is not supported for ratchet maintenance'),services.error);
+                return ratchetCommand(context,services,{...parent,...options});
+            })
     });
 }
 

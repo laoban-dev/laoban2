@@ -1,4 +1,4 @@
-import {isValue} from '@laoban/errors';
+import {isValue,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {evaluateArchitecture} from './policies';
 import type {ArchitectureModule,ArchitectureReport,PolicyConfig,LanguageAcquirer,LanguageFacts,Policy,Violation,DependencyFact,ClassFact,ImportFact,SourceText} from './policies';
@@ -8,6 +8,9 @@ export interface ArchitectureSources {
     readonly read:(root:string,file:string)=>Promise<ErrorsOr<SourceText>>;
 }
 const owner=(file:string,modules:readonly ArchitectureModule[])=>modules.find(m=>m.directory==='.'||file.startsWith(m.directory+'/'));
+const acquire=async <T>(label:string,work:()=>ErrorsOr<T>|Promise<ErrorsOr<T>>):Promise<ErrorsOr<T>>=>{
+    try{return await work();}catch(e){return makeErrorFromException(label,e);}
+};
 /** Whole-project acquisition; language adapters only supply facts. Failed or
  * unsupported acquisition is visible even when other modules can be checked. */
 export async function acquireAndCheckArchitecture(config:PolicyConfig,root:string,modules:readonly ArchitectureModule[],
@@ -23,7 +26,7 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
     }
     if(sourcePolicies.length){
         const ordered=[...modules].sort((a,b)=>b.directory.length-a.directory.length);
-        const listed=await sources.list(root);
+        const listed=await acquire('List architecture sources',()=>sources.list(root));
         if(!isValue(listed))unavailable(sourcePolicies,listed.errors);
         const byOwner=new Map<string,string[]>();
         if(isValue(listed))for(const file of [...listed.value].sort()){
@@ -36,16 +39,19 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
             if(!language){unavailable(sourcePolicies,['No architecture acquisition for language '+(module.language??'<unknown>')],module);continue;}
             const dependencies:DependencyFact[]=[],classes:ClassFact[]=[],imports:ImportFact[]=[];
             if(hex){
-                const acquired=await language.dependencies(module,file=>sources.read(root,file));
+                const acquired=await acquire('Acquire dependencies for '+module.name,()=>language.dependencies(module,file=>sources.read(root,file)));
                 if(isValue(acquired))dependencies.push(...acquired.value);
                 else unavailable(['hexagonal'],acquired.errors,module);
             }
             for(const file of byOwner.get(module.name)??[]){
                 const local=module.directory==='.'?file:file.slice(module.directory.length+1);
-                if(!language.sourceFile(local))continue;
-                const read=await sources.read(root,file);
+                let eligible:boolean;
+                try{eligible=language.sourceFile(local);}
+                catch(e){unavailable(sourcePolicies,makeErrorFromException('Select architecture source '+file,e).errors,module,file);continue;}
+                if(!eligible)continue;
+                const read=await acquire('Read '+file,()=>sources.read(root,file));
                 if(!isValue(read)){unavailable(sourcePolicies,read.errors,module,file);continue;}
-                const result=language.source(read.value);
+                const result=await acquire('Analyse '+file,()=>language.source(read.value));
                 if(!isValue(result)){unavailable(sourcePolicies,result.errors,module,file);continue;}
                 classes.push(...result.value.classes);imports.push(...result.value.imports);
             }

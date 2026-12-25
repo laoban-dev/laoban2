@@ -10,7 +10,7 @@ import {registerInitCommands} from '@laoban/command-init';
 import type {InitCommandServices} from '@laoban/command-init';
 import {registerCleanCommands,registerCleanAdminCommands,nativeCleanServices} from '@laoban/command-clean';
 import type {CleanCommandServices} from '@laoban/command-clean';
-import {registerInspectCommands,registerInspectAdminCommands,nativeInspectServices} from '@laoban/command-inspect';
+import {registerInspectCommands,registerInspectAdminCommands,registerQualityMetricsCommands,nativeInspectServices} from '@laoban/command-inspect';
 import type {InspectCommandServices} from '@laoban/command-inspect';
 import {registerUpdateCommands,nativeUpdateServices} from '@laoban/command-update';
 import type {UpdateCommandServices} from '@laoban/command-update';
@@ -20,7 +20,7 @@ import {registerHistoryCommands} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
 import {nativeExecutors,nativeFileAccess} from '@laoban/node-execution';
 import {createLocalWalker} from '@laoban/directory-walker-local';
-import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
+import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit,nativeInitServices} from '@laoban/node-init';
 import {gitProjectRoot,localGitChanges,localGitSnapshot} from '@laoban/node-git';
@@ -46,11 +46,12 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerCleanAdminCommands(cli,root,admin,services);
     registerUpdateCommands(cli,root,services);
     registerInspectAdminCommands(cli,root,admin,services);
-    registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
+    const metrics=registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
         observationSource:services.observationSource,cwd:services.cwd,output:services.output,error:services.error,
         ...(services.copyToClipboard?{copyToClipboard:services.copyToClipboard}:{}),
         ...(services.currentSession?{currentSession:services.currentSession}:{}),
         ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});
+    registerQualityMetricsCommands(cli,root,metrics,services);
     registerCommand(cli, admin, {
         name: 'systems', description: 'List available observation systems',
         action: async () => {
@@ -74,8 +75,11 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
     return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),init:nativeInitServices(init),...inspect,
+        migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
+        loadProposedMigrationWorkspace:(root,files)=>createLocalModuleServices(files,walkProjectFilesWith,formats).loadLocalWorkspace(root,executors.syntax),
         migrationAccess:root=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
+        replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,
         architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
         ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot),

@@ -1,5 +1,5 @@
 import {join} from 'node:path';
-import {flatMapErrorsOrK,isErrors} from '@laoban/errors';
+import {flatMapErrorsOrK,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
@@ -36,7 +36,12 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
                                 if(isErrors(result))return result;
                                 overrides.set(folder,result.value);
                             }
+                            // Presence opts into the quality step. Read/validate policy data only in
+                            // that step, so an unrelated script does not evaluate metrics.
+                            let metricsFilePresent:boolean;
+                            try{metricsFilePresent=await (files.inspectEntry??files.inspect)(workspaceMarker(root,'metrics.yaml'))!==undefined;}
+                            catch(e){return makeErrorFromException('Inspect metrics.yaml',e);}
                             const snapshot=await readVersionSnapshot(files,root,formats);
-                            return flatMapErrorsOrK(snapshot,async snapshot=>prepareWorkspace({...project,definition:{...definition,identity:{...definition.identity,...(snapshot?{version:snapshot.state.version}:{})}}}, canonical, syntax, templates,overrides,snapshot));
+                            return flatMapErrorsOrK(snapshot,async snapshot=>prepareWorkspace({...project,definition:{...definition,identity:{...definition.identity,...(snapshot?{version:snapshot.state.version}:{})}}}, canonical, syntax, templates,overrides,snapshot,metricsFilePresent));
                         }))))));
 }

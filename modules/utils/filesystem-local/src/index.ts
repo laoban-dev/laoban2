@@ -60,6 +60,12 @@ export const renameLocalFile=createLocalRename(process.platform);
 
 /** Replace a verified ordinary text file atomically within its own directory.
  * No fallback deletes the destination; Windows sharing errors use the normal retry. */
+/** Create generated evidence exclusively; never follow or replace a link. */
+export async function createLocalTextFile(path:string,text:string):Promise<void>{
+    const handle=await open(path,'wx');
+    try{await handle.writeFile(text,'utf8');}finally{await handle.close();}
+}
+
 export async function replaceLocalTextFile(path:string,text:string):Promise<void>{
     const original=await lstat(path);
     if(!original.isFile())throw Error('Not an ordinary file: '+path);
