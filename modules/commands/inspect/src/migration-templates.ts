@@ -9,6 +9,7 @@ import {discoverMigration,findMigrationRoot,bundledTarget} from './migration-inv
 import type {InspectCommandServices} from './index';
 import type {MigrationConvertOptions} from './migration-convert';
 import {migrationCatalogue} from './migration-catalogue';
+import {isRetiredLegacyPostProcessor} from './migration-post-processors';
 
 const prefix='@laoban@/';
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
@@ -117,10 +118,8 @@ export async function migrationTemplates(context:ExecutionContext,services:Inspe
                 if(!sources.length||!sources.every(nonEmpty))throw Error(target+': invalid source');
                 const post=raw.postProcess;
                 const pkg=typeof post==='string'?/^packageJson\(([^()]*)\)$/.exec(post):null;
-                if(post!==undefined&&!pkg){
-                    if(typeof post==='string'&&/^checkEnv\([^()]+\)$/.test(post))warnings.add(descriptor+': '+target+' '+post+' not migrated; review environment validation');
-                    else throw Error(target+': unsupported post-processor '+String(post));
-                }
+                if(post!==undefined&&!pkg&&!isRetiredLegacyPostProcessor(post))
+                    throw Error(target+': unsupported post-processor '+String(post));
                 if(pkg&&target!=='package.json')throw Error('packageJson post-processor requires package.json target');
                 const merge=raw.mergeWithParent;
                 if(merge!==undefined&&(typeof merge!=='string'||!formats.has(merge)))throw Error(target+': unsupported merge format');

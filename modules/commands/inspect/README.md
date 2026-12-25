@@ -138,8 +138,10 @@ or replacement is flattened. The npm packageJson post-processor becomes
 JSON layers and moduleDetails.packageJson injection; the existing TypeScript
 language contributor supplies internal links (using workspaceDependencyVersion,
 which defaults to workspace:*). Legacy property references are promoted to
-the V2 dictionary. Empty directory declarations and checkEnv post-processors
-are explicitly reported for review, not recreated. Other unsupported
+the V2 dictionary. Empty directory declarations are explicitly reported for
+review, not recreated. The legacy `checkEnv(...)` post-processor is
+intentionally retired: migration preserves the file under normal generation
+rules but does not run or warn about the environment check. Other unsupported
 post-processors or template syntax block the conversion. XML is not supported
 by this migration stage.
 

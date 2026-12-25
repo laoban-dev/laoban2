@@ -67,7 +67,7 @@ test('status directs users to focused diagnostics only when findings exist',asyn
     assert.match(help.stdout,/--diagnostics/);
 
     await f.legacy('modules/broken','broken','unknown');
-    await f.write('templates/node/.template.json',{files:[{file:'package.json',postProcess:'checkEnv()'}]});
+    await f.write('templates/node/.template.json',{files:[{file:'package.json',postProcess:'unknown()'}]});
     const before=await snapshot(f.root),report=await f.json();
     assert.ok(report.summary.errors>0);assert.ok(report.summary.warnings>0);
     const result=await f.run();assert.equal(result.status,0,result.stderr);
@@ -313,7 +313,7 @@ test('the actual legacy common snapshot resolves all five configuration parents 
     assert.ok(s.legacyTemplateReferences.some(r=>r.kind==='parent'&&r.reference==='@laoban@/templates/typescript_405'&&r.state==='bundled'));
     assert.ok(s.legacyTemplateReferences.some(r=>r.kind==='source'&&r.reference==='@laoban@/templates/typescript/.npmrc'&&r.state==='bundled'));
     assert.ok(!codes(s).includes('unresolved-legacy-parent'));assert.ok(!codes(s).includes('unresolved-post-processor-input'));
-    assert.ok(s.diagnostics.some(d=>d.code==='unsupported-post-processor'&&d.message.includes('checkEnv')),'checkEnv remains a conversion-review warning');
+    assert.ok(!codes(s).includes('unsupported-post-processor'),'bundled checkEnv is intentionally retired');
     const full=await f.run('--full');assert.match(full.stdout,/typescript\.publish\.laoban\.json \[bundled\]/);assert.doesNotMatch(full.stdout,/_authToken/);
 });
 

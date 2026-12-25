@@ -7,6 +7,7 @@ import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {inspectPackageCompatibility} from './migration-package-compatibility';
+import {isRetiredLegacyPostProcessor} from './migration-post-processors';
 import type {LoadWorkspace} from './module-knowledge';
 import {assessMigrationReadiness} from './migration-readiness';
 import type {MigrationReadiness} from './migration-readiness';
@@ -342,7 +343,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
                 const syntaxValue=item.templated??item.template;
                 const templateSyntax=isDocumentObject(syntaxValue)?syntaxValue.as:syntaxValue;
                 if(templateSyntax!==undefined&&templateSyntax!=='${}')warn('unsupported-templating',descriptor,'Legacy templating needs review for '+(target??item.file));
-                if(item.postProcess!==undefined){
+                if(item.postProcess!==undefined&&!isRetiredLegacyPostProcessor(item.postProcess)){
                     const post=typeof item.postProcess==='string'?/^packageJson\(([^()]*)\)$/.exec(item.postProcess):null;
                     if(!post){
                         const processor=typeof item.postProcess==='string'?/^[A-Za-z][A-Za-z0-9_-]*(?=\()/.exec(item.postProcess)?.[0]:undefined;

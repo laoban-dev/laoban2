@@ -64,15 +64,15 @@ test('dry-run, clipboard tee, real conversion, rerun, filesystem status and real
     assert.deepEqual(await f.read('a/logo.bin'),Buffer.from([0,255,1,254]));
     assert.equal((await f.doc('b/package.json')).name,'b');
 });
-test('registered parent retained; delete and structured merge flattened; diagnostics for checkEnv and empty directories',async t=>{
+test('registered parent retained; delete and structured merge flattened; retired checkEnv and diagnostics for empty directories',async t=>{
     const f=await fixture(t,{base:'templates/base',child:'templates/child',merged:'templates/merged'});
     await f.put('templates/base/.template.json',{files:{'base.txt':{},'data.json':{},obsolete:{}}});
     await f.put('templates/base/base.txt','base');await f.put('templates/base/data.json',{fromBase:true,arr:[1]});await f.put('templates/base/obsolete','old');
     await f.put('templates/child/.template.json',{parent:'../base',files:{'child.txt':{}}});await f.put('templates/child/child.txt','child');
     await f.put('templates/merged/.template.json',{parent:[{src:'../base',delete:['obsolete']}],files:{'data.json':{mergeWithParent:'json'},'.npmrc':{postProcess:'checkEnv(NPM_TOKEN)'},empty:{directory:{},sample:true}}});
-    await f.put('templates/merged/data.json',{fromChild:true,arr:[2]});await f.put('templates/merged/.npmrc','token');
+    await f.put('templates/merged/data.json',{fromChild:true,arr:[2]});const npmrc='//registry.npmjs.org/:_authToken=${NPM_TOKEN}\r\n';await f.put('templates/merged/.npmrc',npmrc);
     const r=JSON.parse((await success(f.run(['--json']))).stdout);
-    assert.ok(r.warnings.some(x=>x.includes('checkEnv')));assert.ok(r.warnings.some(x=>x.includes('empty directory')));assert.ok(r.warnings.some(x=>x.includes('flattened')));
+    assert.ok(!r.warnings.some(x=>x.includes('checkEnv')));assert.ok(r.warnings.some(x=>x.includes('empty directory')));assert.ok(r.warnings.some(x=>x.includes('flattened')));
     assert.equal((await f.doc('.laoban/templates/child/template.yaml')).parent,'base');
     const merged=await f.doc('.laoban/templates/merged/template.yaml');
     assert.equal(merged.parent,undefined);assert.equal(merged.files.filter(x=>x.target==='data.json').length,2);
@@ -80,12 +80,16 @@ test('registered parent retained; delete and structured merge flattened; diagnos
     await f.put('a/module.laoban.yaml',{name:'a',template:'merged'});await f.put('b/module.laoban.yaml',{name:'b',template:'child'});
     await success(runCli(f.root,['update']));
     assert.deepEqual(await f.doc('a/data.json'),{fromBase:true,fromChild:true,arr:[1,2]});
+    assert.equal((await f.read('a/.npmrc')).toString(),npmrc);
+    assert.equal((await f.read('.laoban/templates/merged/.npmrc')).toString(),npmrc);
+    assert.equal((await f.read('templates/merged/.npmrc')).toString(),npmrc);
     await absent(f,'a/obsolete');assert.equal((await f.read('b/obsolete')).toString(),'old');assert.equal((await f.read('b/child.txt')).toString(),'child');
 });
 test('preflight rejects missing resources, unknown processors and conflicting existing files without partial writes',async t=>{
     for(const [label,setup,expected] of [
         ['missing',async f=>f.put('templates/b/.template.json',{files:{missing:{}}}),/Invalid or unresolved/],
         ['unsupported',async f=>f.put('templates/b/.template.json',{files:{'x.txt':{postProcess:'unknown()'}}}),/unsupported post-processor/],
+        ['malformed checkEnv',async f=>f.put('templates/b/.template.json',{files:{'x.txt':{postProcess:'checkEnv(NPM_TOKEN)extra'}}}),/unsupported post-processor/],
         ['conflict',async f=>f.put('.laoban/templates/b/x.txt','edited'),/Existing template differs/],
         ['extra',async f=>f.put('.laoban/templates/b/extra','edited'),/Unexpected existing template entry/],
         ['traversal',async f=>f.put('templates/b/.template.json',{files:{'../escape':{file:'x.txt'}}}),/Unsafe portable/],
@@ -120,4 +124,34 @@ test('bundled registrations inherited from legacy project config are converted o
     const r=JSON.parse((await success(f.run(['--json']))).stdout);
     assert.ok(r.templates.length>=2);
     for(const name of r.templates)assert.ok((await f.doc('.laoban/templates/'+name+'/template.yaml')).files.length);
+});
+
+test('retired checkEnv produces no conversion or status diagnostics, including empty and multiple arguments',async t=>{
+    const f=await fixture(t);
+    const files={'.npmrc':{postProcess:'checkEnv(NPM_TOKEN)'},'other.txt':{postProcess:'checkEnv()'},'more.txt':{postProcess:'checkEnv(VAR_ONE,VAR_TWO)'}};
+    await f.put('templates/node/.template.json',{files});
+    await f.put('templates/node/.npmrc','//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n');
+    await f.put('templates/node/other.txt','unchanged');
+    await f.put('templates/node/more.txt','unchanged too');
+    const status=async()=>JSON.parse((await success(runCli(f.root,['admin','migration','status','--json']))).stdout);
+    const before=await status();
+    assert.deepEqual(before.diagnostics,[]);
+    assert.deepEqual(before.templates.legacy[0].sources,Object.keys(files));
+    const focused=await success(runCli(f.root,['admin','migration','status','--diagnostics']));
+    assert.match(focused.stdout,/No migration diagnostics/);
+    const plan=JSON.parse((await success(f.run(['--dry-run','--json']))).stdout);
+    assert.deepEqual(plan.warnings,[]);
+    await absent(f,'.laoban');
+    const actual=JSON.parse((await success(f.run(['--json']))).stdout);
+    assert.deepEqual(actual,{...plan,dryRun:false});
+    for(const file of Object.keys(files))assert.deepEqual(await f.read('.laoban/templates/node/'+file),await f.read('templates/node/'+file));
+    await f.put('.laoban/laoban.yaml',{name:'example',templates:'templates'});
+    const after=await status();
+    assert.ok(!after.diagnostics.some(d=>d.code==='unsupported-post-processor'));
+    assert.ok(!after.diagnostics.some(d=>d.code==='unresolved-post-processor-input'));
+    // Retirement does not bypass ordinary source validation or suppress unknown processors.
+    await rm(join(f.root,'templates/node/.npmrc'));
+    assert.ok((await status()).diagnostics.some(d=>d.code==='missing-template-source'));
+    await f.put('templates/node/.template.json',{files:{...files,'more.txt':{postProcess:'checkEnvironment(VAR)'}}});
+    assert.ok((await status()).diagnostics.some(d=>d.code==='unsupported-post-processor'));
 });
