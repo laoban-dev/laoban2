@@ -32,6 +32,19 @@ agree, not that their generated output is equivalent. `new-only` cannot prove
 that a historical migration ever occurred. `partial` indicates artifacts
 without their corresponding root configuration.
 
+The default report distinguishes conversion readiness from cleanup. JSON retains
+the coarse lifecycle `status` (e.g. `in-progress`) and adds `readiness`
+(state, reasons, and pending generation paths) and `legacyCleanup`.
+`ready-for-verification` requires valid and complete V2 metadata, a matching
+legacy version where present, converted templates, a pinned pnpm manifest and
+managed root files, a valid module graph, and an ordinary read-only update plan
+with no outstanding creates or replacements. Warnings still need review;
+readiness does not prove pnpm install, build or tests will pass. `blocked`
+indicates errors or conflicts, `incomplete` indicates unfinished conversion,
+and `not-applicable` is used for new-only projects. Cleanup remains pending
+when known legacy artifacts or old lockfiles are present. No historical
+migration or safe-to-delete assertion is made.
+
 The default report shows counts and, when there are findings, how to view them.
 `--diagnostics` shows only errors, warnings and suggested actions, without the
 module and template inventory. `--full` shows files and the same findings;
@@ -63,7 +76,7 @@ review remain diagnostics. A legacy template with a missing
 source is invalid. V2 verification uses the existing workspace loader and
 checks declared source presence; if that load fails, directly declared
 templates are still reported as known/unresolved, with an explicit incomplete
-catalogue indicator. This is not a generation-equivalence or completion check.
+catalogue indicator. Readiness verifies the current V2 generation plan, not equivalence with V1 or permission to delete legacy files.
 No files, migration state or sessions are created.
 
 ## Convert module descriptors and version
@@ -186,12 +199,17 @@ No legacy files are removed and --complete remains a separate future stage.
 ## Migrate the package manager
 
 After converting the project configuration, move the root package metadata
-to pnpm. Choose an exact installed pnpm version (or omit the option when the
-root already contains a pnpm pin):
+to pnpm. The version comes from an explicit `--pnpm-version` (exact only),
+an existing exact pnpm pin, or the locally installed `pnpm --version`, in
+that order. An existing conflicting pnpm pin is never overwritten implicitly.
+If discovery fails, install pnpm or supply an explicit version. The native
+probe disables Corepack network/auto-pinning and pnpm automatic version
+management; no registry version lookup or dependency installation is requested.
+Both text and JSON reports identify the selected version source:
 
 ```powershell
-laoban admin migration package-manager -d path/to/project --pnpm-version (pnpm --version) --dry-run --full --clip
-laoban admin migration package-manager -d path/to/project --pnpm-version (pnpm --version)
+laoban admin migration package-manager -d path/to/project --dry-run --full --clip
+laoban admin migration package-manager -d path/to/project
 laoban admin migration package-manager -d path/to/project --json
 ```
 
@@ -280,9 +298,9 @@ or upgraded, and no package-manager security policy is changed.
 ### Migrate in one command
 
 ```powershell
-laoban admin migration all -d path/to/project --pnpm-version (pnpm --version) --dry-run --full --clip
-laoban admin migration all -d path/to/project --pnpm-version (pnpm --version)
-laoban admin migration all -d path/to/project --pnpm-version (pnpm --version) --dry-run --json
+laoban admin migration all -d path/to/project --dry-run --full --clip
+laoban admin migration all -d path/to/project
+laoban admin migration all -d path/to/project --dry-run --json
 ```
 
 `all` runs the same conversion logic as the individual commands in order:
@@ -292,7 +310,10 @@ laoban admin migration all -d path/to/project --pnpm-version (pnpm --version) --
 3. Convert project configuration and install standard workflow definitions.
 4. Migrate package manager metadata and register a managed workspace root template.
 5. Generate the root and module files using the ordinary V2 update pipeline.
-6. Validate and report the resulting migration status, including diagnostics.
+6. Validate and report the resulting migration readiness, cleanup state and diagnostics.
+
+Standalone migration commands suggest the next command when relevant; `all`
+omits instructions for stages it has already performed.
 
 The full sequence is planned against an in-memory view of the proposed filesystem.
 Even on a fresh V1 project, later phases see earlier phases' proposed files.
@@ -306,7 +327,7 @@ reported so that Git can be used to review or revert them.
 the six stage reports, root, dry-run flag and number of planned write operations.
 `--clip` copies the report while still printing it. Use `--scripts name1,name2`
 to opt into legacy scripts, `--test-runner node|jest` to choose the test runner,
-and `--pnpm-version` to supply an exact version (not needed if already pinned).
+and optionally `--pnpm-version` to supply an exact version instead of discovery.
 Earlier compatible conversion stages may already exist; existing conflicting
 files and already-registered workspace root templates are not silently rewritten.
 

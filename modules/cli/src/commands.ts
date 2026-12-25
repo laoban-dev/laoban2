@@ -18,7 +18,7 @@ import {registerScriptCommands,nativeScriptServices} from '@laoban/command-scrip
 import type {ScriptCommandServices} from '@laoban/command-script';
 import {registerHistoryCommands} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
-import {nativeExecutors,nativeFileAccess} from '@laoban/node-execution';
+import {nativeExecutors,nativeFileAccess,nativePnpmVersion} from '@laoban/node-execution';
 import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
@@ -82,6 +82,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
             const walker=createLocalWalker(files.readDirectoryEntries,async path=>new TextDecoder('utf-8',{ignoreBOM:true}).decode(await files.readBytes(path)));
             return createLocalModuleServices(files,walker.walkProjectFilesWith,formats).loadLocalWorkspace(root,executors.syntax);
         },
+        discoverPnpmVersion:nativePnpmVersion,
         packageManagerMigrationAccess:root=>localPackageManagerMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         migrationAccess:root=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),

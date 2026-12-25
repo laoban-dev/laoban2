@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import {spawn,exec} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {parseEnv} from 'node:util';
@@ -10,6 +10,15 @@ import {createExecutorRegistry,shellExecutor,fileExecutor} from '@laoban/executi
 import {npmPrepareExecutor} from './publication';
 import type {FileAccess,ShellRunner,Executor,OutputSink,OutputChunk,ExecutionResult} from '@laoban/execution';
 import type {ErrorsOr} from '@laoban/errors';
+
+/** A fixed, bounded host probe (including Windows .cmd shims). Do not execute
+ * project scripts or ask Corepack/pnpm to download or pin another version. */
+export const nativePnpmVersion=():Promise<string|undefined>=>new Promise(resolve=>{
+    exec('pnpm --version',{timeout:10000,maxBuffer:16384,windowsHide:true,env:{...process.env,
+        COREPACK_ENABLE_NETWORK:'0',COREPACK_ENABLE_AUTO_PIN:'0',COREPACK_ENABLE_PROJECT_SPEC:'0',
+        npm_config_manage_package_manager_versions:'false',npm_config_package_manager_strict:'false'}},
+    (error,stdout)=>resolve(error?undefined:stdout.trim()));
+});
 
 /** Use the host shell with explicit child cwd, closed stdin, both output
  * streams drained concurrently. No process-global cwd or command rewriting. */

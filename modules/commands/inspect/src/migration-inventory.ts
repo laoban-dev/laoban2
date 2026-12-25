@@ -8,6 +8,9 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {inspectPackageCompatibility} from './migration-package-compatibility';
 import type {LoadWorkspace} from './module-knowledge';
+import {assessMigrationReadiness} from './migration-readiness';
+import type {MigrationReadiness} from './migration-readiness';
+import type {UpdateAccess} from '@laoban/generation';
 
 /** Native paths are supplied by the composition root, just like file access. */
 export interface MigrationPaths {
@@ -68,6 +71,8 @@ type RootFileManagement='managed'|'unmanaged'|'unknown';
 export interface MigrationInventory {
     readonly root:string;
     readonly status:'not-started'|'in-progress'|'new-only'|'partial';
+    readonly readiness:MigrationReadiness;
+    readonly legacyCleanup:'pending'|'not-detected';
     readonly project:MigrationPair;
     readonly version:MigrationPair;
     readonly modules:readonly MigrationModule[];
@@ -143,7 +148,7 @@ export async function findMigrationRoot(files:LocalFileAccess,paths:MigrationPat
  * aborting discovery of the rest of the workspace. No document contents are
  * included in output (in particular template .env/.npmrc contents). */
 export async function discoverMigration(files:LocalFileAccess,paths:MigrationPaths,formats:StructuredFileFormats,root:string,
-                                        loadWorkspace:LoadWorkspace,syntax?:ExecutorSyntax,legacyResources:ReadonlyMap<string,string>=new Map(),packageCompatibility=false):Promise<MigrationInventory>{
+                                        loadWorkspace:LoadWorkspace,syntax?:ExecutorSyntax,legacyResources:ReadonlyMap<string,string>=new Map(),packageCompatibility=false,readinessAccess?:Pick<UpdateAccess,'observe'>):Promise<MigrationInventory>{
     const {dirname,join,relative,resolve,isAbsolute,sep}=paths;
     const within=(base:string,path:string)=>{const r=relative(base,path);return !isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep);};
     const inspect=files.inspectEntry??files.inspect;
@@ -553,7 +558,8 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     if(!present(legacy.file)&&anyOld)err('missing-legacy-root',legacyPath,'Legacy artifacts exist without a legacy project configuration');
     if(!present(current.file)&&anyNew)err('missing-current-root',currentPath,'Current artifacts exist without a current project configuration');
     const status=!present(legacy.file)&&anyOld||!present(current.file)&&anyNew?'partial':anyOld&&anyNew?'in-progress':anyOld?'not-started':anyNew?'new-only':'partial';
-    return {root:slash(root),status,project,version,modules,templates:{legacy:legacyTemplates,current:currentTemplates,currentComplete},
+    const evidence:Omit<MigrationInventory,'readiness'>={root:slash(root),status,legacyCleanup:anyOld||lockfiles.some(l=>l!=='pnpm-lock.yaml')?'pending':'not-detected',project,version,modules,templates:{legacy:legacyTemplates,current:currentTemplates,currentComplete},
         ...(packageManager?{packageManager}:{}),legacyParents,legacyTemplateReferences,legacyScripts,diagnostics,summary:{project:migrationCounts([project]),version:migrationCounts([version]),modules:migrationCounts(modules),
             templates:{legacy:legacyTemplates.length,current:currentTemplates.length},errors:diagnostics.filter(d=>d.severity==='error').length,warnings:diagnostics.filter(d=>d.severity==='warning').length}};
+    return {...evidence,readiness:await assessMigrationReadiness(evidence,files,formats,loadedWorkspace,readinessAccess)};
 }

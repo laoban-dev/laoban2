@@ -100,7 +100,7 @@ test('preflight rejects every ambiguous or unsupported case without changes',asy
     const cases=[
         ['missing manifest',null,undefined,/Expected ordinary file: package.json/],
         ['invalid manifest','[]',undefined,/expected an object/],
-        ['missing pin',{name:'demo',packageManager:'yarn'},undefined,/Specify --pnpm-version/,[]],
+        ['missing pin',{name:'demo',packageManager:'yarn'},undefined,/specify --pnpm-version/,[]],
         ['floating pin',{name:'demo'},undefined,/exact version/,['--pnpm-version','latest']],
         ['different pin',{name:'demo',packageManager:'pnpm@10.0.0'},undefined,/Existing pnpm version differs/],
         ['manager',{name:'demo',packageManager:'bun@1.0.0'},undefined,/Unsupported existing package manager/],
@@ -116,7 +116,7 @@ test('preflight rejects every ambiguous or unsupported case without changes',asy
     ];
     for(const [name,manifest,workspace,pattern,args=pin] of cases)await t.test(name,async t=>{
         const f=await fixture(t,manifest);if(workspace!==undefined)await f.put('pnpm-workspace.yaml',workspace);
-        const before=await snapshot(f.root);await failure(f.run(args),pattern);assert.deepEqual(await snapshot(f.root),before);
+        const before=await snapshot(f.root);await failure(f.run(args,{discoverPnpmVersion:async()=>undefined}),pattern);assert.deepEqual(await snapshot(f.root),before);
     });
 });
 test('requires converted project and all module descriptors; dry-run neither creates nor replaces',async t=>{
@@ -345,4 +345,32 @@ test('create-if-missing package manifests are checked as preserved by the real u
     await rm(join(f.root,'a/package.json'));
     assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['templateOnly']);
     await assert.rejects(access(join(f.root,'a/package.json')));
+});
+
+test('version discovery is lazy, exact, reports its source and preserves existing pins',async t=>{
+    for(const [name,manager,args,discovered,expected,source,calls] of [
+        ['explicit','yarn@4',pin,'12.0.0','pnpm@'+version,'explicit',0],
+        ['existing','pnpm@10.1.2',[],'12.0.0','pnpm@10.1.2','existing-pin',0],
+        ['integrity pin','pnpm@10.1.2+sha512.abc',[],'12.0.0','pnpm@10.1.2+sha512.abc','existing-pin',0],
+        ['explicit matches integrity pin','pnpm@11.25.0+sha512.abc',pin,'12.0.0','pnpm@11.25.0+sha512.abc','explicit',0],
+        ['installed','yarn@4',[],'12.30.1','pnpm@12.30.1','installed',1],
+        ['no manager',undefined,[],'12.30.1-rc.1','pnpm@12.30.1-rc.1','installed',1],
+    ])await t.test(name,async t=>{
+        const f=await fixture(t,{name:'demo',packageManager:manager});
+        const before=await snapshot(f.root);let count=0;
+        const overrides={discoverPnpmVersion:async()=>{count++;return discovered;}};
+        const preview=JSON.parse((await success(f.run([...args,'--dry-run','--json'],overrides))).stdout);
+        assert.equal(preview.packageManager,expected);assert.equal(preview.versionSource,source);
+        assert.equal(count,calls);assert.deepEqual(await snapshot(f.root),before);
+        const actual=JSON.parse((await success(f.run([...args,'--json'],overrides))).stdout);
+        assert.deepEqual(actual,{...preview,dryRun:false});assert.equal(count,calls*2);
+        assert.equal((await f.doc('package.json')).packageManager,expected);
+    });
+});
+test('missing, malformed or failed version discovery fails safely without exposing probe output',async t=>{
+    for(const probe of [async()=>undefined,async()=>'latest',async()=>'12.0.0\nPRIVATE_TOKEN',async()=>{throw Error('PRIVATE_TOKEN');}]){
+        const f=await fixture(t);const before=await snapshot(f.root);
+        const r=await failure(f.run(['--dry-run'],{discoverPnpmVersion:probe}),/install pnpm or specify --pnpm-version/i);
+        assert.doesNotMatch(r.stderr,/PRIVATE_TOKEN/);assert.deepEqual(await snapshot(f.root),before);
+    }
 });

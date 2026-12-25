@@ -13,6 +13,7 @@ import {discoverMigration,findMigrationRoot} from './migration-inventory';
 import {renderMigrationStatus,renderMigrationDiagnostics} from './migration-command';
 import {createMigrationAllPlan} from './migration-all-plan';
 import type {InspectCommandServices} from './index';
+import {pnpmVersionSourceLabel} from './migration-pnpm-version';
 
 export interface MigrationAllOptions extends MigrationProjectOptions,PackageManagerMigrationOptions {}
 
@@ -42,8 +43,8 @@ export async function migrationAll(context:ExecutionContext,services:InspectComm
     };
     const convert=await run('convert',()=>migrationConvert(quiet,proposedServices(),stageOptions));
     const templates=await run('templates',()=>migrationTemplates(quiet,proposedServices(),stageOptions));
-    const project=await run('project',()=>migrationProject(quiet,proposedServices(),stageOptions));
-    const packageManager=await run('package-manager',()=>migrationPackageManager(quiet,proposedServices(),stageOptions));
+    const project=await run('project',()=>migrationProject(quiet,proposedServices(),stageOptions,false));
+    const packageManager=await run('package-manager',()=>migrationPackageManager(quiet,proposedServices(),stageOptions,false));
     const generate=await run('generate',async()=>{
         const files=plan.virtualFiles();
         const loaded=report(await load(root,files));
@@ -59,11 +60,12 @@ export async function migrationAll(context:ExecutionContext,services:InspectComm
     const status=await run('status',async()=>{
         const files=plan.virtualFiles();
         const inventory=await discoverMigration(files,paths,formats,root,directory=>load(directory,files),
-            services.executors?.syntax,services.legacyResources,true);
+            services.executors?.syntax,services.legacyResources,true,plan.updateAccess);
         if(inventory.summary.errors)throw Error(inventory.diagnostics.filter(d=>d.severity==='error').map(d=>d.path+': '+d.message).join('\n'));
         const generated=new Set(generate.modules.filter(m=>m.template!==null).map(m=>m.directory));
         const omitted=inventory.modules.filter(m=>m.current.state==='valid'&&!generated.has(m.directory));
         if(omitted.length)throw Error('Converted modules excluded from generation or missing a template: '+omitted.map(m=>m.directory).join(', '));
+        if(inventory.readiness.state!=='ready-for-verification')throw Error('Proposed migration is not ready for verification: '+inventory.readiness.reasons.join(' '));
         return inventory;
     });
     if(!dryRun)await plan.apply();
@@ -91,10 +93,11 @@ export async function migrationAll(context:ExecutionContext,services:InspectComm
                 for(const name of project.omittedScripts)lines.push('    omit script '+name);
             }
         }
+        if(s.name==='Migrate package manager and root template')lines.push('  Package manager: '+packageManager.packageManager,'  Version source: '+pnpmVersionSourceLabel(packageManager.versionSource));
         for(const w of s.warnings)lines.push('  Warning: '+w);
     }
     lines.push((dryRun?'Planned writes: ':'Writes applied: ')+plan.writeCount+(dryRun?' (no files written)':''),'',
-        renderMigrationStatus(status,!!options.full).trimEnd());
+        renderMigrationStatus(status,!!options.full,false).trimEnd());
     if(!options.full&&status.diagnostics.length)lines.push('',renderMigrationDiagnostics(status).trimEnd());
     lines.push('','Legacy files retained. Review findings, then run pnpm install, laoban check and laoban test.');
     context.output(lines.join('\n')+'\n');

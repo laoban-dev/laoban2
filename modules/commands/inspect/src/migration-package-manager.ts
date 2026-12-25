@@ -14,6 +14,7 @@ import {portablePath} from '@laoban/template-config';
 import {acquireGenerationSources,generateModule} from '@laoban/generation';
 import {proposedProjectFiles} from './migration-proposed-files';
 import type {InspectCommandServices} from './index';
+import {selectPnpmVersion,pnpmVersionSourceLabel} from './migration-pnpm-version';
 
 const manifestPath='package.json',workspacePath='pnpm-workspace.yaml',projectPath='.laoban/laoban.yaml';
 export type PackageManagerMigrationFile=typeof manifestPath|typeof workspacePath|typeof projectPath|`.laoban/${string}/workspace/${'template.yaml'|typeof manifestPath|typeof workspacePath}`;
@@ -30,8 +31,6 @@ const object=(v:DocumentValue|undefined,label:string):DocumentObject=>{
 };
 const dictionary=(v:DocumentValue|undefined,label:string)=>v===undefined?{}:object(v,label);
 const safe=(v:DocumentValue):boolean=>Array.isArray(v)?v.every(safe):!isDocumentObject(v)||Object.entries(v).every(([k,x])=>!['__proto__','constructor','prototype'].includes(k)&&safe(x));
-const exactVersion=/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-const pinnedPnpm=/^pnpm@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+sha(?:224|256|384|512)\.[0-9a-f]+)?$/;
 function packages(v:DocumentValue|undefined,label:string):string[] {
     if(!Array.isArray(v)||v.some(p=>typeof p!=='string'||!p.trim()||p!==p.trim()||
         /[\\:\x00-\x1f\x7f]/.test(p)||p.replace(/^!/,'').startsWith('/')||
@@ -60,7 +59,7 @@ function mergeOverrides(...sources:DocumentObject[]):DocumentObject {
     }
     return result;
 }
-export async function migrationPackageManager(context:ExecutionContext,services:InspectCommandServices,options:PackageManagerMigrationOptions){
+export async function migrationPackageManager(context:ExecutionContext,services:InspectCommandServices,options:PackageManagerMigrationOptions,includeFollowUp=true){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
@@ -97,13 +96,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     const {packageManager,workspaces,resolutions,...otherFields}=manifest;
     const rest:Record<string,DocumentValue>={...otherFields};
     if(packageManager!==undefined&&typeof packageManager!=='string')throw Error('Invalid packageManager in package.json');
-    if(options.pnpmVersion!==undefined&&!exactVersion.test(options.pnpmVersion))throw Error('--pnpm-version must be an exact version (e.g. 11.25.0)');
-    const manager=options.pnpmVersion?'pnpm@'+options.pnpmVersion:typeof packageManager==='string'&&pinnedPnpm.test(packageManager)?packageManager:undefined;
-    if(!manager)throw Error('Specify --pnpm-version with the exact pnpm version to use');
-    if(typeof packageManager==='string'&&packageManager.startsWith('pnpm@')&&packageManager!==manager)
-        throw Error('Existing pnpm version differs; change it separately before migrating');
-    if(typeof packageManager==='string'&&!/^(?:yarn|npm|pnpm)(?:@.+)?$/.test(packageManager))
-        throw Error('Unsupported existing package manager');
+    const {manager,versionSource}=await selectPnpmVersion(packageManager,options.pnpmVersion,services.discoverPnpmVersion);
     const warnings:string[]=[];
     const modules=inventory.modules.filter(m=>m.directory!=='.').map(m=>m.directory).sort();
     const oldPackages=workspaces===undefined?undefined:yarnPackages(workspaces);
@@ -151,7 +144,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         else if(path.endsWith('lock')||path.endsWith('lock.json'))warnings.push(path+' retained for rollback; no lockfile imported or generated.');
         else warnings.push(path+' retained unchanged; review registry, authentication and package manager settings.');
     }
-    warnings.push('Module package manifests are not edited here; run Laoban 2 update to generate workspace:* links before pnpm install.');
+    if(includeFollowUp)warnings.push('Module package manifests are not edited here; run Laoban 2 update to generate workspace:* links before pnpm install.');
     const templatePlans=await Promise.all([
         {path:templateManifest,doc:sourceManifest},{path:templateWorkspace,doc:sourceWorkspace},{path:templatePath,doc:rootTemplate}
     ].map(async p=>{
@@ -194,11 +187,11 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         for(const p of prepared)if(!sameObservation(p.before,await access.observe(p.path)))throw Error('Package manager migration target changed: '+p.path);
         for(const p of prepared)if(p.action!=='unchanged')await access.write(p.path,p.bytes,p.before);
     }
-    const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,diagnostics:packageCompatibilityDiagnostics(inventory.diagnostics),
+    const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,versionSource,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,diagnostics:packageCompatibilityDiagnostics(inventory.diagnostics),
         rootTemplate:templateDir,files:prepared.map(p=>({target:p.path,action:p.action}))};
     const count=(action:string)=>result.files.filter(p=>p.action===action).length;
     const text=options.json?JSON.stringify(result)+'\n':'Package manager migration'+(options.dryRun?' (dry run)':'')+': '+result.root+'\n'+
-        'Package manager: '+manager+'\nRoot template: '+templateDir+'\nFiles: '+count('create')+(options.dryRun?' to create':' created')+', '+count('update')+(options.dryRun?' to update':' updated')+', '+count('unchanged')+' unchanged\n'+
+        'Package manager: '+manager+'\nVersion source: '+pnpmVersionSourceLabel(versionSource)+'\nRoot template: '+templateDir+'\nFiles: '+count('create')+(options.dryRun?' to create':' created')+', '+count('update')+(options.dryRun?' to update':' updated')+', '+count('unchanged')+' unchanged\n'+
         'Workspace patterns: '+patterns.length+'; module descriptors: '+result.moduleCount+'; overrides: '+result.overrides.length+'\n'+
         (options.full?result.files.map(f=>'  '+f.action+' '+f.target+'\n').join('')+patterns.map(p=>'  package '+p+'\n').join('')+result.overrides.map(k=>'  override '+k+'\n').join(''):'')+
         renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');

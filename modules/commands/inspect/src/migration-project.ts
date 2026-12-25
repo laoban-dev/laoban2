@@ -90,7 +90,7 @@ function translateScript(name:string,input:DocumentValue,legacyManager:string,wa
     return {description:d.description,...(d.osGuard===undefined?{}:{osGuard:d.osGuard}),script:steps};
 }
 
-export async function migrationProject(context:ExecutionContext,services:InspectCommandServices,options:MigrationProjectOptions){
+export async function migrationProject(context:ExecutionContext,services:InspectCommandServices,options:MigrationProjectOptions,includeFollowUp=true){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services,syntax=services.executors?.syntax??standardExecutorSyntax;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
@@ -154,7 +154,7 @@ export async function migrationProject(context:ExecutionContext,services:Inspect
     if(legacy.versionFile!==undefined&&legacy.versionFile!=='version.txt'&&legacy.versionFile!=='${laobanDirectory}/version.txt')throw Error('Custom legacy versionFile requires manual migration');
     const runner=options.testRunner??properties.testRunner??(Object.hasOwn(properties,'jest')?'jest':'node');
     if(runner!=='node'&&runner!=='jest')throw Error('testRunner must be node or jest');
-    if(legacyManager!=='pnpm')warnings.add('Legacy packageManager '+legacyManager+' is not migrated; V2 workflows use pnpm. Run admin migration package-manager and review the lockfile before running them.');
+    if(legacyManager!=='pnpm')warnings.add('Legacy packageManager '+legacyManager+' is replaced by pnpm in V2 workflows. '+(includeFollowUp?'Run admin migration package-manager and review the lockfile before running them.':'Review the lockfile and retained package manager settings.'));
     if(properties.workspaceDependencyVersion===undefined)warnings.add('V2 internal dependency links use workspace:*; external dependency versions remain in properties.');
     if(legacy.throttle!==undefined)warnings.add('Legacy throttle not migrated; V2 uses machine-local config.yaml localWorkers.');
     for(const k of keys(dictionary(legacy.defaultEnv,'defaultEnv')))warnings.add('Legacy defaultEnv.'+k+' not migrated; configure the environment separately.');

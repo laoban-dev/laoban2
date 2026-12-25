@@ -40,7 +40,7 @@ test('legacy-only discovery from a module, summary/full/json and no filesystem m
     const before=await snapshot(f.root);
     const s=await f.json('--directory',join(f.root,'modules/a'));
     assert.deepEqual(await f.json('-d',join(f.root,'modules/a')),s);
-    assert.equal(s.status,'not-started');
+    assert.equal(s.status,'not-started');assert.equal(s.readiness.state,'not-started');assert.equal(s.legacyCleanup,'pending');
     assert.equal(s.project.state,'legacy-only');assert.equal(s.version.legacy.version,'1.2.3');
     assert.deepEqual(states(s),{'modules/a':'legacy-only','modules/b':'legacy-only'});
     assert.deepEqual(s.summary.modules,{legacy:2,current:0,both:0,legacyOnly:2,newOnly:0,invalid:0,conflict:0});
@@ -112,7 +112,7 @@ test('all module states can coexist; counts distinguish presence from validity a
     await f.legacy('e');await f.write('e/module.laoban.yaml','bad: [');
     await f.write('f/package.details.json','{broken');await f.current('f');
     const s=await f.json();
-    assert.equal(s.status,'in-progress');assert.equal(s.project.state,'both');
+    assert.equal(s.status,'in-progress');assert.equal(s.readiness.state,'blocked');assert.equal(s.project.state,'both');
     assert.deepEqual(states(s),{a:'both',b:'legacy-only',c:'new-only',d:'conflict',e:'invalid',f:'invalid'});
     assert.deepEqual(s.summary.modules,{legacy:5,current:5,both:1,legacyOnly:1,newOnly:1,invalid:2,conflict:1});
     assert.ok(codes(s).includes('module-identity-conflict'));assert.ok(codes(s).includes('invalid-document'));
@@ -127,7 +127,7 @@ test('new-only is not claimed as a completed historical migration; configurable 
     await f.write('a/module.laoban.yaml',{name:'a',template:'base'});
     await f.write('.laoban/version.yaml',{version:'2.0.0',alpha:0,beta:0,rc:0});
     const s=await f.json();
-    assert.equal(s.status,'new-only');assert.equal(s.project.state,'new-only');assert.equal(s.version.state,'new-only');
+    assert.equal(s.status,'new-only');assert.equal(s.readiness.state,'not-applicable');assert.equal(s.legacyCleanup,'not-detected');assert.equal(s.project.state,'new-only');assert.equal(s.version.state,'new-only');
     assert.equal(s.templates.currentComplete,true);assert.equal(s.templates.current[0].path,'.laoban/templates2/base/template.yaml');
     assert.equal(s.templates.current[0].state,'valid');assert.equal(s.summary.errors,0);
     await rm(join(f.root,'.laoban/templates2/base/README.md'));

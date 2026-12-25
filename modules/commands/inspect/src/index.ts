@@ -2,6 +2,7 @@ import {registerDebtCommands} from './debt-command';
 import {migrationAll} from './migration-all';
 import type {MigrationAllOptions} from './migration-all';
 import type {UpdateAccess} from '@laoban/generation';
+import type {DiscoverPnpmVersion} from './migration-pnpm-version';
 import {migrationStatus} from './migration-command';
 import {migrationConvert} from './migration-convert';
 import {migrationTemplates} from './migration-templates';
@@ -45,6 +46,7 @@ export interface InspectCommandServices {
     readonly migrationWorkflowSource?:MigrationWorkflowSource;
     readonly loadProposedMigrationWorkspace?:(root:string,files:LocalFileAccess)=>ReturnType<LoadWorkspace>;
     readonly packageManagerMigrationAccess?:(root:string)=>PackageManagerMigrationAccess;
+    readonly discoverPnpmVersion?:DiscoverPnpmVersion;
     readonly migrationAccess?:(root:string)=>MigrationAccess;
     readonly updateAccess?:(root:string)=>UpdateAccess;
     readonly legacyResources:ReadonlyMap<string,string>;
@@ -91,7 +93,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--json',description:'Emit a single structured migration report'},
             {flags:'--scripts <names>',description:'Comma-separated legacy script names to migrate'},
             {flags:'--test-runner <name>',description:'V2 test runner (node or jest)'},
-            {flags:'--pnpm-version <version>',description:'Exact pnpm version (required unless already pinned)'}],
+            {flags:'--pnpm-version <version>',description:'Exact pnpm version (defaults to existing pin or installed version)'}],
         action:async(_args:[],options:MigrationAllOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationAll(context,services,options))
     });
@@ -143,7 +145,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--dryRun',description:'Alias for --dry-run'},
             {flags:'--full',description:'Show planned files, workspace patterns and overrides'},
             {flags:'--json',description:'Emit structured migration report'},
-            {flags:'--pnpm-version <version>',description:'Exact pnpm version (required unless already pinned)'}],
+            {flags:'--pnpm-version <version>',description:'Exact pnpm version (defaults to existing pin or installed version)'}],
         action:async(_args:[],options:PackageManagerMigrationOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationPackageManager(context,services,options);})
     });

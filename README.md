@@ -581,8 +581,8 @@ for discovery scope, state definitions and diagnostics.
 To migrate a V1 project in one command, first preview the whole plan:
 
 ```powershell
-laoban admin migration all -d path/to/project --pnpm-version (pnpm --version) --dry-run --full --clip
-laoban admin migration all -d path/to/project --pnpm-version (pnpm --version)
+laoban admin migration all -d path/to/project --dry-run --full --clip
+laoban admin migration all -d path/to/project
 ```
 
 This converts descriptors, templates, project configuration and package manager

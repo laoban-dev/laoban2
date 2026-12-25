@@ -67,11 +67,17 @@ function diagnosticLines(inventory:MigrationInventory):string[]{
 export function renderMigrationDiagnostics(inventory:MigrationInventory):string{
     return ['Migration diagnostics: '+inventory.root,diagnosticCount(inventory),'',...diagnosticLines(inventory)].join('\n')+'\n';
 }
-export function renderMigrationStatus(inventory:MigrationInventory,full=false):string{
+export function renderMigrationStatus(inventory:MigrationInventory,full=false,showHints=true):string{
     const {summary:s}=inventory;
     const line=(name:string,count:Pick<MigrationCounts,'legacy'|'current'>)=>name.padEnd(25)+String(count.legacy).padStart(10)+String(count.current).padStart(12);
+    const readiness=inventory.readiness;
+    const readinessTitle=({'not-started':'Not started','incomplete':'Incomplete','blocked':'Blocked','ready-for-verification':'Ready for verification','not-applicable':'Not applicable (new-only project)'})[readiness.state];
+    const statusTitle=readiness.state==='ready-for-verification'?readinessTitle:title(inventory.status);
     const lines=[
-        'Migration status: '+title(inventory.status),'Project: '+inventory.root,'',
+        'Migration status: '+statusTitle,'Project: '+inventory.root,
+        ...(statusTitle===readinessTitle?[]:['Conversion readiness: '+readinessTitle]),'Legacy cleanup: '+(inventory.legacyCleanup==='pending'?'Pending (legacy files retained)':'No known legacy artifacts detected'),
+        ...readiness.reasons.map(r=>'  '+r),
+        ...(readiness.pendingFiles.length?['Files awaiting generation: '+readiness.pendingFiles.length,...(full?readiness.pendingFiles.map(p=>'  '+p):[])]:[]),'',
         ''.padEnd(25)+'  Laoban 1    Laoban 2',
         line('Project configuration',s.project),line('Module descriptors',s.modules),line('Templates (known)',s.templates),line('Version configuration',s.version),'',
         'Module pairs: '+s.modules.both+' both, '+s.modules.legacyOnly+' legacy only, '+s.modules.newOnly+' new only, '+s.modules.invalid+' invalid, '+s.modules.conflict+' conflict',
@@ -112,7 +118,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
         for(const script of inventory.legacyScripts)lines.push('  '+script.name+' ['+script.from+']');
         lines.push('','Diagnostics:');
         lines.push(...diagnosticLines(inventory));
-    }else if(inventory.diagnostics.length){
+    }else if(showHints&&inventory.diagnostics.length){
         lines.push('','Run with --diagnostics to see the issues and suggested actions.',
             'Run with --full for the complete migration report.');
     }
@@ -121,7 +127,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
 
 export async function migrationStatus(context:ExecutionContext,services:InspectCommandServices,options:MigrationStatusOptions):Promise<void>{
     const root=reportOutcome(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()),services.error);
-    const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true);
+    const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true,services.updateAccess?.(root));
     const text=options.json?JSON.stringify(inventory)+'\n':
         options.diagnostics&&!options.full?renderMigrationDiagnostics(inventory):renderMigrationStatus(inventory,!!options.full);
     context.output(text);

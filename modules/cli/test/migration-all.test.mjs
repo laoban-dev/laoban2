@@ -57,11 +57,19 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.equal(plan.stages.packageManager.packageManager,'pnpm@11.25.0');
     assert.equal(plan.stages.generate.modules.length,3);
     assert.equal(plan.stages.status.summary.errors,0);
+    assert.equal(plan.stages.status.readiness.state,'ready-for-verification');
+    assert.equal(plan.stages.status.legacyCleanup,'pending');
+    assert.equal(plan.stages.packageManager.versionSource,'explicit');
+    assert.ok(!plan.stages.project.warnings.some(w=>w.includes('Run admin migration package-manager')));
+    assert.ok(!plan.stages.packageManager.warnings.some(w=>w.includes('run Laoban 2 update')));
     assert.equal(plan.stages.status.packageManager.rootFiles.manifest,'managed');
     assert.ok(plan.stages.status.diagnostics.some(d=>d.code==='package-manager-incompatibility'));
     const full=await success(f.run([...options,'--dryRun','--full','--clip'],{copyToClipboard:async s=>{copied=s;}}));
     assert.equal(copied,full.stdout);assert.match(full.stdout,/no files written/);assert.match(full.stdout,/modules\/b\/package.json/);
     assert.match(full.stdout,/Legacy scripts: 1 migrated, 1 omitted/);assert.match(full.stdout,/omit script other/);
+    assert.match(full.stdout,/Migration status: Ready for verification/);assert.match(full.stdout,/Legacy cleanup: Pending/);
+    assert.match(full.stdout,/Version source: --pnpm-version/);
+    assert.doesNotMatch(full.stdout,/Run admin migration package-manager|run Laoban 2 update|Run with --diagnostics/);
     assert.deepEqual(await snapshot(f.root),before);
     const applied=JSON.parse((await success(f.run([...options,'--json']))).stdout);
     plan.dryRun=false;for(const stage of ['convert','templates','project','packageManager'])plan.stages[stage].dryRun=false;
@@ -96,7 +104,7 @@ test('later preflight failures leave even earlier stages unwritten',async t=>{
         const f=await fixture(t);await setup(f);
         const before=await snapshot(f.root);
         for(const flags of [[],['--dry-run']]){
-            const result=await failure(f.run([...(name==='no pin'?[]:pin),...flags]),pattern);
+            const result=await failure(f.run([...(name==='no pin'?[]:pin),...flags],{discoverPnpmVersion:async()=>undefined}),pattern);
             assert.doesNotMatch(result.stdout,/Writes applied/);
             assert.deepEqual(await snapshot(f.root),before);
         }
@@ -159,4 +167,51 @@ test('all detects a new directory entry before any planned write',async t=>{
     const after=await snapshot(f.root);
     assert.equal(after['.laoban'],undefined);
     assert.ok(after['modules/new/package.details.json']);
+});
+
+test('all discovers the installed version once per attempt and reports it without an explicit pin',async t=>{
+    const f=await fixture(t);const before=await snapshot(f.root);let probes=0;
+    const overrides={discoverPnpmVersion:async()=>{probes++;return '12.30.1';}};
+    const preview=JSON.parse((await success(f.run(['--dry-run','--json'],overrides))).stdout);
+    assert.equal(preview.stages.packageManager.versionSource,'installed');
+    assert.equal(preview.stages.packageManager.packageManager,'pnpm@12.30.1');assert.equal(probes,1);
+    assert.deepEqual(await snapshot(f.root),before);
+    const applied=await success(f.run([],overrides));assert.equal(probes,2);
+    assert.match(applied.stdout,/Version source: locally installed pnpm/);
+    assert.doesNotMatch(applied.stdout,/Run admin migration package-manager|run Laoban 2 update|Run with --diagnostics/);
+    assert.match(applied.stdout,/package-manager-incompatibility/);
+    assert.equal((await f.doc('package.json')).packageManager,'pnpm@12.30.1');
+});
+test('readiness follows the filesystem, including stale generation, missing metadata and version conflicts',async t=>{
+    const f=await fixture(t);
+    const status=async()=>JSON.parse((await success(runCli(f.root,['admin','migration','status','--json']))).stdout);
+    assert.equal((await status()).readiness.state,'not-started');
+    await success(runCli(f.root,['admin','migration','convert']));
+    assert.equal((await status()).readiness.state,'blocked'); // orphan V2 descriptors
+    await success(runCli(f.root,['admin','migration','templates']));
+    const project=await success(runCli(f.root,['admin','migration','project']));
+    assert.match(project.stdout,/Run admin migration package-manager/);
+    assert.equal((await status()).readiness.state,'incomplete');
+    const pm=await success(runCli(f.root,['admin','migration','package-manager',...pin]));
+    assert.match(pm.stdout,/run Laoban 2 update/);
+    let s=await status();assert.equal(s.readiness.state,'incomplete');
+    assert.ok(s.readiness.pendingFiles.includes('modules/b/package.json'));
+    const before=await snapshot(f.root);await success(runCli(f.root,['admin','migration','status','--full']));assert.deepEqual(await snapshot(f.root),before);
+    await success(runCli(f.root,['update']));s=await status();
+    assert.equal(s.readiness.state,'ready-for-verification');assert.equal(s.legacyCleanup,'pending');
+    await f.put('modules/a/package.json',{name:'stale'});
+    await rm(join(f.root,'modules/b/package.json'));
+    s=await status();assert.equal(s.readiness.state,'incomplete');
+    assert.deepEqual(s.readiness.pendingFiles,['modules/a/package.json','modules/b/package.json']);
+    const report=await success(runCli(f.root,['admin','migration','status','--full']));
+    assert.match(report.stdout,/Files awaiting generation: 2/);assert.match(report.stdout,/modules\/b\/package.json/);
+    await success(runCli(f.root,['update']));
+    await rm(join(f.root,'pnpm-workspace.yaml'));s=await status();
+    assert.equal(s.readiness.state,'incomplete');assert.deepEqual(s.readiness.pendingFiles,['pnpm-workspace.yaml']);assert.match(s.readiness.reasons.join(' '),/laoban update/);
+    await success(runCli(f.root,['update']));
+    await f.put('version.txt','9.9.9');assert.equal((await status()).readiness.state,'blocked');
+    await f.put('version.txt','2.3.4');assert.equal((await status()).readiness.state,'ready-for-verification');
+    for(const path of ['laoban.json','version.txt','yarn.lock','modules/a/package.details.json','modules/b/package.details.json','templates'])
+        await rm(join(f.root,path),{recursive:true});
+    s=await status();assert.equal(s.status,'new-only');assert.equal(s.readiness.state,'not-applicable');assert.equal(s.legacyCleanup,'not-detected');
 });
