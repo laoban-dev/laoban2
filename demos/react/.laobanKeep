@@ -1,4 +1,7 @@
 /.laoban/laoban.yaml
+/.laoban/components.yaml
+/.laoban/debt-types.yaml
+/.laoban/debt.yaml
 /.laoban/templates/**
 
 /.laoban/bundles/**

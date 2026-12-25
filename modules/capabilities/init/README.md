@@ -39,7 +39,7 @@ After compiling the packages, the build runs `../../../.laoban/tools/package-dem
 
 The compiled runtime locates the generated catalogue relative to its own compiled module, not the current directory or the repository source. The development source runtime selects the live repository demo directory instead. The catalogue packer is also exercised by source tests using a temporary destination outside the repository. It checks the digest before decoding. These are trusted build artefacts, not arbitrary user-supplied ZIPs; the digest detects mismatched/corrupt artefacts, not malicious replacement of the entire catalogue. The installer validates decoded paths independently.
 
-`--demo-root DIRECTORY` uses the live directory source, allowing developers to edit a demo and immediately install it without repackaging. Both sources obey the same plan/installer contract. The directory walker honours Git ignores and explicit `.laobanKeep` rules: authored config and its example are included, while the machine-local config and session/operational evidence are excluded.
+`--demo-root DIRECTORY` uses the live directory source, allowing developers to edit a demo and immediately install it without repackaging. Both sources obey the same plan/installer contract. The directory walker honours Git ignores and explicit `.laobanKeep` rules: authored config and its example are included, while the machine-local config and session/operational evidence are excluded. All built-in demos keep `.laoban/components.yaml`, `.laoban/debt-types.yaml` and `.laoban/debt.yaml` when authored, so subsequent review archives preserve qualitative debt and its vocabulary.
 
 ## Installation guarantees
 

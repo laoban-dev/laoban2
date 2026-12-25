@@ -77,6 +77,9 @@ test('packaged sources match live selected bytes, no machine config or generated
         assert.deepEqual(b.files.map(f=>f.path),a.files.map(f=>f.path));
         for(const [i,f] of b.files.entries())assert.deepEqual(f.bytes,a.files[i].bytes,f.path);
         assert.ok(b.files.some(f=>f.path.startsWith('.laoban/templates/')&&f.path.endsWith('/template.yaml')));
+        const keep=Buffer.from(b.files.find(f=>f.path==='.laobanKeep').bytes).toString('utf8').split(/\r?\n/);
+        for(const path of ['/.laoban/components.yaml','/.laoban/debt-types.yaml','/.laoban/debt.yaml'])
+            assert.ok(keep.includes(path),name+' packaged keep rules omit '+path);
         if(name==='standard'||name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
         if(name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/reporters/node-test-json.mjs'));
         assert.ok(!b.files.some(f=>/^(?:modules\/[^/]+\/)?(?:package\.json|tsconfig\.json|pom\.xml|index\.html)$/.test(f.path)),name+' includes generated files');

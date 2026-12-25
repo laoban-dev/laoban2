@@ -1,6 +1,8 @@
 # Authored configuration, not local execution evidence.
 /.laoban/laoban.yaml
 /.laoban/components.yaml
+/.laoban/debt-types.yaml
+/.laoban/debt.yaml
 /.laoban/metrics.yaml
 /.laoban/bundles/
 /demos/standard/.laoban/laoban.yaml
