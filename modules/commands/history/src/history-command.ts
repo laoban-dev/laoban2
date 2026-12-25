@@ -8,18 +8,23 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
     legacyInstanceLogPath,validObservationSession,latestMetricSession,metricRows,metricTotals} from '@laoban/session';
-import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,Rational} from '@laoban/session';
+import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample} from '@laoban/session';
 import type {ListingPresentationOptions} from '@laoban/command-support';
 import {reportOutcome} from '@laoban/command-support';
 import type {GitSnapshot} from '@laoban/module-discovery/local';
 import {readSessionGit} from './session-git';
 import {formatGitSnapshot} from '@laoban/module-discovery/local';
+import type {ProjectFragment} from '@laoban/module-discovery';
+import {inspectCriticalPath} from './critical-path';
+import {historyTable,formatHistoryDuration} from './history-format';
+export {historyTable,formatHistoryDuration} from './history-format';
 
 export interface HistoryOptions extends SelectionOptions,ListingPresentationOptions {
     readonly script?:string;
     readonly invocation?:string;
     readonly session?:string;
     readonly full?:boolean;
+    readonly criticalPath?:boolean;
     readonly failed?:boolean;
     readonly last?:string;
     readonly successful?:boolean;
@@ -28,6 +33,9 @@ export interface HistoryOptions extends SelectionOptions,ListingPresentationOpti
 export type HistoryDetail='status'|'profile'|'metrics';
 export interface HistoryQuery {readonly selection:ModuleSelection;readonly count:number;readonly order:ProfileSort}
 export function compileHistoryQuery(detail:HistoryDetail,options:HistoryOptions):ErrorsOr<HistoryQuery>{
+    if(options.criticalPath&&(detail!=='profile'||options.full||options.last!==undefined||options.sort!==undefined||
+        options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined))
+        return errors('--critical-path requires an unfiltered module graph; use --script, --session, --invocation or --successful (not --full, --last, --sort or module selectors)');
     const selection=compileSelection(options);
     if('errors' in selection)return selection;
     if(options.session!==undefined&&!validObservationSession(options.session))return errors('Invalid session identifier');
@@ -53,12 +61,6 @@ export function selectObservations<T extends Observation>(options:HistoryOptions
     return {...value(selected),...(unknown?{warnings:[unknown+' historical observation(s) have no recorded ownership; excluded by module/component/project selectors']}: {})};
 }
 const json=(document:unknown)=>JSON.stringify(document)+'\n';
-// Untrusted history text must not introduce terminal controls or extra rows.
-export function historyTable(rows:readonly (readonly string[])[],rightAlign:(column:number)=>boolean=()=>false):string{
-    const cleaned=rows.map(row=>row.map(cell=>cell.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ')));
-    const widths=(cleaned[0]??[]).map((_,i)=>cleaned.reduce((w,row)=>Math.max(w,row[i]?.length??0),0));
-    return cleaned.map(row=>row.map((cell,i)=>rightAlign(i)?cell.padStart(widths[i]!):cell.padEnd(widths[i]!)).join('  ').trimEnd()).join('\n')+'\n';
-}
 const utc=(time:string)=>time.slice(0,19).replace('T',' ');
 const recordsOf=<T>(series:HistorySeries<T>)=>series.flatMap(e=>e.samples.flatMap(s=>s.records));
 const identityColumns=(r:Observation)=>[r.directory,r.script,String(r.step)];
@@ -87,14 +89,6 @@ export function renderStatus(root:string,options:HistoryOptions,series:HistorySe
         const sample=latestOf(cell);
         return {session:sample.session,finishedAt:sample.finishedAt,status:sampleSucceeded(sample),attempts:sample.records.length};
     })}))}):historyTable([['DIRECTORY',...columns],...rows.map(({directory,cells})=>[directory,...cells.map(cell=>cell===null?'':String(sampleSucceeded(latestOf(cell))))])]);
-}
-// Display using integer/rational arithmetic, rounding to two decimal places
-// only at the presentation boundary. Durations remain exact in the library.
-export function formatHistoryDuration(ns:bigint|Rational):string{
-    const {numerator,denominator}=typeof ns==='bigint'?{numerator:ns,denominator:1n}:ns;
-    const divisor=denominator*1000000000n;
-    const cents=(numerator*200n+divisor)/(divisor*2n);
-    return String(cents/100n)+'.'+String(cents%100n).padStart(2,'0')+'s';
 }
 const jsonNs=(ns:bigint):number|string=>ns<=BigInt(Number.MAX_SAFE_INTEGER)?Number(ns):String(ns);
 export function renderProfile(root:string,options:HistoryOptions,order:ProfileSort,series:HistorySeries<ProfileRecord>):string{
@@ -138,9 +132,9 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
     ],column=>column>=labels.length)+'\n'+title;
 }
 
-/** Read-only boundary: nearest .laoban marker, no YAML/current module loading. */
+/** Read-only boundary: nearest .laoban marker; only critical-path mode loads the current graph. */
 export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,
-                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string):Promise<void>{
+                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string,loadProject?:(root:string)=>Promise<ErrorsOr<ProjectFragment>>):Promise<void>{
     const current=options.session==='current';
     if(current){
         if(!currentSession)reportOutcome(errors('--session current requires an enclosing Laoban execution'),errorOutput);
@@ -156,7 +150,11 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
     }
     const source=sourceFor(join(root,'.laoban'));
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
-    if(detail==='status'){
+    if(options.criticalPath){
+        if(!loadProject)throw Error('Critical path requires a project graph source');
+        const profiles=selected(await source.readProfile()),statuses=selected(await source.readStatus());
+        context.output(report(await inspectCriticalPath(normalPath(root),options,profiles,statuses,()=>loadProject(root))));
+    }else if(detail==='status'){
         context.output(renderStatus(normalPath(root),options,statusHistory(selected(await source.readStatus()))));
     }else if(detail==='metrics'){
         const statuses=selected(await source.readStatus());

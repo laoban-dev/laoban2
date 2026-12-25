@@ -162,3 +162,14 @@ Generations describe dependency order, not a guarantee of independent external s
 The reduction algorithm follows the Haskell design: visit prerequisites before dependants, rank them, and consider each source's latest direct prerequisites first, using previously computed inclusive prerequisite coverage. This can retain quadratic space for closures in the worst case, unlike the linear-space traversal/sort APIs. The exhaustive small-DAG tests verify reachability, minimality, idempotence, label preservation and ordering independence.
 
 `exclusiveVertices(graph)` returns the vertices transitively comparable to every other vertex (or errors for a cyclic graph). A single-node generation alone is not sufficient. The Haskell two-direction frontier algorithm runs in O(V + E) time and linear space; exclusivity is invariant under transitive reduction. Tests compare it with a pairwise reachability oracle for all 1,024 forward five-vertex DAGs.
+
+## Weighted critical path
+
+`weightedCriticalPath(graph, weights)` finds a longest prerequisite-first
+chain in a dependency DAG using the existing topological sort and adjacency
+maps. All graph vertices must have nonnegative bigint weights. The result
+contains an ordered path and an exact total duration; empty graphs return
+an empty path and zero. Cycles and missing/invalid weights fail through
+ErrorsOr. Equal-length candidates use deterministic lexical predecessor and
+terminal tie breaks. Dynamic programming requires linear work after sorting.
+The utility knows nothing of sessions or profiling.

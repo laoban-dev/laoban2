@@ -3,6 +3,8 @@ import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output} from '@laoban/observability';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import type {ObservationSource,InheritedSession} from '@laoban/session';
+import type {ProjectFragment} from '@laoban/module-discovery';
+import type {ErrorsOr} from '@laoban/errors';
 import type {ReadDirectoryEntries} from '@laoban/filesystem';
 import {listingOptions,runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions} from '@laoban/command-support';
@@ -13,6 +15,7 @@ import type {SessionHistoryOptions} from './session-history-command';
 
 export interface HistoryCommandServices {
     readonly configFiles: LocalFileAccess;
+    readonly loadProject?: (root:string)=>Promise<ErrorsOr<ProjectFragment>>;
     readonly list: ReadDirectoryEntries;
     readonly observationSource: (root:string)=>ObservationSource;
     readonly cwd: ()=>string;
@@ -33,13 +36,14 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             {flags:'--session <id>',description:'Select one recorded session (or current inside an execution)'},
             ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
             ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
+                {flags:'--critical-path',description:'Estimate the longest dependency chain from one workspace execution (default script: compile)'},
                 {flags:'--last <count>',description:'Recent sessions per directory and script (default: 10)'},
                 {flags:'--successful',description:'Use only successful sessions'},
                 {flags:'--sort <order>',description:'directory (default), last, mean, min or max'}
             ]:[])],
         action:async(_args:[],options:HistoryOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root))
+                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject))
     });
     registerCommand(cli,admin,{
         name:'sessions',description:'List recorded session history (latest 10 by default)',

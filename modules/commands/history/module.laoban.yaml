@@ -12,4 +12,5 @@ links:
 - '@laoban/filesystem'
 - '@laoban/observability'
 - '@laoban/session'
+- '@laoban/topological-sort'
 publish: true

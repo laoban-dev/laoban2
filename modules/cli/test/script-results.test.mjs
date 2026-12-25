@@ -54,6 +54,14 @@ test('workspace collection honours make selection, cleans before execution, reco
     assert.equal(a.succeeded,true);assert.equal(b.succeeded,false);assert.equal(ws.exitCode,9);
     assert.deepEqual(b.metrics,{errors:1});assert.equal(b.reportSource.instance,ws.instance);assert.equal(b.logPath,ws.logPath);assert.ok((await stat(join(config,'sessions',ws.session,ws.logPath))).isFile());assert.equal(b.reportSource.archive,'.laoban/results/b/report.txt');
     assert.equal(profiles.find(r=>r.instance===b.instance).durationNs,25000000);
+    // The real CLI must correlate actual collected report identities, not just synthetic fixtures.
+    const critical=spawnSync(process.execPath,[...preload,cli,'admin','profile','--critical-path','--session',ws.session,'--directory',root,'--json'],{encoding:'utf8',env:{...process.env,TS_NODE_PROJECT:fileURLToPath(new URL('../../../tsconfig.json',import.meta.url))}});
+    assert.equal(critical.status,0,critical.stderr);
+    const path=JSON.parse(critical.stdout);
+    assert.equal(path.instance,ws.instance);assert.equal(path.complete,false);
+    assert.equal(path.knownCriticalPathNs,12000000);assert.equal(path.measuredModules,1);
+    assert.deepEqual(path.path.map(x=>[x.module,x.durationNs]),[['a',12000000],['b',null]]);
+    assert.deepEqual(path.missingModules.map(x=>x.module),['b','c']);
 });
 test('preflight is all-or-nothing; missing and malformed reports never fabricate success',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-report-preflight-'));t.after(()=>rm(root,{recursive:true,force:true}));

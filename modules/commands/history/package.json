@@ -9,7 +9,8 @@
     "@laoban/filesystem": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",
-    "@laoban/session": "workspace:*"
+    "@laoban/session": "workspace:*",
+    "@laoban/topological-sort": "workspace:*"
   },
   "devDependencies": {},
   "peerDependencies": {},

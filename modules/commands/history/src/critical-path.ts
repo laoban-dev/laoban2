@@ -1,0 +1,85 @@
+import {workspaceModuleGraph,normalPath} from '@laoban/module-discovery';
+import type {ProjectFragment} from '@laoban/module-discovery';
+import {weightedCriticalPath} from '@laoban/topological-sort';
+import {compareTime,sameIdentity} from '@laoban/session';
+import type {ProfileRecord,StatusRecord} from '@laoban/session';
+import {errors,value,isErrors} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {formatHistoryDuration,historyTable} from './history-format';
+import type {HistoryOptions} from './history-command';
+
+const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
+const serial=(n:bigint)=>n<=BigInt(Number.MAX_SAFE_INTEGER)?Number(n):String(n);
+const id=(r:ProfileRecord|StatusRecord)=>JSON.stringify([r.session,r.instance]);
+
+/** One workspace producer, not the latest duration of each module independently.
+ * Current authored graph is the model; it does not claim to reconstruct past scheduling.
+ * Missing module durations contribute zero ONLY to a labelled known-time bound. */
+export async function inspectCriticalPath(root:string,options:HistoryOptions,profiles:readonly ProfileRecord[],statuses:readonly StatusRecord[],
+        loadProject:()=>Promise<ErrorsOr<ProjectFragment>>):Promise<ErrorsOr<string>>{
+    const script=options.script??'compile';
+    const statusById=new Map(statuses.map(r=>[id(r),r]));
+    const statusFor=(r:ProfileRecord)=>{
+        const status=statusById.get(id(r));
+        return status&&sameIdentity(status,r)?status.succeeded:null;
+    };
+    const workspace=profiles.filter(r=>r.script===script&&r.directory==='.'&&r.attribution?.module===null&&!r.reportSource&&
+        (options.session===undefined||r.session===options.session)&&(options.invocation===undefined||r.invocation===options.invocation)&&
+        (!options.successful||statusFor(r)===true)).sort((a,b)=>compareTime(b.finishedAt,a.finishedAt)||compare(b.session,a.session)||compare(b.instance,a.instance))[0];
+    if(!workspace)return errors('No recorded workspace execution timing for '+JSON.stringify(script)+(options.session?' in session '+options.session:''));
+    const project=await loadProject();
+    if(isErrors(project))return project;
+    if(project.value.definition.identity.name!==workspace.attribution!.project)
+        return errors('Recorded workspace project does not match the current project');
+    const graph=workspaceModuleGraph(project.value);
+    if(isErrors(graph))return graph;
+    const reports=new Map<string,ProfileRecord[]>();
+    const unmatched=new Set<string>();
+    for(const r of profiles){
+        // Only reports derived from this exact workspace producer. Old/other
+        // sessions, direct module runs and sibling producer attempts may not fill gaps.
+        if(r.session!==workspace.session||r.script!==workspace.script||r.invocation!==workspace.invocation||
+            r.invocationId!==workspace.invocationId||r.step!==workspace.step||
+            r.reportSource?.instance!==workspace.instance||r.reportSource.project!==workspace.attribution!.project||
+            r.reportSource.module!==null||r.attribution?.project!==workspace.attribution!.project||r.attribution.module===null)continue;
+        const name=r.attribution.module;
+        if(!graph.value.nodes.has(name)||normalPath(graph.value.nodes.get(name)!.module.directory)!==normalPath(r.directory)){
+            unmatched.add(name);continue;
+        }
+        const existing=reports.get(name)??[];
+        existing.push(r);reports.set(name,existing);
+    }
+    const weights=new Map<string,bigint>();
+    const missing:{module:string;directory:string;reason:string}[]=[];
+    let total=0n,measured=0;
+    for(const [name,owned] of graph.value.nodes){
+        const records=reports.get(name)??[];
+        const reason=records.length===0?'no matching timing':records.length>1?'multiple matching timings':
+            statusFor(records[0]!)===true?undefined:'failed or unverified report';
+        if(reason!==undefined)missing.push({module:name,directory:owned.module.directory,reason});
+        const weight=reason===undefined?BigInt(records[0]!.durationNs):0n;
+        weights.set(name,weight);total+=weight;if(reason===undefined)measured++;
+    }
+    const path=weightedCriticalPath(graph.value,weights);
+    if(isErrors(path))return path;
+    const complete=missing.length===0&&unmatched.size===0&&statusFor(workspace)===true&&measured>0;
+    const missingNames=new Set(missing.map(r=>r.module));
+    const rows=path.value.path.map(name=>({module:name,directory:graph.value.nodes.get(name)!.module.directory,
+        durationNs:missingNames.has(name)?null:serial(weights.get(name)!)}));
+    const workspaceNs=BigInt(workspace.durationNs);
+    const document={root,script,session:workspace.session,instance:workspace.instance,model:'current authored module dependency graph',
+        complete,workspaceSucceeded:statusFor(workspace),workspaceDurationNs:serial(workspaceNs),knownCriticalPathNs:serial(path.value.duration),
+        knownModuleTimeNs:serial(total),measuredModules:measured,totalModules:graph.value.nodes.size,path:rows,missingModules:missing,
+        unmatchedModules:[...unmatched].sort(compare)};
+    if(options.json)return value(JSON.stringify(document)+'\n');
+    const clean=(s:string)=>s.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ');
+    const title='Critical path: '+clean(script)+' (session '+clean(workspace.session)+')\n';
+    const header='Model: current authored module dependencies; estimate, not actual scheduler trace\n'+
+        'Workspace execution: '+formatHistoryDuration(workspaceNs)+(statusFor(workspace)!==true?' (failed or unverified)':'')+'\n'+
+        'Measured module time: '+formatHistoryDuration(total)+' ('+measured+'/'+graph.value.nodes.size+' modules)\n'+
+        (complete?'Estimated critical path: ':'Known critical path lower bound (incomplete): ')+formatHistoryDuration(path.value.duration)+'\n';
+    const details=historyTable([['MODULE','DIRECTORY','TIME'],...rows.map(r=>[r.module,r.directory,r.durationNs===null?'unknown':formatHistoryDuration(weights.get(r.module)!)])],i=>i===2);
+    const omitted=missing.length?'\nMissing usable timings:\n'+historyTable([['MODULE','DIRECTORY','REASON'],...missing.map(r=>[r.module,r.directory,r.reason])]):'';
+    const extra=unmatched.size?'\nHistorical reports not matching current modules/directories: '+[...unmatched].sort(compare).map(clean).join(', ')+'\n':'';
+    return value(title+header+details+omitted+extra);
+}

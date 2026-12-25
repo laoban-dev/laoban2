@@ -173,7 +173,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
                 inspectTemplates(context,services.error,services.loadWorkspace,services.cwd,options))
     });
-    registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,list:directory=>services.cleanup.list(directory),
+    registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
         observationSource:services.observationSource,cwd:services.cwd,output:services.output,error:services.error,
         ...(services.currentSession?{currentSession:services.currentSession}:{}),
         ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});

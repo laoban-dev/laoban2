@@ -72,6 +72,19 @@ pnpm run laoban admin module-graph --json -m '^@laoban/cli$'
 
 The graph validates the entire acquired workspace before filtering. It retains labelled dependencies and reports cycles rather than refusing inspection. Reduction is a view, never a change to authored knowledge. See [CLI documentation](modules/cli/README.md).
 
+## Critical path profiling
+
+```sh
+pnpm laoban compile --build
+pnpm laoban admin profile --critical-path
+```
+
+Compare measured workspace elapsed time, cumulative compiler time and the
+estimated longest prerequisite chain using timings from the same execution.
+Partial runs show explicitly incomplete timing coverage instead of reusing
+older samples. The model is the current authored dependency graph, not actual
+scheduler timing. See [history commands](modules/commands/history/README.md#critical-path).
+
 ## Configuration inheritance
 
 ```sh

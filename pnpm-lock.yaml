@@ -449,6 +449,9 @@ importers:
       '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session
+      '@laoban/topological-sort':
+        specifier: workspace:*
+        version: link:../../utils/topological-sort
     linkDirectory: false
     publishDirectory: dist
 
