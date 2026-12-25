@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,writeFile,readFile,rm,readdir,utimes,truncate,access,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,basename} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 import {deliveryFixture} from '../../commands/patch/test-support/delivery-fixture.mjs';
 const fixture=(t,options)=>deliveryFixture(runCli,t,options);
@@ -38,7 +38,7 @@ test('conflict leaves tree alone, creates revision-identified archive; wrong pro
     await f.make('wrong-patch.zip',{project:'@wrong/project',change:{id:'wrong',attempt:1}});
     assert.doesNotMatch(await f.ok('inbox'),/WRONG-PROJECT/);assert.match(await f.ok('inbox','--all'),/WRONG-PROJECT/);
     assert.match((await f.bad('receive','--file',join(f.incoming,'wrong-patch.zip'))).stdout,/WRONG-PROJECT/);
-    await f.put('other.txt','human\n');assert.match((await f.bad('receive','--file',file)).stderr,/not clean/);
+    await f.put('other.txt','human\n');assert.equal((await f.bad('receive','--file',file)).stderr,'Working tree or index is not clean; no delivery applied\n');
     f.git('restore','--','other.txt');
     await f.put('source.txt','intervening\n');f.git('add','source.txt');f.git('commit','-qm','other change');
     const sha=f.sha(),r=await f.bad('receive','--file',file,'--full');
@@ -112,9 +112,11 @@ test('normal check can change a tracked file without a hidden checkout or rollba
 });
 
 
-test('delivery status is a view of the existing sessions; inbox remains separate',async t=>{
+test('delivery history is a view of existing sessions; status and inbox show outstanding deliveries',async t=>{
     const f=await fixture(t);
-    assert.match(await f.ok('status'),/No recorded deliveries/);
+    assert.equal(await f.ok('status'),'HEAD '+f.sha().slice(0,12)+' — UNVERIFIED\nNo outstanding deliveries\n');
+    assert.equal(await f.ok('status','--all'),'No recorded deliveries\n');
+    assert.deepEqual(JSON.parse(await f.ok('status','--all','--json')).rows,[]);
     const a=await f.make('accepted.zip');
     await f.ok('receive','--file',a);
     const committed=f.sha();
@@ -122,20 +124,24 @@ test('delivery status is a view of the existing sessions; inbox remains separate
     await f.put('source.txt','different base\n');f.git('add','source.txt');f.git('commit','-qm','intervening human change');
     await f.bad('receive','--file',conflict);
     const head=f.sha();
-    assert.match(await f.ok('inbox'),/CONFLICT/);
+    const inbox=JSON.parse(await f.ok('inbox','--json'));
+    assert.deepEqual(inbox.deliveries.map(d=>({filename:basename(d.path),state:d.state})),[{filename:'conflict.zip',state:'conflict'}]);
+    const attention=JSON.parse(await f.ok('status','--json'));
+    assert.equal(attention.revision,head);
+    assert.deepEqual(attention.items.map(d=>({filename:d.filename,state:d.state})),[{filename:'conflict.zip',state:'rebase required'}]);
     // Delivery history does not depend on the ZIP inbox or current HEAD.
     await rm(f.incoming,{recursive:true,force:true});
-    const rows=JSON.parse(await f.ok('status','--json')).rows;
+    const rows=JSON.parse(await f.ok('status','--all','--json')).rows;
     assert.equal(rows.length,2);
     assert.deepEqual({...rows[0],session:undefined},{session:undefined,filename:'conflict.zip',revision:null,patchCheck:false,check:null,headMoved:false});
     assert.deepEqual({...rows[1],session:undefined},{session:undefined,filename:'accepted.zip',revision:committed,patchCheck:true,check:true,headMoved:false});
     assert.notEqual(rows[1].revision,head);
-    assert.equal(JSON.parse(await f.ok('status','--last','1','--json')).rows[0].session,rows[0].session);
-    assert.equal(JSON.parse(await f.ok('status','--failed','--json')).rows.length,1);
-    const table=await f.ok('status');
-    assert.match(table,/PATCH FILE +GIT COMMIT +PATCH CHECK +LAOBAN CHECK +SESSION/);
-    assert.match(table,/conflict.zip +— +no +—/);
-    assert.match(table,/accepted.zip +[a-f0-9]+ +yes +yes/);
+    assert.deepEqual(JSON.parse(await f.ok('status','--last','1','--json')).rows,[rows[0]]);
+    assert.deepEqual(JSON.parse(await f.ok('status','--failed','--json')).rows,[rows[0]]);
+    assert.equal(await f.ok('status','--all'),
+        'PATCH FILE    GIT COMMIT    PATCH CHECK  LAOBAN CHECK  SESSION\n'+
+        'conflict.zip  —             no           —             '+rows[0].session+'\n'+
+        'accepted.zip  '+committed.slice(0,12)+'  yes          yes           '+rows[1].session+'\n');
     const sessions=JSON.parse((await runCli(f.root,['admin','sessions','--json'])).stdout).rows;
     assert.equal(sessions.length,2);
     assert.equal(sessions[0].commandLine,'patch receive');assert.equal(sessions[0].status,'failed');
@@ -149,6 +155,6 @@ test('delivery status is a view of the existing sessions; inbox remains separate
     assert.equal(invocation.invocation.request.name,'check');
     assert.equal(JSON.parse(await readFile(join(nested,'result.json'),'utf8')).succeeded,true);
     assert.equal(JSON.parse(await readFile(join(directory,'result.json'),'utf8')).completionMetadata.delivery.revision,committed);
-    const log=await runCli(f.root,['log','--session',rows[1].session]);assert.equal(log.status,0,log.stderr);assert.match(log.stdout,/DELIVERY-CHECK/);
+    const log=await runCli(f.root,['log','--session',rows[1].session]);assert.equal(log.status,0,log.stderr);assert.ok(log.stdout.includes('DELIVERY-CHECK'),log.stdout);
     assert.equal(f.git('status','--porcelain'),'');
 });
