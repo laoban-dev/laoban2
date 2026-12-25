@@ -22,6 +22,12 @@ combined; mixed old/new histories may count old producers separately.
 
 `admin metrics` uses the same elapsed spans for workspace execution rows
 and still labels the sum of module report times as cumulative work.
+Each script gets its own columns. Scoped metrics (`family.metric.scope`)
+are transposed into separate family matrices; a single measured row is also
+its cumulative total, so it is not printed twice. JSON preserves every
+original key, row and total. Add `--clip` to copy the full selected text or
+JSON report once while still printing it. Clipboard failures leave the
+console report intact and return a nonzero exit code.
 `--critical-path` uses one recorded workspace step and its attributed
 module timings across all of that step's producers.
 

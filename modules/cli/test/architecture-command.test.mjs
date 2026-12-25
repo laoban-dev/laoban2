@@ -221,6 +221,11 @@ test('new config plans the singleton without make impact, and check/publication 
     assert.ok(good.warnings.some(w=>w.includes('core')));
     const history=await runCli(root,['admin','metrics','--script','qualityCheck','--json']);
     assert.equal(history.status,0,history.stderr);assert.ok(JSON.parse(history.stdout).rows.some(row=>row.metrics['architecture.hexagonal.core']===1));
+    const copied=[];
+    const text=await runCli(root,['admin','metrics','--script','qualityCheck']);
+    const clipped=await runCli(root,['admin','metrics','--script','qualityCheck','--clip'],{copyToClipboard:async s=>{copied.push(s);}});
+    assert.equal(clipped.status,0,clipped.stderr);assert.equal(clipped.stdout,text.stdout);assert.deepEqual(copied,[text.stdout]);
+    assert.match(clipped.stdout,/— architecture/);assert.match(clipped.stdout,/core\s+1/);
     // A second violation is outside the selected module. Enforcement still fails.
     await write('b/src/index.ts','import fs from "node:fs";\nimport path from "node:path";');
     const bad=await runCli(root,['check','--build','--module','^a$']);assert.equal(bad.status,1);
@@ -247,4 +252,24 @@ test('quality subcommands honour directory, reject history selectors, and retain
     const warning=await runCli(root,['admin','metrics','check','--json'],{architectureLanguages:()=>{throw Error('adapter unavailable');}});
     assert.equal(warning.status,1);assert.match(warning.stderr,/adapter unavailable/);
     assert.deepEqual(JSON.parse(warning.stdout).metrics,{});
+});
+
+test('live metrics check honours the parent --clip in text and JSON, even on enforcement failure',async t=>{
+    const {root,write}=await workspace(t);
+    await write('.laoban/metrics.yaml',policy('gate'));
+    const copied=[],copyToClipboard=async text=>{copied.push(text);};
+    const run=(flags,overrides={})=>runCli(root,['admin','metrics','check',...flags],{copyToClipboard,...overrides});
+    for(const flags of [[],['--json']]){
+        const plain=await run(flags);assert.equal(plain.status,1);assert.match(plain.stderr,/Quality metrics check failed/);
+        const n=copied.length;
+        const clipped=await run([...flags,'--clip']);assert.equal(clipped.status,1);
+        assert.equal(clipped.stdout,plain.stdout);assert.equal(clipped.stderr,plain.stderr);
+        assert.deepEqual(copied.slice(n),[plain.stdout]);
+    }
+    const before=copied.length;
+    const error=await run(['--clip'],{copyToClipboard:async()=>{throw Error('busy');}});
+    assert.equal(error.status,1);assert.match(error.stderr,/Quality metrics check failed/);assert.match(error.stderr,/Copy quality metrics report to clipboard.*busy/);
+    assert.equal(error.stdout,(await run([])).stdout);
+    const invalid=await runCli(root,['admin','metrics','ratchet','--initial','--clip'],{copyToClipboard});
+    assert.equal(invalid.status,1);assert.match(invalid.stderr,/--clip is not supported/);assert.equal(copied.length,before);
 });

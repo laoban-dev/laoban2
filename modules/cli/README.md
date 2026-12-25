@@ -542,6 +542,7 @@ README for an example).
 ```powershell
 pnpm laoban admin metrics --script test
 pnpm laoban admin metrics --script compile --json
+pnpm laoban admin metrics --clip
 pnpm laoban admin metrics --session 2026-12-24-001-check --script test
 ```
 
@@ -554,8 +555,15 @@ filters. JSON returns `root`, `session`, `rows` and `totals`; durations are
 nanoseconds (a decimal string when outside the safe integer range), or null
 for incomplete timing evidence.
 
-Metric columns are derived from recorded keys. Totals sum reported additive
-values per script and ownership scope; missing fields stay blank in rows and
+Text reports group ordinary metrics by script, so test and compile tables have
+only the relevant columns. Scoped keys in the form `family.metric.scope` are
+presented as separate family matrices (scopes down the rows, metrics across
+the columns); the full flat keys remain unchanged in JSON and recorded history.
+Use `--clip` with a text or JSON report to copy the exact console output
+without suppressing it; a clipboard error is reported with a nonzero exit
+code. The live `admin metrics check` also supports `--clip`.
+
+Totals sum reported additive values per script and ownership scope; missing fields stay blank in rows and
 do not fabricate zeros. Workspace totals and module totals remain separate;
 metric counts from distinct reports should describe disjoint measurements if
 they are to be summed. Do not interpret totals as weighted averages,

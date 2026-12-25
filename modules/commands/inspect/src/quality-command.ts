@@ -11,7 +11,7 @@ import {reportOutcome} from '@laoban/command-support';
 import type {InspectCommandServices} from './index';
 import {renderArchitectureReport} from './architecture-report';
 
-export interface QualityOptions {readonly directory?:string;readonly json?:boolean;readonly record?:boolean}
+export interface QualityOptions {readonly directory?:string;readonly json?:boolean;readonly record?:boolean;readonly clip?:boolean}
 export interface RatchetOptions {readonly directory?:string;readonly initial?:boolean;readonly tighten?:boolean;readonly force?:boolean}
 export interface QualitySettings {
     readonly config:MetricsConfig;
@@ -19,7 +19,7 @@ export interface QualitySettings {
     readonly file:string;
     readonly bytes?:Uint8Array;
 }
-export type QualityServices=Pick<InspectCommandServices,'cwd'|'error'|'configFiles'|'formats'|'loadWorkspace'|'architectureSources'|'architectureLanguages'|'replaceQualityFile'|'createQualityReport'>;
+export type QualityServices=Pick<InspectCommandServices,'cwd'|'error'|'configFiles'|'formats'|'loadWorkspace'|'architectureSources'|'architectureLanguages'|'replaceQualityFile'|'createQualityReport'|'copyToClipboard'>;
 const scopes={links:'production',peerLinks:'peer',devLinks:'development'} as const;
 export function architectureModules(workspace:LoadedWorkspace):ArchitectureModule[]{
     return workspace.projects.flatMap(project=>project.modules.map(module=>({
@@ -136,8 +136,8 @@ export async function qualityCheckCommand(context:ExecutionContext,services:Qual
     const workspace=get(await services.loadWorkspace(options.directory??services.cwd()));
     const settings=get(await loadQualitySettings(workspace,services));
     const {result,summaries}=await collectQuality(workspace,settings.config,settings,services);
-    if(options.json)context.output(JSON.stringify(result)+'\n');
-    else context.output(summaries.length?summaries.join(''):'Quality metrics disabled\n');
+    const text=options.json?JSON.stringify(result)+'\n':summaries.length?summaries.join(''):'Quality metrics disabled\n';
+    context.output(text);
     // The check script's existing report acquisition publishes the numeric
     // values and verdict, archives the raw structured evidence and preserves
     // both even if enforcement fails. Ordinary admin inspection is read-only.
@@ -148,6 +148,11 @@ export async function qualityCheckCommand(context:ExecutionContext,services:Qual
             if(!services.createQualityReport)throw Error('No quality report writer configured');
             await services.createQualityReport(path,JSON.stringify(result,null,2)+'\n');
         }catch(e){publicationErrors.push(...makeErrorFromException('Publish quality report '+path,e).errors);}
+    }
+    if(options.clip){
+        if(!services.copyToClipboard)publicationErrors.push('Clipboard output is unavailable in this environment');
+        else try{await services.copyToClipboard(text);}
+        catch(e){publicationErrors.push(...makeErrorFromException('Copy quality metrics report to clipboard',e).errors);}
     }
     publishQualityOutcome(result,services,publicationErrors);
 }

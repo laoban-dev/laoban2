@@ -3,7 +3,7 @@ import {findWorkspaceRoot} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import {compileSelection,matchesSelectionFields,normalPath} from '@laoban/module-discovery';
 import type {ModuleSelection,SelectionOptions} from '@laoban/module-discovery';
-import {errors,value} from '@laoban/errors';
+import {errors,makeErrorFromException,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
@@ -18,10 +18,13 @@ import type {ProjectFragment} from '@laoban/module-discovery';
 import {inspectCriticalPath} from './critical-path';
 import {inspectTimeline} from './timeline';
 import {historyTable,formatHistoryDuration} from './history-format';
+import {renderMetricTables} from './metrics-format';
+import type {ClipboardWriter} from './log-command';
 export {historyTable,formatHistoryDuration} from './history-format';
 
 export interface HistoryOptions extends SelectionOptions,ListingPresentationOptions {
     readonly script?:string;
+    readonly clip?:boolean;
     readonly invocation?:string;
     readonly session?:string;
     readonly full?:boolean;
@@ -121,25 +124,13 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
     if(options.json)return json({root,session:session??null,...(git?{git}:{}),rows:rows.map(serialize),totals:totals.map(serialize)});
     const gitLine=git?formatGitSnapshot(git)+'\n':session?'Git: not recorded\n':'';
     if(!rows.length)return gitLine+'No recorded metrics or execution timings'+(session?' for session '+session:'')+'\n';
-    const preferred=['tests','passed','failed','skipped','todo','cancelled','suites'];
-    const columns=[...new Set(rows.flatMap(r=>Object.keys(r.metrics)))].sort((a,b)=>{
-        const rank=(k:string)=>preferred.includes(k)?preferred.indexOf(k):preferred.length;
-        return rank(a)-rank(b)||(a<b?-1:a>b?1:0);
-    });
-    const cells=(metrics:Readonly<Record<string,number>>)=>columns.map(k=>Object.hasOwn(metrics,k)?String(metrics[k]):'');
-    const time=(ns:bigint|null)=>ns===null?'':formatHistoryDuration(ns);
-    const labels=['DIRECTORY','SCRIPT','SCOPE','KIND','STATUS'];
     const title='Session: '+session+'\n'+gitLine;
-    return title+historyTable([
-        [...labels,...columns,'TIME'],
-        ...rows.map(r=>[r.directory,r.script,r.scope,r.kind,r.succeeded?'passed':'failed',...cells(r.metrics),time(r.durationNs)]),
-        ...totals.map(r=>['TOTAL ('+r.rows+')',r.script,r.scope,'cumulative','',...cells(r.metrics),time(r.durationNs)])
-    ],column=>column>=labels.length)+'\n'+title;
+    return title+renderMetricTables(rows,totals)+'\n'+title;
 }
 
 /** Read-only boundary: nearest .laoban marker; only critical-path mode loads the current graph. */
 export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,
-                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string,loadProject?:(root:string)=>Promise<ErrorsOr<ProjectFragment>>):Promise<void>{
+                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string,loadProject?:(root:string)=>Promise<ErrorsOr<ProjectFragment>>,copyToClipboard?:ClipboardWriter):Promise<void>{
     const current=options.session==='current';
     if(current){
         if(!currentSession)reportOutcome(errors('--session current requires an enclosing Laoban execution'),errorOutput);
@@ -167,7 +158,13 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
         const statuses=selected(await source.readStatus());
         const session=options.session??latestMetricSession(statuses);
         const profiles=selected(await source.readProfile());
-        context.output(renderMetrics(normalPath(root),options,session,statuses,profiles,session?await readSessionGit(files,root,session):undefined));
+        const text=renderMetrics(normalPath(root),options,session,statuses,profiles,session?await readSessionGit(files,root,session):undefined);
+        context.output(text);
+        if(options.clip){
+            if(!copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
+            try{await copyToClipboard!(text);}
+            catch(e){report(makeErrorFromException('Copy metrics report to clipboard',e));}
+        }
     }else{
         const profiles=profileHistory(selected(await source.readProfile()));
         const eligible=options.successful?successfulProfiles(statusHistory(selected(await source.readStatus())),profiles):profiles;

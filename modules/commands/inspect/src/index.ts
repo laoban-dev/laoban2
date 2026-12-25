@@ -172,11 +172,12 @@ export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,met
         const parent=cli.options<Record<string,unknown>>(metrics);
         for(const key of ['module','component','project','folder','script','invocation','session'])
             if(parent[key]!==undefined)reportOutcome(errors('Quality metrics require a complete workspace; --'+key+' is a history selector'),services.error);
-        return parent as {directory?:string;json?:boolean};
+        return parent as {directory?:string;json?:boolean;clip?:boolean};
     };
     registerCommand(cli,metrics,{
         name:'check',description:'Measure and enforce configured workspace quality metrics',
         options:[directory,{flags:'--json',description:'Emit complete structured quality evidence'},
+            {flags:'--clip',description:'Also copy the quality report to the system clipboard'},
             {flags:'--record',description:'Write the result for the calling script to acquire'}],
         action:async(_args:[],options:QualityOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>qualityCheckCommand(context,services,{...parentOptions(),...options}))
@@ -189,7 +190,7 @@ export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,met
         action:async(_args:[],options:RatchetOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>{
                 const parent=parentOptions();
-                if(parent.json)reportOutcome(errors('--json is not supported for ratchet maintenance'),services.error);
+                if(parent.json||parent.clip)reportOutcome(errors((parent.json?'--json':'--clip')+' is not supported for ratchet maintenance'),services.error);
                 return ratchetCommand(context,services,{...parent,...options});
             })
     });

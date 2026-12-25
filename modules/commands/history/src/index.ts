@@ -51,7 +51,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             {flags:'--script <name>',description:'Exact leaf script name'},
             {flags:'--invocation <name>',description:'Exact root invocation name'},
             {flags:'--session <id>',description:'Select one recorded session (or current inside an execution)'},
-            ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
+            ...(name==='metrics'?[{flags:'--clip',description:'Also copy the metrics report to the system clipboard'}]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
             ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
                 {flags:'--timeline',description:'Show actual workspace command intervals and overlapping groups (latest matching step)'},
                 {flags:'--critical-path',description:'Estimate the longest dependency chain from one workspace execution (default script: compile)'},
@@ -61,7 +61,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             ]:[])],
         action:async(_args:[],options:HistoryOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject))
+                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject,services.copyToClipboard))
         });
         if(name==='metrics')metricsCommand=command;
     }
