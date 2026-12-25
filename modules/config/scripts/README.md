@@ -180,6 +180,14 @@ re-rendered for each group. A command that cannot fit even for one member fails
 planning. Module commands, script references, singleton commands, workspace
 file reports are not supported with this option. For dependency-ordered work,
 use `linksOrder: true` (forward) or `linksOrder: reverse` on a workspace command
-with either partition policy. Members in each ordered batch are independent;
+with either partition policy. By default members in each ordered batch are independent;
 actual link edges order batches without a global generation barrier. Commands
 must restrict their work to the validation membership of each batch.
+
+A command may also declare `nativeLinksOrder: true` (or `reverse`) when the
+tool itself guarantees that direction for the requested selection. The planner
+can keep a single compatible, fitting command without imposing artificial
+partitions. If capacity, profiling, incompatible groups or an opposite order
+require splitting, the planner orders the batches instead. Native workflows
+retain their original selection in make/build mode; an explicit CLI links-order
+override requests normal link closure. The option requires `commandPartition`.

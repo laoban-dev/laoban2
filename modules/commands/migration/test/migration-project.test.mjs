@@ -62,6 +62,11 @@ test('project migration integrates with previous stages and standard V2 script p
     assert.deepEqual(doc.properties,{external:'^2.0.0',license:'MIT',nested:{a:1},jest:'^30.0.0',packageManager:'pnpm',testRunner:'jest'});
     assert.deepEqual(doc.parents,['bundles/common','bundles/typescript','bundles/node-test','bundles/jest']);
     assert.equal(doc.scripts,undefined);
+    const bundle=await f.doc('.laoban/bundles/typescript.yaml');
+    assert.equal(bundle.scripts.compile.script.commandPartition,true);
+    assert.equal(bundle.scripts.compile.script.linksOrder,true);
+    assert.equal(bundle.scripts.compile.script.nativeLinksOrder,true);
+    assert.equal(bundle.scripts.test.script[1].commandPartition,true);
     const after=await snapshot(f.root);
     assert.deepEqual(Object.fromEntries(Object.keys(before).map(k=>[k,after[k]])),before);
     const repeat=JSON.parse((await success(f.run(['--json']))).stdout);assert.ok(repeat.files.every(x=>x.action==='unchanged'));assert.deepEqual(await snapshot(f.root),after);

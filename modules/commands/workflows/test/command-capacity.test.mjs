@@ -2,7 +2,9 @@ import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
-import {writeFile,stat} from 'node:fs/promises';
+import {writeFile,stat,readFile,cp} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {fixture,ok} from '../test-support/failing-fixture.mjs';
 import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
@@ -116,4 +118,109 @@ for(const name of names){
     }
     assert.deepEqual(members(await dry('forward','--build','-m','^a$','--links-order','reverse')),['a','b','c','d']);
     assert.deepEqual(members(await dry('reverse','--build','-m','^a$','--links-order','none')),['a']);
+});
+
+test('standard bundles split real pnpm build and test commands without widening selection or duplicating reports', {timeout:60000},async t=>{
+    const {root,config,store,add}=await fixture(t);
+    // Use the shipped bundle (also used by init and migration), regardless
+    // of local self-host profiling experiments.
+    await cp(fileURLToPath(new URL('../../../../demos/typescript/.laoban/bundles/typescript.yaml',import.meta.url)),join(config,'typescript.yaml'));
+    await writeFile(join(root,'package.json'),JSON.stringify({name:'fixture',private:true}));
+    await writeFile(join(root,'pnpm-workspace.yaml'),'packages:\n  - modules/*\n');
+    await writeFile(join(config,'config.yaml'),'localWorkers: 3\npnpmWorkspaceConcurrency: 2\nnodeTestConcurrency: 1\n');
+    const enabled=['a','b','c','d','e'],all=[...enabled,'f'];
+    for(const [i,name] of all.entries()){
+        const dir=join(root,'modules',name),prereq=i>0&&i<4?all[i-1]:null;
+        if(name==='f'){
+            const descriptor=JSON.parse(await readFile(join(dir,'module.laoban.yaml'),'utf8'));
+            await writeFile(join(dir,'module.laoban.yaml'),JSON.stringify({...descriptor,compile:false,test:false}));
+        }
+        await writeFile(join(dir,'package.json'),JSON.stringify({name,private:true,version:'1.0.0',scripts:{build:'node compile.cjs',test:'node test.cjs'},
+            ...(prereq?{dependencies:{[prereq]:'workspace:*'}}:{})}));
+        await writeFile(join(dir,'compile.cjs'),`const fs=require('node:fs');
+const prereq=${JSON.stringify(prereq)};
+if(prereq&&!fs.existsSync('../../built-'+prereq))throw Error('Missing build prerequisite '+prereq);
+fs.writeFileSync('../../built-${name}','yes',{flag:'wx'});
+fs.writeFileSync('tsc-results.txt','Files: 2\\nTotal time: 0.1s\\n');`);
+        await writeFile(join(dir,'test.cjs'),`const fs=require('node:fs');
+fs.writeFileSync('../../tested-${name}','yes',{flag:'wx'});
+fs.writeFileSync('test-results.json',JSON.stringify({success:true,duration_ms:10,counts:{tests:2,passed:2,failed:0,skipped:0,todo:0,cancelled:0,suites:0}}));`);
+        await store.appendProfile({schemaVersion:1,session:'2000-01-01-001-check',instance:name,invocation:'check',script:'test',step:2,
+            directory:'modules/'+name,finishedAt:'2000-01-01T00:00:00.000Z',durationNs:(name==='e'?9000:100)*1e6,attribution:{project:'fixture',module:name,component:null}},'modules/'+name);
+    }
+    const native=nativeCommandServices(()=>{},()=>{}).executors;
+    let restricted=false,changes={kind:'all',reason:'fixture'};
+    const rejected=[];
+    // The real adapter decides fit from the entire command. Simulate a
+    // small host budget: two ordinary filters fit, five do not.
+    const budgets={compile:0,test:0};
+    const executors={...native,commandCapacity:(executor,request)=>{
+        assert.equal(executor,'shell');
+        if(!restricted)return {value:true};
+        const kind=request.command.includes(' run build')?'compile':'test';
+        const fits=request.command.length<=budgets[kind];
+        if(!fits)rejected.push(request.command);
+        return {value:fits};
+    }};
+    const run=(...args)=>runCli(root,args,{executors,changes:async()=>changes});
+    const dry=async(...args)=>{
+        const result=await run(...args,'--dry-run','--json');assert.equal(result.code,0,result.stderr);
+        return JSON.parse(result.stdout);
+    };
+    const producers=p=>p.nodes.filter(n=>n.target.scope==='workspace');
+    const compiled=producers(await dry('compile','--build'));
+    assert.equal(compiled.length,1);
+    assert.deepEqual(compiled[0].action.validationMembers,enabled);
+    const tests=producers(await dry('test','--build'));
+    assert.deepEqual(tests.map(n=>n.action.validationMembers),[['e'],['a','b','c','d']]);
+    const filterLength=' --filter "./modules/a"'.length;
+    budgets.compile=compiled[0].action.command.length-3*filterLength;
+    budgets.test=tests[1].action.command.length-2*filterLength;
+    restricted=true;
+    for(const script of ['compile','test']){
+        const plan=await dry(script,'--build'),commands=producers(plan);
+        assert.ok(commands.length>1);
+        assert.deepEqual(commands.flatMap(n=>n.action.validationMembers).sort(),enabled);
+        for(const n of commands){
+            assert.ok(n.action.command.length<=budgets[script]);
+            assert.deepEqual(n.action.reports.map(r=>r.module),n.action.validationMembers);
+            for(const name of all)assert.equal(n.action.command.includes('"./modules/'+name+'"'),n.action.validationMembers.includes(name));
+        }
+        if(script==='compile'){
+            for(const [a,b] of [['b','a'],['c','b'],['d','c']]){
+                const from=commands.find(n=>n.action.validationMembers.includes(a)),to=commands.find(n=>n.action.validationMembers.includes(b));
+                assert.ok(plan.edges.some(e=>e.from===from.id&&e.to===to.id));
+            }
+        }else assert.ok(commands.some(n=>n.action.validationMembers.join()==='e'),'slow group remains isolated');
+    }
+    assert.ok(rejected.length>=2);
+    changes={kind:'paths',baseline:'working-tree',paths:['modules/b/input.ts']};
+    for(const script of ['compile','test']){
+        assert.deepEqual(producers(await dry(script)).flatMap(n=>n.action.validationMembers).sort(),['b','c','d']);
+        assert.deepEqual(producers(await dry(script,'--build','-m','^d$')).flatMap(n=>n.action.validationMembers),['d']);
+        for(const name of ['a','d','f'])await add(name,script,false);
+        assert.deepEqual(producers(await dry(script,'--failing')).flatMap(n=>n.action.validationMembers).sort(),['a','d']);
+    }
+    const reverse=await dry('compile','--build','-m','^a$','--links-order','reverse');
+    const rev=producers(reverse);
+    assert.deepEqual(rev.flatMap(n=>n.action.validationMembers).sort(),['a','b','c','d']);
+    for(const [a,b] of [['a','b'],['b','c'],['c','d']])
+        assert.ok(reverse.edges.some(e=>e.from===rev.find(n=>n.members.includes(a)).id&&e.to===rev.find(n=>n.members.includes(b)).id));
+    const install=spawnSync('pnpm install --offline',{shell:true,cwd:root,encoding:'utf8',timeout:20000});
+    assert.equal(install.status,0,install.stderr||install.stdout);
+    for(const [script,marker,file,metric] of [['compile','built','tsc-results.txt','files'],['test','tested','test-results.json','tests']]){
+        const result=await run(script,'--build');assert.equal(result.code,0,result.stdout+'\n'+result.stderr);
+        for(const name of enabled){
+            assert.ok((await stat(join(root,marker+'-'+name))).isFile());
+            assert.ok((await stat(join(config,'results','modules',name,file))).isFile());
+        }
+        await assert.rejects(stat(join(root,marker+'-f')),{code:'ENOENT'});
+        await assert.rejects(stat(join(config,'results','modules','f',file)),{code:'ENOENT'});
+        const records=ok(await store.readStatus()).filter(r=>r.script===script&&r.session!=='2026-01-01-001-check'&&r.attribution?.module);
+        assert.equal(records.length,enabled.length);
+        assert.ok(records.every(r=>r.succeeded&&r.metrics[metric]===2));
+        const metrics=await run('admin','metrics','--script',script,'--session',records[0].session,'--json');
+        assert.equal(metrics.code,0,metrics.stderr);
+        assert.equal(JSON.parse(metrics.stdout).totals[0].metrics[metric],2*enabled.length);
+    }
 });

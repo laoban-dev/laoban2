@@ -137,3 +137,15 @@ test('profile partition accepts configurable nonnegative slow runner limits and 
     ]}})).test.steps;
     assert.deepEqual(inherited.map(s=>s.policy.profilePartition),[withLimit(3),withLimit(0)]);
 });
+
+test('native links order is an explicit directional capability of partitionable workspace commands',()=>{
+    const script={description:'native',commandPartition:true,linksOrder:true,nativeLinksOrder:true,script:[
+        'global:one',{command:'global:two',nativeLinksOrder:false},{command:'global:three',nativeLinksOrder:'reverse'}
+    ]};
+    assert.deepEqual(resolve(parse({x:script})).x.steps.map(s=>s.policy.nativeLinksOrder),[true,false,'reverse']);
+    for(const nativeLinksOrder of [null,'forward',{},1])assert.ok(parseScriptFragments('bad',{x:{...script,nativeLinksOrder}}).errors);
+    for(const command of ['echo x','script:y','global:one']){
+        const bad=resolveScripts(standardExecutorSyntax,parse({x:{description:'bad',script:{command,nativeLinksOrder:true,commandPartition:command!=='global:one'}}}));
+        assert.ok(bad.errors);
+    }
+});

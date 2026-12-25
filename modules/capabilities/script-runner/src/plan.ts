@@ -13,6 +13,10 @@ export interface Candidate {
     readonly id: string;
     readonly group: number;
     readonly profilePartition?:boolean;
+    /** Set only for a verified single native command that owns this direction. */
+    readonly nativeLinksOrder?:Exclude<LinksOrder,false>;
+    /** A native workflow orders the requested selection without widening it. */
+    readonly exactLinksSelection?:true;
     readonly rootScript: string;
     readonly path: readonly CallSite[];
     readonly step: number;

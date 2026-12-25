@@ -169,3 +169,37 @@ test('link wiring fails closed if a caller supplies an invalid ordered batch wit
     const invalid={...exp,candidates:[{...candidate,linksOrder:true}]};
     assert.match(normaliseExecutionPlan(paths,wireModuleLinks(f.graph,invalid)).errors.join(' '),/circular dependency/);
 });
+
+test('native ordering is delegated only for a fitting single compatible command and matching direction',()=>{
+    const names=['a','b','c','d'],edges=[['b','a'],['c','b'],['d','c']];
+    const input=names.map(n=>member(n,def(true,{nativeLinksOrder:true,result:report})));
+    const large=setup(names,edges,true,{commandCapacity:()=>({value:true})});
+    const delegated=large.plan(input);
+    assert.equal(nodes(delegated).length,1);
+    assert.equal(nodes(delegated)[0].nativeLinksOrder,true);
+    assert.equal(nodes(delegated)[0].exactLinksSelection,true);
+    assert.deepEqual(nodes(delegated)[0].action.reports.map(r=>r.module),names);
+    assert.equal(delegated.generations.length,1);
+    const nativeReverse=large.plan(names.map(n=>member(n,def('reverse',{nativeLinksOrder:'reverse'}))));
+    assert.equal(nodes(nativeReverse).length,1);
+    assert.equal(nodes(nativeReverse)[0].nativeLinksOrder,'reverse');
+    const small=setup(names,edges,true,{commandCapacity:(_,r)=>({value:r.command.length<=6})}).plan(input);
+    assert.equal(nodes(small).length,4);
+    assert.ok(nodes(small).every(n=>n.nativeLinksOrder===undefined&&n.exactLinksSelection));
+    assert.ok(depends(small,'d','a'));
+    const reverse=setup(names,edges,true,{intent:{mode:'build',clean:false,linksOrder:'reverse'},commandCapacity:()=>({value:true})}).plan(input);
+    assert.equal(nodes(reverse).length,4);
+    assert.ok(nodes(reverse).every(n=>!n.nativeLinksOrder&&!n.exactLinksSelection));
+    assert.ok(depends(reverse,'a','d'));
+    const incompatible=large.plan(input.map(n=>n.name==='b'?{...n,contributionNames:['other']}:n));
+    assert.equal(nodes(incompatible).length,4);
+    assert.ok(nodes(incompatible).every(n=>!n.nativeLinksOrder));
+    assert.ok(depends(incompatible,'d','a'));
+    const profiled=setup(names,edges,true,{commandCapacity:()=>({value:true}),profileDurations:new Map(names.map(n=>[profileDurationKey(n,'check',1),n==='c'?9000:100]))});
+    const p=profiled.plan(names.map(n=>member(n,def(true,{nativeLinksOrder:true,profilePartition:{slowFactor:4,minimumMs:5000}}))));
+    assert.equal(nodes(p).length,4);
+    assert.ok(nodes(p).every(n=>!n.nativeLinksOrder));
+    assert.ok(depends(p,'d','a'));
+    const cycle=setup(names,[...edges,['a','d']],true,{commandCapacity:()=>({value:true})});
+    assert.match(cycle.expand(input).errors.join(' '),/circular dependency/);
+});

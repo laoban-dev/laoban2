@@ -13,7 +13,7 @@ export interface ProfilePartition {readonly slowFactor:number;readonly minimumMs
 export interface StepOptions {
     readonly commandPartition?:boolean;readonly selectModules?:string;readonly profilePartition?:ProfilePartition
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
-    readonly linksOrder?:LinksOrder;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
+    readonly linksOrder?:LinksOrder;readonly nativeLinksOrder?:LinksOrder;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
 }
 export type ReportExtraction = {readonly extractor:"grep";readonly extract:GrepSpec} | {readonly extractor:"jq";readonly extract:string}
 export type FileResultDefinition = {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly archive?:string;readonly optional?:boolean} & ReportExtraction
@@ -48,12 +48,13 @@ function guard(v:JsonValue,path:string):Guard {
 function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(isParseFailure(e))return errors(e.message);throw e}}
 export const parseGuard=(v:JsonValue,path='guard'):ErrorsOr<Guard>=>parsed(()=>guard(v,path))
 const boolKeys=['make','stopOnError','singleton','status','commandPartition'] as const
-const optionKeys=['guard','osGuard','scope','directory','selectModules','profilePartition','linksOrder',...boolKeys]
+const optionKeys=['guard','osGuard','scope','directory','selectModules','profilePartition','linksOrder','nativeLinksOrder',...boolKeys]
 function options(o:Obj,path:string):StepOptions {
     const selectModules=optional(o,'selectModules',path,nonempty);
     const g=optional(o,'guard',path,guard),osGuard=optional(o,'osGuard',path,nonempty),directory=optional(o,'directory',path,nonempty)
     const scope=optional(o,'scope',path,(v,p):Scope=>v==='module'||v==='workspace'?v:fail(p,'expected module or workspace'))
     const linksOrder=optional(o,'linksOrder',path,(v,p):LinksOrder=>typeof v==='boolean'||v==='reverse'?v:fail(p,'expected boolean or reverse'))
+    const nativeLinksOrder=optional(o,'nativeLinksOrder',path,(v,p):LinksOrder=>typeof v==='boolean'||v==='reverse'?v:fail(p,'expected boolean or reverse'))
     const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
     const profilePartition=optional(o,'profilePartition',path,(v,p):ProfilePartition=>{
         const o=object(v,p);rejectUnknown(o,['slowFactor','minimumMs','maxSlowRunners'],p);
@@ -64,7 +65,7 @@ function options(o:Obj,path:string):StepOptions {
             typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:fail(path,'expected nonnegative integer'));
         return {slowFactor,minimumMs,...(maxSlowRunners===undefined?{}:{maxSlowRunners})};
     });
-    return {...bools,...(selectModules===undefined?{}:{selectModules}),...(linksOrder===undefined?{}:{linksOrder}),...(profilePartition?{profilePartition}:{}),...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
+    return {...bools,...(selectModules===undefined?{}:{selectModules}),...(linksOrder===undefined?{}:{linksOrder}),...(nativeLinksOrder===undefined?{}:{nativeLinksOrder}),...(profilePartition?{profilePartition}:{}),...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
 }
 /** Both report adapters return the same pure text-to-object contract. */
 export function compileReportExtract(definition:ReportExtraction):ErrorsOr<(text:string)=>ErrorsOr<JsonObject>>{

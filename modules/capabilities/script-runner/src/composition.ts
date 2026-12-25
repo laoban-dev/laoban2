@@ -97,15 +97,15 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         });
     }
     function concrete(group:Group,path:readonly CallSite[],step:Step,action:ConcreteAction):ErrorsOr<Chunk>{
-        if(step.policy.selectModules===undefined)return partitioned(group,path,step,action);
+        if(step.policy.selectModules===undefined)return partitioned(group,path,step,action,group.members.length===members.length);
         const label=group.name+' step '+step.id+'.selectModules';
         return contextual(label,flatMapErrorsOr(selectWorkspaceMembers(group,step.policy.selectModules,dictionary,functions),({included,excluded})=>{
             const omit=excluded.length?[skipped({...group,id:nextGroup++,members:excluded},path,step,'workspace',null,'rejected',false)]:[];
             if(!included.length)return value(combineChunks(omit));
-            return mapErrorsOr(partitioned({...group,members:included},path,step,action),chunk=>combineChunks([...omit,chunk]));
+            return mapErrorsOr(partitioned({...group,members:included},path,step,action,group.members.length===members.length),chunk=>combineChunks([...omit,chunk]));
         }));
     }
-    function partitioned(group:Group,path:readonly CallSite[],step:Step,action:ConcreteAction):ErrorsOr<Chunk>{
+    function partitioned(group:Group,path:readonly CallSite[],step:Step,action:ConcreteAction,soleGroup:boolean):ErrorsOr<Chunk>{
         const profile=profilePartitions(group,step,options,intent);
         const order=action.scope==='workspace'&&(step.policy.commandPartition||step.policy.profilePartition)?effectiveOrder(step,'workspace'):false;
         const materialise=(partitions:WorkspacePartitionDecision)=>step.policy.commandPartition
@@ -125,6 +125,17 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
             if(!request)return materialisePartitions(group,path,step,action,{kind:'unchanged'});
             if(!validationMembers(group,options,intent).length)return value(skipped(group,path,step,'workspace',null,'unaffected',false));
             return flatMapErrorsOr(dependencyPartitions(group,profile,order,options,intent),partitions=>{
+                // A tool may explicitly own ordering in one native command.
+                // This is safe only when the original compatible group covers
+                // every invocation member, no profile split is needed, and
+                // the exact command fits. After linked selection expands, this
+                // decision is recomputed; otherwise use independent layers.
+                const delegated=soleGroup&&profile.kind==='unchanged'&&step.policy.nativeLinksOrder===order;
+                const fits=delegated?options.commandCapacity?.(action.executor,request)??errors('Command capacity port is unavailable'):value(false);
+                if(isErrors(fits))return fits;
+                if(fits.value)return mapErrorsOr(materialisePartitions(group,path,step,action,{kind:'unchanged'}),chunk=>({
+                    ...chunk,candidates:chunk.candidates.map(c=>c.action.kind==='ready'?{...c,nativeLinksOrder:order}:c)
+                }));
                 if(partitions.kind==='unchanged')return materialise(partitions);
                 // Do not silently drop eligible members when a group-dependent
                 // guard changes as a consequence of dependency partitioning.

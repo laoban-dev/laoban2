@@ -78,14 +78,15 @@ materialiser and report/frontier machinery; no capacity probe runs a process
 or touches reports. Every final command is checked before execution. The
 native shell adapter applies conservative host budgets (7,000 UTF-16 units
 on Windows, 100,000 UTF-8 bytes elsewhere), not a guarantee against shell
-expansion or environment-size limits. Built-in workflows do not enable command capacity yet.
+expansion or environment-size limits. The standard TypeScript compile and test workflows opt in, including new
+projects and the migration workflow source.
 
 
 ### Forward and reverse workspace partitions
 
 With either partition policy, `linksOrder: true` or `linksOrder: reverse`
 intersects profile groups with dependency layers of the full module graph
-before applying command capacity. Every batch is an antichain: no member
+before applying command capacity. By default every batch is an antichain: no member
 depends directly or transitively on another member in that batch. This
 prevents artificial cycles when compatible groups or profile groups interleave,
 and avoids relying on a particular tool to honour order *within* a batch.
@@ -94,7 +95,7 @@ edges connect the actual prerequisite and consumer batches, including across
 projects and transparent modules. Independent batches can execute concurrently.
 Reachable cycles are planning errors; disconnected cycles are irrelevant.
 
-Only actual validation members seed ordering. Build selection can bring in
+Only actual validation members seed ordering. With ordinary links order, build selection can bring in
 transitive prerequisites (or dependants in reverse); make still respects impact,
 and failing never adds extra members. Guard-excluded or unaffected modules
 are transparent to workspace link wiring and retain their script frontiers.
@@ -103,3 +104,12 @@ CLI `--links-order forward|reverse|none` overrides ordering on module and
 partitionable workspace steps. An unpartitioned workspace step is unchanged.
 No package-manager syntax is involved. Dependency layering can produce more
 commands than capacity alone, including one per member in a long chain.
+
+A workflow may assert `nativeLinksOrder: true` or `reverse` for a native
+tool that guarantees ordering within a single command. The planner still
+validates the graph, and delegates only when the whole invocation is one
+compatible group, profiling does not split it, the direction matches, and
+the exact rendered request fits. Otherwise normal dependency layers and
+capacity partitions apply. The native default preserves the requested
+selection; an explicit CLI order retains ordinary closure semantics. This
+keeps small builds fast without making the planner know about pnpm.

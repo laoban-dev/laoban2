@@ -20,8 +20,8 @@ function nativeCommandServices(output,error,scriptOutput,formats){
     const {createLocalWalker}=require('@laoban/directory-walker-local');
     const {createLocalModuleServices}=require('@laoban/module-discovery/local');
     const {localMigrationAccess,localPackageManagerMigrationAccess}=require('@laoban/node-generation');
-    return {...updateBindings(require,update,testFormats),...scripts,
-        ...migration.nativeMigrationServices(localFileAccess,scripts.loadWorkspace,testFormats,nativePathOperations,scripts.executors.syntax),
+    return {...updateBindings(require,update,testFormats),...migration.nativeMigrationServices(localFileAccess,scripts.loadWorkspace,testFormats,nativePathOperations,scripts.executors.syntax),
+        ...scripts,
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
         loadProposedMigrationWorkspace:(root,files)=>{
             if(!files.readDirectoryEntries)throw Error('Proposed workspace requires directory listings');

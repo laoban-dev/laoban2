@@ -13,7 +13,7 @@ import type {Candidate,Expansion,CandidateEdge} from './plan';
 // is transparent; module skips retain the existing ordering semantics.
 const linkMembers=(c:Candidate):readonly string[]=>c.target.module!==null?[c.target.module]:
     c.action.kind==='ready'?c.action.validationMembers??c.members:[];
-const orderedSeeds=(expanded:Expansion,order?:true|'reverse')=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&(order===undefined||c.linksOrder===order)?linkMembers(c):[]))];
+const orderedSeeds=(expanded:Expansion,order?:true|'reverse',closure=false)=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&(!closure||!c.exactLinksSelection)&&(order===undefined||c.linksOrder===order)?linkMembers(c):[]))];
 const slot=(candidate:Candidate,name:string)=>JSON.stringify([occurrence(candidate),name]);
 /** Wire equivalent concrete occurrences, even across incompatible groups.
  * Follow transparent modules and retain skipped call placeholders. */
@@ -30,7 +30,11 @@ export function wireModuleLinks(graph:ModuleGraph,expanded:Expansion):Expansion 
             const [name,kinds]=pending.pop()!;
             const equivalent=indexed.get(slot(c,name));
             const reasons=[...kinds].map(k=>'links:'+k);
-            if(equivalent){edges.push(edge(c.id,equivalent.id,...reasons));continue;}
+            if(equivalent){
+                if(equivalent.id!==c.id||c.nativeLinksOrder!==c.linksOrder)
+                    edges.push(edge(c.id,equivalent.id,...reasons));
+                continue;
+            }
             const previous=visited.get(name)??new Set<LinkKind>(),combined=new Set([...previous,...kinds]);
             for(let i=0;i<c.path.length;i++){
                 const parent={...c,path:c.path.slice(0,i),step:c.path[i]!.step};
@@ -64,8 +68,8 @@ export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptR
         const warnings:string[]=[];
         for(;;){
             if(isErrors(expanded))return {...expanded,...(warnings.length?{warnings:[...warnings,...expanded.warnings??[]]}:{})};
-            const forward=dependencyClosure(graph.value,orderedSeeds(expanded.value,true));
-            const reverse=dependencyClosure(reverseGraph(graph.value),orderedSeeds(expanded.value,'reverse'));
+            const forward=dependencyClosure(graph.value,orderedSeeds(expanded.value,true,true));
+            const reverse=dependencyClosure(reverseGraph(graph.value),orderedSeeds(expanded.value,'reverse',true));
             if(!forward||!reverse)return errors('Unknown module in links ordering');
             const extra=new Set([...forward,...reverse].filter(n=>!known.has(n)));
             if(!extra.size){
