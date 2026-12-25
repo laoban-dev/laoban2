@@ -1,6 +1,6 @@
 localWorkers: 20
 pnpmWorkspaceConcurrency: 8
-nodeTestConcurrency: 8
+nodeTestConcurrency: 2
 patches:
   directory: C:/Users/Phil/Downloads
   scanLimit: 20
