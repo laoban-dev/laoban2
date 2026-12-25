@@ -2,7 +2,7 @@
 
 Historical status, profile, metrics and session CLI commands.
 
-Registers `admin status`, `admin profile`, `admin metrics` and `admin sessions` through the CLI transport port. Uses injected filesystem and observation services, not the application composition. Tests exercise the real parser and historical fixtures without booting the root CLI.
+Registers `log`, `admin status`, `admin profile`, `admin metrics` and `admin sessions` through the CLI transport port. Uses injected filesystem and observation services, not the application composition. Tests exercise the real parser and historical fixtures without booting the root CLI.
 
 Run locally with `pnpm --filter @laoban/command-history test` (no dist required).
 
@@ -41,3 +41,28 @@ leaves an explicit incomplete lower bound, unknown durations and missing
 module reasons. No module selectors, `--full`, `--last` or `--sort` are supported
 in this mode because they would change or mix the model. Other profile modes
 remain historical-only and do not need current configuration.
+
+## Failure diagnostics and logs
+
+When a script fails, Laoban prints ready-to-copy log commands pinned to the
+actual session. Known failed packages are listed once; a whole-session
+command is always included (even when pnpm cannot attribute a failure).
+
+```sh
+laoban log
+laoban log -p @laoban/session
+laoban log -p @laoban/session --session 002-test
+laoban log 2026-12-25-002-test
+```
+
+Without a session selector, replay the latest recorded session. An exact ID
+wins over a literal, case-sensitive substring; multiple matches select the
+newest using the same ordering as `admin sessions`. A package selector is
+an exact package name, not a regex. If no matching logs exist, report that
+rather than silently reverting to an older run.
+
+The command reads existing logs only, including legacy and nested invocation
+log names. Direct module logs work even without status recording. When a
+module's status was extracted from a workspace-wide command (e.g. pnpm),
+the entire shared producer log is replayed once, not line-filtered. No Git
+or current YAML is required.

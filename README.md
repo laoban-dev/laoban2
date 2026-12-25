@@ -18,6 +18,14 @@ The root build command delegates to `pnpm -r run build`. pnpm discovers packages
 
 The root test command runs all workspace Node test suites against source without building. Use `pnpm run check` for compilation followed by tests. Imported COBOL-TS tests use the standalone Jest `expect` assertions and native Node test/mocking infrastructure. The lockfile fixes the toolchain.
 
+## Diagnosing a failed run
+
+Laoban prints copyable log commands when execution fails. Use `laoban log`
+for the newest session, `laoban log -p @laoban/session` for a particular
+package, or `laoban log --session 002-test` for the newest session matching a
+partial ID. Use `laoban admin sessions` to find earlier runs. See the
+[history commands](modules/commands/history/README.md) for details.
+
 ## Foundation
 
 - [ErrorsOr](modules/utils/errors/README.md): expected failures and composable warnings.

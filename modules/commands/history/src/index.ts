@@ -8,6 +8,8 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {ReadDirectoryEntries} from '@laoban/filesystem';
 import {listingOptions,runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions} from '@laoban/command-support';
+import {inspectLogs} from './log-command';
+import type {LogOptions} from './log-command';
 import {inspectHistory} from './history-command';
 import type {HistoryOptions} from './history-command';
 import {inspectSessionHistory} from './session-history-command';
@@ -27,6 +29,17 @@ export interface HistoryCommandServices {
 
 /** Register only the historical inspection commands, without the application or native services. */
 export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:HistoryCommandServices):void{
+    registerCommand(cli,root,{
+        name:'log',description:'Replay recorded logs from the latest or a matching session',
+        arguments:[{syntax:'[session]',description:'Exact session ID or substring (default: latest)'}],
+        options:[
+            {flags:'-p, --package <name>',description:'Exact package name (including shared producer logs)'},
+            {flags:'--session <id>',description:'Exact session ID or substring; newest match wins'},
+            {flags:'--directory <directory>',description:'Start workspace discovery here'}
+        ],
+        action:async([session]:[string?],options:LogOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectLogs(context,services,options,session))
+    });
     for (const name of ['status','profile','metrics'] as const) registerCommand(cli,admin,{
         name,description:name==='status'?'Inspect latest recorded execution status':name==='profile'?'Inspect historical execution durations':'Summarise recorded numeric metrics and timings',
         options:[...listingOptions.map(option=>option.flags.startsWith('--folder')?
@@ -69,3 +82,4 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
 
 export * from './history-command';
 export * from './session-history-command';
+export * from './log-command';

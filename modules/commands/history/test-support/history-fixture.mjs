@@ -8,7 +8,13 @@ const {localObservationStore}=require('@laoban/session/local');
 
 // Deliberately no CLI composition, script runner or project discovery service.
 export function runHistory(cwd,args,overrides={}){
-    return runCommandFixture(['admin',...args],(cli,root,out)=>{
+    return runHistoricalCommand(cwd,['admin',...args],overrides);
+}
+export function runLog(cwd,args,overrides={}){
+    return runHistoricalCommand(cwd,['log',...args],overrides);
+}
+function runHistoricalCommand(cwd,args,overrides){
+    return runCommandFixture(args,(cli,root,out)=>{
         const admin=cli.command(root,'admin');
         registerHistoryCommands(cli,root,admin,{
             configFiles:localFileAccess,list:readLocalDirectoryEntries,

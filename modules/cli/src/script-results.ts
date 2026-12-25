@@ -4,7 +4,7 @@ import {compileReportExtract} from '@laoban/script-config';
 import {target} from '@laoban/execution';
 import type {ExecutionResult,OutputSink} from '@laoban/execution';
 import type {ResultDefinition} from '@laoban/script-config';
-import type {ObservationIdentity,ObservationStore,ObservationClock} from '@laoban/session';
+import type {ObservationIdentity,ObservationStore,ObservationClock,StatusRecord} from '@laoban/session';
 import type {CleanupAccess} from './cleanup-command';
 
 export interface ReportTarget {
@@ -46,7 +46,7 @@ export async function prepareReports(access:CleanupAccess,reports:readonly Repor
     }catch(e){return makeErrorFromException('Prepare reports',e);}
 }
 export async function collectReports(access:CleanupAccess,store:ObservationStore,clock:ObservationClock,reports:readonly ReportTarget[],
-                                     command:ErrorsOr<ExecutionResult>,sink:OutputSink):Promise<string[]>{
+                                     command:ErrorsOr<ExecutionResult>,sink:OutputSink,onStatus?:(record:StatusRecord)=>void):Promise<string[]>{
     const evidence:string[]=[];
     const archives=new Map<string,ReportTarget>();
     const commandSucceeded=!isErrors(command)&&(command.value.kind==='completed'||command.value.code===0);
@@ -85,8 +85,12 @@ export async function collectReports(access:CleanupAccess,store:ObservationStore
                 status===undefined&&(metrics!==undefined||problems!==undefined||warnings!==undefined)){
                 evidence.push(describe(r)+': invalid result observation fields');continue;
             }
-            if(status!==undefined)await store.appendStatus({...common,succeeded:status as boolean,exitCode:null,
-                errors:(problems??[]) as string[],warnings:(warnings??[]) as string[],...(metrics===undefined?{}:{metrics:metrics as Record<string,number>})},r.ownerDirectory);
+            if(status!==undefined){
+                const record:StatusRecord={...common,succeeded:status as boolean,exitCode:null,
+                errors:(problems??[]) as string[],warnings:(warnings??[]) as string[],...(metrics===undefined?{}:{metrics:metrics as Record<string,number>})};
+                await store.appendStatus(record,r.ownerDirectory);
+                onStatus?.(record);
+            }
             if(duration!==undefined)await store.appendProfile({...common,durationNs:duration},r.ownerDirectory);
             await send(sink,describe(r)+': '+(status===undefined?'':status?'passed ':'failed ')+(duration===undefined?'':(duration/1e6)+'ms ')+
                 (metrics===undefined?'':JSON.stringify(metrics))+'\n'+(Array.isArray(problems)&&problems.length?problems.join('\n')+'\n':''));

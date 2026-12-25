@@ -25,6 +25,11 @@ test('Haskell real recorded invocation: exact plan, per-instance output, append/
     }
     const hard=run('hard');assert.notEqual(hard.status,0);assert.match(hard.stderr,/exit code 5/);
     const next=(await readdir(sessions)).find(x=>x!==id);
+    assert.ok(hard.stderr.includes('Your task failed. To see the logs run:'));
+    assert.ok(hard.stderr.includes('laoban log -p a --session '+next));
+    assert.doesNotMatch(hard.stderr,/laoban log -p [bc] /);
+    const log=run('log','-p','a','--session',next);
+    assert.equal(log.status,0,log.stderr);assert.match(log.stdout,/hard-step-001/);
     const failed=await readJSON(join(sessions,next,'result.json'));assert.equal(failed.commandsSucceeded,false);assert.equal(failed.evidenceSucceeded,true);
     const failedPlan=await readJSON(join(sessions,next,'plan.json'));
     for(const node of failedPlan.nodes){
@@ -67,6 +72,7 @@ test('projection failure is evidence failure only: later dependent command still
     assert.ok((await stat(join(dir,'afterRecord'))).isDirectory());
     const id=(await readdir(sessions)).find(x=>!before.includes(x));
     const result=JSON.parse(await readFile(join(sessions,id,'result.json'),'utf8'));
+    assert.match(failure.stderr,/Recording failed. To see the logs run:/);
     assert.equal(result.commandsSucceeded,true);assert.equal(result.evidenceSucceeded,false);assert.equal(result.succeeded,false);
     assert.equal(result.commands.value.results.length,2);
     assert.ok(result.commands.value.results.every(x=>x.kind==='success'));

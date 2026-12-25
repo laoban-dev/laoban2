@@ -52,6 +52,12 @@ test('workspace collection honours make selection, cleans before execution, reco
     assert.equal(statuses.length,3);assert.equal(profiles.length,3);
     const a=statuses.find(r=>r.attribution.module==='a'),b=statuses.find(r=>r.attribution.module==='b'),ws=statuses.find(r=>r.attribution.module===null);
     assert.equal(a.succeeded,true);assert.equal(b.succeeded,false);assert.equal(ws.exitCode,9);
+    assert.match(failed.stderr,/Your task failed. To see the logs run:/);
+    assert.ok(failed.stderr.includes('laoban log -p b --session '+ws.session));
+    assert.ok(failed.stderr.includes('laoban log --session '+ws.session));
+    assert.doesNotMatch(failed.stderr,/laoban log -p [ac] /);
+    const logs=spawnSync(process.execPath,[...preload,cli,'log','-p','b','--session',ws.session,'--directory',root],{encoding:'utf8',env:{...process.env,TS_NODE_PROJECT:fileURLToPath(new URL('../../../tsconfig.json',import.meta.url))}});
+    assert.equal(logs.status,0,logs.stderr);assert.match(logs.stdout,/error TS1234: bad/);
     assert.deepEqual(b.metrics,{errors:1});assert.equal(b.reportSource.instance,ws.instance);assert.equal(b.logPath,ws.logPath);assert.ok((await stat(join(config,'sessions',ws.session,ws.logPath))).isFile());assert.equal(b.reportSource.archive,'.laoban/results/b/report.txt');
     assert.equal(profiles.find(r=>r.instance===b.instance).durationNs,25000000);
     // The real CLI must correlate actual collected report identities, not just synthetic fixtures.

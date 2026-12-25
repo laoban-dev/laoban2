@@ -88,6 +88,7 @@ const object=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==n
 const text=(x:unknown):x is string=>typeof x==='string';
 const texts=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(text);
 // Existing TS session IDs contain uppercase letters; Haskell's lowercase IDs remain valid.
+export const validObservationLogPath=(x:unknown):x is string=>typeof x==='string'&&/^logs\/(?:module|project)-[A-Za-z0-9@._~%-]+\/[A-Za-z0-9@._~%-]+[.]log$(?![\s\S])/.test(x)&&!x.split('/')[1]!.endsWith('.');
 export const validObservationSession=(x:unknown):x is string=>typeof x==='string'&&/^[0-9][A-Za-z0-9_-]{0,99}$/.test(x);
 const nullableText=(x:unknown):x is string|null=>x===null||text(x);
 const validAttribution=(x:unknown):x is ObservationAttribution=>object(x)&&text(x.project)&&
@@ -101,7 +102,7 @@ function decodeCommon(input:unknown):ErrorsOr<Observation>{
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
         return errors('Invalid observation identity or finishedAt');
     if(invocationId!==undefined&&(!text(invocationId)||!/^\d+-[A-Za-z0-9_-]+$/.test(invocationId)))return errors('Invalid observation invocation ID');
-    if(logPath!==undefined&&(!text(logPath)||!/^logs\/(?:module|project)-[A-Za-z0-9@._~%-]+\/[A-Za-z0-9@._~%-]+[.]log$/.test(logPath)||logPath.split('/')[1]!.endsWith('.')))return errors('Invalid observation log path');
+    if(logPath!==undefined&&!validObservationLogPath(logPath))return errors('Invalid observation log path');
     if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
     if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)||(reportSource.archive!==undefined&&!text(reportSource.archive))))return errors('Invalid report source');
     return value({...(invocationId===undefined?{}:{invocationId:invocationId as string}),...(logPath===undefined?{}:{logPath:logPath as string}),...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,

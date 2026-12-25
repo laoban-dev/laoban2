@@ -18,6 +18,7 @@ import type {ListingOptions} from './module-listing';
 import type {CommandServices} from './commands';
 import {prepareReports,collectReports} from './script-results';
 import type {ReportTarget} from './script-results';
+import {failureLogHints} from '@laoban/command-history';
 import {reportOutcome} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery/local';
 import type {GitSnapshot} from '@laoban/module-discovery/local';
@@ -153,6 +154,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const history=services.observationStore(join(workspace.root,'.laoban'));
+    const failedPackages=new Set<string>();
     const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
         directory:options.directory,all:options.all,workers:options.workers};
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
@@ -188,7 +190,9 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),identity,
                             ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance)},sink),
                             displayDirectory(owner?moduleDirectoryAbsolute(owner.project,owner.module):project.directory));
-                        observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink));
+                        observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{
+                            if(!status.succeeded&&status.attribution?.module)failedPackages.add(status.attribution.module);
+                        }));
                         return observed.command;
                     });
                 evidence.set(candidate.id,[...result.evidence,...observations]);
@@ -203,7 +207,11 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         const problems=result.results.flatMap(r=>r.kind!=='failed'?[]:isErrors(r.outcome)
             ?r.outcome.errors.map(e=>r.id+': '+e):[r.id+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')]);
         const blocked=result.results.filter(r=>r.kind==='blocked').length;
-        report(errors(...problems,...(blocked?[blocked+' command(s) blocked by failed prerequisites']:[]),...recordingErrors));
+        for(const r of result.results)if(r.kind==='failed'){
+            const module=plan.graph.nodes.get(r.id)?.target.module;
+            if(module)failedPackages.add(module);
+        }
+        report(errors(...problems,...(blocked?[blocked+' command(s) blocked by failed prerequisites']:[]),...recordingErrors,failureLogHints(recorded.session,failedPackages)));
     }
-    if(recordingErrors.length)report(errors(...recordingErrors));
+    if(recordingErrors.length)report(errors(...recordingErrors,failureLogHints(recorded.session,failedPackages,true)));
 }
