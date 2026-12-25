@@ -6,8 +6,8 @@ architecture:
     values:
       '@workspace': 0
       configuration: 13
-      execution: 9
-      cli: 9
+      execution: 11
+      cli: 10
       foundation: 0
       workspace: 0
   no-classes:
