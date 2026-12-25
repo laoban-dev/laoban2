@@ -4,7 +4,6 @@ dist/
 .idea/
 *.iml
 *.zip
-**/.laoban/config.yaml
 **/.laoban/sessions/
 **/.laoban/status/
 **/.laoban/profile/

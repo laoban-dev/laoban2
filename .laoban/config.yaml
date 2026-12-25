@@ -1,0 +1,4 @@
+# Machine-local concurrency for a 12-core / 20-logical-CPU laptop.
+localWorkers: 20
+pnpmWorkspaceConcurrency: 12
+nodeTestConcurrency: 2

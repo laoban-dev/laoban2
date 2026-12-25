@@ -132,9 +132,12 @@ See the generation README for the preflight and write-safety contract.
 
 ## Run scripts
 
+Text dry runs summarise consecutive identical module commands within each execution generation (e.g. `29 modules> file:rmFile(.node-test-state.json)`). Add `--full` to see each working directory and command. JSON and explicit plan/generation views always retain the full detail.
+
 ```sh
 pnpm run laoban pwd --directory demos/typescript
 pnpm run laoban check --directory demos/typescript --dry-run
+pnpm run laoban check --directory demos/typescript --dry-run --full
 pnpm run laoban check --directory demos/typescript --generational-plan
 pnpm run laoban compile --directory demos/typescript -m '^hello$' --dry-run
 pnpm run laoban run "shell:echo hello" -m '^@laoban/cli$'

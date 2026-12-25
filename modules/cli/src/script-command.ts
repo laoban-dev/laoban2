@@ -21,14 +21,16 @@ import type {ReportTarget} from './script-results';
 import {reportOutcome} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery/local';
 import type {GitSnapshot} from '@laoban/module-discovery/local';
+import {dryRunLines, commandText} from './dry-run';
 
 export interface ScriptOptions extends ListingOptions {
-    all?:boolean;dryRun?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;
+    all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;
 }
 export async function invokeScript(context:ExecutionContext,services:CommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions):Promise<void>{
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
+    if(options.full&&!options.dryRun)report(errors('--full requires --dry-run'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun)report(errors('--json requires a planning mode'));
     const intent=report(resolveInvocationIntent(options));
     if(intent.mode==='failing'&&!('name' in request))report(errors('--failing requires a named script'));
@@ -101,7 +103,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
-        ? displayDirectory(candidate.action.directory)+'> '+(candidate.action.executor==='shell'?'':candidate.action.executor+':')+candidate.action.command
+        ? displayDirectory(candidate.action.directory)+'> '+commandText(candidate.action)
         : candidate.id+' [skipped: '+candidate.action.reason+']';
     if(options.plan==='expanded'){
         const original=report(candidateGraph(wireSingletonBarriers(expanded)));
@@ -127,7 +129,8 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         }else{
             for(const [i,batch] of batches.entries()){
                 if(options.generationalPlan)context.output('Generation '+(i+1)+'\n');
-                for(const n of batch)context.output(show(n)+'\n');
+                const lines=options.dryRun&&!options.full?dryRunLines(batch,show):batch.map(show);
+                for(const line of lines)context.output(line+'\n');
             }
         }
         return;

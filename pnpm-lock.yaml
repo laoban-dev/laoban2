@@ -449,6 +449,7 @@ importers:
       '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session
+    linkDirectory: false
     publishDirectory: dist
 
   modules/commands/support:
@@ -463,6 +464,7 @@ importers:
       '@laoban/cli-commander':
         specifier: workspace:*
         version: link:../../utils/cli-commander
+    linkDirectory: false
     publishDirectory: dist
 
   modules/config/contributions:
