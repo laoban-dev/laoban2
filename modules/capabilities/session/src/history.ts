@@ -177,3 +177,22 @@ export function profileRows(order:ProfileSort,series:HistorySeries<ProfileRecord
     return series.map(({key,samples})=>({key,summary:summariseProfile(samples)}))
         .sort((a,b)=>compareSummary(order,a.summary,b.summary)||compareKey(a.key,b.key));
 }
+
+/** Recent per-module timings; project, script and step are independent series.
+ * Workspace executions and legacy observations without ownership are not estimates. */
+export function moduleProfileEstimates(records:readonly ProfileRecord[]):readonly {project:string;module:string;script:string;step:number;durationMs:number}[]{
+    const series=new Map<string,ProfileRecord[]>();
+    for(const r of records){
+        const a=r.attribution;
+        if(!a?.module||!Number.isFinite(r.durationNs)||r.durationNs<0)continue;
+        const key=JSON.stringify([a.project,a.module,r.script,r.step]);
+        const group=series.get(key)??[];group.push(r);series.set(key,group);
+    }
+    return [...series].sort(([a],[b])=>compare(a,b)).map(([,group])=>{
+        group.sort((a,b)=>compareTime(a.finishedAt,b.finishedAt)||compare(a.session,b.session)||compare(a.instance,b.instance));
+        const latest=group.at(-1)!;
+        const times=group.slice(-5).map(r=>r.durationNs/1e6).sort((a,b)=>a-b);
+        const mid=Math.floor(times.length/2),durationMs=times.length%2?times[mid]!:(times[mid-1]!+times[mid]!)/2;
+        return {project:latest.attribution!.project,module:latest.attribution!.module!,script:latest.script,step:latest.step,durationMs};
+    });
+}

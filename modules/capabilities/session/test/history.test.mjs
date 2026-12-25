@@ -220,3 +220,18 @@ test('failing module scripts: ownership, latest sessions, recovery across invoca
     const left=record(s1,'x','a/b','c','test',1,'failed'),right=record(s2,'y','a','b/c','test',2,'passed');
     assert.deepEqual(failingModuleScripts([left,right]),[{project:'a/b',module:'c',script:'test'}]);
 });
+
+test('profile estimates use the median of five latest owned module attempts, independently per project/script/step',()=>{
+    const {moduleProfileEstimates}=require('../src/index');
+    const records=[999,900,10,20,30,40,50].map((ms,i)=>profile(status(identity(s1,'a'+i,'a','test',2),i,'passed'),ms*1e6));
+    records.push({...records[0],attribution:{project:'other',module:'owner',component:null},durationNs:200e6},
+        {...records[0],step:1,durationNs:100e6},{...records[0],script:'compile',durationNs:300e6},
+        {...records[0],attribution:{project:'project',module:null,component:null},durationNs:1e12});
+    const expected=moduleProfileEstimates(records);
+    assert.equal(expected.length,4);
+    assert.equal(expected.find(r=>r.project==='project'&&r.script==='test'&&r.step===2).durationMs,30);
+    assert.equal(expected.find(r=>r.project==='other').durationMs,200);
+    assert.deepEqual(moduleProfileEstimates([...records].reverse()),expected);
+    assert.deepEqual(moduleProfileEstimates([]),[]);
+    assert.equal(records[0].durationNs,999e6);
+});

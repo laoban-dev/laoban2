@@ -93,6 +93,22 @@ Partial runs show explicitly incomplete timing coverage instead of reusing
 older samples. The model is the current authored dependency graph, not actual
 scheduler timing. See [history commands](modules/commands/history/README.md#critical-path).
 
+## Profile-guided test parallelism
+
+Run `pnpm install` once after changing workspace dependencies, then use
+`pnpm laoban test` or `pnpm laoban check` as usual. The TypeScript test
+bundle automatically uses recent per-module timings to group fast modules
+into one filtered pnpm command and give each substantially slower module its
+own filtered command. No module-specific configuration is needed. The first
+run (or absent/corrupt history) retains one command per compatible group.
+Node and Jest remain separate where configured. Preview the result with
+`pnpm laoban test --build --dry-run --full`. The worker limit applies to
+the groups; pnpm workspace concurrency and native test concurrency apply
+inside each command, not across all commands.
+
+See [profile partitioning](modules/capabilities/script-runner/README.md#profile-guided-workspace-partitioning)
+for the policy and timing semantics.
+
 ## Configuration inheritance
 
 ```sh

@@ -4,13 +4,13 @@ import {errors,isErrors,isValue,value} from '@laoban/errors';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
 import type {ModuleImpact,ModulePredicate} from '@laoban/module-discovery';
-import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent} from '@laoban/script-runner';
+import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent,profileDurationKey} from '@laoban/script-runner';
 import type {Candidate,ScriptRequest,Expansion,CompositionOptions} from '@laoban/script-runner';
 import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironment,sessionInstanceId,sessionLogPath,failingModuleScripts} from '@laoban/session';
+import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironment,sessionInstanceId,sessionLogPath,failingModuleScripts,moduleProfileEstimates} from '@laoban/session';
 import type {Session} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
@@ -69,10 +69,11 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         nodeTestConcurrency:runtime.nodeTestConcurrency??null};
     debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
     debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
-    const expand=(predicate:ModulePredicate,knowledge:ModuleImpact)=>expandWorkspaceRequest(workspace,request,args,predicate,
+    const expand=(predicate:ModulePredicate,knowledge:ModuleImpact,profileDurations?:ReadonlyMap<string,number>)=>expandWorkspaceRequest(workspace,request,args,predicate,
         {platform:services.platform(),intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
-            changedModules:knowledge.changed===null?null:new Set(knowledge.changed)} satisfies CompositionOptions);
+            changedModules:knowledge.changed===null?null:new Set(knowledge.changed),...(profileDurations?{profileDurations}:{})} satisfies CompositionOptions);
     let expanded:Expansion;
+    let finalPredicate=matches;
     if(intent.mode==='failing'){
         if(!selected.length)report(errors('No selected modules'));
         const statuses=report(await observed('scripts.read-status',()=>services.observationSource(join(workspace.root,'.laoban')).readStatus()));
@@ -98,9 +99,27 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
         }
         impact={...impact,affected:[...retry].sort()};
         debugMessage(context,'scripts',()=> 'Impact: latest failed status; '+retry.size+' failing modules selected');
-        expanded=retry.size?report(await observed('scripts.expand',async()=>expand((project,module)=>matches(project,module)&&retry.has(module.name),impact)))
+        finalPredicate=(project,module)=>matches(project,module)&&retry.has(module.name);
+        expanded=retry.size?report(await observed('scripts.expand',async()=>expand(finalPredicate,impact)))
             :{candidates:[],edges:[]};
     }else expanded=report(await observed('scripts.expand',async()=>expand(matches,impact)));
+    // Profile history is optional planning knowledge, never a requirement for
+    // execution. Read only when the effective, ready plan opts in.
+    if(expanded.candidates.some(c=>c.profilePartition&&c.action.kind==='ready')){
+        const durations=new Map<string,number>();
+        try{
+            const history=await observed('scripts.read-profile',()=>services.observationSource(join(workspace.root,'.laoban')).readProfile());
+            if(isErrors(history))debugMessage(context,'scripts',()=> 'Profile partition unavailable: '+history.errors.join('; '));
+            else for(const estimate of moduleProfileEstimates(history.value)){
+                if(selected.some(m=>m.project.name===estimate.project&&m.module.name===estimate.module))
+                    durations.set(profileDurationKey(estimate.module,estimate.script,estimate.step),estimate.durationMs);
+            }
+        }catch(e){debugMessage(context,'scripts',()=> 'Profile partition unavailable: '+String(e));}
+        if(durations.size){
+            expanded=report(await observed('scripts.profile-partition',async()=>expand(finalPredicate,impact,durations)));
+            debugMessage(context,'scripts',()=> 'Profile-guided workspace commands: '+expanded.candidates.filter(c=>c.profilePartition&&c.action.kind==='ready').length);
+        }
+    }
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'

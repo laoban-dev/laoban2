@@ -155,3 +155,5 @@ enforced. parseVersionState rejects invalid or inconsistent persisted counters.
 The current version string and derived release tag are exposed to consumers;
 counters remain internal. Any SemVer prerelease maps to `next`; a stable
 version (including build metadata) maps to `latest`.
+
+A workspace command may opt into history-guided grouping using `profilePartition: {slowFactor: 4, minimumMs: 5000}`. The factor must be greater than one, the minimum a nonnegative integer in milliseconds. The policy is invalid on script references, module commands, explicitly exclusive steps and steps with workspace file reports. Partitionable commands must use the group selection variables to restrict their own work; each group is an independent invocation of the rendered command. Only per-module file reports are permitted; execution observations are still supported.

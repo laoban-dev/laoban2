@@ -281,3 +281,83 @@ test('parallel interpreter honours singleton barriers, including guarded fences'
         assert.equal(ok(await result).succeeded,true);
     }
 });
+
+test('profile partition: independent groups, per-group variables and reports, fan-in and exact make selection',async()=>{
+    const {profileDurationKey}=require('../src/index');
+    const names=['a','b','c','d','e','f','unknown'];
+    const policy={slowFactor:4,minimumMs:5000};
+    const definitions={check:def(['script:test','global:summary']),test:def([
+        {command:'file:prepare',make:true},
+        {command:'global:pnpm ${validationModuleNames|join(" ")}',profilePartition:policy,stopOnError:false,
+            result:[{scope:'workspace',source:'execution'},{scope:'modules',file:'test.json',clean:{file:'test.json'},extractor:'jq',extract:'{}'}]}
+    ])};
+    const members=names.map(n=>member(n,definitions));
+    const profileDurations=new Map(names.slice(0,6).map((n,i)=>[profileDurationKey(n,'test',2),[700,800,900,1000,6000,50000][i]]));
+    const expand=(members,impactedModules=new Set(names),durations=profileDurations)=>ok(expandScriptComposition('check',members,{platform:'linux',impactedModules,profileDurations:durations}));
+    const p=ok(normaliseExecutionPlan(expand(members),false));
+    const producers=nodes(p).filter(n=>n.profilePartition);
+    assert.equal(producers.length,3);
+    assert.deepEqual(producers.map(n=>n.members),[['f'],['e'],['a','b','c','d','unknown']]);
+    for(const producer of producers){
+        assert.equal(producer.action.command,'pnpm '+producer.members.join(' '));
+        assert.deepEqual(producer.action.reports.map(r=>r.module),producer.members);
+        expectDeps(p,producer,nodes(p).filter(n=>n.step===1&&n.target.module&&producer.members.includes(n.target.module)));
+    }
+    const summary=nodes(p).find(n=>n.action.command==='summary');
+    expectDeps(p,summary,producers);
+    assert.deepEqual(signature(p),signature(ok(normaliseExecutionPlan(expand([...members].reverse()),false))));
+    const selected=expand(members,new Set(['a','b','c','f'])).candidates.filter(n=>n.profilePartition);
+    assert.deepEqual(selected.map(n=>n.members),[['f'],['a','b','c']]);
+    const twoSelected=expand(members,new Set(['a','f'])).candidates.filter(n=>n.profilePartition);
+    assert.deepEqual(twoSelected.map(n=>n.members),[['f'],['a']]);
+    const noHistory=expand(members,new Set(names),new Map()).candidates.filter(n=>n.profilePartition);
+    assert.equal(noHistory.length,1);
+    assert.deepEqual(noHistory[0].members,names);
+    // A deterministic gate proves all producers are active concurrently, and
+    // a soft failure does not block the other groups or the final summary.
+    let release;
+    const gate=new Promise(resolve=>release=resolve);
+    const started=new Set();
+    const run=await runExecutionPlan(p,async n=>{
+        if(n.profilePartition){
+            started.add(n.id);if(started.size===3)release();
+            await gate;
+            return value({kind:'exited',code:n.members.includes('e')?1:0});
+        }
+        if(n===summary)assert.equal(started.size,3);
+        return value({kind:'exited',code:0});
+    },8);
+    assert.equal(ok(run).succeeded,false);
+    assert.equal(ok(run).results.filter(r=>r.kind==='failed').length,1);
+    assert.equal(ok(run).results.filter(r=>r.kind==='blocked').length,0);
+});
+
+test('profile partition algebra: disjoint exhaustive groups, stable ties and insufficient evidence',()=>{
+    const {partitionByProfile}=require('../src/index');
+    const policy={slowFactor:4,minimumMs:5000};
+    const members=['a','b','c','d','e','f'];
+    for(let mask=0;mask<64;mask++){
+        const timings=[500,800,1000,8000,10000,NaN];
+        const get=n=>mask&(1<<members.indexOf(n))?timings[members.indexOf(n)]:undefined;
+        const groups=partitionByProfile(members,get,policy);
+        assert.deepEqual(groups.flat().sort(),members);
+        assert.equal(new Set(groups.flat()).size,members.length);
+        assert.ok(groups.filter(g=>g.length>1).length<=1);
+        assert.deepEqual(partitionByProfile(members,get,policy),groups);
+    }
+    assert.deepEqual(partitionByProfile(members,()=>undefined,policy),[members]);
+    assert.deepEqual(partitionByProfile(members,n=>n==='a'?50000:undefined,policy),[members]);
+    assert.deepEqual(partitionByProfile(members,n=>n==='a'?3000:1,policy),[members]);
+});
+
+test('profile partition is only allowed on nonexclusive workspace steps with independent module reports',()=>{
+    const policy={slowFactor:4,minimumMs:5000};
+    for(const command of ['file:hello','script:child']){
+        const result=expand([member('alpha',{check:def({command,profilePartition:policy}),child:def('global:child')})]);
+        assert.match(result.errors.join(' '),/profilePartition/);
+    }
+    assert.match(expand([member('alpha',{check:def({command:'global:hello',singleton:true,profilePartition:policy})})]).errors.join(' '),/profilePartition/);
+    for(const invalid of [{slowFactor:1,minimumMs:5000},{slowFactor:4,minimumMs:-1},true,{slowFactor:4,minimumMs:5,extra:true}]){
+        assert.match(parseScriptFragments('fixture',{check:def({command:'global:hello',profilePartition:invalid})}).errors.join(' '),/profilePartition/);
+    }
+});

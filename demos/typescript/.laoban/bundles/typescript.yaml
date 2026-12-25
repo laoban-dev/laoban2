@@ -55,6 +55,7 @@ scripts:
         make: true
         status: false
       - command: 'global:${pnpmCommand} -r --if-present run test${testRunnerArgs}'
+        profilePartition: {slowFactor: 4, minimumMs: 5000}
         guard: '${hasValidationModules}'
         result:
           - scope: workspace

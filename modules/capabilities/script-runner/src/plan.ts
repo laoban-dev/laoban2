@@ -12,6 +12,7 @@ export interface PlannedReport {readonly definition:Extract<ResultDefinition,{fi
 export interface Candidate {
     readonly id: string;
     readonly group: number;
+    readonly profilePartition?:boolean;
     readonly rootScript: string;
     readonly path: readonly CallSite[];
     readonly step: number;

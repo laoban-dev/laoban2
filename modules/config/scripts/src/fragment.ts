@@ -8,7 +8,9 @@ import type {ErrorsOr} from '@laoban/errors'
 
 export type Scope='module'|'workspace'
 export interface Guard {readonly value:JsonValue;readonly default?:JsonValue;readonly equals?:JsonValue}
+export interface ProfilePartition {readonly slowFactor:number;readonly minimumMs:number}
 export interface StepOptions {
+    readonly profilePartition?:ProfilePartition
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
     readonly linksOrder?:boolean;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
 }
@@ -44,12 +46,19 @@ function guard(v:JsonValue,path:string):Guard {
 function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(e instanceof ParseFailure)return errors(e.message);throw e}}
 export const parseGuard=(v:JsonValue,path='guard'):ErrorsOr<Guard>=>parsed(()=>guard(v,path))
 const boolKeys=['linksOrder','make','stopOnError','singleton','status'] as const
-const optionKeys=['guard','osGuard','scope','directory',...boolKeys]
+const optionKeys=['guard','osGuard','scope','directory','profilePartition',...boolKeys]
 function options(o:Obj,path:string):StepOptions {
     const g=optional(o,'guard',path,guard),osGuard=optional(o,'osGuard',path,nonempty),directory=optional(o,'directory',path,nonempty)
     const scope=optional(o,'scope',path,(v,p):Scope=>v==='module'||v==='workspace'?v:fail(p,'expected module or workspace'))
     const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
-    return {...bools,...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
+    const profilePartition=optional(o,'profilePartition',path,(v,p):ProfilePartition=>{
+        const o=object(v,p);rejectUnknown(o,['slowFactor','minimumMs'],p);
+        const {slowFactor,minimumMs}=o;
+        if(typeof slowFactor!=='number'||!Number.isFinite(slowFactor)||slowFactor<=1)return fail(p+'.slowFactor','expected number greater than one');
+        if(typeof minimumMs!=='number'||!Number.isSafeInteger(minimumMs)||minimumMs<0)return fail(p+'.minimumMs','expected nonnegative integer');
+        return {slowFactor,minimumMs};
+    });
+    return {...bools,...(profilePartition?{profilePartition}:{}),...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
 }
 /** Both report adapters return the same pure text-to-object contract. */
 export function compileReportExtract(definition:ReportExtraction):ErrorsOr<(text:string)=>ErrorsOr<JsonObject>>{

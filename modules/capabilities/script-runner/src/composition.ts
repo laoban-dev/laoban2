@@ -12,6 +12,7 @@ import {defaultFunctions} from '@laoban/template';
 import type {TemplateFunction} from '@laoban/template';
 import {eligibility,renderRequired,resolveRequest,resolveReport} from './preparation';
 import {edge} from './plan';
+import {partitionByProfile,profileDurationKey} from './profile-partition';
 import {defaultInvocationIntent} from './intent';
 import type {InvocationIntent} from './intent';
 import type {Candidate,CandidateEdge,CallSite,Expansion,SkipReason,PlannedReport} from './plan';
@@ -33,7 +34,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
+export interface CompositionOptions {readonly platform:string;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -117,6 +118,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     let nextGroup=1;
     const candidate=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,action:Candidate['action']):Candidate=>({
         id:JSON.stringify([rootScript,path,step.id,group.id,module]),group:group.id,rootScript,path,step:step.id,
+        ...(step.policy.profilePartition?{profilePartition:true}:{}),
         target:{scope,module},members:group.members.map(m=>m.name),singleton:step.policy.singleton===true,linksOrder:step.policy.linksOrder,action
     });
     const dictionary=(group:Group,member:ScriptMember,scope:Scope):DocumentObject=>{
@@ -159,6 +161,20 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         });
     }
     function concrete(group:Group,path:readonly CallSite[],step:Step,action:Extract<Step['action'],{scope:Scope}>):ErrorsOr<Chunk>{
+        const policy=step.policy.profilePartition;
+        if(!policy||!options.profileDurations)return concreteUnpartitioned(group,path,step,action);
+        const validation=group.members.filter(m=>intent.mode==='build'||(options.impactedModules?.has(m.name)??true));
+        const partitions=partitionByProfile(validation,m=>options.profileDurations!.get(profileDurationKey(m.name,group.name,step.id)),policy,group.members);
+        if(partitions.length<=1)return concreteUnpartitioned(group,path,step,action);
+        // Each group has its own dictionary, filters, log and report targets.
+        return flatMapErrorsOr(flattenArrayOfErrorsOr(partitions.map(members=>
+            concreteUnpartitioned({...group,id:nextGroup++,members},path,step,action))),chunks=>{
+            const combined=combineChunks(chunks);
+            const reports=combined.candidates.flatMap(c=>c.action.kind==='ready'?c.action.reports??[]:[]);
+            return mapErrorsOr(validateReportPaths(options.workspaceRoot??group.members[0]!.projectDirectory,reports),()=>combined);
+        });
+    }
+    function concreteUnpartitioned(group:Group,path:readonly CallSite[],step:Step,action:Extract<Step['action'],{scope:Scope}>):ErrorsOr<Chunk>{
         const scope=action.scope,targets=scope==='workspace'?[group.members[0]!]:group.members;
         return mapErrorsOr(flattenArrayOfErrorsOr(targets.map(member=>{
             const module=scope==='module'?member.name:null,dict=dictionary(group,member,scope),label=group.name+' step '+step.id+' ('+(module??'workspace')+')';
