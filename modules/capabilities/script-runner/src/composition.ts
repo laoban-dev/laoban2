@@ -11,10 +11,10 @@ import {eligibility,renderRequired} from './preparation';
 import {edge} from './plan';
 import {defaultInvocationIntent} from './intent';
 import type {Candidate,CandidateEdge,CallSite,Expansion} from './plan';
-import type {ScriptMember,ScriptRequest,CompositionOptions,Group,Chunk,ConcreteAction} from './composition-model';
+import type {ScriptMember,ScriptRequest,CompositionOptions,Group,Chunk,ConcreteAction,WorkspacePartitionDecision} from './composition-model';
 import {contextual,joinFrontiers,combineChunks} from './composition-model';
-import {createGroupDictionary,selectWorkspaceMembers} from './composition-selection';
-import {capacityPartitions,profilePartitions} from './workspace-partition';
+import {createGroupDictionary,selectWorkspaceMembers,validationMembers} from './composition-selection';
+import {capacityPartitions,dependencyPartitions,profilePartitions} from './workspace-partition';
 import {createStepMaterialiser} from './composition-materialisation';
 
 export type {ScriptMember,ScriptRequest,CompositionOptions} from './composition-model';
@@ -76,7 +76,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     const functions=options.functions??defaultFunctions;
     let nextGroup=1;
     const dictionary=createGroupDictionary(options,intent);
-    const {skipped,preview,materialisePartitions}=createStepMaterialiser(rootScript,options,intent,functions,dictionary,()=>nextGroup++);
+    const {skipped,preview,effectiveOrder,materialisePartitions}=createStepMaterialiser(rootScript,options,intent,functions,dictionary,()=>nextGroup++);
     function expandNamed(requested:readonly {member:ScriptMember;name:string}[],path:readonly CallSite[],active:readonly string[]):ErrorsOr<Chunk>{
         const resolved=flattenArrayOfErrorsOr(requested.map(({member,name}):ErrorsOr<ResolvedMember>=>{
             if(active.includes(name))return errors(member.name+': recursive script reference: '+[...active,name].join(' -> '));
@@ -107,10 +107,42 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     }
     function partitioned(group:Group,path:readonly CallSite[],step:Step,action:ConcreteAction):ErrorsOr<Chunk>{
         const profile=profilePartitions(group,step,options,intent);
-        if(!step.policy.commandPartition)return materialisePartitions(group,path,step,action,profile);
-        return contextual(group.name+' step '+step.id+' (workspace capacity)',flatMapErrorsOr(
-            capacityPartitions(group,profile,options,intent,action.executor,g=>preview(g,step,action)),
-            partitions=>materialisePartitions(group,path,step,action,partitions)));
+        const order=action.scope==='workspace'&&(step.policy.commandPartition||step.policy.profilePartition)?effectiveOrder(step,'workspace'):false;
+        const materialise=(partitions:WorkspacePartitionDecision)=>step.policy.commandPartition
+            ?flatMapErrorsOr(capacityPartitions(group,partitions,options,intent,action.executor,g=>preview(g,step,action)),
+                decision=>materialisePartitions(group,path,step,action,decision))
+            :materialisePartitions(group,path,step,action,partitions);
+        if(!order)return !step.policy.commandPartition?materialisePartitions(group,path,step,action,profile):
+            contextual(group.name+' step '+step.id+' (workspace capacity)',materialise(profile));
+        // Respect the original guard before deriving ordering knowledge. A
+        // skipped workspace operation is transparent to link traversal.
+        // Probes are speculative; report warnings only when materialising final commands.
+        const probe=(child:Group)=>{
+            const result=preview(child,step,action);
+            return isErrors(result)?result:value(result.value);
+        };
+        return contextual(group.name+' step '+step.id+' (workspace links order)',flatMapErrorsOr(probe(group),request=>{
+            if(!request)return materialisePartitions(group,path,step,action,{kind:'unchanged'});
+            if(!validationMembers(group,options,intent).length)return value(skipped(group,path,step,'workspace',null,'unaffected',false));
+            return flatMapErrorsOr(dependencyPartitions(group,profile,order,options,intent),partitions=>{
+                if(partitions.kind==='unchanged')return materialise(partitions);
+                // Do not silently drop eligible members when a group-dependent
+                // guard changes as a consequence of dependency partitioning.
+                const checks=flattenArrayOfErrorsOr(partitions.groups.map(members=>{
+                    const child={...group,members};
+                    return flatMapErrorsOr(probe(child),request=>
+                        request||!validationMembers(child,options,intent).length?value(undefined):
+                            errors('linksOrder changed step eligibility for '+members.map(m=>m.name).join(', ')));
+                }));
+                return flatMapErrorsOr(checks,()=>mapErrorsOr(materialise(partitions),chunk=>{
+                    // Profile splitting can omit unaffected members. Retain their
+                    // script frontiers without producing a command or metrics.
+                    const partitioned=new Set(partitions.groups.flatMap(members=>members.map(m=>m.name)));
+                    const omitted=group.members.filter(m=>!partitioned.has(m.name));
+                    return omitted.length?combineChunks([skipped({...group,id:nextGroup++,members:omitted},path,step,'workspace',null,'unaffected',false),chunk]):chunk;
+                }));
+            });
+        }));
     }
     function reference(group:Group,path:readonly CallSite[],step:Step,source:string,active:readonly string[]):ErrorsOr<Chunk>{
         type Decision={readonly member:ScriptMember;readonly name:string}|{readonly omitted:Chunk};

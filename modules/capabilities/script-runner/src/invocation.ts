@@ -8,18 +8,23 @@ import type {ScriptRequest,CompositionOptions} from './composition';
 import {edge,occurrence,restrictExpansion} from './plan';
 import type {Candidate,Expansion,CandidateEdge} from './plan';
 
-const orderedSeeds=(expanded:Expansion,order?:true|'reverse')=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&(order===undefined||c.linksOrder===order)&&c.target.module!==null?[c.target.module]:[]))];
+// Workspace links apply to actual validation membership, not unaffected
+// members retained solely as script frontiers. A skipped workspace operation
+// is transparent; module skips retain the existing ordering semantics.
+const linkMembers=(c:Candidate):readonly string[]=>c.target.module!==null?[c.target.module]:
+    c.action.kind==='ready'?c.action.validationMembers??c.members:[];
+const orderedSeeds=(expanded:Expansion,order?:true|'reverse')=>[...new Set(expanded.candidates.flatMap(c=>c.linksOrder&&(order===undefined||c.linksOrder===order)?linkMembers(c):[]))];
 const slot=(candidate:Candidate,name:string)=>JSON.stringify([occurrence(candidate),name]);
 /** Wire equivalent concrete occurrences, even across incompatible groups.
  * Follow transparent modules and retain skipped call placeholders. */
 export function wireModuleLinks(graph:ModuleGraph,expanded:Expansion):Expansion {
-    const indexed=new Map(expanded.candidates.flatMap(c=>c.target.module===null?[]:[[slot(c,c.target.module),c] as const]));
+    const indexed=new Map(expanded.candidates.flatMap(c=>linkMembers(c).map(name=>[slot(c,name),c] as const)));
     const skipped=new Map(expanded.candidates.flatMap(c=>c.target.module!==null&&c.action.kind==='skipped'&&c.action.reference?[[slot(c,c.target.module),c] as const]:[]));
     const edges:CandidateEdge[]=[...expanded.edges];
     for(const c of expanded.candidates){
-        if(!c.linksOrder||c.target.module===null)continue;
+        if(!c.linksOrder)continue;
         const adjacency=c.linksOrder==='reverse'?graph.incoming:graph.outgoing;
-        const pending=[...adjacency.get(c.target.module)??[]].map(([name,kinds])=>[name,new Set(kinds)] as const);
+        const pending=linkMembers(c).flatMap(member=>[...adjacency.get(member)??[]].map(([name,kinds])=>[name,new Set(kinds)] as const));
         const visited=new Map<string,Set<LinkKind>>();
         while(pending.length){
             const [name,kinds]=pending.pop()!;
@@ -45,11 +50,13 @@ export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptR
         // Compare each concrete group's validation set to the entire project,
         // not just the modules surviving selection or compatible grouping.
         const projectModuleNames=new Map(workspace.projects.map(p=>[p.identity.directory,new Set(p.modules.map(m=>m.name))]));
-        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(options.paths,c,request,args)),{...options,workspaceRoot:workspace.root,projectModuleNames});
+        let cachedGraph:ErrorsOr<ModuleGraph>|undefined;
+        const moduleGraph=()=>cachedGraph??=buildModuleGraph(options.paths,workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
+        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(options.paths,c,request,args)),{...options,workspaceRoot:workspace.root,projectModuleNames,moduleGraph});
         const selected=new Set(initial.map(c=>c.module.name)),contexts=[...initial],known=new Set(selected);
         let expanded=expand(contexts);
         if(isErrors(expanded)||!orderedSeeds(expanded.value).length)return expanded;
-        const graph=buildModuleGraph(options.paths,workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
+        const graph=moduleGraph();
         if(isErrors(graph))return graph;
         // Failure retries are exact selections. Preserve links ordering among
         // selected modules (including through hidden nodes), but do not add prerequisites.

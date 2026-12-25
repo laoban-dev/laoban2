@@ -1,7 +1,9 @@
 import {errors,value,isErrors,flattenArrayOfErrorsOr,mapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionRequest} from '@laoban/execution';
-import type {Step} from '@laoban/script-config';
+import {graphKeyTypeclass,reverseGraph} from '@laoban/graph';
+import {topologicalSort} from '@laoban/topological-sort';
+import type {Step,LinksOrder} from '@laoban/script-config';
 import type {InvocationIntent} from './intent';
 import type {CompositionOptions,Group,ScriptMember,WorkspacePartitionDecision} from './composition-model';
 import {validationMembers} from './composition-selection';
@@ -15,6 +17,35 @@ export function profilePartitions(group:Group,step:Step,options:Pick<Composition
     return partitions.length<=1?{kind:'unchanged'}:{kind:'split',groups:partitions};
 }
 
+/** Ordered batches contain only mutually independent members. Global dependency
+ * depths (including transparent modules) prevent cycles in the quotient graph,
+ * even when compatible groups or profile groups interleave. Do not add barriers
+ * between layers: the ordinary link wiring supplies only actual prerequisites. */
+export function dependencyPartitions(group:Group,profile:WorkspacePartitionDecision,order:Exclude<LinksOrder,false>,
+    options:Pick<CompositionOptions,'moduleGraph'|'impactedModules'>,intent:InvocationIntent):ErrorsOr<WorkspacePartitionDecision>{
+    const validation=validationMembers(group,options,intent),active=new Set(validation.map(m=>m.name));
+    const graph=options.moduleGraph?.()??errors('Module graph is required for ordered workspace partitions');
+    if(isErrors(graph))return graph;
+    const oriented=order==='reverse'?reverseGraph(graph.value):graph.value;
+    const missing=validation.filter(m=>!oriented.nodes.has(m.name));
+    if(missing.length)return errors('Unknown module in links ordering: '+missing.map(m=>m.name).join(', '));
+    return mapErrorsOr(topologicalSort(graphKeyTypeclass(oriented),validation.map(m=>m.name)),levels=>{
+        const rank=new Map(levels.flatMap((names,i)=>names.map(n=>[n,i] as const)));
+        const groups=profile.kind==='unchanged'?[group.members]:profile.groups;
+        const split=groups.flatMap(members=>{
+            const byRank=new Map<number,ScriptMember[]>();
+            for(const member of members){
+                if(!active.has(member.name))continue;
+                const r=rank.get(member.name)!;
+                const bucket=byRank.get(r)??[];bucket.push(member);byRank.set(r,bucket);
+            }
+            return [...byRank].sort(([a],[b])=>a-b).map(([,members])=>members);
+        });
+        const unchanged=split.length===groups.length&&split.every((members,i)=>members.length===groups[i]!.length);
+        return unchanged?profile:{kind:'split',groups:split};
+    });
+}
+
 /** Refine (never merge) profile groups using the executor's capacity decision.
  * Test the entire rendered command, not a count or approximation of its arguments.
  * Stable bisection does not assume a particular command syntax or monotonic size.
@@ -22,7 +53,6 @@ export function profilePartitions(group:Group,step:Step,options:Pick<Composition
 export function capacityPartitions(group:Group,profile:WorkspacePartitionDecision,
     options:Pick<CompositionOptions,'commandCapacity'|'impactedModules'>,intent:InvocationIntent,
     executor:string,preview:(group:Group)=>ErrorsOr<ExecutionRequest|undefined>):ErrorsOr<WorkspacePartitionDecision>{
-    if(intent.linksOrder)return errors('commandPartition does not yet support linksOrder');
     function refine(members:readonly ScriptMember[],parentReady:boolean):ErrorsOr<readonly (readonly ScriptMember[])[]>{
         const child={...group,members},rendered=preview(child);
         if(isErrors(rendered))return rendered;

@@ -63,8 +63,8 @@ export function resolveScript(syntax:ExecutorSyntax,name:string,fragment:ScriptF
             return errors(label+'.selectModules: requires a workspace command');
         if(opts.profilePartition&&('script' in a.value||a.value.scope!=='workspace'||opts.singleton||step.result?.some(r=>'file' in r&&r.scope!=='modules')))
             return errors(label+'.profilePartition: requires a non-singleton workspace command with only module file reports');
-        if(opts.commandPartition&&('script' in a.value||a.value.scope!=='workspace'||opts.singleton||opts.linksOrder||step.result?.some(r=>'file' in r&&r.scope!=='modules')))
-            return errors(label+'.commandPartition: requires a non-singleton workspace command with only module file reports and no linksOrder');
+        if(opts.commandPartition&&('script' in a.value||a.value.scope!=='workspace'||opts.singleton||step.result?.some(r=>'file' in r&&r.scope!=='modules')))
+            return errors(label+'.commandPartition: requires a non-singleton workspace command with only module file reports');
         const refs=step.dependsOn===undefined?Array.from({length:i},(_,j)=>j+1):step.dependsOn.map(n=>names.get(n))
         if(refs.some(n=>n===undefined))return errors(label+'.dependsOn: unknown step '+step.dependsOn!.filter(n=>!names.has(n)).join(', '))
         return value({id:i+1,name:step.name??null,action:a.value,dependsOn:[...new Set(refs as number[])],policy:policy(opts),...(step.result?.length?{result:step.result}:{})})

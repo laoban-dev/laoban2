@@ -5,7 +5,7 @@ Port of the Haskell invocation planner, with a pure planning boundary and an inj
 - `expandWorkspaceRequest` acquires selected module knowledge from a prepared workspace, expands the requested named or ad-hoc script and closes over applicable module prerequisites.
 - `expandScriptComposition` resolves active references recursively. Compatible definitions, contributions and program dictionaries share a group; every concrete call occurrence has its own identity. Mixed scopes join by member: workspace steps execute once per compatible group, module steps once per member. Active recursive references are errors.
 - `eligibility` checks OS before evaluating guards, then renders required command/directory/reference text. Skipped instances retain their identity and relationships. Missing or invalid active templates fail planning.
-- `wireModuleLinks` connects equivalent module occurrences, including transparent intermediates, with labelled dependency reasons. Reverse ordering uses the incoming module adjacency rather than outgoing; prerequisite expansion follows the corresponding direction for each occurrence. Only module links are reversed, not script edges or singleton barriers. `wireSingletonBarriers` adds explicit exclusivity fences using numeric authored occurrence order. A contradictory fence or multiple runnable singleton instances in a group fails validation.
+- `wireModuleLinks` connects equivalent module occurrences and ordered workspace partitions, including transparent intermediates, with labelled dependency reasons. Reverse ordering uses the incoming module adjacency rather than outgoing; prerequisite expansion follows the corresponding direction for each occurrence. Only module links are reversed, not script edges or singleton barriers. `wireSingletonBarriers` adds explicit exclusivity fences using numeric authored occurrence order. A contradictory fence or multiple runnable singleton instances in a group fails validation.
 - `normaliseExecutionPlan` validates all endpoints and cycles, contracts skipped nodes preserving reachability and reason provenance, optionally transitively reduces the graph, and produces a branded executable plan and topological generations. Reuses the graph and topological-sort libraries.
 - `runExecutionPlan` interprets only that validated graph, using an injected asynchronous visitor. A hard failure blocks descendants; a soft failure still fails the invocation but releases dependants. Independent work continues. No filesystem or process concerns in the interpreter.
 
@@ -78,6 +78,28 @@ materialiser and report/frontier machinery; no capacity probe runs a process
 or touches reports. Every final command is checked before execution. The
 native shell adapter applies conservative host budgets (7,000 UTF-16 units
 on Windows, 100,000 UTF-8 bytes elsewhere), not a guarantee against shell
-expansion or environment-size limits. This option is only safe for independent
-operations until ordered workspace splitting is supported. Built-in workflows
-do not enable it yet.
+expansion or environment-size limits. Built-in workflows do not enable command capacity yet.
+
+
+### Forward and reverse workspace partitions
+
+With either partition policy, `linksOrder: true` or `linksOrder: reverse`
+intersects profile groups with dependency layers of the full module graph
+before applying command capacity. Every batch is an antichain: no member
+depends directly or transitively on another member in that batch. This
+prevents artificial cycles when compatible groups or profile groups interleave,
+and avoids relying on a particular tool to honour order *within* a batch.
+Layers constrain which modules can share a command, not the scheduler: link
+edges connect the actual prerequisite and consumer batches, including across
+projects and transparent modules. Independent batches can execute concurrently.
+Reachable cycles are planning errors; disconnected cycles are irrelevant.
+
+Only actual validation members seed ordering. Build selection can bring in
+transitive prerequisites (or dependants in reverse); make still respects impact,
+and failing never adds extra members. Guard-excluded or unaffected modules
+are transparent to workspace link wiring and retain their script frontiers.
+Every final command and module report is rendered for its actual group.
+CLI `--links-order forward|reverse|none` overrides ordering on module and
+partitionable workspace steps. An unpartitioned workspace step is unchanged.
+No package-manager syntax is involved. Dependency layering can produce more
+commands than capacity alone, including one per member in a long chain.

@@ -147,7 +147,7 @@ test('capacity is opt-in; accepted groups retain identity, no work does not rend
     assert.match(expandScriptComposition('check',g.members,{...config(names),intent:build}).errors[0],/port is unavailable/);
     assert.match(expandScriptComposition('check',g.members,{...capacityConfig(names,1),intent:build}).errors[0],/exceeds executor capacity for a/);
     assert.match(expandScriptComposition('check',g.members,{...opts,commandCapacity:()=>({errors:['unsupported executor']})}).errors[0],/unsupported executor/);
-    assert.match(expandScriptComposition('check',g.members,{...opts,intent:{...build,linksOrder:'reverse'}}).errors[0],/does not yet support linksOrder/);
+    assert.match(expandScriptComposition('check',g.members,{...opts,intent:{...build,linksOrder:'reverse'}}).errors[0],/Module graph is required/);
     const skipped=makeGroup({commandPartition:true,guard:false,command:'global:${missing}'});
     assert.equal(ready(ok(expandScriptComposition('check',skipped.members,{...opts,commandCapacity:()=>{throw Error('unexpected probe')}}))).length,0);
     const changing=makeGroup({commandPartition:true,guard:'${allValidationModules}'});
@@ -172,7 +172,7 @@ test('capacity slices preserve per-member prerequisites and report collision saf
 test('commandPartition is a boolean option with script defaults and step opt-out; unsafe combinations rejected',()=>{
     const resolve=script=>resolveScript(standardExecutorSyntax,'check',ok(parseScriptFragments('f',{check:{description:'test',...script}})).check);
     assert.deepEqual(ok(resolve({commandPartition:true,script:['global:tool',{command:'file:pwd',commandPartition:false}]})).steps.map(s=>s.policy.commandPartition),[true,false]);
-    for(const step of ['file:pwd','script:other',{command:'global:tool',singleton:true},{command:'global:tool',linksOrder:true},{command:'global:tool',linksOrder:'reverse'},{command:'global:tool',result:{...report,scope:'workspace'}}])
+    for(const step of ['file:pwd','script:other',{command:'global:tool',singleton:true},{command:'global:tool',result:{...report,scope:'workspace'}}])
         assert.match(resolve({commandPartition:true,script:step}).errors[0],/commandPartition/);
     assert.match(parseScriptFragments('f',{check:{description:'test',commandPartition:'yes',script:'global:tool'}}).errors[0],/expected boolean/);
 });

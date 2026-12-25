@@ -17,7 +17,7 @@ scripts:
       - command: script:test
 ```
 
-A language contribution may supply compile steps while a common fragment supplies the description. Keep module-specific ordering policies in the relevant language implementation; a native workspace compile does not use linksOrder. `parseScriptFragments` rejects unknown fields, invalid types, blank required text and invalid scope. `validateScriptFragments` checks local duplicate step names, commands and compiled guards without requiring completeness or resolving prerequisite names.
+A language contribution may supply compile steps while a common fragment supplies the description. Keep module-specific ordering policies in the relevant language implementation; an unpartitioned native workspace compile does not use linksOrder. `parseScriptFragments` rejects unknown fields, invalid types, blank required text and invalid scope. `validateScriptFragments` checks local duplicate step names, commands and compiled guards without requiring completeness or resolving prerequisite names.
 
 `mergeScriptFragments` has identity `{}` and is associative: step lists append in order; descriptions and individual defaults use last-present precedence. False, explicit null guard values and empty prerequisite lists are not treated as absence. Steps themselves are complete authored entries, not merged by name.
 
@@ -27,7 +27,7 @@ A language contribution may supply compile steps while a common fragment supplie
 
 Executor syntax is open: `executorSyntax(['http'])` adds a recognized prefix without changing the parser. Recognized standard prefixes: `shell:` and `file:` (module scope), `global:` (workspace shell). Unrecognized prefixes remain shell text (including Windows paths and URLs). `script:` is composition, not an executor; an individual reference cannot set scope. Executor bodies must be nonblank.
 
-For module commands, `linksOrder: true` executes dependencies before their consumers, `linksOrder: reverse` executes consumers before their dependencies, and `linksOrder: false` disables module ordering. Set it on a script as a default or on an individual concrete module step as an override. Script references and workspace commands do not own module ordering.
+For module commands and partitionable workspace commands, `linksOrder: true` executes dependencies before their consumers, `linksOrder: reverse` executes consumers before their dependencies, and `linksOrder: false` disables links ordering. Set it on a script as a default or on an individual concrete step as an override. Script references and unpartitioned workspace commands do not own module ordering.
 
 Resolved defaults: guard true, linksOrder false, make false, stopOnError true, status false; singleton, directory and osGuard remain unset (null in the effective view). Scope override is separate from policy. Script references retain their names/templates; expansion and execution are later phases.
 
@@ -176,6 +176,8 @@ as with profile partitioning. The executor's capacity port judges the complete
 rendered request. Oversized groups are bisected, with all commands and reports
 re-rendered for each group. A command that cannot fit even for one member fails
 planning. Module commands, script references, singleton commands, workspace
-file reports and forward/reverse links ordering are not supported with this
-option. Only enable it for independent operations; dependency-ordered
-workspace partitioning is a later phase.
+file reports are not supported with this option. For dependency-ordered work,
+use `linksOrder: true` (forward) or `linksOrder: reverse` on a workspace command
+with either partition policy. Members in each ordered batch are independent;
+actual link edges order batches without a global generation barrier. Commands
+must restrict their work to the validation membership of each batch.

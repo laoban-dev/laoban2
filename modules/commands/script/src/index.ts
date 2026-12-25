@@ -44,7 +44,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
         {flags:'-a, --all',description:'Select across the workspace even from inside a module'},
         {flags:'--make',description:'Validate impacted modules (default; where configured)'},
         {flags:'--build',description:'Request full selected validation; retain native incremental state'},
-        {flags:'--links-order <order>',description:'Override module step ordering (forward, reverse or none)'},
+        {flags:'--links-order <order>',description:'Override module and partitionable workspace step ordering (forward, reverse or none)'},
         {flags:'--failing',description:'Retry only modules with a latest failed status for this script or its composed scripts'},
         {flags:'-d, --dry-run',description:'Show resolved commands without executing (summarise repeated module commands)'},
         {flags:'--full',description:'Show every resolved command in a dry run'},

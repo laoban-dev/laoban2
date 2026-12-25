@@ -33,10 +33,12 @@ export function validateReportPaths(paths:PathOperations,root:string,reports:rea
 /** All strategies share candidate identity, rendering, reports and dependency
  * frontiers. Only actual splits allocate additional group identities. */
 export function createStepMaterialiser(rootScript:string,options:CompositionOptions,intent:InvocationIntent,functions:ReadonlyMap<string,TemplateFunction>,dictionary:GroupDictionary,nextId:()=>number){
+    const partitionable=(step:Step)=>step.policy.commandPartition||step.policy.profilePartition;
+    const effectiveOrder=(step:Step,scope:Scope)=>scope==='module'||partitionable(step)?intent.linksOrder??step.policy.linksOrder:step.policy.linksOrder;
     const candidate=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,action:Candidate['action']):Candidate=>({
         id:JSON.stringify([rootScript,path,step.id,group.id,module]),group:group.id,rootScript,path,step:step.id,
         ...(step.policy.profilePartition?{profilePartition:true}:{}),
-        target:{scope,module},members:group.members.map(m=>m.name),singleton:step.policy.singleton===true,linksOrder:scope==='module'&&!(action.kind==='skipped'&&action.reference)?intent.linksOrder??step.policy.linksOrder:step.policy.linksOrder,action
+        target:{scope,module},members:group.members.map(m=>m.name),singleton:step.policy.singleton===true,linksOrder:action.kind==='skipped'&&action.reference?step.policy.linksOrder:scope==='workspace'&&partitionable(step)&&action.kind==='skipped'?false:effectiveOrder(step,scope),action
     });
     const skipped=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,reason:SkipReason,reference:boolean)=>
         leaf(candidate(group,path,step,scope,module,{kind:'skipped',reason,reference}));
@@ -50,7 +52,7 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
                 if(!options.impactedModules)return errors('make requires impact knowledge');
                 if(!options.impactedModules.has(member.name))return value({kind:'skipped',reason:'unaffected'});
             }
-            if(step.policy.linksOrder&&scope==='workspace')return errors('linksOrder requires module scope');
+            if(effectiveOrder(step,scope)&&scope==='workspace'&&!partitionable(step))return errors('linksOrder requires module scope or a partitionable workspace command');
             return mapErrorsOr(resolveRequest(options.paths,dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),request=>({kind:'ready',request}));
         });
     }
@@ -88,7 +90,7 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
                     return flatMapErrorsOr(reports,reports=>mapErrorsOr(validateReportPaths(options.paths,options.workspaceRoot??member.projectDirectory,reports),()=>
                         leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,
                             stopOnError:step.policy.stopOnError,status:step.policy.status,
-                            ...(step.result?.length?{results:step.result,validationMembers:validation.map(m=>m.name),reports}:{})}))));
+                            ...(step.result?.length?{results:step.result,validationMembers:validation.map(m=>m.name),reports}:scope==='workspace'&&effectiveOrder(step,scope)?{validationMembers:validation.map(m=>m.name)}:{})}))));
                 });
             }));
         })),combineChunks);
@@ -102,5 +104,5 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
             return mapErrorsOr(validateReportPaths(options.paths,options.workspaceRoot??group.members[0]!.projectDirectory,reports),()=>combined);
         });
     }
-    return {skipped,preview,materialisePartitions};
+    return {skipped,preview,effectiveOrder,materialisePartitions};
 }
