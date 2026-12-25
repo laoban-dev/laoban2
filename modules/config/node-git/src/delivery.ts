@@ -1,0 +1,82 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {lstat,readFile,readdir,writeFile,mkdir,rm,mkdtemp,rename,rmdir} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {join,resolve,isAbsolute} from 'node:path';
+const execute=promisify(execFile);
+const missing=(e:unknown)=>(e as {code?:string}).code==='ENOENT';
+const limit=64*1024*1024;
+async function ordinaryBytes(file:string):Promise<Uint8Array>{
+    const stat=await lstat(file);
+    if(!stat.isFile()||stat.size>limit)throw Error('Expected ordinary delivery file within 64 MiB: '+file);
+    const bytes=await readFile(file);
+    if(bytes.length>limit)throw Error('Delivery exceeds 64 MiB: '+file);
+    return bytes;
+}
+export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
+    const git=(root:string,...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
+        {encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}).then(r=>r.stdout);
+    const gitPath=async(root:string,name:string)=>resolve(root,(await git(root,'rev-parse','--git-path',name)).trim());
+    const receiptPath=(root:string)=>gitPath(root,'laoban-delivery.json');
+    const head=async(root:string)=>(await git(root,'rev-parse','--verify','HEAD')).trim();
+    const status=(root:string)=>git(root,'status','--porcelain=v1','-z','--untracked-files=all','--no-renames','--ignore-submodules=none');
+    const tree=async(root:string)=>(await git(root,'write-tree')).trim();
+    const branch=async(root:string)=>(await git(root,'symbolic-ref','--quiet','HEAD')).trim();
+    const idle=async(root:string)=>{
+        await branch(root); // do not integrate on detached HEAD
+        for(const name of ['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer']){
+            try{await lstat(await gitPath(root,name));throw Error('Git operation in progress: '+name);}
+            catch(e){if(!missing(e))throw e;}
+        }
+    };
+    const withPatch=async<T>(root:string,bytes:Uint8Array,work:(file:string)=>Promise<T>)=>{
+        const dir=await mkdtemp(await gitPath(root,'laoban-patch-'));
+        try{const path=join(dir,'change.patch');await writeFile(path,bytes,{flag:'wx'});return await work(path);}
+        finally{await rm(dir,{recursive:true,force:true});}
+    };
+    const applyCheck=async(root:string,bytes:Uint8Array,reverse=false):Promise<string|null>=>{
+        try{await withPatch(root,bytes,path=>git(root,'apply','--check','--index',...(reverse?['--reverse']:[]),'--',path));return null;}
+        catch(e){return (e as {stderr?:string}).stderr?.trim()||String(e);}
+    };
+    return {
+        root,
+        defaultDirectory:()=>join(homedir(),'Downloads'),
+        directory:(root:string,path:string)=>isAbsolute(path)?path:resolve(root,path),
+        read:ordinaryBytes,
+        list:async(directory:string)=>{
+            try{return (await readdir(directory,{withFileTypes:true})).filter(e=>e.isFile()&&e.name.toLowerCase().endsWith('.zip')).map(e=>join(directory,e.name)).sort();}
+            catch(e){if(missing(e))return [];throw e;}
+        },
+        head,status,tree,idle,
+        commitInfo:async(root:string,sha:string)=>({parents:(await git(root,'show','-s','--format=%P',sha)).trim().split(' ').filter(Boolean),message:await git(root,'show','-s','--format=%B',sha)}),
+        threadDelta:async(root:string,thread:string)=>{
+            const revision=(await git(root,'rev-parse','--verify','refs/tags/laoban/thread/'+thread+'^{commit}')).trim(),current=await head(root);
+            return {revision,head:current,commits:await git(root,'log','--format=%h %s',revision+'..'+current),files:await git(root,'diff','--stat',revision,current,'--')};
+        },
+        commitTree:async(root:string,sha:string)=>(await git(root,'rev-parse','--verify',sha+'^{tree}')).trim(),
+        discard:async(root:string)=>{await git(root,'restore','--source=HEAD','--staged','--worktree','--','.');},
+        recent:async(root:string,depth:number)=>(await git(root,'log','-n',String(depth),'--format=%B%x00')).split('\0'),
+        history:async(root:string,id:string)=>(await git(root,'log','--fixed-strings','--grep=Change-Id: '+id,'--format=%B%x00')).split('\0'),
+        applyCheck,
+        apply:async(root:string,bytes:Uint8Array)=>{await withPatch(root,bytes,path=>git(root,'apply','--index','--',path));},
+        readReceipt:async(root:string):Promise<unknown>=>{
+            const file=await receiptPath(root);
+            try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(file)));}
+            catch(e){if(missing(e))return undefined;throw e;}
+        },
+        writeReceipt:async(root:string,data:unknown)=>{
+            const target=await receiptPath(root),dir=await mkdtemp(await gitPath(root,'laoban-receipt-'));
+            try{const path=join(dir,'receipt.json');await writeFile(path,JSON.stringify(data,null,2)+'\n',{flag:'wx'});await rename(path,target);}
+            finally{await rm(dir,{recursive:true,force:true});}
+        },
+        clearReceipt:async(root:string)=>rm(await receiptPath(root),{force:true}),
+        lock:async<T>(root:string,work:()=>Promise<T>):Promise<T>=>{
+            const lock=await gitPath(root,'laoban-delivery.lock');
+            try{await mkdir(lock);}catch(e){if((e as {code?:string}).code==='EEXIST')throw Error('Another patch operation is active (or interrupted): '+lock);throw e;}
+            try{return await work();}finally{await rmdir(lock);}
+        },
+        commit:async(root:string,message:string)=>{await withPatch(root,new TextEncoder().encode(message),file=>git(root,'commit','--file='+file,'--cleanup=verbatim'));return head(root);},
+        tag:async(root:string,thread:string,sha:string)=>{await git(root,'update-ref','refs/tags/laoban/thread/'+thread,sha);},
+        threads:async(root:string)=>(await git(root,'for-each-ref','--format=%(refname:strip=4)%09%(objectname)','refs/tags/laoban/thread/')).split(/\r?\n/).filter(Boolean),
+    };
+}

@@ -1,0 +1,12 @@
+name: '@laoban/command-patch'
+description: Incoming change delivery and development threads
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/cli-transport'
+- '@laoban/command-support'
+- '@laoban/config-discovery'
+- '@laoban/observability'
+- '@laoban/runtime-config'
+publish: true
