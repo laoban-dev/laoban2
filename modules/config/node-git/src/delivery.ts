@@ -14,6 +14,21 @@ async function ordinaryBytes(file:string):Promise<Uint8Array>{
     if(bytes.length>limit)throw Error('Delivery exceeds 64 MiB: '+file);
     return bytes;
 }
+// Only hunk payload lines carry source-file line endings. Preserve headers,
+// binary patches and literal final characters on lines without a newline.
+function withHunkEndings(section:string,ending:string):string{
+    const lines=section.split('\n');
+    let hunk=false;
+    return lines.map((line,i)=>{
+        if(line.startsWith('@@ '))hunk=true;
+        if(!hunk||![' ','+','-'].includes(line[0]??'')||
+            lines[i+1]?.startsWith('\\ No newline at end of file'))return line;
+        return line.replace(/\r$/,'')+ending;
+    }).join('\n');
+}
+
+interface CheckedPatch {readonly bytes:Uint8Array;readonly problem:string|null}
+
 export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     const git=(root:string,...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
         {encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}).then(r=>r.stdout);
@@ -45,10 +60,41 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         try{const path=join(dir,'change.patch');await writeFile(path,bytes,{flag:'wx'});return await work(path);}
         finally{await rm(dir,{recursive:true,force:true});}
     };
-    const applyCheck=async(root:string,bytes:Uint8Array,reverse=false):Promise<string|null>=>{
-        try{await withPatch(root,bytes,path=>git(root,'apply','--check','--index',...(reverse?['--reverse']:[]),'--',path));return null;}
+    const applyOptions=['--index','--no-ignore-whitespace','--whitespace=warn'];
+    const strictCheck=async(root:string,bytes:Uint8Array,reverse:boolean):Promise<string|null>=>{
+        try{await withPatch(root,bytes,path=>git(root,'apply','--check',...applyOptions,...(reverse?['--reverse']:[]),'--',path));return null;}
         catch(e){return (e as {stderr?:string}).stderr?.trim()||String(e);}
     };
+    const checkedPatch=async(root:string,bytes:Uint8Array,reverse=false):Promise<CheckedPatch>=>{
+        const problem=await strictCheck(root,bytes,reverse);
+        if(!problem)return {bytes,problem:null};
+        // Latin-1 is a byte-for-byte round trip, including non-UTF-8 content.
+        // Only Git-format patches are eligible; never rewrite binary payloads.
+        const raw=Buffer.from(bytes).toString('latin1');
+        if(!raw.startsWith('diff --git '))return {bytes,problem};
+        const sections=raw.split(/(?<=\n)(?=diff --git )/);
+        const resolved:string[]=[];
+        for(const section of sections){
+            if(sections.length>1&&!await strictCheck(root,Buffer.from(section,'latin1'),reverse)){
+                resolved.push(section);continue;
+            }
+            let matching:string|undefined;
+            for(const ending of ['','\r']){
+                const candidate=withHunkEndings(section,ending);
+                if(candidate!==section&&!await strictCheck(root,Buffer.from(candidate,'latin1'),reverse)){
+                    matching=candidate;break;
+                }
+            }
+            if(matching===undefined)return {bytes,problem};
+            resolved.push(matching);
+        }
+        const candidate=Buffer.from(resolved.join(''),'latin1');
+        // Validate the entire assembled patch too, not just individual files.
+        if(sections.length>1&&await strictCheck(root,candidate,reverse))return {bytes,problem};
+        return {bytes:candidate,problem:null};
+    };
+    const applyCheck=async(root:string,bytes:Uint8Array,reverse=false)=>
+        (await checkedPatch(root,bytes,reverse)).problem;
     const readMetadata=async(root:string,name:string):Promise<unknown>=>{
         try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(await gitPath(root,name))));}
         catch(e){if(missing(e))return undefined;throw e;}
@@ -110,7 +156,11 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             return (await patchIds(root,raw)).trim().split(/\r?\n/).filter(Boolean).map(line=>{const [patchId,revision]=line.split(/\s+/);return {patchId:patchId!,revision:revision!};});
         },
         applyCheck,
-        apply:async(root:string,bytes:Uint8Array)=>{await withPatch(root,bytes,path=>git(root,'apply','--index','--',path));},
+        apply:async(root:string,bytes:Uint8Array)=>{
+            const checked=await checkedPatch(root,bytes);
+            if(checked.problem)throw Error(checked.problem);
+            await withPatch(root,checked.bytes,path=>git(root,'apply',...applyOptions,'--',path));
+        },
         readReceipt:(root:string)=>readMetadata(root,'laoban-delivery.json'),
         writeReceipt:(root:string,data:unknown)=>writeMetadata(root,'laoban-delivery.json',data),
         readThreads:(root:string)=>readMetadata(root,'laoban-threads.json'),

@@ -1,0 +1,2 @@
+# Keep text checkouts consistent on Windows and Unix. Git detects binary files.
+* text=auto eol=lf

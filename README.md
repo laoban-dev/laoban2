@@ -6,6 +6,12 @@ Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries
 
 Requires Node.js 24.7+ and pnpm (version pinned in package.json).
 
+Git uses LF for text files on all platforms (`.gitattributes`); binary files
+are unchanged. Existing tracked CRLF files are not bulk-rewritten by this
+policy change. Once outstanding deliveries have been integrated, run
+`git add --renormalize .` in a clean working tree, review the staged
+line-ending changes and commit them separately.
+
 ```sh
 pnpm install --frozen-lockfile
 pnpm run laoban

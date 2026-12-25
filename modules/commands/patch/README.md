@@ -89,6 +89,12 @@ of the current working tree, with `.laoban/handover/FOR_AI.md` and only this che
 existing session evidence (up to 16 MiB; omitted paths listed). Review logs
 before sharing. `verify` invokes the same check on the current delivered HEAD.
 
+Applicability is strict by default. If a Git text patch fails solely because
+its hunk line endings differ from the target, the Git adapter retries with
+matching LF or CRLF endings, independently for each file. The complete patch
+must still pass Git's strict index check; other whitespace and binary data are
+not rewritten. Genuine conflicts still require a rebase.
+
 If applicability fails, receive releases the lock, leaves the tree unchanged
 and generates a normal review ZIP of the current working tree, with the
 original patch, manifest, commit message and rebase instructions.
