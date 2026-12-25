@@ -17,6 +17,8 @@ scripts:
     status: true
     script:
       command: 'global:${pnpmCommand} -r run build'
+      selectModules: >-
+        ${workspaceModules|filter('${item.module.compile|default(true)}')|map('${item.name}')}
       guard: '${hasValidationModules}'
       result:
         - scope: workspace
@@ -51,10 +53,12 @@ scripts:
     status: true
     script:
       - command: 'file:${testPrepare}'
-        guard: '${testPrepare|default(false)}'
+        guard: '${module.test|default(true) ? testPrepare|default(false) : false}'
         make: true
         status: false
       - command: 'global:${pnpmCommand} -r --if-present run test${testRunnerArgs}'
+        selectModules: >-
+          ${workspaceModules|filter('${item.module.test|default(true)}')|map('${item.name}')}
         profilePartition: {slowFactor: 4, minimumMs: 5000}
         stopOnError: false
         guard: '${hasValidationModules}'

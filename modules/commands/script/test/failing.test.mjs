@@ -157,3 +157,100 @@ test('Jest bundle collects native JSON including zero-suite no-op without fabric
     assert.deepEqual(JSON.parse(await readFile(join(config,'results','modules','c','test-results.json'),'utf8')),makeReport(0,0));
     assert.deepEqual((await plan('test')).nodes,[]);
 });
+
+test('standard workspace compile/test filters use module declarations in build, make and failing mode',async t=>{
+    const {root,add,plan,run}=await fixture(t,{jest:true,changes:async()=>({kind:'paths',baseline:'working-tree',paths:['modules/b/src.ts']})});
+    const update=async(name,settings)=>{
+        const path=join(root,'modules',name,'module.laoban.yaml');
+        await writeFile(path,JSON.stringify({...JSON.parse(await readFile(path,'utf8')),...settings}));
+    };
+    await update('a',{compile:false});await update('b',{test:false});await update('c',{compile:false,test:false});
+    const inspect=async(...args)=>{
+        const r=await run(...args,'--dry-run','--json');assert.equal(r.code,0,r.stderr);return JSON.parse(r.stdout);
+    };
+    const verify=(p,kind,names)=>{
+        const selected=p.nodes.filter(n=>n.action.command.includes(kind==='compile'?' -r run build':' -r --if-present run test'));
+        assert.equal(selected.length,names.length?1:0,kind);
+        if(!names.length)return;
+        const action=selected[0].action;
+        assert.deepEqual(action.validationMembers,names);
+        assert.deepEqual(action.reports.map(r=>r.module),names);
+        assert.deepEqual([...action.command.matchAll(/--filter "\.\/modules\/([^"]+)"/g)].map(m=>m[1]),names);
+        assert.match(action.command,/--fail-if-no-match/);
+    };
+    const build=await inspect('check','--build');
+    verify(build,'compile',['b','d','e','f']);verify(build,'test',['a','d','e','f']);
+    const make=await inspect('check','--make');
+    const eligible=kind=>make.impact.affected.filter(n=>!({compile:['a','c'],test:['b','c']}[kind].includes(n))).sort();
+    verify(make,'compile',eligible('compile'));verify(make,'test',eligible('test'));
+    const empty=await inspect('compile','--build','--module','^c$');verify(empty,'compile',[]);
+    verify(await inspect('test','--build','--module','^b$'),'test',[]);
+    // Historical failures can predate the guard: retry must still honour it.
+    for(const name of ['a','b','c','d']){
+        await add(name,'compile',false);await add(name,'test',false);
+    }
+    const retry=await plan('check');
+    verify(retry,'compile',['b','d']);verify(retry,'test',['a','d']);
+    assert.match(retry.nodes.find(n=>n.action.command.includes('run test')).action.command,/--onlyFailures/);
+    await update('a',{test:'false'});
+    assert.notEqual((await run('test','--build','--dry-run')).code,0);
+});
+
+test('real pnpm build and test never execute, clean, archive or measure disabled modules',async t=>{
+    const {root,config,store,success}=await fixture(t,{jest:true});
+    await writeFile(join(root,'package.json'),JSON.stringify({name:'fixture',private:true}));
+    await writeFile(join(root,'pnpm-workspace.yaml'),'packages:\n  - modules/*\n');
+    const excluded={compile:['a','c'],test:['b','c']};
+    const reports={compile:'tsc-results.txt',test:'test-results.json'};
+    const report={success:true,startTime:1000,testResults:[{endTime:1200}],numTotalTests:2,numPassedTests:2,numFailedTests:0,numPendingTests:0,numTodoTests:0,numTotalTestSuites:1};
+    const names=['a','b','c','d','e','f'];
+    for(const name of names){
+        const directory=join(root,'modules',name),descriptor=join(directory,'module.laoban.yaml');
+        const details=JSON.parse(await readFile(descriptor,'utf8'));
+        for(const kind of ['compile','test']){
+            if(excluded[kind].includes(name)){
+                details[kind]=false;
+                await writeFile(join(directory,reports[kind]),'stale excluded report');
+            }
+        }
+        await writeFile(descriptor,JSON.stringify(details));
+        await writeFile(join(directory,'package.json'),JSON.stringify({name,private:true,scripts:{build:'node producer.cjs compile',test:'node producer.cjs test'}}));
+        await writeFile(join(directory,'producer.cjs'),`const fs=require('node:fs');const kind=process.argv[2];if(JSON.parse(fs.readFileSync('module.laoban.yaml','utf8'))[kind]===false)throw Error('disabled module ran');fs.writeFileSync('ran-'+kind,'yes');fs.writeFileSync(${JSON.stringify(reports)}[kind],kind==='compile'?'Files: 1\\nTotal time: 0.1s\\n':JSON.stringify(${JSON.stringify(report)}));`);
+    }
+    for(const kind of ['compile','test']){
+        await success(kind,'--build');
+        const eligible=names.filter(n=>!excluded[kind].includes(n));
+        const statuses=ok(await store.readStatus()).filter(s=>s.script===kind&&s.attribution.module);
+        const profiles=ok(await store.readProfile()).filter(p=>p.script===kind&&p.attribution.module);
+        assert.deepEqual(statuses.map(s=>s.attribution.module).sort(),eligible);
+        assert.deepEqual(profiles.map(p=>p.attribution.module).sort(),eligible);
+        for(const s of statuses){
+            assert.equal(s.succeeded,true);
+            assert.deepEqual(s.metrics,kind==='compile'?{compileErrors:0,files:1}:{tests:2,passed:2,failed:0,skipped:0,todo:0,suites:1});
+        }
+        for(const name of names){
+            const dir=join(root,'modules',name);
+            const archive=join(config,'results','modules',name,reports[kind]);
+            if(excluded[kind].includes(name)){
+                assert.equal(await readFile(join(dir,reports[kind]),'utf8'),'stale excluded report');
+                await assert.rejects(stat(join(dir,'ran-'+kind)),{code:'ENOENT'});
+                await assert.rejects(stat(archive),{code:'ENOENT'});
+            }else{
+                assert.equal(await readFile(join(dir,'ran-'+kind),'utf8'),'yes');
+                assert.ok((await stat(archive)).isFile());
+            }
+        }
+    }
+});
+
+test('Node test preparation skips test:false even when build requests all modules',async t=>{
+    const {root,success}=await fixture(t);
+    const path=join(root,'modules','a','module.laoban.yaml');
+    await writeFile(path,JSON.stringify({...JSON.parse(await readFile(path,'utf8')),test:false}));
+    const p=JSON.parse(await success('test','--build','--dry-run','--json'));
+    assert.deepEqual(p.nodes.filter(n=>n.target.scope==='module').map(n=>n.target.module).sort(),['b','c','d','e','f']);
+    const command=p.nodes.find(n=>n.target.scope==='workspace').action;
+    assert.deepEqual(command.validationMembers,['b','c','d','e','f']);
+    assert.deepEqual(command.reports.map(r=>r.module),['b','c','d','e','f']);
+    assert.doesNotMatch(command.command,/--filter "\.\/modules\/a"/);
+});

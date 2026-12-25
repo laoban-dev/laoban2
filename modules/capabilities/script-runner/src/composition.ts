@@ -7,7 +7,7 @@ import {contextProgramVariables,moduleDirectoryAbsolute,mergeVariables} from '@l
 import type {ModuleContext} from '@laoban/module-discovery';
 import {resolveScript} from '@laoban/script-config';
 import type {ScriptFragments,Script,Step,ExecutorSyntax,Scope} from '@laoban/script-config';
-import {defaultFunctions} from '@laoban/template';
+import {compileValueTemplate,defaultFunctions} from '@laoban/template';
 import type {TemplateFunction} from '@laoban/template';
 import {eligibility,renderRequired,resolveRequest,resolveReport} from './preparation';
 import {edge} from './plan';
@@ -57,7 +57,7 @@ const leaf=(candidate:Candidate):Chunk=>{
     return {candidates:[candidate],edges:[],entries:boundaries,exits:boundaries};
 };
 // The actual child membership is derived after grouping, never a key.
-const derivedGroupKeys=new Set(['selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules']);
+const derivedGroupKeys=new Set(['workspaceModules','selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules']);
 const programCompatibility=(variables:DocumentObject)=>Object.fromEntries(Object.entries(variables).filter(([key])=>!derivedGroupKeys.has(key)));
 function sameGroup(a:ResolvedMember,b:ResolvedMember,sameScriptData:CompositionOptions['sameScriptData']):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
@@ -128,7 +128,9 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         const projectModules=options.projectModuleNames?.get(member.projectDirectory);
         const allValidationModules=projectModules!==undefined&&validation.length>0&&
             validation.length===projectModules.size&&validation.every(m=>projectModules.has(m.name));
+        const workspaceModules=group.members.map(m=>({name:m.name,directory:directories([m])[0]!,module:m.variables.module??{}}));
         return mergeVariables(scope==='workspace'?member.programVariables:member.variables,{
+            workspaceModules,
             selectedModuleNames:group.members.map(m=>m.name),
             changedModuleNames:changed==null?null:group.members.filter(m=>changed.has(m.name)).map(m=>m.name),
             impactedModuleNames:impacted.map(m=>m.name),
@@ -160,6 +162,24 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         });
     }
     function concrete(group:Group,path:readonly CallSite[],step:Step,action:Extract<Step['action'],{scope:Scope}>):ErrorsOr<Chunk>{
+        if(step.policy.selectModules===undefined)return partitioned(group,path,step,action);
+        // Evaluate the template against the compatible group, then use that
+        // exact subset for impact selection, profiling, commands and reports.
+        const representative=group.members[0]!;
+        const label=group.name+' step '+step.id+'.selectModules';
+        return contextual(label,flatMapErrorsOr(compileValueTemplate(step.policy.selectModules,functions),evaluate=>
+            flatMapErrorsOr(evaluate(dictionary(group,representative,'workspace')),names=>{
+                if(!Array.isArray(names)||names.some(n=>typeof n!=='string')||new Set(names).size!==names.length)
+                    return errors('expected an array of distinct module names');
+                const known=new Set(group.members.map(m=>m.name));
+                if(names.some(n=>!known.has(n as string)))return errors('selection contains a module outside the workspace group');
+                const wanted=new Set(names),included=group.members.filter(m=>wanted.has(m.name)),excluded=group.members.filter(m=>!wanted.has(m.name));
+                const omit=excluded.length?[skipped({...group,id:nextGroup++,members:excluded},path,step,'workspace',null,'rejected',false)]:[];
+                if(!included.length)return value(combineChunks(omit));
+                return mapErrorsOr(partitioned({...group,members:included},path,step,action),chunk=>combineChunks([...omit,chunk]));
+            })));
+    }
+    function partitioned(group:Group,path:readonly CallSite[],step:Step,action:Extract<Step['action'],{scope:Scope}>):ErrorsOr<Chunk>{
         const policy=step.policy.profilePartition;
         if(!policy||!options.profileDurations)return concreteUnpartitioned(group,path,step,action);
         const validation=group.members.filter(m=>intent.mode==='build'||(options.impactedModules?.has(m.name)??true));

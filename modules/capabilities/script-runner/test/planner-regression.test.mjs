@@ -421,3 +421,68 @@ test('plan validation respects the injected Windows or POSIX absolute-path rules
     assert.equal(nodes(ok(normaliseExecutionPlan(nativePaths.win32,expansion))).length,1);
     assert.match(normaliseExecutionPlan(nativePaths.posix,expansion).errors.join(' '),/absolute directory/);
 });
+
+test('workspace selection filters before impact and profile partitioning, retains skipped dependency frontiers',()=>{
+    const {profileDurationKey}=require('../src/index');
+    const selection="${workspaceModules|filter('${item.module.test|default(true)}')|map('${item.name}')}";
+    const definitions={check:def(['script:test','global:summary']),test:def([
+        {command:'file:prepare',guard:'${module.test|default(true)}',make:true},
+        {command:'global:pnpm ${allValidationModules ? "all" : validationModuleNames|join(" ")}',selectModules:selection,
+            guard:'${hasValidationModules}',profilePartition:{slowFactor:4,minimumMs:5000},stopOnError:false,
+            result:[{scope:'workspace',source:'execution'},{scope:'modules',file:'test.json',clean:{file:'test.json'},extractor:'jq',extract:'{}'}]}
+    ])};
+    const names=['fast','other','slow','disabled','unknown'];
+    const members=names.map(n=>member(n,definitions,{module:n==='disabled'?{test:false}:{}}));
+    // The excluded slow timing must not cause a partition or alter the eligible baseline.
+    const durations=new Map([['fast',700],['slow',7000],['disabled',50000]].map(([n,ms])=>[profileDurationKey(n,'test',2),ms]));
+    const opts={paths,sameScriptData,platform:'linux',profileDurations:durations,projectModuleNames:new Map([[root,new Set(names)]])};
+    const inspect=(overrides={})=>ok(normaliseExecutionPlan(paths,ok(expandScriptComposition('check',members,{...opts,...overrides})),false));
+    const producers=p=>nodes(p).filter(n=>n.profilePartition);
+    for(const [overrides,expected] of [
+        [{intent:{mode:'build',clean:false},impactedModules:new Set(['disabled'])},[['slow'],['fast','other','unknown']]],
+        [{impactedModules:new Set(['fast','slow','disabled'])},[['slow'],['fast']]],
+        [{intent:{mode:'failing',clean:false},impactedModules:new Set(['other','disabled'])},[['other']]],
+        [{impactedModules:new Set(['disabled'])},[]],
+        [{impactedModules:new Set()},[]],
+        [{intent:{mode:'build',clean:false},profileDurations:new Map()},[['fast','other','slow','unknown']]]
+    ]){
+        const p=inspect(overrides),ps=producers(p);
+        assert.deepEqual(ps.map(n=>n.action.validationMembers),expected);
+        const summary=nodes(p).find(n=>n.action.command==='summary');
+        assert.ok(summary);
+        for(const n of ps){
+            assert.equal(n.action.command,'pnpm '+n.action.validationMembers.join(' '));
+            assert.deepEqual(n.action.reports.map(r=>r.module),n.action.validationMembers);
+            assert.ok(n.action.reports.every(r=>r.definition.clean.file==='test.json'));
+            assert.ok(dependenciesOf(p,summary).has(n.id));
+        }
+        assert.ok(!nodes(p).some(n=>n.target.module==='disabled'));
+        assert.ok(p.skipped.some(n=>n.profilePartition&&n.members.includes('disabled')));
+    }
+    function dependenciesOf(p,n){return new Set(p.graph.outgoing.get(n.id).keys());}
+});
+
+test('workspace selection validates shape and membership and safely skips an entirely excluded group',()=>{
+    const result={scope:'modules',file:'report.txt',extractor:'jq',extract:'{}'};
+    const members=selectModules=>['a','b'].map(n=>member(n,{check:def({command:'global:echo ${missing}',selectModules,result})}));
+    for(const selector of ['text','${true}',"${workspaceModules|map('${item}')}", "${workspaceModules|map('a')}", "${workspaceModules|map('bogus')}"]){
+        assert.match(expand(members(selector)).errors.join(' '),/selectModules/);
+    }
+    const empty=ok(expand(members("${workspaceModules|filter('${false}')|map('${item.name}') }")));
+    assert.equal(empty.candidates.length,1);assert.equal(empty.candidates[0].action.kind,'skipped');
+    assert.deepEqual(empty.candidates[0].members,['a','b']);
+    for(const command of ['file:pwd','script:child'])
+        assert.match(expand([member('a',{check:def({command,selectModules:'${workspaceModules}'}),child:def('global:ok')})]).errors.join(' '),/selectModules/);
+    for(const invalid of [false,[],{},''])
+        assert.match(parseScriptFragments('fixture',{check:def({command:'global:ok',selectModules:invalid})}).errors.join(' '),/selectModules/);
+});
+
+test('workspace filtering preserves prerequisite ordering of excluded members across later module steps',()=>{
+    const defs={check:def(['file:first',{command:'global:middle',selectModules:"${workspaceModules|filter('${item.module.keep|default(true)}')|map('${item.name}')}"},'file:last'])};
+    const p=plan([member('alpha',defs),member('beta',defs,{module:{keep:false}})]);
+    const middle=nodes(p).find(n=>n.action.command==='middle');
+    assert.deepEqual(middle.members,['alpha']);
+    expectDeps(p,middle,[find(p,'alpha',1)]);
+    expectDeps(p,find(p,'alpha',3),[middle,find(p,'alpha',1)]);
+    expectDeps(p,find(p,'beta',3),[find(p,'beta',1)]);
+});

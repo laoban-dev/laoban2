@@ -33,6 +33,15 @@ Resolved defaults: guard true, linksOrder false, make false, stopOnError true, s
 
 ## Guards
 
+A concrete workspace step may set `selectModules` to a native value template returning an array of distinct member names. The authoritative `workspaceModules` array exposes each compatible member as `{name, directory, module}` (project-relative directory and module fields). For example:
+
+```yaml
+selectModules: >-
+  ${workspaceModules|filter('${item.module.test|default(true)}')|map('${item.name}')}
+```
+
+The selection is applied before impact selection and profile partitioning. It narrows both command selection variables and module report targets; an empty selection skips the command. Unknown or duplicate names, non-array results and non-string entries are errors. Use this on workspace commands, not script references or module steps. Standard TypeScript compile and test use the respective module-level `compile: false` and `test: false` opt-outs; absent flags default to true.
+
 A guard may be a literal or an object with `value` plus optional `default` and `equals`. Only value is templated, and native values remain typed. Missing is distinct from false, null and zero; fallback is used only on missing. Equality is structural and noncoercing. Empty arrays and objects are truthy. `compileGuard` retains a reusable evaluator; `evaluateGuardDecision` distinguishes missing, rejection, fallback rejection and equality mismatch. Custom template functions can be supplied at validation and compilation.
 
 Run source tests: `pnpm --filter '@laoban/script-config' test`.

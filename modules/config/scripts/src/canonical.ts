@@ -1,4 +1,4 @@
-import {defaultFunctions} from '@laoban/template'
+import {compileValueTemplate,defaultFunctions} from '@laoban/template'
 import type {TemplateFunction} from '@laoban/template'
 import {errors,value,isErrors,flattenArrayOfErrorsOr,mapErrorsOr} from '@laoban/errors'
 import type {ErrorsOr} from '@laoban/errors'
@@ -16,7 +16,7 @@ export function executorSyntax(registered:readonly string[]=[]):ErrorsOr<Executo
 }
 export const standardExecutorSyntax:ExecutorSyntax=new Map([['shell',{scope:'module',executor:'shell'}],['file',{scope:'module',executor:'file'}],['global',{scope:'workspace',executor:'shell'}],['npm-prepare',{scope:'module',executor:'npm-prepare'}],['npm-publish',{scope:'module',executor:'npm-publish'}]])
 export type StepAction={scope:Scope;executor:string;command:string}|{script:string}
-export interface StepPolicy {profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:LinksOrder;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
+export interface StepPolicy {selectModules?:string;profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:LinksOrder;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
 export interface Step {result?:readonly ResultDefinition[];id:number;name:string|null;action:StepAction;dependsOn:number[];policy:StepPolicy}
 export interface Script {description:string;steps:readonly [Step,...Step[]]}
 export type Scripts=Readonly<Record<string,Script>>
@@ -35,17 +35,19 @@ export function validateScriptFragments(syntax:ExecutorSyntax,fragments:ScriptFr
     const checks:ErrorsOr<unknown>[]=[]
     for(const [name,fragment] of Object.entries(fragments)){
         const dups=duplicates(fragment);if(dups.length)checks.push(errors(name+'.script: duplicate step names: '+dups.join(', ')))
+        if(fragment.defaults.selectModules!==undefined)checks.push(context(name+'.selectModules',compileValueTemplate(fragment.defaults.selectModules,functions)))
         if(fragment.defaults.guard)checks.push(context(name+'.guard',compileGuard(fragment.defaults.guard,functions)))
         fragment.steps.forEach((step,i)=>{
             const label=name+'.script['+i+']'
             checks.push(context(label+'.command',action(syntax,{...fragment.defaults,...step.options},step.options,step.command)))
+            if(step.options.selectModules!==undefined)checks.push(context(label+'.selectModules',compileValueTemplate(step.options.selectModules,functions)))
             if(step.options.guard)checks.push(context(label+'.guard',compileGuard(step.options.guard,functions)))
         })
     }
     return mapErrorsOr(flattenArrayOfErrorsOr(checks),()=>undefined)
 }
 function policy(o:StepOptions):StepPolicy{
-    return {guard:o.guard??{value:true},osGuard:o.osGuard??null,directory:o.directory??null,linksOrder:o.linksOrder??false,make:o.make??false,stopOnError:o.stopOnError??true,singleton:o.singleton??null,status:o.status??false,...(o.profilePartition?{profilePartition:o.profilePartition}:{})}
+    return {guard:o.guard??{value:true},osGuard:o.osGuard??null,directory:o.directory??null,linksOrder:o.linksOrder??false,make:o.make??false,stopOnError:o.stopOnError??true,singleton:o.singleton??null,status:o.status??false,...(o.selectModules===undefined?{}:{selectModules:o.selectModules}),...(o.profilePartition?{profilePartition:o.profilePartition}:{})}
 }
 export function resolveScript(syntax:ExecutorSyntax,name:string,fragment:ScriptFragment):ErrorsOr<Script>{
     if(!fragment.description?.trim())return errors(name+'.description: expected a non-empty description')
@@ -57,6 +59,8 @@ export function resolveScript(syntax:ExecutorSyntax,name:string,fragment:ScriptF
         const a=context(label+'.command',action(syntax,opts,step.options,step.command));if(isErrors(a))return a
         if(step.result?.length&&('script' in a.value||step.result.some(r=>r.scope!==('scope' in a.value?a.value.scope:null)&&!(r.scope==='modules'&&('scope' in a.value?a.value.scope:null)==='workspace'))))
             return errors(label+'.result: scope must match command (modules requires workspace command)');
+        if(opts.selectModules!==undefined&&('script' in a.value||a.value.scope!=='workspace'))
+            return errors(label+'.selectModules: requires a workspace command');
         if(opts.profilePartition&&('script' in a.value||a.value.scope!=='workspace'||opts.singleton||step.result?.some(r=>'file' in r&&r.scope!=='modules')))
             return errors(label+'.profilePartition: requires a non-singleton workspace command with only module file reports');
         const refs=step.dependsOn===undefined?Array.from({length:i},(_,j)=>j+1):step.dependsOn.map(n=>names.get(n))

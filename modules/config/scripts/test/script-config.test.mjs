@@ -103,3 +103,18 @@ test('linksOrder supports reverse defaults, per-step overrides and strict valida
             assert.match(parseScriptFragments('bad',{x:script}).errors.join(' '),/linksOrder.*expected boolean or reverse/);
     }
 });
+
+test('workspace selection is typed authoring configuration, inherited and overridable only on workspace commands',()=>{
+    const selector=marker("workspaceModules|map('${item.name}')");
+    const override=marker("workspaceModules|filter('${item.module.test|default(true)}')|map('${item.name}')");
+    const fragments=parse({x:{description:'x',selectModules:selector,script:[{command:'global:first'},{command:'global:second',selectModules:override}]}});
+    ok(validateScriptFragments(standardExecutorSyntax,fragments));
+    assert.deepEqual(resolve(fragments).x.steps.map(s=>s.policy.selectModules),[selector,override]);
+    for(const invalid of [false,[],{},null,' '])assert.ok(parseScriptFragments('bad',{x:{selectModules:invalid}}).errors);
+    for(const command of ['echo x','file:rmDir(x)','script:x']){
+        const bad=resolveScripts(standardExecutorSyntax,parse({x:{description:'x',script:{command,selectModules:selector}}}));
+        assert.match(bad.errors[0],/selectModules: requires a workspace command/);
+    }
+    const malformed=parse({x:{description:'x',script:{command:'global:x',selectModules:marker('workspaceModules|notAFunction')}}});
+    assert.match(validateScriptFragments(standardExecutorSyntax,malformed).errors[0],/selectModules/);
+});
