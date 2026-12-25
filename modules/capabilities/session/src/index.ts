@@ -18,6 +18,7 @@ export interface SessionStore {
     document(id:string,name:DocumentName,data:unknown):Promise<void>;
     appendEvent(id:string,event:unknown):Promise<void>;
     // Optional for existing in-memory and third-party adapters.
+    writeFailureReport?(id:string,invocationId:string|undefined,markdown:string):Promise<string>;
     activate?(id:string):Promise<void>;
     deactivate?(id:string):Promise<void>;
     join?(parent:InvocationParent,command:string):Promise<InvocationStore>;

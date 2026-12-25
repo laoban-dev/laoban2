@@ -1,5 +1,5 @@
 import {errors,isErrors,isValue,value} from '@laoban/errors';
-import {resolveProjectDirectory} from '@laoban/config-discovery';
+import {resolveProjectDirectory,findWorkspaceRoot} from '@laoban/config-discovery';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
 import type {ModuleImpact,ModulePredicate} from '@laoban/module-discovery';
 import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent,profileDurationKey,occurrence} from '@laoban/script-runner';
@@ -8,7 +8,7 @@ import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,failingModuleScripts,moduleProfileEstimates} from '@laoban/session';
+import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,failingModuleScripts,moduleProfileEstimates,defaultSessionRecording} from '@laoban/session';
 import type {Session} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
@@ -21,11 +21,46 @@ import {reportOutcome,failureLogHints} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
+import {createFailureEvidence,renderFailureReport,exceptionDetails} from './failure-report';
+import type {CheckFailureContext,FailureEvidence} from './failure-report';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
     all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;
 }
-export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void):Promise<void>{
+export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:CheckFailureContext):Promise<void>{
+    const capture='name' in request&&request.name==='check'&&!options.dryRun&&options.plan===undefined&&!options.generationalPlan?createFailureEvidence():undefined;
+    try{await invokeScriptInternal(context,services,request,args,options,onSession,capture);}
+    catch(error){
+        if(capture){
+            try{
+                const paths=services.configFiles.paths;
+                const root=capture.root??reportOutcome(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()),()=>{});
+                const store=services.sessionStores(paths.join(root,'.laoban','sessions')).sessions;
+                if(!capture.session){
+                    // A failed preflight still belongs to a normal check session.
+                    const inherited=services.inheritedSession?.(),canonical=await services.configFiles.canonicalPath(root);
+                    const parent=inherited&&(services.platform()==='win32'?inherited.root.toLowerCase()===canonical.toLowerCase():inherited.root===canonical)?inherited:undefined;
+                    const failed=await runSession(store,defaultSessionRecording,{request,args,metadata:{command:'check'}},undefined,async session=>{
+                        capture.session=session;onSession?.(session.id);
+                        return {commands:errors(...exceptionDetails(error)),evidence:[]};
+                    },undefined,'check',parent?{parent}:{});
+                    if(isErrors(failed)||!capture.session)throw Error('Unable to allocate failed check session');
+                }
+                if(!store.writeFailureReport)throw Error('Session adapter does not support failure reports');
+                const end=await checkSnapshot(services,root);
+                const path=await store.writeFailureReport(capture.session.id,capture.session.invocationId,renderFailureReport(capture,error,end,failureContext?.delivery));
+                failureContext?.onReport?.(path);
+                context.output('Failure report: '+path+'\n');
+            }catch(problem){services.error('Could not write check failure report: '+String(problem)+'\n');}
+        }
+        throw error;
+    }
+}
+async function checkSnapshot(services:ScriptCommandServices,root:string):Promise<GitSnapshot>{
+    try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
+    catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
+}
+async function invokeScriptInternal(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,capture?:FailureEvidence):Promise<void>{
     const paths=services.configFiles.paths;
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
@@ -40,6 +75,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     const observed=<T>(label:string,action:()=>Promise<import('@laoban/errors').ErrorsOr<T>>,success:(r:import('@laoban/errors').ErrorsOr<T>)=>boolean=isValue)=>
         withProfiling(context.clock,context.profiling('scripts'),label,withMetrics(context.metrics('scripts'),label,success,action))();
     const workspace=report(await observed('scripts.load',()=>services.loadWorkspace(start)));
+    if(capture){capture.root=workspace.root;capture.project=workspace.projects.map(p=>p.identity.name).join(', ');capture.selection=JSON.stringify(options);}
     const current=options.all?undefined:currentModuleDirectory(paths,start,workspace);
     const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
     const matches:ModulePredicate=(identity,module)=>matchesOwnedModule(selection,identity,module)&&
@@ -157,17 +193,15 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     if(intent.mode==='failing'&&!expanded.candidates.length){context.output('No failing modules to retry\n');return;}
     // Before allocating the session or dispatching any command, regardless of
     // make/build/failing. Do not use the make baseline (which may be HEAD^).
-    const snapshot=async():Promise<GitSnapshot>=>{
-        try{return await services.gitSnapshot?.(workspace.root)??{kind:'unavailable',reason:'No Git snapshot source'};}
-        catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
-    };
+    const snapshot=()=>checkSnapshot(services,workspace.root);
     const inherited=services.inheritedSession?.();
     const sameRoot=(a:string,b:string)=>services.platform()==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
     const canonicalRoot=await services.configFiles.canonicalPath(workspace.root);
     // A nested process targeting a different workspace (e.g. an integration
     // test fixture) is a separate user session, even if it inherited the env.
     const parent=inherited&&sameRoot(inherited.root,canonicalRoot)?inherited:undefined;
-    const git=runtime.session.metadata?await snapshot():undefined;
+    const git=runtime.session.metadata||capture?await snapshot():undefined;
+    if(capture&&git)capture.start=git;
     if(git)debugMessage(context,'scripts',()=>formatGitSnapshot(git));
     const root=paths.join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
@@ -177,6 +211,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
         directory:options.directory,all:options.all,workers:options.workers};
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,...(git?{git}:{})}},planDocument,async session=>{
+            if(capture)capture.session=session;
             onSession?.(session.id);
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const logPath=(n:Candidate)=>services.logPaths.sessionLogPath(session,baseLogPath(n));
@@ -185,6 +220,8 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
             const evidence=new Map<string,readonly string[]>();
             const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
                 const observations:string[]=[];
+                let tail='';const tailDecoder=capture?new TextDecoder():undefined;
+                let structured=false;
                 const owner=members.find(m=>m.module.name===candidate.target.module);
                 const project=owner?.project??members.find(m=>candidate.members.includes(m.module.name))?.project??workspace.projects[0].identity;
                 const offset=paths.relative(workspace.root,candidate.action.directory);
@@ -208,25 +245,33 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                         if(isErrors(prepared))return prepared;
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),
                             candidate.target.scope==='workspace'?{...identity,workspaceStep:occurrence(candidate)}:identity,
-                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance)},sink),
+                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance)},capture?async chunk=>{
+                                tail=(tail+tailDecoder!.decode(chunk.content,{stream:true})).slice(-2400);await sink(chunk);
+                            }:sink),
                             displayDirectory(owner?moduleDirectoryAbsolute(paths,owner.project,owner.module):project.directory));
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{
                             if(!status.succeeded&&status.attribution?.module)failedPackages.add(status.attribution.module);
-                        }));
+                            if(!status.succeeded&&capture){capture.status(status);structured ||= status.errors.length>0;}
+                        },capture?message=>capture.incomplete(message):undefined));
                         return observed.command;
                     });
+                if(capture&&(isErrors(result.command)||result.command.value.kind==='exited'&&result.command.value.code!==0)){
+                    capture.command(candidate.id,identity.logPath,show(candidate),isErrors(result.command)?result.command.errors:['Exit code '+(result.command.value.kind==='exited'?result.command.value.code:'unknown')],structured?'':tail+tailDecoder!.decode());
+                }
                 evidence.set(candidate.id,[...result.evidence,...observations]);
                 return result.command;
             },workers);
             decoder?.flush();
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
         },undefined,'name' in request?request.name:'run',{...(parent?{parent}:{}),planForSession,completionMetadata:async()=>({git:await snapshot()})}),outcome=>isValue(outcome)&&outcome.value.succeeded));
+    if(capture)capture.recording=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     const result=report(recorded.commands);
     const recordingErrors=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     if(!result.succeeded){
         const problems=result.results.flatMap(r=>r.kind!=='failed'?[]:isErrors(r.outcome)
             ?r.outcome.errors.map(e=>r.id+': '+e):[r.id+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')]);
         const blocked=result.results.filter(r=>r.kind==='blocked').length;
+        if(capture)capture.blocked=blocked;
         for(const r of result.results)if(r.kind==='failed'){
             const module=plan.graph.nodes.get(r.id)?.target.module;
             if(module)failedPackages.add(module);

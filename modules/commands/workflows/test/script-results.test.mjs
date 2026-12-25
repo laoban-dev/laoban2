@@ -162,7 +162,7 @@ test('real Node JSON summary and Jest JSON use the same result lifecycle and met
     assert.deepEqual(await collectReports(access,store,clock,[target],{value:{kind:'exited',code:1}},()=>{}),[]);
     const [status,profile]=reports;
     assert.deepEqual(status.metrics,{tests:5,passed:2,failed:1,skipped:1,todo:1,cancelled:0,suites:0});
-    assert.equal(status.succeeded,false);assert.ok(profile.durationNs>0);
+    assert.equal(status.succeeded,false);assert.ok(profile.durationNs>0);assert.equal(status.errors.length,1);assert.match(status.errors[0],/bad/);assert.match(status.errors[0],/one.test.mjs/);
     assert.deepEqual(JSON.parse(await readFile(destination,'utf8')),raw);await assert.rejects(stat(source),{code:'ENOENT'});
     // Jest native JSON (no Jest dependency required to exercise the adapter).
     const jestBundle=require('yaml').parse(await readFile(fileURLToPath(new URL('../../../../.laoban/bundles/jest.yaml',import.meta.url)),'utf8'));
@@ -171,7 +171,10 @@ test('real Node JSON summary and Jest JSON use the same result lifecycle and met
     ok(await prepareReports(access,[jest]));await writeFile(source,JSON.stringify(json));
     assert.deepEqual(await collectReports(access,store,clock,[jest],{value:{kind:'exited',code:0}},()=>{}),[]);
     assert.deepEqual(reports[2].metrics,{tests:5,passed:3,failed:0,skipped:1,todo:1,suites:2});assert.equal(reports[3].durationNs,450000000);
-    const adapter=ok(compileReportExtract(jest.definition));assert.ok('errors' in adapter('{broken'));assert.ok('errors' in ok(compileReportExtract({extractor:'jq',extract:'.success'}))('{"success":true}'));
+    const adapter=ok(compileReportExtract(jest.definition));
+    const jestFailure=ok(adapter(JSON.stringify({...json,success:false,numFailedTests:1,testResults:[{endTime:1400,assertionResults:[{status:'passed',failureMessages:[]},{status:'failed',failureMessages:['Expected 1, received 2']}]}]})));
+    assert.deepEqual(jestFailure.errors,['Expected 1, received 2']);
+    assert.ok('errors' in adapter('{broken'));assert.ok('errors' in ok(compileReportExtract({extractor:'jq',extract:'.success'}))('{"success":true}'));
     const optional={...target,definition:{...target.definition,optional:true}};
     const done={value:{kind:'exited',code:0}};
     ok(await prepareReports(access,[optional]));

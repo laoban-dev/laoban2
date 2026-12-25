@@ -6,7 +6,7 @@ variables:
   testRunnerArgs: >-
     ${options.mode|equals("failing") ? " --onlyFailures --passWithNoTests" : ""} --json --outputFile=${testResults|shellArg}
   testReportQuery: >-
-    {status: .success,
+    {status: .success, errors: [(.testResults // [])[] | (.assertionResults // [])[] | select(.status == "failed") | (.failureMessages // [])[]],
     metrics: {tests: .numTotalTests, passed: .numPassedTests,
     failed: .numFailedTests, skipped: .numPendingTests,
     todo: .numTodoTests, suites: .numTotalTestSuites}} +

@@ -7,7 +7,7 @@ variables:
   nodeTestResetCommand: 'rmFile(${nodeTestState})'
   testPrepare: '${options.mode|equals("failing") ? null : nodeTestResetCommand}'
   testReportQuery: >-
-    {status: .success, profile: {durationMs: .duration_ms},
+    {status: .success, errors: (.failures // []), profile: {durationMs: .duration_ms},
     metrics: {tests: .counts.tests, passed: .counts.passed, failed: .counts.failed,
     skipped: .counts.skipped, todo: .counts.todo, cancelled: .counts.cancelled,
     suites: .counts.suites}}

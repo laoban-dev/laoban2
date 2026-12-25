@@ -36,11 +36,11 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
             if(failed)throw failure;
             if(!session.succeeded)throw Error('Delivery session evidence could not be recorded');
         },
-        verifyPatch:async(context,directory,onSession,parentSession)=>{
+        verifyPatch:async(context,directory,onSession,parentSession,failureContext)=>{
             const root=await services.configFiles.canonicalPath(directory);
             // Parent membership is invocation-local; no process-global state or alternate checkout.
             await invokeScript(context,{...services,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
-                {name:'check'},[],{directory,all:true},onSession);
+                {name:'check'},[],{directory,all:true},onSession,failureContext);
         },
         deliveryHistory:async(root,options)=>{
             const query=reportOutcome(compileSessionQuery(options),services.error);

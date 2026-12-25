@@ -9,3 +9,7 @@ Run its tests with:
 ```sh
 pnpm --filter @laoban/command-script test
 ```
+
+## Failed checks
+
+An actual failed `laoban check` writes and prints a compact `laoban-failure-<session>.md` in its existing session directory. Upload this file first when asking an AI to diagnose the failure. It contains the check identity, Git start/end evidence, failed module reports, failed commands, missing evidence (not invented failures), bounded output tails when no structured details exist, and a reference to the full logs. Successful checks and planning previews do not create a report. Nested checks use their invocation directory. The original command outcome is unchanged.

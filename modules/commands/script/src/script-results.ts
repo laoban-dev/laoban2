@@ -48,7 +48,7 @@ export async function prepareReports(access:ReportAccess,reports:readonly Report
     }catch(e){return makeErrorFromException('Prepare reports',e);}
 }
 export async function collectReports(access:ReportAccess,store:ObservationStore,clock:ObservationClock,reports:readonly ReportTarget[],
-                                     command:ErrorsOr<ExecutionResult>,sink:OutputSink,onStatus?:(record:StatusRecord)=>void):Promise<string[]>{
+                                     command:ErrorsOr<ExecutionResult>,sink:OutputSink,onStatus?:(record:StatusRecord)=>void,onIncomplete?:(message:string)=>void):Promise<string[]>{
     const evidence:string[]=[];
     const archives=new Map<string,ReportTarget>();
     const commandSucceeded=!isErrors(command)&&(command.value.kind==='completed'||command.value.code===0);
@@ -58,6 +58,7 @@ export async function collectReports(access:ReportAccess,store:ObservationStore,
             if(isErrors(info)){evidence.push(...info.errors);continue;}
             if(info.value.kind===undefined){
                 const message=describe(r)+': report missing (no observation recorded)';
+                if(!commandSucceeded||!r.definition.optional)onIncomplete?.(message);
                 await send(sink,message+'\n');
                 if(commandSucceeded&&!r.definition.optional)evidence.push(message);
                 continue;
@@ -72,6 +73,7 @@ export async function collectReports(access:ReportAccess,store:ObservationStore,
                 const details=extracted.errors.map(e=>describe(r)+': '+e);
                 // A failed workspace producer may have interrupted other modules.
                 // Preserve their partial reports, but do not invent observations.
+                onIncomplete?.(describe(r)+': report incomplete or invalid (no observation recorded)');
                 if(commandSucceeded)evidence.push(...details);
                 await send(sink,describe(r)+': '+(commandSucceeded?'report extraction failed':'report incomplete or invalid (no observation recorded)')+
                     '\n'+details.join('\n')+'\n'+(text.length?text+'\n':''));

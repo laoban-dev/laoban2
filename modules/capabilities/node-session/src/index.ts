@@ -57,6 +57,18 @@ export function localSessionStore(root:string,clock=()=>new Date()):SessionStore
                 catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
             }
         },
+        writeFailureReport:async(id,invocationId,markdown)=>{
+            await ordinaryDirectory(root);
+            let directory=sessionDirectory(root,id);
+            await ordinaryDirectory(directory);
+            if(invocationId){
+                directory=join(directory,'invocations');await ordinaryDirectory(directory);
+                directory=sessionDirectory(directory,invocationId);await ordinaryDirectory(directory);
+            }
+            const path=join(directory,'laoban-failure-'+id+(invocationId?'-'+invocationId:'')+'.md');
+            await writeFile(path,markdown,{flag:'wx'});
+            return path;
+        },
         activate:async id=>{
             await writeFile(join(sessionDirectory(root,id),'.active'),'active\n',{flag:'wx'});
         },

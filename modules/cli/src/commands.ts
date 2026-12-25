@@ -95,7 +95,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
                 if(await inspectLocalPath(marker)==='directory'&&await inspectLocalPath(sessionRoot)==='directory'&&await inspectLocalPath(sessions)==='directory'){
                     const source=localFiles(root=>walkAllFiles(()=>true,root));
                     let remaining=16*1024*1024;const omitted:string[]=[];
-                    const paths=[...await source.listFiles(sessions)].sort((a,b)=>Number(!/(?:session|result)\.json$/.test(a))-Number(!/(?:session|result)\.json$/.test(b))||a.localeCompare(b));
+                    const paths=[...await source.listFiles(sessions)].sort((a,b)=>Number(!/(?:(?:session|result)\.json|laoban-failure-[^/]+\.md)$/.test(a))-Number(!/(?:(?:session|result)\.json|laoban-failure-[^/]+\.md)$/.test(b))||a.localeCompare(b));
                     for(const path of paths){
                         if(remaining<=0){omitted.push(path);continue;}
                         const content=await source.readFileContent(sessions,path);

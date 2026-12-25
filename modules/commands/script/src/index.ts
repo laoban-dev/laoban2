@@ -72,5 +72,6 @@ export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:Scr
     observationStore,observationSource:observationStore,loadWorkspace
 });
 export * from './script-command';
+export type {CheckFailureContext} from './failure-report';
 export * from './script-results';
 export * from './dry-run';

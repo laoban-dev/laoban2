@@ -191,3 +191,7 @@ uncommitted declarations are not history.
 
 The package is deliberately not a shell script, task tracker or remote service.
 The CLI is the local integration and verification boundary; running receive authorises integration; verification follows the commit.
+
+## Compact failure reports
+
+On a failed verification, the normal check writes a compact Markdown report containing the delivery filename, thread/change identity when available, integrated commit, check session and failure evidence. Its path is printed and retained in the existing delivery session for `patch status`. Upload this report first; the existing handover ZIP remains available if the AI needs source or full logs. There is no new command or verification mode.

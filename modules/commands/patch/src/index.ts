@@ -6,6 +6,7 @@ import {readLocalDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {loadRuntimeConfig} from '@laoban/runtime-config';
 import type {ExecutionContext,Output} from '@laoban/observability';
+import type {CheckFailureContext} from '@laoban/command-script';
 import type {SessionHistoryRecord} from '@laoban/session';
 import {historyTable} from '@laoban/command-history';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
@@ -109,7 +110,7 @@ export interface PatchAccess {
 }
 export interface DeliveryResult {
     filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;
-    manifest?:ChangeManifest;archive?:string;subject?:string;
+    manifest?:ChangeManifest;archive?:string;subject?:string;failureReport?:string;
 }
 export type DeliveryAction='receive'|'verify'|'commit';
 export interface DeliverySession {readonly id:string;readonly rootCommand:string}
@@ -117,7 +118,7 @@ export interface PatchServices {
     readonly patchAccess:PatchAccess;readonly hasDeliveryManifest:(file:string)=>Promise<boolean>;readonly decodeDelivery:(bytes:Uint8Array)=>readonly Member[];
     readonly configFiles:LocalFileAccess;readonly formats:StructuredFileFormats;readonly defaultWorkers:number;
     readonly cwd:()=>string;readonly output:Output;readonly error:Output;
-    readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession)=>Promise<void>;
+    readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession,failureContext?:CheckFailureContext)=>Promise<void>;
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
     readonly readDeliverySessions:(root:string)=>Promise<readonly SessionHistoryRecord[]>;
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean})=>Promise<string>;
@@ -308,7 +309,8 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     try{
         // Exactly the existing foreground check, on the original working tree.
         // No lock, no dependency setup, no alternate checkout or execution mode.
-        await s.verifyPatch(c,q.root,id=>{sessionId=id;},session);
+        await s.verifyPatch(c,q.root,id=>{sessionId=id;},session,{delivery:{filename,revision,subject:subject(commit.message),
+            ...(result.manifest?{thread:result.manifest.thread.id,change:result.manifest.change.id,attempt:result.manifest.change.attempt}:{})},onReport:path=>{result.failureReport=path;}});
     }catch(e){failed=true;failure=e;}
     result.check=!failed;
     const end=await a.head(q.root);
@@ -321,11 +323,12 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     try{
         const note='Verification failed after integration. Investigate the evidence; this failure is not necessarily caused by the delivery. Fix forward with a new change ID.\n'
             +'Project: '+q.project+'\nPatch: '+filename+'\nIntegrated revision: '+revision+'\nHEAD at check start: '+start+'\nHEAD at check end: '+end
+            +(result.failureReport?'\nFailure report: '+result.failureReport:'')
             +'\nArchive contains the current working tree, not a historical checkout.\nCommit message:\n'+commit.message+'\nVerification error:\n'+errorDetails(failure)+'\n';
         const handover:Handover={members:[handoverMember('FOR_AI.md',note)],...(sessionId?{sessionId}:{})};
         const path=await s.rebaseArchive(c,q.root,handover);
         result.archive=path;
-        s.output('AI handover ZIP: '+path+'\nUpload this ZIP to the development conversation.\n');
+        s.output('AI handover ZIP: '+path+'\n'+(result.failureReport?'Upload the failure report first; use the ZIP if source is needed.':'Upload this ZIP to the development conversation.')+'\n');
     }catch(e){s.error('Could not create handover ZIP: '+reason(e)+'\n');}
     deliveryFooter(s,filename,commit.message);
     throw failure;
@@ -417,7 +420,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
 }
 interface AttentionItem {
     thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number;filename:string;state:string;
-    revision?:string|undefined;session?:string|undefined;archive?:string|undefined;subject?:string|undefined;reason?:string|undefined;
+    revision?:string|undefined;session?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;subject?:string|undefined;reason?:string|undefined;
 }
 async function attention(s:PatchServices,q:Scope){
     const a=s.patchAccess;
@@ -458,7 +461,7 @@ async function attention(s:PatchServices,q:Scope){
         const trailer=commitTrailers(commit.message).find(line=>line.startsWith('Development-Thread: '))?.slice('Development-Thread: '.length);
         items.push({thread:e.thread??thread?.id??trailer,filename:e.filename??thread?.deliveryFile??'laoban check',
             revision:e.revision,state:e.state==='failed'?'check failed':e.state==='inconclusive'?'check inconclusive':'check required',
-            session:e.session,archive:e.archive,subject:e.subject??subject(commit.message)});
+            session:e.session,archive:e.archive,failureReport:e.failureReport,subject:e.subject??subject(commit.message)});
     }
     for(const t of threads)if(t.check?.state==='pending'&&t.revision&&await a.isAncestor(q.root,t.revision,q.head)&&
         !items.some(i=>i.revision===t.revision)&&verification.current!=='passed'){
@@ -482,6 +485,7 @@ async function showAttention(s:PatchServices,q:Scope,o:Options){
         i.filename,i.thread??'—',i.state,i.revision?.slice(0,12)??'—',i.session??'—'])]));
     for(const i of view.items){
         if(i.subject)s.output('  '+i.filename+': '+i.subject+'\n');
+        if(i.failureReport)s.output('  Failure report: '+i.failureReport+'\n');
         if(i.archive)s.output('  AI handover ZIP: '+i.archive+'\n');
         if(i.reason&&i.state!=='rebase required')s.output('  '+i.reason+'\n');
     }

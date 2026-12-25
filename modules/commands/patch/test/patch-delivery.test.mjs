@@ -203,6 +203,9 @@ test('a second delivery commits and verifies while the first check is blocked; o
         const result=await first;assert.notEqual(result.status,0,result.stdout);assert.match(result.stdout,/check FAILED/);
         assert.deepEqual(await waitForFile(join(f.temp,'first-finished')),{...started,other:'next\n',revision:revision2});
         assert.match(result.stdout,/result is not proof for a single revision/);
+        const failurePath=result.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
+        assert.ok(failurePath);const failureReport=await readFile(failurePath,'utf8');
+        assert.match(failureReport,/HEAD changed/);assert.ok(failureReport.includes(revision1));assert.ok(failureReport.includes(revision2));
         assert.deepEqual(JSON.parse(await f.ok('threads','--json'))[0].check,{revision:revision2,state:'passed'});
         assert.equal(f.git('rev-parse','laoban/thread/review'),revision2);
         assert.equal((await readdir(join(f.root,'.laoban','sessions'))).length,2);
