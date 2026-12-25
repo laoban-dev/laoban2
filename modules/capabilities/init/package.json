@@ -6,11 +6,7 @@
     "@laoban/filesystem": "workspace:*",
     "@laoban/zip": "workspace:*"
   },
-  "devDependencies": {
-    "@laoban/directory-walker-local": "workspace:*",
-    "@laoban/filesystem-local": "workspace:*",
-    "@laoban/zip-io": "workspace:*"
-  },
+  "devDependencies": {},
   "peerDependencies": {},
   "version": "0.0.0",
   "private": false,
@@ -20,24 +16,17 @@
       "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./local": {
-      "development": "./src/local.ts",
-      "types": "./dist/local.d.ts",
-      "default": "./dist/local.js"
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node --conditions=development --require ts-node/register/transpile-only ../../../.laoban/tools/package-demos.mjs",
-    "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json",
-    "package-demos": "node --conditions=development --require ts-node/register/transpile-only ../../../.laoban/tools/package-demos.mjs"
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
   },
   "files": [
     "dist/**/*.js",
     "dist/**/*.js.map",
     "dist/**/*.d.ts",
-    "dist/**/*.d.ts.map",
-    "dist/demos"
+    "dist/**/*.d.ts.map"
   ],
   "publishConfig": {
     "access": "public",

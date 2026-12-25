@@ -8,7 +8,7 @@ import {join} from 'node:path';
 const require=createRequire(import.meta.url);
 const {formatHistoryDuration,historyTable,renderProfile}=require('../src/history-command');
 const {profileHistory,legacyInstanceLogPath,instanceLogPath}=require('@laoban/session');
-const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 

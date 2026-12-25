@@ -5,9 +5,8 @@ import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import type {RenameFile} from '@laoban/filesystem';
-import {createSerial} from './index';
-export {portableComponent,instanceLogPath,legacyInstanceLogPath,readableLogComponent,instanceLogName} from './index';
-import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput,Serial} from './index';
+import {createSerial} from '@laoban/session';
+import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput,Serial} from '@laoban/session';
 
 function child(root:string,path:string):string{
     const target=join(root,path),rel=relative(root,target);

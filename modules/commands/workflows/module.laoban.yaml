@@ -15,6 +15,8 @@ devLinks:
 - '@laoban/filesystem-local'
 - '@laoban/module-discovery'
 - '@laoban/node-execution'
+- '@laoban/node-git'
+- '@laoban/node-session'
 - '@laoban/script-config'
 - '@laoban/session'
 publish: false

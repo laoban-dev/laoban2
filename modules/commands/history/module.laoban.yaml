@@ -16,4 +16,5 @@ links:
 devLinks:
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
+- '@laoban/node-session'
 publish: true

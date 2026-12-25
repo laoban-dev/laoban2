@@ -2,12 +2,12 @@ import {mkdir,appendFile,lstat} from 'node:fs/promises';
 import {join,isAbsolute,posix,win32} from 'node:path';
 import {mapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {createSerial,portableComponent} from './index';
-import {decodeStatus,decodeProfile,validObservationSession} from './observation';
-import type {Observation,ObservationStore,ObservationSource,StatusRecord,ProfileRecord} from './observation';
-import type {SessionHistoryAccess} from './session-history';
-import {readObservationFiles} from './observation-files';
-import type {ObservationKind} from './observation-files';
+import {createSerial,portableComponent} from '@laoban/session';
+import {decodeStatus,decodeProfile,validObservationSession} from '@laoban/session';
+import type {Observation,ObservationStore,ObservationSource,StatusRecord,ProfileRecord} from '@laoban/session';
+import type {SessionHistoryAccess} from '@laoban/session';
+import {readObservationFiles} from '@laoban/session';
+import type {ObservationKind} from '@laoban/session';
 
 export function historyFileName(directory:string):string{
     const parts=directory.split('/').filter(p=>p!==''&&p!=='.');

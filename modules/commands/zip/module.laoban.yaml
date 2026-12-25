@@ -12,6 +12,7 @@ links:
 devLinks:
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
+- '@laoban/node-git'
 - '@laoban/zip-io'
 publish: true
 

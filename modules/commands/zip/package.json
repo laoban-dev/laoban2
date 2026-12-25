@@ -11,6 +11,7 @@
   "devDependencies": {
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
+    "@laoban/node-git": "workspace:*",
     "@laoban/zip-io": "workspace:*",
     "fflate": "0.8.2"
   },

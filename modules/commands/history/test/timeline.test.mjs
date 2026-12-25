@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
 import {runHistory} from '../test-support/history-fixture.mjs';
-const {localObservationStore:createObservationStore}=createRequire(import.meta.url)('@laoban/session/local');
+const {localObservationStore:createObservationStore}=createRequire(import.meta.url)('@laoban/node-session');
 const observationFiles=createRequire(import.meta.url)('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 

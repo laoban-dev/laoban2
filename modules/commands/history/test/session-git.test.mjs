@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {readSessionGit}=require('../src/session-git');
-const {formatGitSnapshot}=require('@laoban/module-discovery/local');
+const {formatGitSnapshot}=require('@laoban/module-discovery');
 const {localFileAccess}=require('@laoban/filesystem-local');
 
 test('old or missing metadata is optional, malformed and mismatched sessions are ignored, display sanitises controls',async t=>{

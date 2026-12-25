@@ -8,8 +8,8 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {runCommander}=require('@laoban/cli-commander');
 const {nativeCommandServices,registerCommands}=require('../test-support/commands.cjs');
-const {localGitSnapshot}=require('@laoban/module-discovery/local');
-const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const {localGitSnapshot}=require('@laoban/node-git');
+const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 

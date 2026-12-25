@@ -1,0 +1,45 @@
+{
+  "name": "@laoban/node-init",
+  "description": "Node workspace initialisation adapter",
+  "dependencies": {
+    "@laoban/errors": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/init": "workspace:*",
+    "@laoban/zip": "workspace:*"
+  },
+  "devDependencies": {
+    "@laoban/directory-walker-local": "workspace:*",
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/zip-io": "workspace:*"
+  },
+  "peerDependencies": {},
+  "version": "0.0.0",
+  "private": false,
+  "type": "commonjs",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node --conditions=development --require ts-node/register/transpile-only ../../../.laoban/tools/package-demos.mjs",
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json",
+    "package-demos": "node --conditions=development --require ts-node/register/transpile-only ../../../.laoban/tools/package-demos.mjs"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "dist/demos"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest",
+    "registry": "https://registry.npmjs.org/",
+    "directory": "dist",
+    "linkDirectory": false
+  }
+}

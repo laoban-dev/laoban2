@@ -14,7 +14,8 @@
   },
   "devDependencies": {
     "@laoban/directory-walker-local": "workspace:*",
-    "@laoban/filesystem-local": "workspace:*"
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/node-session": "workspace:*"
   },
   "peerDependencies": {},
   "version": "0.0.0",

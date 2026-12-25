@@ -26,7 +26,7 @@ test('publication manifests retain development exports but package only producti
         }
         for(const [name,version] of Object.entries(pkg.dependencies??{}))if(version.startsWith('workspace:'))assert.ok(names.has(name),name);
         assert.ok(pkg.files.every(file=>file.startsWith('dist/')));
-        if(pkg.name==='@laoban/init')assert.ok(pkg.files.includes('dist/demos'));
+        assert.equal(pkg.files.includes('dist/demos'),pkg.name==='@laoban/node-init',pkg.name);
     }
 });
 

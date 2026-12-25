@@ -1,0 +1,9 @@
+name: '@laoban/node-clipboard'
+description: Node desktop clipboard adapter
+language: typescript
+template: typescript
+component: cli
+roles: [adapter]
+links:
+- '@laoban/command-support'
+publish: true

@@ -6,8 +6,8 @@ import type {InspectPath,ReadDirectoryEntries} from '@laoban/filesystem';
 import type {FileSource,ArchiveFile} from '@laoban/zip';
 import {errors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {install,validDemoName,isInstallationPlan} from './index';
-import type {DemoSource,Destination,InstallationPlan,ExistingFilePolicy} from './index';
+import {install,validDemoName,isInstallationPlan} from '@laoban/init';
+import type {DemoSource,Destination,InstallationPlan,ExistingFilePolicy,InitServices} from '@laoban/init';
 
 export const embeddedCatalogueDirectory=join(__dirname,'demos');
 export const defaultDemoRoot=basename(__dirname)==='src'?resolve(__dirname,'../../../../demos'):embeddedCatalogueDirectory;
@@ -154,3 +154,5 @@ export function createLocalInit(inspectLocalPath:InspectPath,readLocalDirectoryE
     }
     return {defaultDemoSource,directoryDemoSource,installLocal,nukeLocal};
 }
+
+export const nativeInitServices=({directoryDemoSource,defaultDemoSource,installLocal,nukeLocal}:ReturnType<typeof createLocalInit>):InitServices=>({source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])});

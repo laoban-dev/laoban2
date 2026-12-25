@@ -1,7 +1,7 @@
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
-import {isGitSnapshot} from '@laoban/module-discovery/local';
-import type {GitSnapshot} from '@laoban/module-discovery/local';
+import {isGitSnapshot} from '@laoban/module-discovery';
+import type {GitSnapshot} from '@laoban/module-discovery';
 import {readSessionInvocation} from '@laoban/session';
 
 export function invocationGit(invocation:unknown):GitSnapshot|undefined{

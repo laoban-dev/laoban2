@@ -1,0 +1,13 @@
+name: '@laoban/node-session'
+description: Node session and observation storage adapters
+language: typescript
+template: typescript
+component: execution
+roles: [adapter]
+links:
+- '@laoban/errors'
+- '@laoban/filesystem'
+- '@laoban/session'
+devLinks:
+- '@laoban/filesystem-local'
+publish: true

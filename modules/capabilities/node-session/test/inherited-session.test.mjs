@@ -5,9 +5,9 @@ import {mkdtemp,mkdir,readdir,readFile,rm,stat,rename,writeFile} from 'node:fs/p
 import {join,basename} from 'node:path';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
-const {runSession,defaultSessionRecording,sessionInstanceId,sessionLogPath,sessionEnvironment,inheritedSession}=require('../src/index');
+const {runSession,defaultSessionRecording,sessionInstanceId,sessionLogPath,sessionEnvironment,inheritedSession}=require('@laoban/session');
 const {renameLocalFile}=require('@laoban/filesystem-local');
-const {localSessionStore,localInstanceLogStore}=require('../src/local');
+const {localSessionStore,localInstanceLogStore}=require('../src/index');
 const outcome={commands:{value:{succeeded:true}},evidence:[]};
 const read=async p=>JSON.parse(await readFile(p,'utf8'));
 test('all recording combinations inherit without overwriting root documents; inactive and missing parents rejected',async t=>{

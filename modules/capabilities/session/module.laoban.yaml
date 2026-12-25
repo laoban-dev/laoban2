@@ -11,11 +11,3 @@ links:
 devLinks:
 - '@laoban/filesystem-local'
 publish: true
-
-contributions:
-  package.json:
-    exports:
-      ./local:
-        development: ./src/local.ts
-        types: ./dist/local.d.ts
-        default: ./dist/local.js

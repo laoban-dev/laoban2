@@ -14,6 +14,8 @@
     "@laoban/filesystem-local": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/node-execution": "workspace:*",
+    "@laoban/node-git": "workspace:*",
+    "@laoban/node-session": "workspace:*",
     "@laoban/script-config": "workspace:*",
     "@laoban/session": "workspace:*",
     "yaml": "2.8.2"

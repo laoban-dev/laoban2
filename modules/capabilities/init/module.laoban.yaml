@@ -8,24 +8,4 @@ links:
 - '@laoban/filesystem'
 - '@laoban/zip'
 
-devLinks:
-- '@laoban/directory-walker-local'
-- '@laoban/filesystem-local'
-- '@laoban/zip-io'
 publish: true
-
-contributions:
-  package.json:
-    exports:
-      ./local:
-        development: ./src/local.ts
-        types: ./dist/local.d.ts
-        default: ./dist/local.js
-    files:
-    - dist/demos
-    scripts:
-      build: tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1
-        && node --conditions=development --require ts-node/register/transpile-only
-        ../../../.laoban/tools/package-demos.mjs
-      package-demos: node --conditions=development --require ts-node/register/transpile-only
-        ../../../.laoban/tools/package-demos.mjs

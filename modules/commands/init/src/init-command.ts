@@ -1,17 +1,13 @@
 import {resolve} from 'node:path';
 import {errors} from '@laoban/errors';
 import {initialisationPlan,initialisationPlanAll,validProjectName} from '@laoban/init';
-import type {DemoSource,InstallationPlan,ExistingFilePolicy} from '@laoban/init';
+import type {InitServices} from '@laoban/init';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 
 export interface InitOptions {readonly directory?:string;readonly demo?:string;readonly demoRoot?:string;readonly demoTypescript?:boolean;readonly list?:boolean;readonly all?:boolean;readonly force?:boolean;readonly nuke?:boolean}
-export interface InitServices {
-    source(root:string|undefined):DemoSource;
-    nuke(directory:string,plan:InstallationPlan,demoRoot:string|undefined):Promise<ErrorsOr<{directory:string;files:readonly string[]}>>;
-    install(directory:string,plan:InstallationPlan,policy:ExistingFilePolicy):Promise<ErrorsOr<{directory:string;files:readonly string[]}>>;
-}
+export type {InitServices} from '@laoban/init';
 export async function initCommand(context:ExecutionContext,error:Output,cwd:string,services:InitServices,options:InitOptions,projectName?:string):Promise<void>{
     const report=<T>(result:ErrorsOr<T>)=>reportOutcome(result,error);
     if(options.list&&(options.all||projectName!==undefined||options.demo!==undefined||options.demoTypescript||options.directory!==undefined||options.force||options.nuke))

@@ -17,6 +17,9 @@ devLinks:
 - '@laoban/module-discovery'
 - '@laoban/node-execution'
 - '@laoban/node-generation'
+- '@laoban/node-git'
+- '@laoban/node-init'
+- '@laoban/node-session'
 - '@laoban/session'
 - '@laoban/zip-io'
 publish: true

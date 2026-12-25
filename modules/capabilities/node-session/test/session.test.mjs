@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-const {defaultSessionRecording,runSession,createInstanceRecorder,createSerial}=require('../src/index');
+const {defaultSessionRecording,runSession,createInstanceRecorder,createSerial}=require('@laoban/session');
 
 const {renameLocalFile}=require('@laoban/filesystem-local');
-const {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent,legacyInstanceLogPath,readableLogComponent,instanceLogName}=require('../src/local');
+const {localSessionStore,localInstanceLogStore}=require('../src/index');
+const {instanceLogPath,portableComponent,legacyInstanceLogPath,readableLogComponent,instanceLogName}=require('@laoban/session');
 
 const value=value=>({value}),done=value({kind:'completed'}),summary={commands:{value:{succeeded:true},warnings:['work notice']},evidence:[]};
 const bytes=s=>Buffer.from(s),text=async path=>readFile(path,'utf8'),json=async path=>JSON.parse(await text(path));

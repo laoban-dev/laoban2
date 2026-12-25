@@ -23,6 +23,8 @@ devLinks:
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
 - '@laoban/node-execution'
+- '@laoban/node-git'
+- '@laoban/node-session'
 publish: true
 
 contributions:

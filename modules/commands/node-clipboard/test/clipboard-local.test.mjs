@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 const require=createRequire(import.meta.url);
-const {localClipboardCommand,createLocalClipboard,runClipboardCommand}=require('../src/clipboard-local');
+const {localClipboardCommand,createLocalClipboard,runClipboardCommand}=require('../src/index');
 
 test('platform adapter selects native desktop utilities; log text is passed as input, not shell arguments',async()=>{
     const calls=[],text='日本語 🧪\r\n$() "quotes" & | ^ < >\n';

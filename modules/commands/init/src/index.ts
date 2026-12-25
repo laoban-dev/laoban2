@@ -5,8 +5,6 @@ import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-sup
 import type {Output} from '@laoban/observability';
 import {initCommand} from './init-command';
 import type {InitOptions,InitServices} from './init-command';
-import {defaultDemoRoot} from '@laoban/init/local';
-import type {createLocalInit} from '@laoban/init/local';
 
 export interface InitCommandServices {
     readonly cwd:()=>string;
@@ -34,5 +32,4 @@ export function registerInitCommands<C>(cli:CliTypeclass<C>,root:C,services:Init
     });
 }
 
-export const nativeInitServices=({directoryDemoSource,defaultDemoSource,installLocal,nukeLocal}:ReturnType<typeof createLocalInit>):Pick<InitCommandServices,'init'>=>({init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}});
 export * from './init-command';

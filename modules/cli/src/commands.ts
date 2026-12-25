@@ -6,7 +6,7 @@ import {observationSystems,observationOptions,runWithObservability} from '@laoba
 import type {GlobalOptions} from '@laoban/command-support';
 import {registerZipCommands,nativeZipServices} from '@laoban/command-zip';
 import type {ZipCommandServices} from '@laoban/command-zip';
-import {registerInitCommands,nativeInitServices} from '@laoban/command-init';
+import {registerInitCommands} from '@laoban/command-init';
 import type {InitCommandServices} from '@laoban/command-init';
 import {registerCleanCommands,registerCleanAdminCommands,nativeCleanServices} from '@laoban/command-clean';
 import type {CleanCommandServices} from '@laoban/command-clean';
@@ -16,16 +16,18 @@ import {registerUpdateCommands,nativeUpdateServices} from '@laoban/command-updat
 import type {UpdateCommandServices} from '@laoban/command-update';
 import {registerScriptCommands,nativeScriptServices} from '@laoban/command-script';
 import type {ScriptCommandServices} from '@laoban/command-script';
-import {registerHistoryCommands,copyLocalClipboard} from '@laoban/command-history';
+import {registerHistoryCommands} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
 import {nativeExecutors,nativeFileAccess} from '@laoban/node-execution';
 import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
-import {createLocalInit} from '@laoban/init/local';
+import {createLocalInit,nativeInitServices} from '@laoban/node-init';
+import {gitProjectRoot,localGitChanges,localGitSnapshot} from '@laoban/node-git';
+import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess} from '@laoban/node-generation';
-import {gitProjectRoot,localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
-import {localInstanceLogStore,localObservationStore} from '@laoban/session/local';
+import {localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
+import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/node-session';
 import {standardFileFormats} from '@laoban/config-discovery';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
@@ -71,12 +73,12 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,nativePathOperations,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),...nativeInitServices(init),...inspect,
+    return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),init:nativeInitServices(init),...inspect,
         migrationAccess:root=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
         architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
-        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>localInstanceLogStore(root,renameLocalFile),root=>localObservationStore(root,cleanup),formats),
+        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot),
         ...nativeCleanServices(localFileAccess,cleanup),
         cwd:()=>process.cwd(),output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

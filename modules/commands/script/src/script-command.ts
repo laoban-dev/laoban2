@@ -20,8 +20,8 @@ import type {ScriptCommandServices} from './index';
 import {prepareReports,collectReports} from './script-results';
 import type {ReportTarget} from './script-results';
 import {reportOutcome,failureLogHints} from '@laoban/command-support';
-import {formatGitSnapshot} from '@laoban/module-discovery/local';
-import type {GitSnapshot} from '@laoban/module-discovery/local';
+import {formatGitSnapshot} from '@laoban/module-discovery';
+import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {

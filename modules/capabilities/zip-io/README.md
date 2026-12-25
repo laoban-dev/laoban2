@@ -1,6 +1,6 @@
 # @laoban/zip-io
 
-Node adapters for [@laoban/zip](../zip/README.md), using fflate for ZIP compression. `localFiles(enumerate)` injects selection; `zipWriter(clock?)` publishes ZIP files with an injectable UTC clock. `gitProjectRoot` resolves the enclosing working tree via Git.
+Node adapters for [@laoban/zip](../zip/README.md), using fflate for ZIP compression. `localFiles(enumerate)` injects selection; `zipWriter(clock?)` publishes ZIP files with an injectable UTC clock. The repository root is supplied by composition from `@laoban/node-git`.
 
 ZIPs contain only the supplied regular members, with root-relative forward-slash names and source modification times (DOS timestamps have two-second resolution; dates outside fflate's supported years are clamped). Unsafe paths and duplicates fail. The local reader checks file and ancestor types without claiming protection from concurrent filesystem changes.
 

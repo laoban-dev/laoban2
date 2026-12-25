@@ -3,13 +3,13 @@ import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {readSessionHistory,selectSessionHistory,validObservationSession} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
-import type {GitSnapshot} from '@laoban/module-discovery/local';
+import type {GitSnapshot} from '@laoban/module-discovery';
 import type {ExecutionContext} from '@laoban/observability';
 import type {HistoryCommandServices} from './index';
 import {reportOutcome} from '@laoban/command-support';
 import {historyTable} from './history-command';
 import {invocationGit} from './session-git';
-import {isGitSnapshot} from '@laoban/module-discovery/local';
+import {isGitSnapshot} from '@laoban/module-discovery';
 
 export interface SessionHistoryOptions {
     directory?:string;json?:boolean;last?:string;all?:boolean;command?:string;status?:string;

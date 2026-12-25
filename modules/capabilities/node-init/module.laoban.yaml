@@ -1,0 +1,27 @@
+name: '@laoban/node-init'
+description: Node workspace initialisation adapter
+language: typescript
+template: typescript
+component: workspace
+roles: [adapter]
+links:
+- '@laoban/errors'
+- '@laoban/filesystem'
+- '@laoban/init'
+- '@laoban/zip'
+devLinks:
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
+- '@laoban/zip-io'
+publish: true
+
+contributions:
+  package.json:
+    files:
+    - dist/demos
+    scripts:
+      build: tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1
+        && node --conditions=development --require ts-node/register/transpile-only
+        ../../../.laoban/tools/package-demos.mjs
+      package-demos: node --conditions=development --require ts-node/register/transpile-only
+        ../../../.laoban/tools/package-demos.mjs

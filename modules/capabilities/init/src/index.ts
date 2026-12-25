@@ -106,3 +106,9 @@ export async function install(destination:Destination,plan:InstallationPlan,poli
 }
 export const initialise=(destination:Destination,source:DemoSource,name:string,policy:ExistingFilePolicy='reject')=>
     initialisationPlan(source,name).then(plan=>flatMapErrorsOrK(plan,p=>install(destination,p,policy)));
+
+export interface InitServices {
+    source(root:string|undefined):DemoSource;
+    nuke(directory:string,plan:InstallationPlan,demoRoot:string|undefined):Promise<ErrorsOr<{directory:string;files:readonly string[]}>>;
+    install(directory:string,plan:InstallationPlan,policy:ExistingFilePolicy):Promise<ErrorsOr<{directory:string;files:readonly string[]}>>;
+}

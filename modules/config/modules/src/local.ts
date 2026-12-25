@@ -34,5 +34,3 @@ export function createLocalModuleServices(localFileAccess: LocalFileAccess, walk
             loadWorkspace(localFileAccess, source, directory,formats,syntax)
     };
 }
-
-export * from './git-changes';

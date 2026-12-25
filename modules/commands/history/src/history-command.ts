@@ -11,9 +11,9 @@ import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,s
 import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample} from '@laoban/session';
 import type {ListingPresentationOptions} from '@laoban/command-support';
 import {reportOutcome} from '@laoban/command-support';
-import type {GitSnapshot} from '@laoban/module-discovery/local';
+import type {GitSnapshot} from '@laoban/module-discovery';
 import {readSessionGit} from './session-git';
-import {formatGitSnapshot} from '@laoban/module-discovery/local';
+import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {ProjectFragment} from '@laoban/module-discovery';
 import {inspectCriticalPath} from './critical-path';
 import {inspectTimeline} from './timeline';

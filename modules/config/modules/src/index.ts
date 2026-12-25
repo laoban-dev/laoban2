@@ -7,3 +7,5 @@ export * from './module-graph';
 export * from './knowledge';
 export * from './load-workspace';
 export * from './impact';
+
+export * from './git-changes';

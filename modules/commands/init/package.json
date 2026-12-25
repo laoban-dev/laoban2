@@ -16,6 +16,9 @@
     "@laoban/module-discovery": "workspace:*",
     "@laoban/node-execution": "workspace:*",
     "@laoban/node-generation": "workspace:*",
+    "@laoban/node-git": "workspace:*",
+    "@laoban/node-init": "workspace:*",
+    "@laoban/node-session": "workspace:*",
     "@laoban/session": "workspace:*",
     "@laoban/zip-io": "workspace:*"
   },

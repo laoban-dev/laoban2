@@ -8,7 +8,7 @@ import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import type {HistoryCommandServices} from './index';
 
-export type ClipboardWriter=(text:string)=>Promise<void>;
+export type {ClipboardWriter} from '@laoban/command-support';
 export interface LogOptions {directory?:string;package?:string;session?:string;clip?:boolean}
 
 /** Exact IDs win; otherwise use the same chronological order as admin sessions. */

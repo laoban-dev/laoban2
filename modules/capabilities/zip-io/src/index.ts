@@ -1,16 +1,9 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {basename, join, win32} from 'node:path';
-import {lstat, readFile, readdir, realpath, mkdtemp, writeFile, link, rm} from 'node:fs/promises';
+import {lstat, readFile, readdir, mkdtemp, writeFile, link, rm} from 'node:fs/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import {Zip, ZipDeflate, unzipSync} from 'fflate';
 import type {ArchiveFile, ArchiveWriter, FileSource} from '@laoban/zip';
 
-const run = promisify(execFile);
-export async function gitProjectRoot(directory: string): Promise<string> {
-    const {stdout} = await run('git', ['-C', directory, 'rev-parse', '--show-toplevel']);
-    return realpath(stdout.replace(/\r?\n$/, ''));
-}
 /** Reject absolute, ambiguous and traversal member names on every host. */
 export function memberParts(path: string): string[] {
     const parts = path.split('/');

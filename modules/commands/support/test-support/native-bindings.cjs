@@ -21,15 +21,17 @@ function scriptBindings(require,script){
     const {localFileAccess,loadLocalWorkspace,discoverLocalProject}=projectBindings(require);
     const {files,cleanup,inspectLocalTarget,renameLocalFile}=fileBindings(require);
     const exec=require('@laoban/node-execution').nativeExecutors(files,inspectLocalTarget);
-    const session=require('@laoban/session/local');
+    const session=require('@laoban/node-session');
+    const {localGitChanges,localGitSnapshot}=require('@laoban/node-git');
     return {...script.nativeScriptServices(localFileAccess,directory=>loadLocalWorkspace(directory,exec.syntax),exec,cleanup,
-        root=>session.localInstanceLogStore(root,renameLocalFile),root=>session.localObservationStore(root,cleanup),testFormats),loadProject:discoverLocalProject};
+        root=>({sessions:session.localSessionStore(root),logs:session.localInstanceLogStore(root,renameLocalFile)}),root=>session.localObservationStore(root,cleanup),testFormats,localGitChanges,localGitSnapshot),loadProject:discoverLocalProject};
 }
 function initBindings(require,init){
     const {inspectLocalPath,readLocalDirectoryEntries,listProjectFiles}=walkerBindings(require);
     const {localFiles,decodeArchive}=require('@laoban/zip-io');
-    const local=require('@laoban/init/local').createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return init.nativeInitServices(local);
+    const {createLocalInit,nativeInitServices}=require('@laoban/node-init');
+    const local=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
+    return {init:nativeInitServices(local)};
 }
 function updateBindings(require,update){
     const {localFileAccess,loadLocalWorkspace,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries}=projectBindings(require);
@@ -45,7 +47,8 @@ function cleanBindings(require,clean){
     return clean.nativeCleanServices(localFileAccess,cleanup);
 }
 function zipBindings(require,zip){
-    const {gitProjectRoot,localFiles,zipWriter}=require('@laoban/zip-io');
+    const {localFiles,zipWriter}=require('@laoban/zip-io');
+    const {gitProjectRoot}=require('@laoban/node-git');
     return zip.nativeZipServices(walkerBindings(require).walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter);
 }
 module.exports={walkerBindings,projectBindings,fileBindings,scriptBindings,initBindings,updateBindings,inspectBindings,cleanBindings,zipBindings};

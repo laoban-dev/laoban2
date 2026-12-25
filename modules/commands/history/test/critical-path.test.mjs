@@ -10,7 +10,7 @@ const testFormats=require('@laoban/config-discovery').standardFileFormats();
 const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
 const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
 const {discoverLocalProject}=require('@laoban/module-discovery/local').createLocalModuleServices(localFileAccess,walkProjectFilesWith,testFormats);
-const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 

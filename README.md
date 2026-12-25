@@ -280,7 +280,7 @@ The parent and unrelated siblings are preserved. Managed files such as module
 package.json, tsconfig.json and pom.xml are intentionally absent after init;
 `update` creates them. No dependencies are installed by init.
 
-The source projects live in `demos/` (standard, typescript, java and react). Each contains its own managed template catalogue. Add a directory to add an init example; there is no per-demo CLI registration. Builds package them as ZIPs plus a catalogue in `modules/capabilities/init/dist/demos/`. Development initialisation reads live demos; the compiled CLI reads the packaged files. Neither executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).
+The source projects live in `demos/` (standard, typescript, java and react). Each contains its own managed template catalogue. Add a directory to add an init example; there is no per-demo CLI registration. Builds package them as ZIPs plus a catalogue in `modules/capabilities/node-init/dist/demos/`. Development initialisation reads live demos; the compiled CLI reads the packaged files. Neither executes code or installs dependencies. Use `--demo-root demos` for live template development; `--force` replaces only matching ordinary files. See [initialisation](modules/capabilities/init/README.md).
 
 ## Cleanup
 

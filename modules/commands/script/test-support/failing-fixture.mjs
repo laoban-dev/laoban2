@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 
 const require=createRequire(import.meta.url);
 import {runCli} from './cli-fixture.mjs';
-const {localObservationStore:createObservationStore}=require('@laoban/session/local');
+const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const {valueOrThrow:ok}=require('@laoban/errors');

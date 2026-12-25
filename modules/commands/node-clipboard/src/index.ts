@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 
-import type {ClipboardWriter} from './log-command';
+import type {ClipboardWriter} from '@laoban/command-support';
 export interface ClipboardCommand {readonly command:string;readonly args:readonly string[]}
 type RunClipboardCommand=(command:ClipboardCommand,text:string)=>Promise<void>;
 

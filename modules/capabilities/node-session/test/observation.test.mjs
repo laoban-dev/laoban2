@@ -7,8 +7,8 @@ import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
-const {observeExecution,statusRecord,decodeStatus,decodeProfile,createInstanceRecorder}=require('../src/index');
-const {localObservationStore:createObservationStore,historyFileName,historyRelativePath}=require('../src/local');
+const {observeExecution,statusRecord,decodeStatus,decodeProfile,createInstanceRecorder}=require('@laoban/session');
+const {localObservationStore:createObservationStore,historyFileName,historyRelativePath}=require('../src/index');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const {valueOrThrow:ok}=require('@laoban/errors');
@@ -153,7 +153,7 @@ test('Haskell read histories: legacy flat and sharded, collisions, independent s
 
 test('separate sequential processes append large records to the same module files',async t=>{
     const {root,store}=await fixture(t);
-    const script=`const {localObservationStore:createObservationStore}=require('./src/local');
+    const script=`const {localObservationStore:createObservationStore}=require('./src/index');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const root=process.argv[1],session=process.argv[2],store=localObservationStore(root);
@@ -207,7 +207,7 @@ test('old session-sharded records remain readable and are never modified by new 
 
 test('independent processes atomically reserve distinct session directories',async t=>{
     const {root}=await fixture(t);
-    const script=`const {localSessionStore}=require('./src/local');
+    const script=`const {localSessionStore}=require('./src/index');
 const store=localSessionStore(process.argv[1],()=>new Date('2026-12-24T12:00:00Z'));
 (async()=>{for(let i=0;i<8;i++)console.log(await store.allocate(process.argv[2]));})().catch(e=>{console.error(e);process.exitCode=1;});`;
     const child=command=>new Promise((resolve,reject)=>{
