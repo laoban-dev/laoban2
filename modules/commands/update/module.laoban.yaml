@@ -1,0 +1,23 @@
+name: '@laoban/command-update'
+description: Managed file and release version update CLI command
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/cli-transport'
+- '@laoban/command-support'
+- '@laoban/config-discovery'
+- '@laoban/errors'
+- '@laoban/generation'
+- '@laoban/module-discovery'
+- '@laoban/observability'
+- '@laoban/script-config'
+devLinks:
+- '@laoban/command-inspect'
+- '@laoban/execution'
+publish: true
+
+contributions:
+  package.json:
+    devDependencies:
+      yaml: 2.8.2

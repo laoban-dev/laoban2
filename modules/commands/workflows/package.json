@@ -1,0 +1,47 @@
+{
+  "name": "@laoban/command-workflows",
+  "description": "Cross-command workflow integration tests",
+  "dependencies": {},
+  "devDependencies": {
+    "@laoban/cli-commander": "workspace:*",
+    "@laoban/command-clean": "workspace:*",
+    "@laoban/command-history": "workspace:*",
+    "@laoban/command-script": "workspace:*",
+    "@laoban/command-support": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/execution": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/script-config": "workspace:*",
+    "@laoban/session": "workspace:*",
+    "yaml": "2.8.2"
+  },
+  "peerDependencies": {},
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "next",
+    "registry": "https://registry.npmjs.org/",
+    "directory": "dist",
+    "linkDirectory": false
+  }
+}

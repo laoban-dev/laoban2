@@ -1,0 +1,21 @@
+name: '@laoban/command-inspect'
+description: Configuration and module inspection CLI commands
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/cli-transport'
+- '@laoban/command-support'
+- '@laoban/config-discovery'
+- '@laoban/errors'
+- '@laoban/graph'
+- '@laoban/module-discovery'
+- '@laoban/observability'
+- '@laoban/script-config'
+- '@laoban/topological-sort'
+publish: true
+
+contributions:
+  package.json:
+    dependencies:
+      yaml: 2.8.2

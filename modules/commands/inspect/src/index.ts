@@ -1,0 +1,88 @@
+import {registerCommand} from '@laoban/cli-transport';
+import type {CliTypeclass} from '@laoban/cli-transport';
+import {runWithObservability,listingOptions} from '@laoban/command-support';
+import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-support';
+import type {Output} from '@laoban/observability';
+import {inspectConfig} from './config-command';
+import type {ConfigOptions} from './config-command';
+import {inspectModuleGraph} from './module-graph';
+import type {ModuleGraphOptions} from './module-graph';
+import {listModules} from './module-listing';
+import type {ListingOptions,LoadProject} from './module-listing';
+import {inspectModuleKnowledge,inspectTemplates} from './module-knowledge';
+import type {LoadWorkspace,VariablesOptions} from './module-knowledge';
+import type {LocalFileAccess} from '@laoban/config-discovery';
+import {localFileAccess} from '@laoban/config-discovery/local';
+import type {ExecutorSyntax} from '@laoban/script-config';
+import {standardExecutorSyntax} from '@laoban/script-config';
+import {discoverLocalProject,loadLocalWorkspace} from '@laoban/module-discovery/local';
+
+export interface InspectCommandServices {
+    readonly cwd:()=>string;
+    readonly output:Output;
+    readonly error:Output;
+    readonly configFiles:LocalFileAccess;
+    readonly loadProject:LoadProject;
+    readonly loadWorkspace:LoadWorkspace;
+    readonly executors?:{readonly syntax:ExecutorSyntax};
+}
+
+export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:InspectCommandServices):void{
+    const config = cli.command(root, 'config');
+    cli.description(config, 'Inspect recursive configuration contributions');
+    const configOptions = [
+        {flags:'--directory <directory>', description:'Start discovery in this directory'},
+        {flags:'--file <file>', description:'Root file relative to start (default: nearest .laoban/laoban.yaml)'},
+        {flags:'--json', description:'Emit JSON instead of human-readable output'}
+    ];
+    for (const name of ['tree','view'] as const) registerCommand(cli,config,{
+        name,description:name==='tree'?'Show source reference tree':'Show authored, canonical, merged or effective configuration',
+        options:[...configOptions,...(name==='tree'?[
+            {flags:'--no-reduction',description:'Keep redundant parent edges'}
+        ]:[
+            {flags:'--stage <stage>',description:'fragments, canonical (default), merged or effective'},
+            {flags:'--context <file>',description:'YAML or JSON dictionary for merged or effective views'}
+        ])],
+        action:async (_args:[],options:ConfigOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>inspectConfig(context,services.error,services.configFiles,services.cwd,name,options,services.executors?.syntax))
+    });
+}
+export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:InspectCommandServices):void{
+    for (const name of ['modules', 'components'] as const) registerCommand(cli, admin, {
+        name, description: name === 'modules' ? "List the project's modules by component" : "List the project's components and module counts",
+        options: listingOptions,
+        action: async (_args: [], options: ListingOptions) =>
+            runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
+                listModules(context, services.error, services.loadProject, services.cwd, name, options))
+    });
+    registerCommand(cli, admin, {
+        name: 'module-graph', description: 'Inspect module dependencies and cycles across the workspace',
+        options: [...listingOptions, {flags: '--no-reduction', description: 'Keep redundant dependency edges for diagnostics (default: transitive reduction)'}],
+        action: async (_args: [], options: ModuleGraphOptions) =>
+            runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
+                inspectModuleGraph(context, services.error, services.loadProject, services.cwd, options))
+    });
+    for (const name of ['variables', 'scripts'] as const) registerCommand(cli, admin, {
+        name, description: name === 'variables' ? 'Show each selected module’s evaluation variables' : 'Inspect resolved script definitions for each selected module',
+        options: [...listingOptions.map(option => option.flags === '--json'
+            ? {...option, description: 'Emit JSON rather than indented YAML'} : option),
+            ...(name === 'variables' ? [{flags: '--full', description: 'Show the complete evaluation dictionary'}] : [])],
+        action: async (_args: [], options: VariablesOptions) =>
+            runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
+                inspectModuleKnowledge(context, services.error, services.loadWorkspace, services.cwd, name, options))
+    });
+    registerCommand(cli, admin, {
+        name:'templates', description:'Inspect named templates and effective inheritance',
+        options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
+            {flags:'--json',description:'Emit JSON instead of YAML'}],
+        action:async(_args:[],options:{directory?:string;json?:boolean})=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
+                inspectTemplates(context,services.error,services.loadWorkspace,services.cwd,options))
+    });
+}
+
+export const nativeInspectServices=(syntax:ExecutorSyntax=standardExecutorSyntax)=>({configFiles:localFileAccess,loadProject:discoverLocalProject,loadWorkspace:(directory:string)=>loadLocalWorkspace(directory,syntax),executors:{syntax}});
+export * from './config-command';
+export * from './module-listing';
+export * from './module-graph';
+export * from './module-knowledge';

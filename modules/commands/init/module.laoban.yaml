@@ -1,0 +1,15 @@
+name: '@laoban/command-init'
+description: Project initialisation CLI command
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/cli-transport'
+- '@laoban/command-support'
+- '@laoban/errors'
+- '@laoban/init'
+- '@laoban/observability'
+devLinks:
+- '@laoban/command-script'
+- '@laoban/command-update'
+publish: true

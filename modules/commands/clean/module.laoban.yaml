@@ -1,0 +1,16 @@
+name: '@laoban/command-clean'
+description: Operational cleanup CLI commands
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/cli-transport'
+- '@laoban/command-support'
+- '@laoban/config-discovery'
+- '@laoban/directory-walker'
+- '@laoban/errors'
+- '@laoban/execution'
+- '@laoban/filesystem'
+- '@laoban/observability'
+- '@laoban/session'
+publish: true

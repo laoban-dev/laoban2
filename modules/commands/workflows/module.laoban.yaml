@@ -1,0 +1,24 @@
+name: '@laoban/command-workflows'
+description: Cross-command workflow integration tests
+language: typescript
+template: typescript
+component: cli
+devLinks:
+- '@laoban/cli-commander'
+- '@laoban/command-clean'
+- '@laoban/command-history'
+- '@laoban/command-script'
+- '@laoban/command-support'
+- '@laoban/errors'
+- '@laoban/execution'
+- '@laoban/filesystem'
+- '@laoban/module-discovery'
+- '@laoban/script-config'
+- '@laoban/session'
+publish: false
+
+contributions:
+  package.json:
+    devDependencies:
+      yaml: 2.8.2
+    private: true
