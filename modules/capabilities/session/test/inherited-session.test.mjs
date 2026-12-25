@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {mkdtemp,mkdir,readdir,readFile,rm,stat} from 'node:fs/promises';
-import {join} from 'node:path';
+import {mkdtemp,mkdir,readdir,readFile,rm,stat,rename,writeFile} from 'node:fs/promises';
+import {join,basename} from 'node:path';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
 const {runSession,defaultSessionRecording,sessionInstanceId,sessionLogPath,sessionEnvironment,inheritedSession}=require('../src/index');
@@ -74,4 +74,40 @@ test('failure closing membership is recorded as evidence failure, not a successf
     assert.equal(doc.commandsSucceeded,true);assert.equal(doc.evidenceSucceeded,false);assert.equal(doc.succeeded,false);
     assert.match(doc.evidence[0],/fixture marker removal failure/);
     await assert.rejects(stat(join(root,result.value.session,'.active')));
+});
+
+test('transient Windows projection rename failure preserves the old log until atomic replacement; permanent failure is reported',async t=>{
+    const base=await mkdtemp(join(tmpdir(),'laoban-projection-retry-'));t.after(()=>rm(base,{recursive:true,force:true}));
+    const root=join(base,'sessions'),dir=join(base,'module'),dest=join(dir,'.log');await mkdir(dir);
+    await writeFile(dest,'previous session');
+    const {createLocalRename}=require('@laoban/filesystem/local');
+    const sessions=localSessionStore(root),id=await sessions.allocate('retry');
+    let attempts=0,permanent=false;
+    const delays=[];
+    const publication=createLocalRename('win32',async(from,to)=>{
+        if(basename(to)==='.log'){
+            attempts++;
+            if(permanent||attempts<=2)throw Object.assign(Error('locked projection'),{code:'EPERM'});
+        }
+        await rename(from,to);
+    },async ms=>{
+        delays.push(ms);
+        assert.equal(await readFile(dest,'utf8'),permanent?'first log':'previous session');
+    });
+    const store=localInstanceLogStore(root,publication);
+    const path='logs/module-a/first.log',log=await store.acquire(id,path);
+    await log.write(Buffer.from('first log'));await log.close();await store.project(id,path,dir);
+    assert.equal(await readFile(dest,'utf8'),'first log');
+    assert.equal(attempts,3);assert.deepEqual(delays,[25,50]);
+    const path2='logs/module-a/second.log',log2=await store.acquire(id,path2);
+    await log2.write(Buffer.from('second log'));await log2.close();permanent=true;
+    await assert.rejects(store.project(id,path2,dir),{code:'EPERM'});
+    assert.equal(attempts,10);assert.equal(await readFile(dest,'utf8'),'first log');
+    assert.equal(await readFile(join(root,id,path2),'utf8'),'second log');
+    assert.deepEqual(await readdir(dir),['.log']);
+    // The ready reference was retained: a later successful projection converges.
+    permanent=false;
+    const path3='logs/module-a/third.log',log3=await store.acquire(id,path3);
+    await log3.write(Buffer.from('third log'));await log3.close();await store.project(id,path3,dir);
+    assert.equal(await readFile(dest,'utf8'),'first logsecond logthird log');
 });

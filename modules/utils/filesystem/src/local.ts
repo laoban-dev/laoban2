@@ -1,4 +1,5 @@
-import {lstat, stat, realpath, readdir, readFile} from 'node:fs/promises';
+import {lstat, stat, realpath, readdir, readFile, rename} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import type {Dirent, Stats} from 'node:fs';
 import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile} from './index';
 
@@ -34,3 +35,23 @@ export const inspectLocalTarget: InspectPath = async path => {
         throw error;
     }
 };
+
+export type RenameFile=(from:string,to:string)=>Promise<void>;
+const windowsRenameDelays=[25,50,100,200,400,400] as const;
+
+/** Atomic rename may temporarily fail on Windows while another process is
+ * opening, closing or replacing the file. Retry only sharing/access errors
+ * there, with bounded backoff. Never remove the old destination as a fallback. */
+export function createLocalRename(platform:string,attempt:RenameFile=rename,wait:(ms:number)=>Promise<void>=ms=>delay(ms)):RenameFile{
+    return async(from,to)=>{
+        for(let retry=0;;retry++){
+            try{await attempt(from,to);return;}
+            catch(e){
+                const code=(e as NodeJS.ErrnoException|null)?.code;
+                if(platform!=='win32'||(code!=='EPERM'&&code!=='EACCES'&&code!=='EBUSY')||retry>=windowsRenameDelays.length)throw e;
+                await wait(windowsRenameDelays[retry]!);
+            }
+        }
+    };
+}
+export const renameLocalFile=createLocalRename(process.platform);

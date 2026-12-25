@@ -1,9 +1,11 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {createReadStream,createWriteStream} from 'node:fs';
-import {mkdir,readdir,writeFile,appendFile,open,realpath,lstat,rename,rm,readFile} from 'node:fs/promises';
+import {mkdir,readdir,writeFile,appendFile,open,realpath,lstat,rm,readFile} from 'node:fs/promises';
 import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
+import {renameLocalFile} from '@laoban/filesystem/local';
+import type {RenameFile} from '@laoban/filesystem/local';
 import {Serial} from './index';
 export {portableComponent,instanceLogPath,legacyInstanceLogPath,readableLogComponent,instanceLogName} from './index';
 import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index';
@@ -83,7 +85,7 @@ export function localSessionStore(root:string,clock=()=>new Date()):SessionStore
         appendEvent:(id,event)=>events.run(()=>appendFile(child(sessionDirectory(root,id),'events.jsonl'),JSON.stringify(event)+'\n'))
     };
 }
-export function localInstanceLogStore(root:string):InstanceLogStore{
+export function localInstanceLogStore(root:string,renameFile:RenameFile=renameLocalFile):InstanceLogStore{
     const locks=new Map<string,Serial>();
     const source=(session:string,path:string)=>child(sessionDirectory(root,session),path);
     return {
@@ -105,7 +107,7 @@ export function localInstanceLogStore(root:string):InstanceLogStore{
                 const journal=join(sessionDirectory(root,session),'logs','.projection',createHash('sha256').update(key).digest('hex'));
                 const entry=await reserve(journal,'log');
                 const pending=join(journal,entry,'pending'),ready=join(journal,entry,'path.json');
-                await writeFile(pending,JSON.stringify(path),{flag:'wx'});await rename(pending,ready);
+                await writeFile(pending,JSON.stringify(path),{flag:'wx'});await renameFile(pending,ready);
                 const snapshot=async()=>{
                     const entries=(await readdir(journal)).filter(n=>/^\d+-log$/.test(n))
                         .sort((a,b)=>BigInt(a.split('-')[0]!)<BigInt(b.split('-')[0]!)?-1:1);
@@ -126,7 +128,7 @@ export function localInstanceLogStore(root:string):InstanceLogStore{
                             const input=source(session,item.path);await ordinaryFile(input);
                             await pipeline(createReadStream(input),createWriteStream(temp,{flags:'a'}));
                         }
-                        await rename(temp,dest);
+                        await renameFile(temp,dest);
                     }finally{await rm(temp,{force:true});}
                     if((await snapshot()).length===entries.length)break;
                 }

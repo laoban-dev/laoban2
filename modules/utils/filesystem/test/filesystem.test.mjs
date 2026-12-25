@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, symlink, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-const {readLocalDirectoryEntries, readLocalTextFile, readLocalBinaryFile, inspectLocalPath}=require('../src/local');
+const {readLocalDirectoryEntries, readLocalTextFile, readLocalBinaryFile, inspectLocalPath, createLocalRename}=require('../src/local');
 
 test('native filesystem observations retain hidden names and distinguish missing paths', async t => {
     const root = await mkdtemp(join(tmpdir(),'laoban-fs-')); t.after(()=>rm(root,{recursive:true,force:true}));
@@ -36,4 +36,26 @@ test('numbered names retain ZIP semantics, ignore unrelated suffixes, preserve o
     assert.equal(nextSequenceNumber('date-',names,/^-[a-z]+$/),'1000');
     assert.equal(nextSequenceNumber('new-',names,/^\.zip$/),'001');
     assert.equal(nextSequenceNumber('date-',['date-999999999999999999999.zip'],/^\.zip$/),'1000000000000000000000');
+});
+
+test('Windows rename retries sharing violations only, preserves arguments and eventually succeeds',async()=>{
+    const calls=[],waits=[],failures=['EPERM','EACCES','EBUSY'];
+    const rename=createLocalRename('win32',async(from,to)=>{
+        calls.push([from,to]);
+        if(failures.length)throw Object.assign(Error('locked'),{code:failures.shift()});
+    },async ms=>{waits.push(ms);});
+    await rename('source','destination');
+    assert.deepEqual(calls,Array(4).fill(['source','destination']));
+    assert.deepEqual(waits,[25,50,100]);
+});
+test('Windows rename is bounded and propagates the actual final error; permanent and non-Windows errors never retry',async()=>{
+    for(const [platform,code,n] of [['win32','EPERM',7],['win32','ENOENT',1],['win32','EXDEV',1],['linux','EPERM',1],['darwin','EBUSY',1]]){
+        const waits=[],failures=[];
+        const rename=createLocalRename(platform,async()=>{
+            const error=Object.assign(Error('failure '+failures.length),{code});failures.push(error);throw error;
+        },async ms=>{waits.push(ms);});
+        await assert.rejects(rename('a','b'),e=>e===failures.at(-1));
+        assert.equal(failures.length,n);
+        assert.deepEqual(waits,n===7?[25,50,100,200,400,400]:[]);
+    }
 });
