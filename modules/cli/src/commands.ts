@@ -1,3 +1,5 @@
+import {localCwd} from '@laoban/cli-commander';
+import {typescriptArchitecture} from '@laoban/architecture-typescript';
 import {nativeArchitectureSources} from '@laoban/architecture-local';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
@@ -18,7 +20,7 @@ import {registerScriptCommands,nativeScriptServices} from '@laoban/command-scrip
 import type {ScriptCommandServices} from '@laoban/command-script';
 import {registerHistoryCommands} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
-import {nativeExecutors,nativeFileAccess,nativePnpmVersion} from '@laoban/node-execution';
+import {nativeExecutors,nativeFileAccess,nativePnpmVersion,nativeExecutionDefaults} from '@laoban/node-execution';
 import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
@@ -27,7 +29,7 @@ import {gitProjectRoot,localGitChanges,localGitSnapshot} from '@laoban/node-git'
 import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
-import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/node-session';
+import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput} from '@laoban/node-session';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
@@ -49,7 +51,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerUpdateCommands(cli,root,services);
     registerInspectAdminCommands(cli,root,admin,services);
     const metrics=registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
-        observationSource:services.observationSource,cwd:services.cwd,output:services.output,error:services.error,
+        observationSource:services.observationSource,logPaths:services.logPaths,cwd:services.cwd,output:services.output,error:services.error,
         ...(services.currentSession?{currentSession:services.currentSession}:{}),
         ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});
     registerQualityMetricsCommands(cli,root,metrics,services);
@@ -87,9 +89,9 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         migrationAccess:root=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
         replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,
-        architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
+        architectureLanguages:()=>new Map([['typescript',typescriptArchitecture]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
-        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot),
+        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,logPaths:localLogPaths,decodeOutput:decodeLocalOutput}),
         ...nativeCleanServices(localFileAccess,cleanup),
-        cwd:()=>process.cwd(),output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
+        cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

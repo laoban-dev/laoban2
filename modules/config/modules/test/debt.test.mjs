@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url);
 const {loadDebt,parseDebt,parseComponentDefinitions,selectDebt}=require('../src/index');
 const {standardFileFormats}=require('@laoban/config-discovery');
 const {localFileAccess}=require('@laoban/filesystem-local');
-const formats=standardFileFormats();
+const formats=standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 const fixture=async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-debt-'));
     t.after(()=>rm(root,{recursive:true,force:true}));

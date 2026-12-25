@@ -4,11 +4,12 @@ Reusable observation capabilities, ported from the Haskell observability package
 
 ## Output, debugging and focus
 
-`Output = (text: string) => void` writes exact text. Use `consoleOutput`, `discardOutput`, or `newMemoryOutput()` for tests. Log and debug messages append their own newline.
+`Output = (text: string) => void` writes exact text. Supply the host output explicitly (the CLI adapter exports `consoleOutput`), or use `discardOutput` or `newMemoryOutput()` for tests. Log and debug messages append their own newline.
 
 ```typescript
 const focused = parseFocus('template,scripts,files');
-debug(system => isFocused(focused, system), consoleOutput, 'template', () => 'compiling');
+const output = newMemoryOutput();
+debug(system => isFocused(focused, system), output.write, 'template', () => 'compiling');
 ```
 
 Focus is an exact, case-sensitive, comma-separated selection; whitespace and duplicates are removed. Empty focus means unrestricted. Focus never enables a capability. The caller selects it separately, for example `selectFocused(focused, noMetrics, metrics)`. Debug message and input/result description functions are not evaluated when disabled. Do not include secrets in descriptions.
@@ -41,7 +42,7 @@ Disabled profiling returns the original operation without touching the clock. Un
 
 ## Execution context
 
-`ExecutionContext` groups the output, clock, debugging predicate and per-system metrics/profile selectors for orchestration. It is an ordinary injected object, not global mutable state or a ReaderT emulation. `defaultExecutionContext` writes to the console and disables observations. `withOutput(context, output)` returns a scoped context with a different output and the same other capabilities. `logMessage` and `debugMessage` are convenience functions.
+`ExecutionContext` groups the output, clock, debugging predicate and per-system metrics/profile selectors for orchestration. Use `defaultExecutionContext(output)` to construct it with an explicit output. It is an ordinary injected object, not global mutable state or a ReaderT emulation. `defaultExecutionContext(output)` writes to the supplied output and disables observations. `withOutput(context, output)` returns a scoped context with a different output and the same other capabilities. `logMessage` and `debugMessage` are convenience functions.
 
 Tests port the Haskell focus, debug, metrics, profiling, summary and context contracts, with regressions for asynchronous interleaving, snapshot isolation and failures.
 

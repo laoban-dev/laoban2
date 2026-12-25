@@ -2,7 +2,7 @@ import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output} from '@laoban/observability';
 import type {LocalFileAccess} from '@laoban/config-discovery';
-import type {ObservationSource,InheritedSession} from '@laoban/session';
+import type {ObservationSource,InheritedSession,SessionLogPaths} from '@laoban/session';
 import type {ProjectFragment} from '@laoban/module-discovery';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ReadDirectoryEntries} from '@laoban/filesystem';
@@ -17,6 +17,7 @@ import type {SessionHistoryOptions} from './session-history-command';
 
 export interface HistoryCommandServices {
     readonly configFiles: LocalFileAccess;
+    readonly logPaths:SessionLogPaths;
     readonly loadProject?: (root:string)=>Promise<ErrorsOr<ProjectFragment>>;
     readonly list: ReadDirectoryEntries;
     readonly observationSource: (root:string)=>ObservationSource;
@@ -59,7 +60,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             ]:[])],
         action:async(_args:[],options:HistoryOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject))
+                inspectHistory(context,services.error,services.configFiles,services.logPaths,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root,services.loadProject))
         });
         if(name==='metrics')metricsCommand=command;
     }

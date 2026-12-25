@@ -1,5 +1,4 @@
 import {join,relative,isAbsolute,sep} from 'node:path';
-import {StringDecoder} from 'node:string_decoder';
 import {errors,isErrors,isValue,value} from '@laoban/errors';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
@@ -10,7 +9,7 @@ import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {createInstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironment,sessionInstanceId,sessionLogPath,failingModuleScripts,moduleProfileEstimates} from '@laoban/session';
+import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,failingModuleScripts,moduleProfileEstimates} from '@laoban/session';
 import type {Session} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
@@ -61,7 +60,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
             : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected');
     }
-    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root,services.formats)));
+    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root,services.formats,services.defaultWorkers)));
     const {count:workers,source}=selectWorkers(runtime,override);
     const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
     debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');
@@ -70,7 +69,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
     debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
     const expand=(predicate:ModulePredicate,knowledge:ModuleImpact,profileDurations?:ReadonlyMap<string,number>)=>expandWorkspaceRequest(workspace,request,args,predicate,
-        {platform:services.platform(),intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
+        {platform:services.platform(),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
             changedModules:knowledge.changed===null?null:new Set(knowledge.changed),...(profileDurations?{profileDurations}:{})} satisfies CompositionOptions);
     let expanded:Expansion;
     let finalPredicate=matches;
@@ -136,9 +135,9 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
-    const baseLogPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name,
+    const baseLogPath=(n:Candidate)=>services.logPaths.instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name,
         {script:n.path.at(-1)?.script??n.rootScript,step:n.step,group:n.group});
-    const planForSession=(session?:Session)=>({options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:session?sessionLogPath(session,baseLogPath(n)):baseLogPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
+    const planForSession=(session?:Session)=>({options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:session?services.logPaths.sessionLogPath(session,baseLogPath(n)):baseLogPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
         skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))});
     const planDocument=planForSession();
     if(options.dryRun||options.plan||options.generationalPlan){
@@ -179,9 +178,9 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,...(git?{git}:{})}},planDocument,async session=>{
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
-            const logPath=(n:Candidate)=>sessionLogPath(session,baseLogPath(n));
-            const decoder=new StringDecoder('utf8');
-            const recorder=createInstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));
+            const logPath=(n:Candidate)=>services.logPaths.sessionLogPath(session,baseLogPath(n));
+            const decoder=services.scriptOutput?undefined:services.decodeOutput(context.output);
+            const recorder=createInstanceRecorder(store.logs,services.scriptOutput??decoder!.write);
             const evidence=new Map<string,readonly string[]>();
             const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
                 const observations:string[]=[];
@@ -218,7 +217,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 evidence.set(candidate.id,[...result.evidence,...observations]);
                 return result.command;
             },workers);
-            if(!services.scriptOutput)context.output(decoder.end());
+            decoder?.flush();
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
         },undefined,'name' in request?request.name:'run',{...(parent?{parent}:{}),planForSession,completionMetadata:async()=>({git:await snapshot()})}),outcome=>isValue(outcome)&&outcome.value.succeeded));
     const result=report(recorded.commands);

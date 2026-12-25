@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
 const {formatHistoryDuration,historyTable,renderProfile}=require('../src/history-command');
-const {profileHistory,legacyInstanceLogPath,instanceLogPath}=require('@laoban/session');
+const {profileHistory}=require('@laoban/session');
+const {legacyInstanceLogPath,instanceLogPath}=require('@laoban/node-session');
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
@@ -195,4 +196,17 @@ test('workspace profile does not sum repeated attempts or distinct steps in a se
     assert.equal((await json('profile','--full','--session',s1)).records.length,3);
     const text=await success('profile','--session',s1);
     assert.match(text,/STEP/);assert.doesNotMatch(text,/68\.00s/);
+});
+
+test('current session root comparison follows the file port case rules, independently of the host',async t=>{
+    const {root,nested}=await setup(t);
+    const services={
+        currentSession:()=>s2,inheritedSession:()=>({root:root.toUpperCase()}),
+        configFiles:{...observationFiles.localFileAccess,pathIdentity:p=>p.toLowerCase()}
+    };
+    const args=['status','--session','current'];
+    const yes=await runHistory(nested,args,services);
+    assert.equal(yes.code,0,yes.stderr);
+    const no=await runHistory(nested,args,{...services,configFiles:{...services.configFiles,pathIdentity:p=>p}});
+    assert.equal(no.code,1);assert.match(no.stderr,/belongs to another workspace/);
 });

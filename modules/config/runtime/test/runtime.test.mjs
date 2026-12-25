@@ -1,11 +1,12 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
-import {availableParallelism} from 'node:os';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolve,join} from 'node:path';
-const {parseRuntimeConfig,parseWorkerOverride,loadRuntimeConfig,effectiveWorkers,defaultRuntimeConfig,selectWorkers}=require('../src/index');
+const {parseRuntimeConfig:parse,parseWorkerOverride,loadRuntimeConfig,effectiveWorkers,defaultRuntimeConfig:defaults,selectWorkers}=require('../src/index');
+
+const cpu=7,defaultRuntimeConfig=defaults(cpu),parseRuntimeConfig=input=>parse(input,cpu);
 
 test('Haskell runtime config defaults, positive safe integer count, local envelope and strict validation',()=>{
     for(const input of [{},{local:{}}])assert.deepEqual(parseRuntimeConfig(input).value,defaultRuntimeConfig);
@@ -16,13 +17,13 @@ test('Haskell runtime config defaults, positive safe integer count, local envelo
 test('CLI override is validated and wins over valid config, default available logical CPUs',()=>{
     for(const raw of ['','0','-1','1.5','2e3','NaN','9007199254740992',' 2'])assert.ok(parseWorkerOverride(raw).errors,raw);
     assert.equal(parseWorkerOverride('4').value,4);assert.equal(parseWorkerOverride(undefined).value,undefined);
-    assert.equal(effectiveWorkers(defaultRuntimeConfig,undefined),availableParallelism());
+    assert.equal(effectiveWorkers(defaultRuntimeConfig,undefined),cpu);
     assert.equal(effectiveWorkers({local:{workers:3}},undefined),3);
     assert.equal(effectiveWorkers({local:{workers:3}},4),4);
 });
 test('acquisition reads exactly workspace runtime file, missing safe, bad YAML/read/type fail',async()=>{
     const root=resolve('fixture'),expected=join(root,'.laoban','config.yaml'),calls=[];
-    const load=(kind,source)=>loadRuntimeConfig({inspect:async path=>{calls.push(path);return kind;},readBytes:async path=>{calls.push(path);if(source instanceof Error)throw source;return new TextEncoder().encode(source);}},root,testFormats);
+    const load=(kind,source)=>loadRuntimeConfig({inspect:async path=>{calls.push(path);return kind;},readBytes:async path=>{calls.push(path);if(source instanceof Error)throw source;return new TextEncoder().encode(source);}},root,testFormats,cpu);
     assert.deepEqual((await load(undefined)).value,defaultRuntimeConfig);assert.deepEqual(calls.splice(0),[expected]);
     assert.equal((await load('file','local:\n  workers: 6\n')).value.local.workers,6);assert.deepEqual(calls.splice(0),[expected,expected]);
     for(const [kind,source] of [['directory',''],['symlink',''],['file','local: ['],['file',''],['file','local: null'],['file',Error('cannot read')]])assert.ok((await load(kind,source)).errors);
@@ -33,7 +34,7 @@ test('Haskell recording flags default independently, strict boolean and unknown 
 });
 
 test('worker setting reports source even when the explicit count equals CPU default',()=>{
-    const cpu=availableParallelism(),explicit=parseRuntimeConfig({local:{workers:cpu}}).value;
+    const explicit=parseRuntimeConfig({local:{workers:cpu}}).value;
     assert.deepEqual(selectWorkers(defaultRuntimeConfig,undefined),{count:cpu,source:'cpu-default'});
     assert.deepEqual(selectWorkers(explicit,undefined),{count:cpu,source:'config'});
     assert.deepEqual(selectWorkers(explicit,cpu),{count:cpu,source:'cli'});
@@ -51,4 +52,12 @@ test('machine-local concurrency settings are independently validated, and legacy
     assert.ok(parseRuntimeConfig({local:{workers:3},localWorkers:3}).errors);
     for(const key of Object.keys(settings))for(const invalid of [null,undefined,0,-1,1.5,Infinity,'2',true,Number.MAX_SAFE_INTEGER+1])
         assert.match(parseRuntimeConfig({[key]:invalid}).errors.join(' '),new RegExp(key));
+});
+
+test('CPU defaults are supplied by each caller, never acquired by runtime configuration',()=>{
+    for(const count of [1,23]){
+        assert.equal(defaults(count).local.workers,count);
+        assert.equal(parse({},count).value.local.workers,count);
+        assert.equal(parse({localWorkers:5},count).value.local.workers,5);
+    }
 });

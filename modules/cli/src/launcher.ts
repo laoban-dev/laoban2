@@ -1,16 +1,13 @@
 import {isErrorsException,makeErrorFromException} from '@laoban/errors';
 import {runCommander} from '@laoban/cli-commander';
 import type {Output} from '@laoban/observability';
+import type {LauncherOutput} from '@laoban/cli-transport';
+export type {LauncherOutput} from '@laoban/cli-transport';
 import type {ClipboardWriter} from '@laoban/command-support';
 import type {ByteOutput} from '@laoban/session';
 import {nativeCommandServices,registerCommands} from './commands';
 import type {CommandServices} from './commands';
 
-export interface LauncherOutput {
-    readonly writeOut:Output;
-    readonly writeErr:Output;
-    readonly writeBytes:ByteOutput;
-}
 export type CommandServicesFactory=(output:Output,error:Output,scriptOutput:ByteOutput)=>CommandServices;
 
 /** One stdout tee for a whole CLI invocation, not one per command or stream.
@@ -20,15 +17,16 @@ export async function runLaoban(args:readonly string[],output:LauncherOutput,
                                createServices:CommandServicesFactory=nativeCommandServices):Promise<number>{
     let enabled=()=>false;
     let copyToClipboard:ClipboardWriter|undefined;
-    const chunks:Buffer[]=[];
+    const chunks:Uint8Array[]=[];
+    const encoder=new TextEncoder();
     const writeOut:Output=text=>{
-        if(text&&enabled())chunks.push(Buffer.from(text,'utf8'));
+        if(text&&enabled())chunks.push(encoder.encode(text));
         output.writeOut(text);
     };
     const writeBytes:ByteOutput=bytes=>{
         // Capture in write order, before asynchronous writes complete. Copy the
         // bytes so a reused/mutated producer buffer cannot corrupt the report.
-        if(bytes.length&&enabled())chunks.push(Buffer.from(bytes));
+        if(bytes.length&&enabled())chunks.push(new Uint8Array(bytes));
         return output.writeBytes(bytes);
     };
     let code:number;
@@ -49,7 +47,10 @@ export async function runLaoban(args:readonly string[],output:LauncherOutput,
             if(!copyToClipboard)throw Error('Clipboard output is unavailable in this environment');
             // Decode only after concatenation: a UTF-8 character can span raw
             // script output chunks. Ordinary stdout remains byte-for-byte unchanged.
-            await copyToClipboard(Buffer.concat(chunks).toString('utf8'));
+            const joined=new Uint8Array(chunks.reduce((n,chunk)=>n+chunk.length,0));
+            let offset=0;
+            for(const chunk of chunks){joined.set(chunk,offset);offset+=chunk.length;}
+            await copyToClipboard(new TextDecoder('utf-8',{ignoreBOM:true}).decode(joined));
         }catch(error){
             for(const problem of makeErrorFromException('Copy stdout to clipboard',error).errors)
                 output.writeErr('Error: '+problem+'\n');

@@ -1,7 +1,7 @@
 import {spawn,exec} from 'node:child_process';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {parseEnv} from 'node:util';
+import {tmpdir,availableParallelism} from 'node:os';
+import {parseEnv,isDeepStrictEqual} from 'node:util';
 import {createReadStream,constants} from 'node:fs';
 import {mkdir,rmdir,unlink,copyFile,open,readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import type {InspectPath,ReadDirectoryEntries} from '@laoban/filesystem';
@@ -126,3 +126,8 @@ export const nativeExecutors=(files:FileAccess,inspectLocalTarget:InspectPath)=>
 ])));
 
 export {npmPrepareExecutor} from './publication';
+
+/** Native execution and planning inputs, captured once for the CPU default. */
+export const nativeExecutionDefaults={
+    defaultWorkers:availableParallelism(),platform:()=>process.platform,sameScriptData:isDeepStrictEqual
+};

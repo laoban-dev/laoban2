@@ -1,3 +1,4 @@
+import {isDeepStrictEqual as sameScriptData} from 'node:util';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 // Adapted from Haskell CompositionSpec and ExecutionGraphSpec; use the public
@@ -19,7 +20,7 @@ const step=(name,command,dependsOn=[],options={})=>({name,command,dependsOn,...o
 const member=(name,scripts,variables={},extra={})=>({name,projectDirectory:root,directory:resolve(root,name),
     variables:{name,...variables},programVariables:{projectValue:'project'},contributionNames:['common'],
     scripts:ok(parseScriptFragments('fixture',scripts)),syntax:standardExecutorSyntax,...extra});
-const expand=(members)=>expandScriptComposition('check',members,{platform:'linux'});
+const expand=(members)=>expandScriptComposition('check',members,{sameScriptData,platform:'linux'});
 const plan=(members,reduce=false)=>ok(normaliseExecutionPlan(ok(expand(members)),reduce));
 const nodes=p=>[...p.graph.nodes.values()];
 const find=(p,module,step,path=[])=>{
@@ -111,7 +112,7 @@ test('Haskell empty, partial, totally absent, duplicate and unreachable definiti
     const many=Array.from({length:100},(_,i)=>member('missing'+i,{}));
     assert.deepEqual(expand(many),absent);
     assert.deepEqual(expand([...many].reverse()),absent);
-    const absentRetry=expandScriptComposition('check',[b],{platform:'linux',intent:{mode:'failing',clean:false}});
+    const absentRetry=expandScriptComposition('check',[b],{sameScriptData,platform:'linux',intent:{mode:'failing',clean:false}});
     assert.deepEqual(ok(absentRetry),{candidates:[],edges:[]});assert.equal(absentRetry.warnings,undefined);
     const partial=expand([a,b]);assert.deepEqual(partial.warnings,['Script check is not defined for module beta']);assert.equal(partial.value.candidates.length,1);
     const all=expand([member('alpha',{check:def({command:'script:missing',guard:false})})]);
@@ -294,7 +295,7 @@ test('profile partition: independent groups, per-group variables and reports, fa
     ])};
     const members=names.map(n=>member(n,definitions));
     const profileDurations=new Map(names.slice(0,6).map((n,i)=>[profileDurationKey(n,'test',2),[700,800,900,1000,6000,50000][i]]));
-    const expand=(members,impactedModules=new Set(names),durations=profileDurations)=>ok(expandScriptComposition('check',members,{platform:'linux',impactedModules,profileDurations:durations}));
+    const expand=(members,impactedModules=new Set(names),durations=profileDurations)=>ok(expandScriptComposition('check',members,{sameScriptData,platform:'linux',impactedModules,profileDurations:durations}));
     const p=ok(normaliseExecutionPlan(expand(members),false));
     const producers=nodes(p).filter(n=>n.profilePartition);
     assert.equal(producers.length,3);
@@ -399,7 +400,7 @@ test('CLI override changes module leaves, including nested scripts, without orde
     const members=names.map(n=>member(n,defs));
     const links=graph([['gamma','beta',['links']],['beta','alpha',['links']]]);
     for(const order of ['reverse',true,false]){
-        const expanded=ok(expandScriptComposition('check',members,{platform:'linux',intent:{mode:'build',clean:false,linksOrder:order}}));
+        const expanded=ok(expandScriptComposition('check',members,{sameScriptData,platform:'linux',intent:{mode:'build',clean:false,linksOrder:order}}));
         const p=ok(normaliseExecutionPlan(wireModuleLinks(links,expanded),false));
         assert.equal(find(p,null,1).linksOrder,false);
         for(const n of names){

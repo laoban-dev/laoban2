@@ -136,3 +136,6 @@ export function localInstanceLogStore(root:string,renameFile:RenameFile):Instanc
 }
 
 export {localObservationStore,historyFileName,historyRelativePath} from "./observation-local";
+
+export * from './log-paths';
+export * from './process-session';

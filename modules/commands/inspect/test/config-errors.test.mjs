@@ -20,7 +20,7 @@ test('declarative config port runs through memory adapter; no Commander or nativ
     const root=memoryCommand('laoban'),output=newMemoryOutput(),error=newMemoryOutput(),reads=[]
     const cwd=process.platform==='win32'?resolve('memory-project').toLowerCase():resolve('memory-project'),config=join(cwd,'.laoban','laoban.yaml')
     const dirs=new Set([cwd,join(cwd,'.laoban')])
-    const files={canonicalPath:async p=>p,inspect:async p=>dirs.has(p)?'directory':p===config?'file':undefined,
+    const files={canonicalPath:async p=>p,pathIdentity:p=>p,inspect:async p=>dirs.has(p)?'directory':p===config?'file':undefined,
         readBytes:async p=>{reads.push(p);return new TextEncoder().encode('{}')}}
     registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>cwd,output:output.write,error:error.write,loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:files,loadProject:async()=>{throw Error('not modules')},zip:async()=>{throw Error('not zip')}})
     const cmd=root.children.find(c=>c.name==='config').children.find(c=>c.name==='view')

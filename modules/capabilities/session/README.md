@@ -1,6 +1,6 @@
 # @laoban/session
 
-One validated top-level script invocation owns one session, regardless of worker count, recursive script composition or nested subprocess invocations in the same workspace. The storage port is independent of scheduling and execution. The `@laoban/node-session` adapter is constructed with the absolute observation directory (normally `.laoban/sessions`).
+One validated top-level script invocation owns one session, regardless of worker count, recursive script composition or nested subprocess invocations in the same workspace. The storage port is independent of scheduling and execution. The caller supplies SessionLogPaths from the storage adapter whenever persisted log names are needed. The `@laoban/node-session` adapter is constructed with the absolute observation directory (normally `.laoban/sessions`).
 
 ## Lifecycle
 

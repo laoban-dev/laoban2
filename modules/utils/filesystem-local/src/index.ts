@@ -30,6 +30,7 @@ export const inspectLocalPath: InspectPath = async path => {
 // Explicit target inspection for workspace markers and configuration documents.
 // The directory walker's entry inspection remains non-following.
 export const canonicalLocalPath: CanonicalPath = realpath;
+export const localPathIdentity=(path:string):string=>process.platform==='win32'?path.toLowerCase():path;
 export const nativePathOperations = {dirname,join,relative,resolve,isAbsolute,sep};
 export const inspectLocalTarget: InspectPath = async path => {
     try { return kind(await stat(path)); }
@@ -79,5 +80,5 @@ export async function replaceLocalTextFile(path:string,text:string):Promise<void
 
 /** Existing configuration file-access binding, using the native observations. */
 export const localFileAccess = {
-    canonicalPath: canonicalLocalPath, inspect: inspectLocalTarget, inspectEntry: inspectLocalPath, readBytes: readLocalBinaryFile, readDirectoryEntries: readLocalDirectoryEntries
+    canonicalPath: canonicalLocalPath, pathIdentity: localPathIdentity, inspect: inspectLocalTarget, inspectEntry: inspectLocalPath, readBytes: readLocalBinaryFile, readDirectoryEntries: readLocalDirectoryEntries
 };

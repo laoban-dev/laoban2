@@ -1,5 +1,4 @@
 import {relative,sep,resolve} from 'node:path';
-import {isDeepStrictEqual} from 'node:util';
 import {errors,value,flatMapErrorsOr,mapErrorsOr,flattenArrayOfErrorsOr,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {mergeContributions} from '@laoban/config-discovery';
@@ -34,7 +33,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
+export interface CompositionOptions {readonly platform:string;readonly sameScriptData:(a:unknown,b:unknown)=>boolean;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -60,10 +59,10 @@ const leaf=(candidate:Candidate):Chunk=>{
 // The actual child membership is derived after grouping, never a key.
 const derivedGroupKeys=new Set(['selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules']);
 const programCompatibility=(variables:DocumentObject)=>Object.fromEntries(Object.entries(variables).filter(([key])=>!derivedGroupKeys.has(key)));
-function sameGroup(a:ResolvedMember,b:ResolvedMember):boolean{
+function sameGroup(a:ResolvedMember,b:ResolvedMember,sameScriptData:CompositionOptions['sameScriptData']):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
-        isDeepStrictEqual(a.script,b.script) && isDeepStrictEqual(a.member.contributionNames,b.member.contributionNames) &&
-        isDeepStrictEqual(programCompatibility(a.member.programVariables),programCompatibility(b.member.programVariables));
+        sameScriptData(a.script,b.script) && sameScriptData(a.member.contributionNames,b.member.contributionNames) &&
+        sameScriptData(programCompatibility(a.member.programVariables),programCompatibility(b.member.programVariables));
 }
 /** A single producer may have several extractors for one raw file. It may
  * only archive that file once, and distinct reports cannot share a destination. */
@@ -86,12 +85,12 @@ export function validateReportPaths(root:string,reports:readonly PlannedReport[]
  * at the same call site is one operation, even across compatible subsets with
  * different inherited bundles. Keep every member's prerequisites and consumers.
  * Ordinary global operations (especially report producers) remain grouped. */
-function coalesceWorkspaceSingletons(expansion:Expansion):Expansion {
+function coalesceWorkspaceSingletons(expansion:Expansion,sameScriptData:CompositionOptions['sameScriptData']):Expansion {
     const candidates:Candidate[]=[],aliases=new Map<string,string>();
     for(const c of expansion.candidates){
         const previous=c.singleton&&c.target.scope==='workspace'&&c.action.kind==='ready'&&!c.action.results?.length
             ?candidates.find(n=>n.singleton&&n.target.scope==='workspace'&&n.action.kind==='ready'&&
-                n.rootScript===c.rootScript&&n.step===c.step&&isDeepStrictEqual(n.path,c.path)&&isDeepStrictEqual(n.action,c.action))
+                n.rootScript===c.rootScript&&n.step===c.step&&sameScriptData(n.path,c.path)&&sameScriptData(n.action,c.action))
             :undefined;
         if(previous){
             aliases.set(c.id,previous.id);
@@ -151,7 +150,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         return flatMapErrorsOr(resolved,items=>{
             const partitions:ResolvedMember[][]=[];
             for(const item of [...items].sort((a,b)=>compare(a.name,b.name)||compare(a.member.name,b.member.name))){
-                const existing=partitions.find(group=>sameGroup(group[0]!,item));
+                const existing=partitions.find(group=>sameGroup(group[0]!,item,options.sameScriptData));
                 if(existing)existing.push(item);else partitions.push([item]);
             }
             return mapErrorsOr(flattenArrayOfErrorsOr(partitions.map(partition=>{
@@ -263,5 +262,5 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     if(!present.length)return intent.mode==='failing'?value({candidates:[],edges:[]}):errors('Script '+rootScript+' is not defined in selected modules');
     const warnings=missing.map(m=>'Script '+rootScript+' is not defined for module '+m.name);
     return flatMapErrorsOr({value:present,...(warnings.length?{warnings}:{})},present=>
-        mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>coalesceWorkspaceSingletons({candidates,edges})));
+        mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>coalesceWorkspaceSingletons({candidates,edges},options.sameScriptData)));
 }

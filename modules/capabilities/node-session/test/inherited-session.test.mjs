@@ -5,7 +5,8 @@ import {mkdtemp,mkdir,readdir,readFile,rm,stat,rename,writeFile} from 'node:fs/p
 import {join,basename} from 'node:path';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
-const {runSession,defaultSessionRecording,sessionInstanceId,sessionLogPath,sessionEnvironment,inheritedSession}=require('@laoban/session');
+const {runSession,defaultSessionRecording,sessionInstanceId,sessionEnvironment,inheritedSession}=require('@laoban/session');
+const {sessionLogPath}=require('../src');
 const {renameLocalFile}=require('@laoban/filesystem-local');
 const {localSessionStore,localInstanceLogStore}=require('../src/index');
 const outcome={commands:{value:{succeeded:true}},evidence:[]};

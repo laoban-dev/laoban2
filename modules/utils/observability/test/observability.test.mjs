@@ -102,7 +102,7 @@ test('summaries use cumulative durations in milliseconds, deterministic ties and
 
 test('execution context scopes output without altering shared metrics, profile, or root', async () => {
     const root = newMemoryOutput(), module = newMemoryOutput(), {metrics,snapshot}=newInMemoryMetrics(), {profiling,snapshot:profiles}=newInMemoryProfiling();
-    const context={...defaultExecutionContext,output:root.write,debugging:s=>s==='scripts',metrics:s=>s==='scripts'?metrics:noMetrics,profiling:s=>s==='scripts'?profiling:noProfiling,clock:fakeClock([5,9])};
+    const context={...defaultExecutionContext(root.write),debugging:s=>s==='scripts',metrics:s=>s==='scripts'?metrics:noMetrics,profiling:s=>s==='scripts'?profiling:noProfiling,clock:fakeClock([5,9])};
     logMessage(context,'root before');
     const child=withOutput(context,module.write);
     debugMessage(child,'scripts',()=> 'module');debugMessage(child,'zip',fail);

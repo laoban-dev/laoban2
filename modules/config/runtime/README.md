@@ -15,8 +15,8 @@ any native pnpm configuration. Legacy `local: {workers: 6}` is supported;
 do not specify it together with `localWorkers`. Invalid counts, unknown
 fields, malformed documents and nonordinary files are errors.
 
-The caller supplies its canonical workspace root and existing LocalFileAccess
-port. Load exactly one optional file, never ancestors or child workspace
+The caller supplies its canonical workspace root, existing LocalFileAccess
+port and default worker count. The Node execution adapter provides the host CPU count; the runtime configuration parser never reads the host. Load exactly one optional file, never ancestors or child workspace
 runtime files. The CLI validates the file even with a worker override, then
 chooses CLI override > file > default. Dry runs and script planning also read
 the file so command previews match execution; they do not create sessions

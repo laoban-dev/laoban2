@@ -103,7 +103,7 @@ test('Haskell injected clean-empty command uses memory CLI, output sink and reco
     const cleanup={inspect:async p=>tree.has(p)?'directory':undefined,list:async p=>{assert.ok(tree.has(p),p);return tree.get(p);},
         readText:async p=>{assert.equal(p,at('.gitignore'));return 'ignored/\n';},remove:async(p,k)=>removed.push([p,k])};
     const cli=memoryCommand('laoban');
-    registerCommands(memoryCli,cli,{cwd:()=>root,cleanup,configFiles:{inspect:cleanup.inspect,canonicalPath:async p=>p},output:s=>stdout+=s,error:()=>{}});
+    registerCommands(memoryCli,cli,{cwd:()=>root,cleanup,configFiles:{inspect:cleanup.inspect,canonicalPath:async p=>p,pathIdentity:p=>p},output:s=>stdout+=s,error:()=>{}});
     const cmd=cli.children.find(c=>c.name==='admin').children.find(c=>c.name==='clean-empty');
     await invokeMemoryAction(cmd,[],{all:true});
     assert.equal(stdout,['Cleanup root: '+root,'Including ignored directories','Dry run: would remove','ignored','stale',

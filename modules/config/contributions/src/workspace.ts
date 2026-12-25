@@ -5,6 +5,8 @@ import type {CanonicalPath, InspectPath, ReadBinaryFile, ReadDirectoryEntries} f
 
 export interface LocalFileAccess {
     readonly canonicalPath: CanonicalPath;
+    /** Comparison key for a canonical path, including host case semantics. */
+    readonly pathIdentity: (path:string)=>string;
     readonly inspect: InspectPath;
     /** Non-following entry inspection for template sources; legacy ports may supply inspect with the same semantics. */
     readonly inspectEntry?: InspectPath;

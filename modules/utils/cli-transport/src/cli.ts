@@ -79,3 +79,10 @@ export function registerCommand<C, Args extends readonly CliArgumentValue[], Opt
     cli.action(command, spec.action);
     return command;
 }
+
+/** Output channels at the CLI process boundary; raw script output is not decoded here. */
+export interface LauncherOutput {
+    readonly writeOut:(text:string)=>void;
+    readonly writeErr:(text:string)=>void;
+    readonly writeBytes:(bytes:Uint8Array)=>void|Promise<void>;
+}

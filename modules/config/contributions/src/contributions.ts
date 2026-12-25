@@ -25,7 +25,7 @@ export async function identifyLocalName(files:LocalFileAccess,path:string):Promi
     try{
         if(await files.inspect(path)!=='file')return errors('Missing configuration file: '+path)
         const canonical=await files.canonicalPath(path)
-        return value(process.platform==='win32'?canonical.toLowerCase():canonical)
+        return value(files.pathIdentity(canonical))
     }catch(e){return makeErrorFromException('Identify configuration '+path,e)}
 }
 export function configurationFileSource(files:LocalFileAccess,formats:StructuredFileFormats):FragmentSource<DocumentValue>{

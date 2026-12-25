@@ -1,4 +1,4 @@
-import {defaultExecutionContext, formatMetrics, formatProfileSummary, isFocused, newInMemoryMetrics, newInMemoryProfiling, noMetrics, noProfiling, parseFocus, selectFocused} from '@laoban/observability';
+import {systemClock, defaultExecutionContext, formatMetrics, formatProfileSummary, isFocused, newInMemoryMetrics, newInMemoryProfiling, noMetrics, noProfiling, parseFocus, selectFocused} from '@laoban/observability';
 import type {ExecutionContext, Output, Clock} from '@laoban/observability';
 
 export interface GlobalOptions {readonly metrics?: boolean; readonly profile?: boolean; readonly debug?: boolean; readonly focus?: string}
@@ -11,12 +11,12 @@ export function parseSystemFocus(input: string) {
     return normalized;
 }
 /** Per-invocation collection, never process-global; report even when the action fails. */
-export async function runWithObservability<R>(options: GlobalOptions, output: Output, action: (context: ExecutionContext) => Promise<R>, clock: Clock = defaultExecutionContext.clock): Promise<R> {
+export async function runWithObservability<R>(options: GlobalOptions, output: Output, action: (context: ExecutionContext) => Promise<R>, clock: Clock = systemClock): Promise<R> {
     const focus = parseSystemFocus(options.focus ?? '');
     const metrics = options.metrics ? newInMemoryMetrics() : undefined;
     const profile = options.profile ? newInMemoryProfiling() : undefined;
     const context: ExecutionContext = {
-        ...defaultExecutionContext, output, clock,
+        ...defaultExecutionContext(output), clock,
         debugging: system => !!options.debug && isFocused(focus, system),
         explicitlyFocused: system => focus.size > 0 && isFocused(focus, system),
         metrics: selectFocused(focus, noMetrics, metrics?.metrics ?? noMetrics),

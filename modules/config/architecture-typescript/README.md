@@ -30,3 +30,5 @@ This adapter does not determine whether an adapter module has a cohesive
 responsibility, resolve path aliases or computed imports, or reconstruct a
 generated manifest from template contributions. Such checks can be added
 without changing the language-independent policy evaluation.
+
+The adapter loads the TypeScript parser and binder lazily, only when acquiring source facts. Dependency-only inspection and ordinary CLI startup do not load the source analyser.

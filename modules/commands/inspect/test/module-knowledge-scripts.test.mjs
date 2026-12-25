@@ -46,7 +46,7 @@ test('strict canonical validation precedes selector, warnings remain stderr, foc
 test('declarative variables and scripts command uses memory CLI and injected prepared workspace',async()=>{
     const directory=resolve('knowledge-cli-memory'), config=join(directory,'.laoban','laoban.yaml'), calls=[];
     const files={inspect:async p=>p===config?'file':[directory,join(directory,'.laoban')].includes(p)?'directory':undefined,
-        canonicalPath:async p=>p,readBytes:async()=>new TextEncoder().encode(JSON.stringify({scripts:{x:{description:'X',script:'echo x'}}}))};
+        canonicalPath:async p=>p,pathIdentity:p=>p,readBytes:async()=>new TextEncoder().encode(JSON.stringify({scripts:{x:{description:'X',script:'echo x'}}}))};
     const modules={findModuleFiles:async()=>({value:['a/module.laoban.yaml']}),readModuleDocument:async()=>({value:{name:'a'}})};
     const workspace=ok(await loadWorkspace(files,modules,directory,testFormats)), root=memoryCommand('laoban'), output=newMemoryOutput(), error=newMemoryOutput();
     const {registerCommands}=require('../test-support/commands.cjs');

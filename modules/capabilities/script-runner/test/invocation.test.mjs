@@ -1,3 +1,4 @@
+import {isDeepStrictEqual as sameScriptData} from 'node:util';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 import {test} from 'node:test';
@@ -14,7 +15,7 @@ const {expandScriptComposition,normaliseExecutionPlan,runExecutionPlan,edge,with
 const root=resolve('fixture');
 const fragment=(script,options={})=>({description:'test',script,...options});
 const member=(name,scripts,variables={})=>({name,projectDirectory:root,directory:resolve(root,name),variables:{moduleName:name,...variables},programVariables:{},contributionNames:['common'],scripts:valueOrThrow(parseScriptFragments('fixture',scripts)),syntax:standardExecutorSyntax});
-const expand=(scripts,names=['a','b'])=>expandScriptComposition('main',names.map(n=>member(n,scripts)),{platform:'linux'});
+const expand=(scripts,names=['a','b'])=>expandScriptComposition('main',names.map(n=>member(n,scripts)),{sameScriptData,platform:'linux'});
 const plan=(scripts,names)=>normaliseExecutionPlan(valueOrThrow(expand(scripts,names)),false);
 const dependencies=(p,n)=>[...p.graph.outgoing.get(n.id).keys()].map(k=>p.graph.nodes.get(k));
 test('repeated script calls have different occurrence identities and preserve per-module dependencies',()=>{
@@ -50,7 +51,7 @@ test('argument dictionary overrides and removes stale indexed values',()=>{
 test('workspace instances split by incompatible contribution selections',()=>{
     const scripts={main:fragment('global:hello')};
     const a=member('a',scripts),b={...member('b',scripts),contributionNames:['other']};
-    const expansion=valueOrThrow(expandScriptComposition('main',[a,b],{platform:'linux'}));
+    const expansion=valueOrThrow(expandScriptComposition('main',[a,b],{sameScriptData,platform:'linux'}));
     assert.equal(expansion.candidates.length,2);
 });
 test('singleton barriers enforce exclusivity and reject multiple runnable module instances',()=>{
@@ -121,36 +122,36 @@ test('authoritative typed options propagate to references, guards, and both conc
     };
     const members=['a','b'].map(name=>({...member(name,scripts,{options:{mode:'wrong',clean:true}}),programVariables:{options:{mode:name}}}));
     for(const mode of ['make','build','failing']){
-        const expanded=valueOrThrow(expandScriptComposition('main',members,{platform:'linux',intent:{mode,clean:false}}));
+        const expanded=valueOrThrow(expandScriptComposition('main',members,{sameScriptData,platform:'linux',intent:{mode,clean:false}}));
         const p=valueOrThrow(normaliseExecutionPlan(expanded));
         const nodes=[...p.graph.nodes.values()];
         assert.equal(nodes.length,3);assert.equal(p.skipped.length,1);
         assert.equal(nodes.filter(n=>n.target.scope==='workspace').length,1);
         assert.ok(nodes.every(n=>n.action.command==='echo '+mode+' false'));
     }
-    const defaultPlan=valueOrThrow(normaliseExecutionPlan(valueOrThrow(expandScriptComposition('main',members,{platform:'linux'}))));
+    const defaultPlan=valueOrThrow(normaliseExecutionPlan(valueOrThrow(expandScriptComposition('main',members,{sameScriptData,platform:'linux'}))));
     assert.ok([...defaultPlan.graph.nodes.values()].every(n=>n.action.command==='echo make false'));
 });
 test('build bypasses impact selection, make requires explicit impact knowledge',()=>{
     const m=member('a',{main:fragment({command:'echo ok',make:true})});
-    assert.match(expandScriptComposition('main',[m],{platform:'linux'}).errors.join(' '),/make requires impact knowledge/);
-    const p=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',intent:{mode:'build',clean:false}}));
+    assert.match(expandScriptComposition('main',[m],{sameScriptData,platform:'linux'}).errors.join(' '),/make requires impact knowledge/);
+    const p=valueOrThrow(expandScriptComposition('main',[m],{sameScriptData,platform:'linux',intent:{mode:'build',clean:false}}));
     assert.equal(p.candidates[0].action.command,'echo ok');
-    const skipped=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',impactedModules:new Set()}));
+    const skipped=valueOrThrow(expandScriptComposition('main',[m],{sameScriptData,platform:'linux',impactedModules:new Set()}));
     assert.equal(skipped.candidates[0].action.reason,'unaffected');
-    const retry={platform:'linux',intent:{mode:'failing',clean:false},impactedModules:new Set()};
+    const retry={sameScriptData,platform:'linux',intent:{mode:'failing',clean:false},impactedModules:new Set()};
     assert.equal(valueOrThrow(expandScriptComposition('main',[m],retry)).candidates[0].action.reason,'unaffected');
     assert.equal(valueOrThrow(expandScriptComposition('main',[m],{...retry,impactedModules:new Set(['a'])})).candidates[0].action.kind,'ready');
-    const active=valueOrThrow(expandScriptComposition('main',[m],{platform:'linux',impactedModules:new Set(['a'])}));
+    const active=valueOrThrow(expandScriptComposition('main',[m],{sameScriptData,platform:'linux',impactedModules:new Set(['a'])}));
     assert.equal(active.candidates[0].action.command,'echo ok');
     const workspace=member('a',{main:fragment({command:'global:echo ok',make:true})});
-    assert.match(expandScriptComposition('main',[workspace],{platform:'linux',intent:{mode:'build',clean:false}}).errors.join(' '),/make requires module scope/);
+    assert.match(expandScriptComposition('main',[workspace],{sameScriptData,platform:'linux',intent:{mode:'build',clean:false}}).errors.join(' '),/make requires module scope/);
 });
 
 test('impact skips only opted-in module steps before template rendering and contracts the graph',()=>{
     const scripts={main:fragment(['first',{command:'echo ${needed}',make:true},'last'])};
     const ms=[member('a',scripts,{needed:'a'}),member('b',scripts)];
-    const options={platform:'linux',impactedModules:new Set(['a'])};
+    const options={sameScriptData,platform:'linux',impactedModules:new Set(['a'])};
     const p=valueOrThrow(normaliseExecutionPlan(valueOrThrow(expandScriptComposition('main',ms,options)),false));
     assert.equal(p.graph.nodes.size,5);
     assert.equal(p.skipped[0].action.reason,'unaffected');
@@ -161,7 +162,7 @@ test('impact skips only opted-in module steps before template rendering and cont
 test('global validation knowledge is group-local, mode-aware and safe for native pnpm filters',()=>{
     const scripts={main:fragment({command:'global:validate ${validationModuleNames|join(",")}',guard:'${hasValidationModules}'})};
     const ms=[member('a',scripts),member('b',scripts),member('c',scripts)];
-    const options={platform:'linux',impactedModules:new Set(['b'])};
+    const options={sameScriptData,platform:'linux',impactedModules:new Set(['b'])};
     assert.equal(valueOrThrow(expandScriptComposition('main',ms,options)).candidates[0].action.command,'validate b');
     assert.equal(valueOrThrow(expandScriptComposition('main',ms,{...options,intent:{mode:'build',clean:false}})).candidates[0].action.command,'validate a,b,c');
     assert.equal(valueOrThrow(expandScriptComposition('main',ms,{...options,impactedModules:new Set()})).candidates[0].action.kind,'skipped');
@@ -172,7 +173,7 @@ test('changed and impacted variables are authoritative, group-local and distinct
     const command='global:echo ${changedModuleNames|join(",")}:${impactedModuleNames|join(",")}:${impactedModuleDirectories|join(",")}:${validationModuleDirectories|join(",")}';
     const scripts={main:fragment(command)};
     const ms=['a','b','c'].map(name=>({...member(name,scripts),programVariables:{changedModuleNames:[name],impactedModuleDirectories:['bogus']}}));
-    const options={platform:'linux',changedModules:new Set(['b']),impactedModules:new Set(['b','c'])};
+    const options={sameScriptData,platform:'linux',changedModules:new Set(['b']),impactedModules:new Set(['b','c'])};
     const commands=(members,overrides={})=>valueOrThrow(expandScriptComposition('main',members,{...options,...overrides})).candidates.map(c=>c.action.command);
     assert.deepEqual(commands(ms),['echo b:b,c:b,c:b,c']);
     assert.deepEqual(commands([ms[2]]),['echo :c:c:c']);
@@ -186,7 +187,7 @@ test('unfiltered native validation requires the whole project in one concrete gr
     const scripts={main:fragment({command,guard:'${hasValidationModules}'})};
     const ms=['a','b','c'].map(name=>member(name,scripts));
     const inventory=new Map([[root,new Set(['a','b','c'])]]);
-    const options={platform:'win32',projectModuleNames:inventory};
+    const options={sameScriptData,platform:'win32',projectModuleNames:inventory};
     const build={mode:'build',clean:false};
     const commands=(members,overrides={})=>valueOrThrow(expandScriptComposition('main',members,{...options,...overrides})).candidates.filter(c=>c.action.kind==='ready').map(c=>c.action.command);
     assert.deepEqual(commands(ms,{impactedModules:new Set(['a','b','c'])}),['validate all']);
@@ -206,7 +207,7 @@ test('report templates are evaluated per selected module, not the workspace comm
     const scripts={main:fragment({command:'global:pnpm -r run build',result})};
     const project=resolve(root,'child');
     const members=['a','b','c'].map(name=>({...member(name,scripts,{report:name+'.txt'}),projectDirectory:project,directory:resolve(project,name)}));
-    const opts={platform:'linux',workspaceRoot:root,impactedModules:new Set(['a','b'])};
+    const opts={sameScriptData,platform:'linux',workspaceRoot:root,impactedModules:new Set(['a','b'])};
     const expansion=valueOrThrow(expandScriptComposition('main',members,opts));
     assert.equal(expansion.candidates.length,1);
     const action=expansion.candidates[0].action;
@@ -217,7 +218,7 @@ test('report templates are evaluated per selected module, not the workspace comm
 test('invalid report paths, mismatched cleanup, regex and archive collisions fail planning before dispatch',()=>{
     const report={scope:'modules',file:'${file}',clean:{file:'${clean}'},archive:'.laoban/results/${moduleName}/report.txt',extractor:'grep',
         extract:{status:{pattern:'${pattern}',operation:'none'}}};
-    const plan=(result,variables,guard=true)=>expandScriptComposition('main',['a','b'].map(name=>member(name,{main:fragment({command:'global:pnpm',guard,result})},variables)),{platform:'linux'});
+    const plan=(result,variables,guard=true)=>expandScriptComposition('main',['a','b'].map(name=>member(name,{main:fragment({command:'global:pnpm',guard,result})},variables)),{sameScriptData,platform:'linux'});
     const vars={file:'report.txt',clean:'report.txt',pattern:'error'};
     for(const overrides of [{file:'../report.txt'},{file:'C:/report.txt'},{file:'CON.txt'},{clean:'other.txt'},{pattern:'['},{file:null}])
         assert.ok('errors' in plan(report,{...vars,...overrides}),JSON.stringify(overrides));
@@ -244,7 +245,7 @@ test('single-module and workspace report scopes use their own dictionaries and w
 test('JSON report queries resolve independently for each validation module and reject invalid rendered syntax',()=>{
     const report={scope:'modules',file:'report.json',extractor:'jq',extract:'${query}'};
     const scripts={main:fragment({command:'global:pnpm test',result:report})};
-    const plan=queries=>expandScriptComposition('main',queries.map((query,i)=>member(String(i),scripts,{query})),{platform:'linux'});
+    const plan=queries=>expandScriptComposition('main',queries.map((query,i)=>member(String(i),scripts,{query})),{sameScriptData,platform:'linux'});
     const queries=['{status: .success}','{status: .passed}'];
     assert.deepEqual(valueOrThrow(plan(queries)).candidates[0].action.reports.map(r=>r.definition.extract),queries);
     assert.ok('errors' in plan(['{']));
@@ -253,7 +254,7 @@ test('JSON report queries resolve independently for each validation module and r
 test('identical explicit workspace singletons coalesce across inherited groups and preserve both frontiers',async()=>{
     const scripts={main:fragment(['before',{command:'global:once',singleton:true},'after'])};
     const a=member('a',scripts),b={...member('b',scripts),contributionNames:['other']};
-    const expanded=valueOrThrow(expandScriptComposition('main',[a,b],{platform:'linux'}));
+    const expanded=valueOrThrow(expandScriptComposition('main',[a,b],{sameScriptData,platform:'linux'}));
     const p=valueOrThrow(normaliseExecutionPlan(expanded,false));
     const nodes=[...p.graph.nodes.values()],middle=nodes.find(n=>n.action.command==='once');
     assert.equal(nodes.length,5);assert.deepEqual(middle.members,['a','b']);
@@ -263,11 +264,21 @@ test('identical explicit workspace singletons coalesce across inherited groups a
     const result=valueOrThrow(await runExecutionPlan(p,async n=>{calls.push(n.action.command);return n.action.command==='once'?errors('blocked'):value({kind:'completed'});},4));
     assert.equal(result.succeeded,false);assert.equal(calls.filter(c=>c==='once').length,1);assert.ok(!calls.includes('after'));
     const different={...b,scripts:member('b',{main:fragment(['before',{command:'global:different',singleton:true},'after'])}).scripts};
-    assert.equal(valueOrThrow(expandScriptComposition('main',[a,different],{platform:'linux'})).candidates.filter(n=>n.singleton).length,2);
+    assert.equal(valueOrThrow(expandScriptComposition('main',[a,different],{sameScriptData,platform:'linux'})).candidates.filter(n=>n.singleton).length,2);
 });
 
 test('CLI intent validates ordering override values',()=>{
     for(const [flag,linksOrder] of [['forward',true],['reverse','reverse'],['none',false]])
         assert.deepEqual(valueOrThrow(resolveInvocationIntent({linksOrder:flag})),{mode:'make',clean:false,linksOrder});
     assert.match(resolveInvocationIntent({linksOrder:'backwards'}).errors.join(' '),/--links-order/);
+});
+
+test('workspace grouping actually uses the supplied comparison operation',()=>{
+    const scripts={main:fragment('global:echo grouped')},members=['a','b'].map(name=>member(name,scripts));
+    const seen=[];
+    const equal=(a,b)=>{seen.push([a,b]);return sameScriptData(a,b);};
+    const expand=sameScriptData=>valueOrThrow(expandScriptComposition('main',members,{platform:'linux',sameScriptData}));
+    assert.equal(expand(equal).candidates.length,1);
+    assert.ok(seen.length>=3);
+    assert.equal(expand(()=>false).candidates.length,2);
 });

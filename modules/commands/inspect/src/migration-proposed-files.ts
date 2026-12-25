@@ -12,6 +12,7 @@ export function proposedProjectFiles(files:LocalFileAccess,paths:MigrationPaths,
     const virtualKind=(path:string)=>proposed.has(key(path))?'file' as const:directories.has(key(path))?'directory' as const:undefined;
     return {
         canonicalPath:async path=>virtualKind(path)?paths.resolve(path):files.canonicalPath(path),
+        pathIdentity:files.pathIdentity,
         readBytes:async path=>proposed.get(key(path))??files.readBytes(path),
         inspect:async path=>virtualKind(path)??files.inspect(path),
         inspectEntry:async path=>virtualKind(path)??(files.inspectEntry??files.inspect)(path),

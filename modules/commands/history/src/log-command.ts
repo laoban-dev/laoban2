@@ -2,7 +2,7 @@ import {join} from 'node:path';
 import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {findWorkspaceRoot} from '@laoban/config-discovery';
-import {legacyInstanceLogPath,portableComponent,readableLogComponent,readSessionHistory,selectSessionHistory,validObservationLogPath} from '@laoban/session';
+import {readSessionHistory,selectSessionHistory,validObservationLogPath} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
@@ -49,7 +49,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
             if(!await ordinary(parent,'directory'))break;
             if(part!=='logs')continue;
             const owners=options.package===undefined?(await services.list(parent)).filter(e=>e.kind==='directory').map(e=>e.name):
-                ['module-'+readableLogComponent(options.package),'module-'+portableComponent(options.package)];
+                ['module-'+services.logPaths.readableLogComponent(options.package),'module-'+services.logPaths.portableComponent(options.package)];
             for(const owner of new Set(owners)){
                 if(!validObservationLogPath('logs/'+owner+'/probe.log'))continue;
                 const child=join(parent,owner);
@@ -69,7 +69,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
                     else for(const r of status.value){
                         if(r.session!==session||r.attribution?.module!==options.package)continue;
                         const origin=r.reportSource??{instance:r.instance,project:r.attribution.project,module:r.attribution.module};
-                        const path=r.logPath??legacyInstanceLogPath(origin.instance,origin.module,origin.project);
+                        const path=r.logPath??services.logPaths.legacyInstanceLogPath(origin.instance,origin.module,origin.project);
                         if(validObservationLogPath(path))paths.add(path);
                         else warn('Ignoring invalid observation log path');
                     }

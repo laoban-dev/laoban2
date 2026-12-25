@@ -49,3 +49,10 @@ test('Windows rename is bounded and propagates the actual final error; permanent
         assert.deepEqual(waits,n===7?[25,50,100,200,400,400]:[]);
     }
 });
+
+test('canonical path identity retains platform-specific case semantics',()=>{
+    const {localPathIdentity,localFileAccess}=require('../src');
+    const path='C:/Repo/Root.yaml',expected=process.platform==='win32'?path.toLowerCase():path;
+    assert.equal(localPathIdentity(path),expected);
+    assert.equal(localFileAccess.pathIdentity(path),expected);
+});

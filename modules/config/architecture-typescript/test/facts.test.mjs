@@ -5,6 +5,16 @@ const require=createRequire(import.meta.url);
 const {typescriptDependencies,typescriptSource,typescriptSourceFile}=require('../src');
 const module=authored=>({name:'a',file:'a/module.laoban.yaml',directory:'a',component:null,language:'typescript',links:[],authored});
 
+test('the compiler source analyser loads only when source facts are requested',()=>{
+    const source=require.resolve('../src/source');
+    assert.equal(require.cache[source],undefined);
+    assert.equal(typescriptSourceFile('src/index.ts'),true);
+    assert.deepEqual(typescriptDependencies(module({})).value,[]);
+    assert.equal(require.cache[source],undefined);
+    assert.deepEqual(typescriptSource({file:'src/x.ts',text:'const x=1;'}).value,{classes:[],imports:[],globals:[]});
+    assert.ok(require.cache[source]);
+});
+
 test('authored production and peer fields acquired; ignored dev map and generated package.json',()=>{
     assert.deepEqual(typescriptDependencies(module({contributions:{'package.json':{
         dependencies:{yaml:'2.8.2'},peerDependencies:{react:'^19'},devDependencies:{jest:42}

@@ -15,7 +15,7 @@ async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-migration-all-'));
     t.after(()=>rm(root,{recursive:true,force:true}));
     const put=async(path,data)=>{const dest=join(root,path);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,typeof data==='string'?data:JSON.stringify(data));};
-    const doc=async path=>valueOrThrow(decodeDocument(path,await readFile(join(root,path)),standardFileFormats()));
+    const doc=async path=>valueOrThrow(decodeDocument(path,await readFile(join(root,path)),standardFileFormats(require('@laoban/yaml-format').yamlFileFormat)));
     const run=(args=[],overrides={})=>runCli(root,['admin','migration','all',...args],overrides);
     await put('laoban.json',{name:'demo',templates:{node:'templates/node'},properties:{external:'^2.0.0'},scripts:{custom:{description:'Custom',commands:['echo custom']},other:{description:'Old',commands:['echo old']}}});
     await put('version.txt','2.3.4');

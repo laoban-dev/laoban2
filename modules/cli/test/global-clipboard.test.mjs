@@ -184,3 +184,18 @@ test('existing inspection commands all inherit the same global option',async t=>
         assert.deepEqual(copied.slice(before),[plain.stdout]);
     }
 });
+
+test('clipboard tee preserves a leading BOM, invalid UTF-8 and a truncated final character',async()=>{
+    const raw=Buffer.from([0xef,0xbb,0xbf,0xc3,0x28,0xe2,0x82]),stdout=[],copied=[];
+    const code=await runLaoban(['zip','--clip'],{
+        writeOut:text=>stdout.push(Buffer.from(text)),writeErr:text=>assert.fail(text),
+        writeBytes:async bytes=>{stdout.push(Buffer.from(bytes));}
+    },(out,error,writeBytes)=>({
+        ...nativeCommandServices(out,error,writeBytes),
+        zip:async()=>{for(const byte of raw)await writeBytes(Uint8Array.of(byte));},
+        copyToClipboard:async text=>{copied.push(text);}
+    }));
+    assert.equal(code,0);assert.deepEqual(Buffer.concat(stdout),raw);
+    assert.deepEqual(copied,[raw.toString('utf8')]);
+    assert.equal(copied[0],'\ufeff�(�');
+});

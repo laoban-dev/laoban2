@@ -9,7 +9,7 @@ const {defaultSessionRecording,runSession,createInstanceRecorder,createSerial}=r
 
 const {renameLocalFile}=require('@laoban/filesystem-local');
 const {localSessionStore,localInstanceLogStore}=require('../src/index');
-const {instanceLogPath,portableComponent,legacyInstanceLogPath,readableLogComponent,instanceLogName}=require('@laoban/session');
+const {instanceLogPath,portableComponent,legacyInstanceLogPath,readableLogComponent,instanceLogName}=require('../src');
 
 const value=value=>({value}),done=value({kind:'completed'}),summary={commands:{value:{succeeded:true},warnings:['work notice']},evidence:[]};
 const bytes=s=>Buffer.from(s),text=async path=>readFile(path,'utf8'),json=async path=>JSON.parse(await text(path));
@@ -190,4 +190,31 @@ test('readable log paths keep scoped names, disambiguate slash/underscore and re
     assert.notEqual(instanceLogName('opaque',label),instanceLogName('opaque',{...label,step:2}));
     assert.notEqual(instanceLogName('opaque',label),instanceLogName('opaque',{...label,group:3}));
     assert.throws(()=>instanceLogName('opaque',{...label,group:0}),/Invalid log/);
+});
+
+test('persisted naming keeps exact legacy and readable SHA-256 names at the length boundary',()=>{
+    const {localLogPaths}=require('../src');
+    const raw='x'.repeat(121),digest='79072a47bfaa54e6057a9ee21e0dea64b9edbfd160c4ccadbb657e64b6d22ee4';
+    assert.equal(localLogPaths.portableComponent('x'.repeat(120)),'id-'+'x'.repeat(120));
+    assert.equal(localLogPaths.readableLogComponent('x'.repeat(120)),'x'.repeat(120));
+    assert.equal(localLogPaths.portableComponent(raw),'hash-'+digest);
+    assert.equal(localLogPaths.readableLogComponent(raw),'~h-'+digest);
+    assert.equal(localLogPaths.legacyInstanceLogPath(raw,raw,'unused'),'logs/module-hash-'+digest+'/hash-'+digest+'.log');
+    assert.equal(localLogPaths.instanceLogPath(raw,raw,'unused'),'logs/module-~h-'+digest+'/~i-~h-'+digest+'.log');
+    assert.equal(localLogPaths.sessionLogPath({invocationId:raw},'logs/module-a/run.log'),'logs/module-a/~v-~h-'+digest+'-run.log');
+});
+
+test('text-only output keeps BOM, streams split characters and flushes incomplete bytes independently',async()=>{
+    const {decodeLocalOutput}=require('../src');
+    const chunks=[],other=[];
+    const a=decodeLocalOutput(s=>chunks.push(s)),b=decodeLocalOutput(s=>other.push(s));
+    const raw=Buffer.from('\ufeff🧪日本語','utf8');
+    for(const byte of raw)await a.write(Uint8Array.of(byte));
+    await a.write(Uint8Array.of(0xc3,0x28));
+    await a.write(Uint8Array.of(0xe2,0x82));
+    await b.write(Uint8Array.of(0xe2));
+    assert.equal(chunks.join(''),'\ufeff🧪日本語�(');
+    b.flush();a.flush();
+    assert.equal(chunks.join(''),'\ufeff🧪日本語�(�');
+    assert.equal(other.join(''),'�');
 });

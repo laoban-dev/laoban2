@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 const require=createRequire(import.meta.url);
 const {failureLogHints,resolveLogSession}=require('../src/log-command');
-const {instanceLogPath,legacyInstanceLogPath}=require('@laoban/session');
+const {instanceLogPath,legacyInstanceLogPath}=require('@laoban/node-session');
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});

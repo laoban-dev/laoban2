@@ -7,8 +7,8 @@ import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
-    legacyInstanceLogPath,validObservationSession,latestMetricSession,metricRows,metricTotals} from '@laoban/session';
-import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample} from '@laoban/session';
+    validObservationSession,latestMetricSession,metricRows,metricTotals} from '@laoban/session';
+import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,SessionLogPaths} from '@laoban/session';
 import type {ListingPresentationOptions} from '@laoban/command-support';
 import {reportOutcome} from '@laoban/command-support';
 import type {GitSnapshot} from '@laoban/module-discovery';
@@ -72,21 +72,21 @@ const recordsOf=<T>(series:HistorySeries<T>)=>series.flatMap(e=>e.samples.flatMa
 const identityColumns=(r:Observation)=>[r.directory,r.script,String(r.step)];
 const latestOf=<T>(samples:readonly [HistorySample<T>,...HistorySample<T>[]])=>samples[samples.length-1]!;
 const sampleSucceeded=(s:HistorySample<StatusRecord>)=>sampleStatus(s)!=='failed';
-function statusDetail(r:StatusRecord):readonly string[]{
+function statusDetail(r:StatusRecord,logPaths:SessionLogPaths):readonly string[]{
     // Only derive a log location when the authored owner is known. Imported
     // records may refer to a different storage adapter/layout.
     const log=r.logPath===undefined&&r.attribution===undefined?'':'.laoban/sessions/'+r.session+'/'+
-        (r.logPath??legacyInstanceLogPath(r.reportSource?.instance??r.instance,r.reportSource?r.reportSource.module:r.attribution!.module,r.reportSource?.project??r.attribution!.project));
+        (r.logPath??logPaths.legacyInstanceLogPath(r.reportSource?.instance??r.instance,r.reportSource?r.reportSource.module:r.attribution!.module,r.reportSource?.project??r.attribution!.project));
     return [...identityColumns(r),String(r.succeeded),r.exitCode===null?'':String(r.exitCode),utc(r.finishedAt),r.session,r.instance,
         r.errors.join('; '),r.warnings.join('; '),log];
 }
-export function renderStatus(root:string,options:HistoryOptions,series:HistorySeries<StatusRecord>):string{
+export function renderStatus(root:string,options:HistoryOptions,series:HistorySeries<StatusRecord>,logPaths:SessionLogPaths):string{
     const latest=recentHistory(1,series),columns=statusColumns(latest),selected=options.failed?failedHistory(latest):latest;
     if(options.full){
         const records=recordsOf(selected);
         return options.json?json({root,records}):historyTable([
             ['DIRECTORY','SCRIPT','STEP','STATUS','EXIT','FINISHED (UTC)','SESSION','INSTANCE','ERRORS','WARNINGS','LOG'],
-            ...records.map(statusDetail)
+            ...records.map(r=>statusDetail(r,logPaths))
         ]);
     }
     const rows=statusRows(columns,selected);
@@ -127,7 +127,7 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
 }
 
 /** Read-only boundary: nearest .laoban marker; only critical-path mode loads the current graph. */
-export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,
+export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,logPaths:SessionLogPaths,
                                      sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string,loadProject?:(root:string)=>Promise<ErrorsOr<ProjectFragment>>):Promise<void>{
     const current=options.session==='current';
     if(current){
@@ -139,7 +139,7 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
     const root=report(await findWorkspaceRoot(files,options.directory??cwd()));
     if(current&&currentSessionRoot){
         const canonical=await files.canonicalPath(root);
-        if((process.platform==='win32'?canonical.toLowerCase():canonical)!==(process.platform==='win32'?currentSessionRoot.toLowerCase():currentSessionRoot))
+        if(files.pathIdentity(canonical)!==files.pathIdentity(currentSessionRoot))
             report(errors('--session current belongs to another workspace'));
     }
     const source=sourceFor(join(root,'.laoban'));
@@ -151,7 +151,7 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
         const profiles=selected(await source.readProfile()),statuses=selected(await source.readStatus());
         context.output(report(await inspectCriticalPath(normalPath(root),options,profiles,statuses,()=>loadProject(root))));
     }else if(detail==='status'){
-        context.output(renderStatus(normalPath(root),options,statusHistory(selected(await source.readStatus()))));
+        context.output(renderStatus(normalPath(root),options,statusHistory(selected(await source.readStatus())),logPaths));
     }else if(detail==='metrics'){
         const statuses=selected(await source.readStatus());
         const session=options.session??latestMetricSession(statuses);

@@ -6,7 +6,7 @@ import {mkdtemp,writeFile,readFile,mkdir,rm,symlink,stat} from 'node:fs/promises
 import {join,delimiter} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {tmpdir} from 'node:os';
+import {tmpdir,availableParallelism} from 'node:os';
 const {value,valueOrThrow}=require('@laoban/errors');
 
 const {dispatch}=require('@laoban/execution');
@@ -131,4 +131,14 @@ test('native pnpm version probe runs the fixed command through the host shim wit
     assert.equal(run(),'99.88.77');
     await writeFile(executable,windows?'@echo off\r\necho PRIVATE_TOKEN 1>&2\r\nexit /b 2\r\n':'#!/bin/sh\necho PRIVATE_TOKEN >&2\nexit 2\n',{mode:0o755});
     assert.equal(run(),null);
+});
+
+test('execution defaults preserve host facts and strict structural equality',()=>{
+    const {nativeExecutionDefaults}=require('../src');
+    assert.equal(nativeExecutionDefaults.platform(),process.platform);
+    assert.equal(nativeExecutionDefaults.defaultWorkers,availableParallelism());
+    const equal=nativeExecutionDefaults.sameScriptData;
+    assert.equal(equal({a:[1,2],b:null},{b:null,a:[1,2]}),true);
+    assert.equal(equal({a:0},{a:-0}),false);
+    assert.equal(equal({a:undefined},{}),false);
 });

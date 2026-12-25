@@ -20,11 +20,12 @@ function fileBindings(require){
 function scriptBindings(require,script){
     const {localFileAccess,loadLocalWorkspace,discoverLocalProject,testFormats}=projectBindings(require);
     const {files,cleanup,inspectLocalTarget,renameLocalFile}=fileBindings(require);
-    const exec=require('@laoban/node-execution').nativeExecutors(files,inspectLocalTarget);
+    const execution=require('@laoban/node-execution');
+    const exec=execution.nativeExecutors(files,inspectLocalTarget);
     const session=require('@laoban/node-session');
     const {localGitChanges,localGitSnapshot}=require('@laoban/node-git');
     return {...script.nativeScriptServices(localFileAccess,directory=>loadLocalWorkspace(directory,exec.syntax),exec,cleanup,
-        root=>({sessions:session.localSessionStore(root),logs:session.localInstanceLogStore(root,renameLocalFile)}),root=>session.localObservationStore(root,cleanup),testFormats,localGitChanges,localGitSnapshot),loadProject:discoverLocalProject};
+        root=>({sessions:session.localSessionStore(root),logs:session.localInstanceLogStore(root,renameLocalFile)}),root=>session.localObservationStore(root,cleanup),testFormats,localGitChanges,localGitSnapshot,{...execution.nativeExecutionDefaults,...session.localSessionEnvironment,logPaths:session.localLogPaths,decodeOutput:session.decodeLocalOutput}),loadProject:discoverLocalProject};
 }
 function initBindings(require,init){
     const {inspectLocalPath,readLocalDirectoryEntries,listProjectFiles}=walkerBindings(require);

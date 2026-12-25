@@ -1,4 +1,3 @@
-import {availableParallelism} from 'node:os';
 import {join} from 'node:path';
 import {isDocumentObject,readLocalDocument,workspaceMarker} from '@laoban/config-discovery';
 import type {StructuredFileFormats,LocalFileAccess} from '@laoban/config-discovery';
@@ -11,8 +10,8 @@ import type {SessionRecording} from '@laoban/session';
 
 export type WorkerSource='cpu-default'|'config'|'cli';
 export interface RuntimeConfig {readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number}
-export const defaultRuntimeConfig:RuntimeConfig=Object.freeze({local:Object.freeze({workers:availableParallelism()}),session:defaultSessionRecording,workerSource:'cpu-default'});
-export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
+export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),session:defaultSessionRecording,workerSource:'cpu-default'});
+export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr<RuntimeConfig>{
     if(!isDocumentObject(input))return errors('Expected runtime configuration object');
     const unknown=Object.keys(input).filter(key=>!['local','localWorkers','session','pnpmWorkspaceConcurrency','nodeTestConcurrency'].includes(key));
     if(unknown.length)return errors(...unknown.map(key=>'Unknown runtime configuration field: '+key));
@@ -23,7 +22,7 @@ export function parseRuntimeConfig(input:unknown):ErrorsOr<RuntimeConfig>{
     const legacy=Object.hasOwn(local,'workers'),flat=Object.hasOwn(input,'localWorkers');
     if(legacy&&flat)return errors('Choose localWorkers or legacy local.workers, not both');
     const configured=legacy||flat;
-    const count=flat?input.localWorkers:legacy?local.workers:defaultRuntimeConfig.local.workers;
+    const count=flat?input.localWorkers:legacy?local.workers:defaultWorkers;
     if(typeof count!=='number'||!validWorkerCount(count))return errors((flat?'localWorkers':'local.workers')+' must be a positive safe integer');
     const pnpm=Object.hasOwn(input,'pnpmWorkspaceConcurrency')?input.pnpmWorkspaceConcurrency:undefined;
     const node=Object.hasOwn(input,'nodeTestConcurrency')?input.nodeTestConcurrency:undefined;
@@ -49,14 +48,14 @@ export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefi
 }
 /** Machine-local settings: one optional file at the canonical invocation
  * workspace root, not inherited project configuration. */
-export async function loadRuntimeConfig(files:LocalFileAccess,root:string,formats:StructuredFileFormats):Promise<ErrorsOr<RuntimeConfig>>{
+export async function loadRuntimeConfig(files:LocalFileAccess,root:string,formats:StructuredFileFormats,defaultWorkers:number):Promise<ErrorsOr<RuntimeConfig>>{
     const path=join(workspaceMarker(root),'config.yaml');
     try{
         const kind=await files.inspect(path);
-        if(kind===undefined)return value(defaultRuntimeConfig);
+        if(kind===undefined)return value(defaultRuntimeConfig(defaultWorkers));
         if(kind!=='file')return errors(path+': expected an ordinary file');
         return flatMapErrorsOr(await readLocalDocument(files.readBytes,path,formats),input=>{
-            const result=parseRuntimeConfig(input);
+            const result=parseRuntimeConfig(input,defaultWorkers);
             return 'errors' in result?{...result,errors:result.errors.map(e=>path+': '+e)}:result;
         });
     }catch(error){return makeErrorFromException('Read runtime configuration '+path,error);}

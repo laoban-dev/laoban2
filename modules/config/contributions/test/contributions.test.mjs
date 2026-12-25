@@ -83,3 +83,12 @@ test('Haskell missing parent, invalid envelope and unsupported URL are acquisiti
     await writeFile(join(root,'root.yaml'),JSON.stringify({parents:['https://example.org/a']}))
     assert.match((await load()).errors[0],/URL acquisition is unsupported/)
 })
+
+test('configuration identity uses the filesystem port rather than the host process platform',async()=>{
+    const {identifyLocalName}=require('../src');
+    const path='C:/Repo/Root.yaml',seen=[];
+    const files={inspect:async()=> 'file',canonicalPath:async()=>path,pathIdentity:p=>{seen.push(p);return p.toLowerCase();}};
+    assert.equal(ok(await identifyLocalName(files,path)),'c:/repo/root.yaml');
+    assert.deepEqual(seen,[path]);
+    assert.equal(ok(await identifyLocalName({...files,pathIdentity:p=>p},path)),path);
+});
