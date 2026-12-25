@@ -45,12 +45,18 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         read:ordinaryBytes,
         list:async(directory:string,scanLimit:number)=>{
             try{
-                const entries=(await readdir(directory,{withFileTypes:true})).filter(e=>e.isFile()&&/patch.*\.zip$/i.test(e.name));
+                const entries=(await readdir(directory,{withFileTypes:true})).filter(e=>e.isFile()&&/\.zip$/i.test(e.name));
                 const dated:{path:string;modified:number}[]=[];
-                for(const e of entries){
-                    const path=join(directory,e.name);
-                    try{const stat=await lstat(path);if(stat.isFile())dated.push({path,modified:stat.mtimeMs});}
-                    catch(error){if(!missing(error))throw error;}
+                // The directory listing provides names and types, not modification times.
+                // Bound concurrent filesystem requests rather than serialising thousands
+                // of metadata reads or opening an unbounded number of handles.
+                const batchSize=32;
+                for(let start=0;start<entries.length;start+=batchSize){
+                    await Promise.all(entries.slice(start,start+batchSize).map(async e=>{
+                        const path=join(directory,e.name);
+                        try{const stat=await lstat(path);if(stat.isFile())dated.push({path,modified:stat.mtimeMs});}
+                        catch(error){if(!missing(error))throw error;}
+                    }));
                 }
                 return dated.sort((a,b)=>b.modified-a.modified||(a.path<b.path?-1:a.path>b.path?1:0)).slice(0,scanLimit).map(e=>e.path);
             }catch(e){if(missing(e))return [];throw e;}

@@ -77,3 +77,18 @@ test('repository root is canonical for nested paths and fails outside a reposito
     assert.equal(await gitProjectRoot(nested),await realpath(dir));
     assert.equal((await localGitSnapshot(nested)).kind,'repository');
 });
+
+
+test('delivery listing ranks all ZIP names across metadata batches and ignores non-files',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'laoban-downloads-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const {utimes}=await import('node:fs/promises');
+    const {nativeDeliveryAccess}=require('../src/index');
+    const access=nativeDeliveryAccess(gitProjectRoot);
+    for(let i=0;i<70;i++){
+        const file=join(dir,'delivery-'+String(i).padStart(2,'0')+'.zip');await writeFile(file,'fixture');await utimes(file,i+1,i+1);
+    }
+    const tie=join(dir,'alpha.ZIP');await writeFile(tie,'fixture');await utimes(tie,70,70);
+    await mkdir(join(dir,'directory.zip'));await writeFile(join(dir,'latest.patch'),'fixture');
+    assert.deepEqual(await access.list(dir,4),[tie,...[69,68,67].map(i=>join(dir,'delivery-'+i+'.zip'))]);
+    assert.deepEqual(await access.list(join(dir,'missing'),20),[]);
+});

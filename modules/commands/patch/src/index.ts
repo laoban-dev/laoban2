@@ -107,7 +107,9 @@ async function packageAt(s:PatchServices,path:string):Promise<Package|undefined>
 }
 async function scan(s:PatchServices,q:Scope,o:Options):Promise<Candidate[]>{
     const a=s.patchAccess,raw=await a.readReceipt(q.root),pending=parseReceipt(raw);
-    const status=await a.status(q.root),recent=await a.recent(q.root,q.depth);
+    // Only acquire repository state when a recognised, relevant delivery
+    // exists. An empty inbox should not walk the whole working tree.
+    let status:string|undefined,recent:readonly string[]|undefined;
     const paths=o.file?[a.directory(s.cwd(),o.file)]:await a.list(q.incoming,q.scanLimit);
     const candidates:Candidate[]=[];
     for(const path of paths){
@@ -117,11 +119,13 @@ async function scan(s:PatchServices,q:Scope,o:Options):Promise<Candidate[]>{
             if(!p){if(o.file)candidates.push({path,state:'invalid',reason:'Not a delivery ZIP'});continue;}
             const m=p.manifest,base={path,manifest:m,pkg:p};
             if(m.project!==q.project){candidates.push({...base,state:'wrong-project'});continue;}
+            recent??=await a.recent(q.root,q.depth);
             if(containsChange(recent,m)||containsChange(await a.history(q.root,m.change.id),m)){
                 candidates.push({...base,state:'committed'});continue;
             }
             if(pending){candidates.push({...base,state:same(pending.manifest,m)&&pending.manifest.change.attempt===m.change.attempt?'applied':'blocked',
                 reason:'A delivery is pending; use patch verify or patch commit'});continue;}
+            status??=await a.status(q.root);
             if(status){candidates.push({...base,state:'blocked',reason:'Working tree or index is not clean'});continue;}
             const problem=await a.applyCheck(q.root,p.patch);
             if(!problem)candidates.push({...base,state:'new'});

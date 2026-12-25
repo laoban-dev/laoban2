@@ -13,16 +13,17 @@ In machine-local `.laoban/config.yaml` (not committed):
 patches:
   directory: C:/Users/you/Downloads # default: home directory / Downloads
   gitHistoryDepth: 10              # recent commits inspected first
-  scanLimit: 20                    # newest patch-named ZIPs inspected
+  scanLimit: 20                    # newest ZIPs inspected
 ```
 
-Automatic discovery considers ordinary ZIP files with `patch` in their filename
-(case-insensitive), newest modification time first, up to `scanLimit`. The ZIP
+Automatic discovery considers ordinary ZIP files (case-insensitive extension),
+newest modification time first, up to `scanLimit`. The ZIP
 central directory is inspected for a root `change.yaml` without extracting
 contents. Unrelated archives are ignored, and recognised malformed deliveries
 are diagnosed. Status hides committed, superseded and other-project deliveries
 by default; `--all` includes them within the same scan window. Explicit `--file`
-bypasses the naming and scan-window filter. Name new deliveries `something-patch.zip`.
+bypasses the discovery scan window. A delivery is identified by its archive contents,
+not its filename.
 
 Relative directory settings are resolved against the repository root. The project
 identity is the explicit `name` in the root `.laoban/laoban.yaml`.

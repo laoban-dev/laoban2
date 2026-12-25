@@ -102,9 +102,9 @@ test('retry recovers exact verified commit if the local thread tag update was in
 });
 
 
-test('inbox scans only newest named patch ZIPs, ignores unrelated archives, and preserves explicit selection',async t=>{
+test('inbox scans newest ZIPs without a filename restriction, ignores unrelated archives, and preserves explicit selection',async t=>{
     const f=await fixture(t);
-    await f.put('.laoban/config.yaml',JSON.stringify({patches:{directory:f.incoming,scanLimit:4}}));
+    await f.put('.laoban/config.yaml',JSON.stringify({patches:{directory:f.incoming,scanLimit:5}}));
     const old=await f.make('old-patch.zip',{change:{id:'old',attempt:1}});
     const eligible=await f.make('current-PATCH.ZIP',{change:{id:'current',attempt:1}});
     const newest=await f.make('newest-patch.zip',{change:{id:'newest',attempt:1}},'other.txt');
@@ -118,8 +118,8 @@ test('inbox scans only newest named patch ZIPs, ignores unrelated archives, and 
     const huge=join(f.incoming,'huge-patch.zip');await writeFile(huge,'not a ZIP');await truncate(huge,65*1024*1024);
     for(const [path,n] of [[old,1],[eligible,2],[newest,3],[irrelevant,4],[huge,5],[notNamed,6]])await utimes(path,n,n);
     const result=JSON.parse(await f.ok('status','--json'));
-    assert.deepEqual(result.deliveries.map(d=>d.manifest.change.id),['newest','current']);
-    const output=await f.ok('status');assert.doesNotMatch(output,/INVALID|ordinary|huge|old/);
+    assert.deepEqual(result.deliveries.map(d=>d.manifest.change.id),['not-named','newest','current']);
+    const output=await f.ok('status');assert.match(output,/NEW review\/not-named/);assert.doesNotMatch(output,/INVALID|huge|old/);
     assert.match(await f.ok('status','--file',old),/NEW review\/old/);
     assert.match(await f.ok('status','--file',notNamed),/NEW review\/not-named/);
     assert.match(await f.ok('status','--file',irrelevant),/INVALID/);
@@ -134,4 +134,16 @@ test('recognised but malformed delivery is diagnosed, and ignored archives do no
     await f.ok('receive');await f.ok('commit');
     assert.doesNotMatch(await f.ok('status'),/COMMITTED/);
     assert.match(await f.ok('status','--all'),/COMMITTED review\/first/);
+});
+
+
+test('unrelated ZIP inbox avoids expensive Git status and history acquisition',async t=>{
+    const f=await fixture(t);
+    await writeFile(join(f.incoming,'holiday.zip'),'irrelevant');
+    await f.make('other-project.zip',{project:'@other/project'});
+    const {nativeDeliveryAccess,gitProjectRoot}=createRequire(import.meta.url)('@laoban/node-git');
+    const access=nativeDeliveryAccess(gitProjectRoot);
+    const unexpected=()=>{throw Error('Unnecessary Git acquisition');};
+    const result=await runCli(f.root,['patch','status','--json'],{patchAccess:{...access,status:unexpected,recent:unexpected,history:unexpected}});
+    assert.equal(result.status,0,result.stderr);assert.deepEqual(JSON.parse(result.stdout).deliveries,[]);
 });
