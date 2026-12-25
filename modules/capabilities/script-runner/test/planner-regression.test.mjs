@@ -105,10 +105,14 @@ test('Haskell wholly skipped child program preserves all caller prerequisites an
 test('Haskell empty, partial, totally absent, duplicate and unreachable definitions',()=>{
     const defs={check:def('file:pwd'),unused:{description:'not yet complete'}};
     const a=member('alpha',defs),b=member('beta',{});
-    assert.ok(expand([]).errors);assert.ok(expand([b]).errors);assert.ok(expand([a,a]).errors);
+    assert.ok(expand([]).errors);assert.ok(expand([a,a]).errors);
+    const absent=expand([b]);assert.deepEqual(absent.errors,['Script check is not defined in selected modules']);assert.equal(absent.warnings,undefined);
+    const many=Array.from({length:100},(_,i)=>member('missing'+i,{}));
+    assert.deepEqual(expand(many),absent);
+    assert.deepEqual(expand([...many].reverse()),absent);
     const absentRetry=expandScriptComposition('check',[b],{platform:'linux',intent:{mode:'failing',clean:false}});
-    assert.deepEqual(ok(absentRetry),{candidates:[],edges:[]});assert.equal(absentRetry.warnings.length,1);
-    const partial=expand([a,b]);assert.equal(partial.warnings.length,1);assert.equal(partial.value.candidates.length,1);
+    assert.deepEqual(ok(absentRetry),{candidates:[],edges:[]});assert.equal(absentRetry.warnings,undefined);
+    const partial=expand([a,b]);assert.deepEqual(partial.warnings,['Script check is not defined for module beta']);assert.equal(partial.value.candidates.length,1);
     const all=expand([member('alpha',{check:def({command:'script:missing',guard:false})})]);
     assert.equal(all.warnings,undefined);const p=ok(normaliseExecutionPlan(ok(all)));
     assert.equal(nodes(p).length,0);assert.equal(p.skipped.length,1);

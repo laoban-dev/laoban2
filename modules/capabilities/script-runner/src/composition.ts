@@ -242,8 +242,10 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     }
     const missing=members.filter(m=>!Object.hasOwn(m.scripts,rootScript));
     const present=members.filter(m=>Object.hasOwn(m.scripts,rootScript));
+    // A wholly absent script is a single invocation error, not a partial
+    // selection. In failing mode an empty probe is deliberately a no-op.
+    if(!present.length)return intent.mode==='failing'?value({candidates:[],edges:[]}):errors('Script '+rootScript+' is not defined in selected modules');
     const warnings=missing.map(m=>'Script '+rootScript+' is not defined for module '+m.name);
     return flatMapErrorsOr({value:present,...(warnings.length?{warnings}:{})},present=>
-        present.length?mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>coalesceWorkspaceSingletons({candidates,edges}))
-            :intent.mode==='failing'?value({candidates:[],edges:[]}):errors('Script '+rootScript+' is not defined in selected modules'));
+        mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>coalesceWorkspaceSingletons({candidates,edges})));
 }
