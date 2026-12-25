@@ -39,9 +39,9 @@ async function fixture(t,{fail=false}={}){
 test('receive commits before verification, advances thread, finds older integrated change',async t=>{
     const f=await fixture(t),before=f.sha();
     await f.make();f.git('config','tag.gpgSign','true');
-    assert.match(await f.ok('status'),/NEW review\/first/);assert.equal(f.git('status','--porcelain'),'');
+    assert.match(await f.ok('status'),/NEW  one-patch\.zip/);assert.equal(f.git('status','--porcelain'),'');
     const output=await f.ok('receive'),committed=f.sha();
-    assert.match(output,/DELIVERY-CHECK/);assert.match(output,/check PASSED/);assert.match(output,/New development thread/);
+    assert.match(output,/DELIVERY-CHECK/);assert.match(output,/check PASSED/);assert.match(output,/Receiving one-patch\.zip\nCommit: fix: verified change/);assert.doesNotMatch(output,/Package valid|Project:|Previous base:/);
     assert.ok(output.indexOf('Committed '+committed)<output.indexOf('DELIVERY-CHECK'));
     assert.notEqual(committed,before);assert.equal(f.git('cat-file','-t','laoban/thread/review'),'commit');assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
     assert.match(f.git('log','-1','--format=%B'),/Development-Thread: review\nChange-Id: first\nChange-Attempt: 1/);
@@ -52,7 +52,7 @@ test('receive commits before verification, advances thread, finds older integrat
     assert.equal(f.git('rev-parse','laoban/thread/migration'),f.sha());
     assert.match(await f.ok('thread','review'),/other.txt/);
     assert.equal(JSON.parse(await f.ok('status','--json')).pending,null);
-    assert.match(await f.ok('status','--all'),/COMMITTED review\/first/);
+    assert.match(await f.ok('status','--all'),/COMMITTED  one-patch\.zip/);
     assert.match(await f.ok('receive'),/No actionable/);
 });
 test('failed check retains commit and thread marker and accepts a fail-forward delivery',async t=>{
@@ -76,7 +76,7 @@ test('conflict leaves tree alone, creates revision-identified archive; wrong pro
     await f.put('other.txt','human\n');assert.match((await f.bad('receive','--file',file)).stderr,/not clean/);
     f.git('restore','--','other.txt');
     await f.put('source.txt','intervening\n');f.git('add','source.txt');f.git('commit','-qm','other change');
-    const sha=f.sha(),r=await f.bad('receive','--file',file);
+    const sha=f.sha(),r=await f.bad('receive','--file',file,'--full');
     assert.match(r.stdout,/Request rebase: review\/first/);assert.match(r.stdout,new RegExp(sha));assert.equal(f.git('status','--porcelain'),'');
     const archive=(await readdir(f.root)).find(n=>n.startsWith('review-')&&n.endsWith('.zip'));assert.ok(archive);
     const entries=decodeArchive(await readFile(join(f.root,archive))),meta=JSON.parse(new TextDecoder().decode(entries.find(e=>e.path==='.laoban/review.json').bytes));
@@ -87,7 +87,7 @@ test('newest outstanding delivery wins; superseded attempts and other projects a
     const latest=await f.make('second-patch.zip',{change:{id:'first',attempt:2}});
     const independent=await f.make('independent-patch.zip',{change:{id:'independent',attempt:1}},'other.txt');
     for(const [path,n] of [[old,3],[latest,2],[independent,4]])await utimes(path,n,n);
-    assert.match(await f.ok('status','--all'),/SUPERSEDED review\/first #1/);
+    assert.match(await f.ok('status','--all'),/SUPERSEDED  first-patch\.zip/);
     await f.ok('receive');assert.match(f.git('log','-1','--format=%B'),/Change-Id: independent/);
     await f.ok('receive');assert.match(f.git('log','-1','--format=%B'),/Change-Attempt: 2/);
     assert.equal(f.git('status','--porcelain'),'');
@@ -96,7 +96,7 @@ test('newest conflicting delivery produces rebase request instead of integrating
     const f=await fixture(t);const older=await f.make('older.zip',{change:{id:'older',attempt:1}},'other.txt');const newer=await f.make('newer.zip');
     await utimes(older,1,1);await utimes(newer,2,2);
     await f.put('source.txt','changed elsewhere\n');f.git('add','.');f.git('commit','-qm','intervening');const sha=f.sha();
-    const r=await f.bad('receive');assert.match(r.stdout,/Request rebase: review\/first/);assert.match(r.stdout,/increment attempt to 2/);assert.match(r.stdout,/Applicability errors/);
+    const r=await f.bad('receive');assert.match(r.stdout,/Request rebase: review\/first/);assert.match(r.stdout,/increment attempt to 2/);assert.doesNotMatch(r.stdout,/Applicability errors|Current Git SHA|Package valid/);assert.match(r.stdout,/Receiving newer\.zip\nCommit: fix: verified change/);
     assert.equal(f.sha(),sha);assert.equal(f.git('status','--porcelain'),'');
 });
 test('retry recovers exact committed delivery if the thread tag update was interrupted',async t=>{
@@ -113,7 +113,7 @@ test('thread registry starts, closes, refuses and reopens threads independently 
     assert.deepEqual(JSON.parse(await f.ok('threads','--json')),[{id:'review',title:'Review thread',state:'active'}]);
     await f.ok('thread','close','review');const file=await f.make();
     assert.match(await f.ok('status'),/CLOSED-THREAD/);await f.bad('receive','--file',file);assert.equal(f.sha(),before);
-    await f.ok('thread','reopen','review');assert.match(await f.ok('receive'),/Known active thread/);
+    await f.ok('thread','reopen','review');assert.match(await f.ok('receive','--full'),/Known active thread/);
     const thread=JSON.parse(await f.ok('threads','--json'))[0];assert.equal(thread.title,'Review thread');assert.equal(thread.revision,f.sha());
     await f.ok('thread','close','review');assert.equal(f.git('rev-parse','laoban/thread/review'),f.sha());
 });
@@ -144,9 +144,9 @@ test('inbox scans newest ZIPs without a filename restriction, ignores unrelated 
     for(const [path,n] of [[old,1],[eligible,2],[newest,3],[irrelevant,4],[huge,5],[notNamed,6]])await utimes(path,n,n);
     const result=JSON.parse(await f.ok('status','--json'));
     assert.deepEqual(result.deliveries.map(d=>d.manifest.change.id),['not-named','newest','current']);
-    const output=await f.ok('status');assert.match(output,/NEW review\/not-named/);assert.doesNotMatch(output,/INVALID|huge|old/);
-    assert.match(await f.ok('status','--file',old),/NEW review\/old/);
-    assert.match(await f.ok('status','--file',notNamed),/NEW review\/not-named/);
+    const output=await f.ok('status');assert.match(output,/NEW  ordinary-delivery\.zip/);assert.doesNotMatch(output,/INVALID|huge|old/);
+    assert.match(await f.ok('status','--file',old),/NEW  old-patch\.zip/);
+    assert.match(await f.ok('status','--file',notNamed),/NEW  ordinary-delivery\.zip/);
     assert.match(await f.ok('status','--file',irrelevant),/INVALID/);
     await f.ok('receive');assert.match(f.git('log','-1','--format=%B'),/Change-Id: not-named/);assert.equal(f.git('status','--porcelain'),'');
 });
@@ -158,7 +158,7 @@ test('recognised but malformed delivery is diagnosed, and ignored archives do no
     const output=await f.ok('status');assert.match(output,/INVALID.*broken-patch.zip/);assert.doesNotMatch(output,/normal-patch.zip/);
     await f.ok('receive');
     assert.doesNotMatch(await f.ok('status'),/COMMITTED/);
-    assert.match(await f.ok('status','--all'),/COMMITTED review\/first/);
+    assert.match(await f.ok('status','--all'),/COMMITTED  one-patch\.zip/);
 });
 
 
@@ -178,4 +178,28 @@ test('two different payloads claiming the same attempt are refused unless explic
     const f=await fixture(t),before=f.sha();await f.make('one.zip');const other=await f.make('two.zip',{},'other.txt');
     assert.match((await f.bad('receive')).stderr,/same change and attempt/);assert.equal(f.sha(),before);assert.equal(f.git('status','--porcelain'),'');
     await f.ok('receive','--file',other);assert.notEqual(f.sha(),before);
+});
+
+
+test('manual commit is identified by stable patch ID even with a different commit message',async t=>{
+    const f=await fixture(t);const file=await f.make('legacy.zip');
+    await f.put('source.txt','changed\n');f.git('add','source.txt');f.git('commit','-qm','refactor: manually integrated');const committed=f.sha();
+    const status=JSON.parse(await f.ok('status','--json'));assert.equal(status.deliveries[0].state,'already-applied');
+    assert.deepEqual(status.deliveries[0].matchedCommit,{revision:committed,subject:'refactor: manually integrated',evidence:'patch-id'});
+    const output=await f.ok('receive');assert.match(output,/ALREADY APPLIED  legacy\.zip\n  Commit: fix: verified change/);assert.match(output,new RegExp(committed.slice(0,12)));
+    assert.equal(f.sha(),committed);assert.ok(!(await readdir(f.root)).some(x=>x.startsWith('review-')));
+});
+test('same recent subject is a clearly qualified legacy diagnosis, not confirmed integration',async t=>{
+    const f=await fixture(t);await f.make('rebased-manual.zip');
+    await f.put('source.txt','changed, with a manual adaptation\n');f.git('add','source.txt');f.git('commit','-qm','refactor(architecture): verified change');const committed=f.sha();
+    const status=JSON.parse(await f.ok('status','--json'));assert.equal(status.deliveries[0].state,'likely-applied');assert.equal(status.deliveries[0].matchedCommit.evidence,'subject');
+    const output=await f.ok('receive');assert.match(output,/LIKELY ALREADY APPLIED/);assert.match(output,/subject match; not proven/);assert.equal(f.sha(),committed);
+    // Matching subject alone must not prevent a clean, distinct patch.
+    await f.make('another.zip',{change:{id:'another',attempt:1}},'other.txt','new\n');
+    await f.ok('receive');assert.notEqual(f.sha(),committed);assert.equal(await readFile(join(f.root,'other.txt'),'utf8'),'new\n');
+});
+test('legacy diagnosis is restricted to configured recent history',async t=>{
+    const f=await fixture(t);await f.make('older.zip');await f.put('source.txt','manual adaptation\n');f.git('add','source.txt');f.git('commit','-qm','fix: verified change');
+    await f.put('other.txt','another change\n');f.git('add','other.txt');f.git('commit','-qm','unrelated');
+    const rows=JSON.parse(await f.ok('status','--json')).deliveries;assert.equal(rows[0].state,'conflict');
 });

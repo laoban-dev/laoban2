@@ -34,7 +34,9 @@ identity is the explicit `name` in the root `.laoban/laoban.yaml`.
 laoban patch status
 laoban patch status --json
 laoban patch status --all
+laoban patch status --full
 laoban patch receive
+laoban patch receive --full
 laoban patch receive --file C:/Users/you/Downloads/my-change-patch.zip
 laoban patch verify
 laoban patch threads
@@ -47,7 +49,13 @@ laoban patch thread reopen my-thread
 `status` is read-only with respect to the working tree and index. It distinguishes
 applicable, conflicting, integrated, apparently present, pending, superseded,
 closed-thread, wrong-project and invalid packages. It searches recent Git history
-first, then older reachable commits by change ID. An ordinary review ZIP is not
+first, then older reachable commits by change ID. For a conflicting delivery
+without trailers, the recent history window is also searched for a stable Git
+patch ID or matching commit subject. A matching patch ID is shown as already
+applied; a matching subject alone is shown as likely already applied, not proof.
+Neither is automatically rebased. A clean applicable patch is never suppressed
+solely by a subject match. The default text displays filename and commit subject
+first; `--full` adds manifest, path and applicability details. An ordinary review ZIP is not
 a delivery. `receive` chooses the newest eligible delivery, ignoring superseded
 attempts; `--file` selects a specific one. Different payloads claiming the same
 change and attempt require explicit selection.
@@ -63,7 +71,7 @@ its own execution evidence. `verify` retries the check on the delivered HEAD.
 
 If applicability fails, receive leaves the tree unchanged and generates a revision-
 identified review ZIP and copyable rebase request with the thread, change identity,
-previous base, next attempt and actual Git errors. The rebased delivery retains
+next attempt and archive path; `--full` includes the previous base, Git SHA and actual Git errors. The rebased delivery retains
 its change ID and increases the attempt; a fix to committed software is a new change.
 
 `threads` shows known active/closed threads, their last delivered revision and

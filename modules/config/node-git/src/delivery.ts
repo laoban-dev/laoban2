@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {lstat,readFile,readdir,writeFile,mkdir,rm,mkdtemp,rename,rmdir} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {join,resolve,isAbsolute} from 'node:path';
+import {join,resolve,isAbsolute,basename} from 'node:path';
 const execute=promisify(execFile);
 const missing=(e:unknown)=>(e as {code?:string}).code==='ENOENT';
 const limit=64*1024*1024;
@@ -16,6 +16,16 @@ async function ordinaryBytes(file:string):Promise<Uint8Array>{
 export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     const git=(root:string,...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
         {encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}).then(r=>r.stdout);
+    const logEntries=(raw:string)=>{
+        const fields=raw.split('\0'),entries:{revision:string;message:string}[]=[];
+        for(let i=0;i+1<fields.length;i+=2)if(fields[i])entries.push({revision:fields[i]!,message:fields[i+1]!});
+        return entries;
+    };
+    // patch-id is computed by Git, not by comparing context-sensitive text.
+    const patchIds=(root:string,input:Uint8Array|string)=>new Promise<string>((resolve,reject)=>{
+        const child=execFile('git',['--no-optional-locks','-C',root,'patch-id','--stable'],{encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024},(error,stdout)=>error?reject(error):resolve(stdout));
+        child.stdin?.on('error',()=>{});child.stdin?.end(input);
+    });
     const gitPath=async(root:string,name:string)=>resolve(root,(await git(root,'rev-parse','--git-path',name)).trim());
     const receiptPath=(root:string)=>gitPath(root,'laoban-delivery.json');
     const head=async(root:string)=>(await git(root,'rev-parse','--verify','HEAD')).trim();
@@ -48,7 +58,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         finally{await rm(dir,{recursive:true,force:true});}
     };
     return {
-        root,
+        root,fileName:basename,
         defaultDirectory:()=>join(homedir(),'Downloads'),
         directory:(root:string,path:string)=>isAbsolute(path)?path:resolve(root,path),
         read:ordinaryBytes,
@@ -78,8 +88,14 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         },
         commitTree:async(root:string,sha:string)=>(await git(root,'rev-parse','--verify',sha+'^{tree}')).trim(),
         discard:async(root:string)=>{await git(root,'restore','--source=HEAD','--staged','--worktree','--','.');},
-        recent:async(root:string,depth:number)=>(await git(root,'log','-n',String(depth),'--format=%B%x00')).split('\0'),
-        history:async(root:string,id:string)=>(await git(root,'log','--fixed-strings','--grep=Change-Id: '+id,'--format=%B%x00')).split('\0'),
+        recent:async(root:string,depth:number)=>logEntries(await git(root,'log','-n',String(depth),'--format=%H%x00%B','-z')),
+        history:async(root:string,id:string)=>logEntries(await git(root,'log','--fixed-strings','--grep=Change-Id: '+id,'--format=%H%x00%B','-z')),
+        patchId:async(root:string,patch:Uint8Array)=>(await patchIds(root,patch)).trim().split(/\s+/)[0]||undefined,
+        recentPatchIds:async(root:string,depth:number)=>{
+            // Limit to recent non-merge commits. Use Git's binary-safe patch format.
+            const raw=await git(root,'log','-n',String(depth),'--no-merges','-p','--binary','--no-ext-diff','--no-textconv','--format=medium');
+            return (await patchIds(root,raw)).trim().split(/\r?\n/).filter(Boolean).map(line=>{const [patchId,revision]=line.split(/\s+/);return {patchId:patchId!,revision:revision!};});
+        },
         applyCheck,
         apply:async(root:string,bytes:Uint8Array)=>{await withPatch(root,bytes,path=>git(root,'apply','--index','--',path));},
         readReceipt:(root:string)=>readMetadata(root,'laoban-delivery.json'),
