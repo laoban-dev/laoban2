@@ -25,7 +25,7 @@ import {dryRunLines, commandText} from './dry-run';
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
     all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;
 }
-export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions):Promise<void>{
+export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void):Promise<void>{
     const paths=services.configFiles.paths;
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
@@ -177,6 +177,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
         directory:options.directory,all:options.all,workers:options.workers};
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,...(git?{git}:{})}},planDocument,async session=>{
+            onSession?.(session.id);
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const logPath=(n:Candidate)=>services.logPaths.sessionLogPath(session,baseLogPath(n));
             const decoder=services.scriptOutput?undefined:services.decodeOutput(context.output);

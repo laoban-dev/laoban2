@@ -45,7 +45,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     cli.option(root,'--clip','Also copy stdout to the system clipboard');
     registerZipCommands(cli,root,services);
     registerInitCommands(cli,root,services);
-    registerPatchCommands(cli,root,{...services,verifyPatch:(context,directory)=>invokeScript(context,services,{name:'check'},[],{directory,all:true})});
+    registerPatchCommands(cli,root,{...services,verifyPatch:(context,directory,onSession)=>invokeScript(context,services,{name:'check'},[],{directory,all:true},onSession)});
     registerCleanCommands(cli,root,services);
     registerInspectCommands(cli,root,services);
     const admin=cli.command(root,'admin');
@@ -72,7 +72,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
 }
 
 export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats(yamlFileFormat)):CommandServices=>{
-    const {walkProjectFilesWith,listProjectFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+    const {walkProjectFilesWith,listProjectFiles,walkAllFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
     const {discoverLocalProject,loadLocalWorkspace}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,formats);
     const files=nativeFileAccess(nativePathOperations,inspectLocalPath,readLocalDirectoryEntries);
     const executors=nativeExecutors(files,inspectLocalTarget);
@@ -81,7 +81,32 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
     return {patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
-        rebaseArchive:(context,directory)=>observedZip(context,directory,walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),
+        rebaseArchive:async(context,directory,handover)=>{
+            const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
+            if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){
+                // Only this check's existing session evidence, not the
+                // developer's entire log history or machine configuration.
+                const marker=nativePathOperations.join(directory,'.laoban');
+                const sessionRoot=nativePathOperations.join(marker,'sessions');
+                const sessions=nativePathOperations.join(sessionRoot,handover.sessionId);
+                if(await inspectLocalPath(marker)==='directory'&&await inspectLocalPath(sessionRoot)==='directory'&&await inspectLocalPath(sessions)==='directory'){
+                    const source=localFiles(root=>walkAllFiles(()=>true,root));
+                    let remaining=16*1024*1024;const omitted:string[]=[];
+                    const paths=[...await source.listFiles(sessions)].sort((a,b)=>Number(!/(?:session|result)\.json$/.test(a))-Number(!/(?:session|result)\.json$/.test(b))||a.localeCompare(b));
+                    for(const path of paths){
+                        if(remaining<=0){omitted.push(path);continue;}
+                        const content=await source.readFileContent(sessions,path);
+                        if(content.bytes.length>remaining){omitted.push(path);continue;}
+                        remaining-=content.bytes.length;
+                        extra.push({...content,path:'.laoban/handover/sessions/'+handover.sessionId+'/'+path});
+                    }
+                    if(omitted.length)extra.push({path:'.laoban/handover/evidence-omitted.txt',bytes:new TextEncoder().encode('Session evidence exceeds 16 MiB; retained locally. Omitted:\n'+omitted.join('\n')),modifiedAt});
+                }
+            }
+            return observedZip(context,directory,walkProjectFilesWith,gitProjectRoot,localFiles,clock=>{
+                const writer=zipWriter(clock);return (root,files)=>writer(root,[...files,...extra]);
+            },localGitSnapshot);
+        },
         ...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),init:nativeInitServices(init),...inspect,
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
         loadProposedMigrationWorkspace:(root,files)=>{

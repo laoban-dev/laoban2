@@ -4,6 +4,7 @@ import {lstat,readFile,readdir,writeFile,mkdir,rm,mkdtemp,rename,rmdir} from 'no
 import {homedir} from 'node:os';
 import {join,resolve,isAbsolute,basename} from 'node:path';
 const execute=promisify(execFile);
+const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 const missing=(e:unknown)=>(e as {code?:string}).code==='ENOENT';
 const limit=64*1024*1024;
 async function ordinaryBytes(file:string):Promise<Uint8Array>{
@@ -57,6 +58,18 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         try{const path=join(dir,'data.json');await writeFile(path,JSON.stringify(data,null,2)+'\n',{flag:'wx'});await rename(path,target);}
         finally{await rm(dir,{recursive:true,force:true});}
     };
+    // Store the outcome of the ordinary live-tree check independently of
+    // mutable thread tags. No repository transaction lock is needed here.
+    const checkFile=(revision:string)=>{
+        if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision))throw Error('Invalid check revision');
+        return 'laoban-check-'+revision+'.json';
+    };
+    const verificationState=async(root:string,revision:string):Promise<'pending'|'passed'|'failed'|'inconclusive'|undefined>=>{
+        const value=await readMetadata(root,checkFile(revision)) as {state?:unknown}|undefined;
+        const state=value?.state;
+        return state==='pending'||state==='passed'||state==='failed'||state==='inconclusive'?state:undefined;
+    };
+    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive')=>writeMetadata(root,checkFile(revision),{revision,state});
     return {
         root,fileName:basename,
         defaultDirectory:()=>join(homedir(),'Downloads'),
@@ -80,7 +93,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
                 return dated.sort((a,b)=>b.modified-a.modified||(a.path<b.path?-1:a.path>b.path?1:0)).slice(0,scanLimit).map(e=>e.path);
             }catch(e){if(missing(e))return [];throw e;}
         },
-        head,status,tree,idle,
+        head,status,tree,idle,recordCheck,verificationState,
         commitInfo:async(root:string,sha:string)=>({parents:(await git(root,'show','-s','--format=%P',sha)).trim().split(' ').filter(Boolean),message:await git(root,'show','-s','--format=%B',sha)}),
         threadDelta:async(root:string,thread:string)=>{
             const revision=(await git(root,'rev-parse','--verify','refs/tags/laoban/thread/'+thread+'^{commit}')).trim(),current=await head(root);
@@ -105,7 +118,15 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         clearReceipt:async(root:string)=>rm(await receiptPath(root),{force:true}),
         lock:async<T>(root:string,work:()=>Promise<T>):Promise<T>=>{
             const lock=await gitPath(root,'laoban-delivery.lock');
-            try{await mkdir(lock);}catch(e){if((e as {code?:string}).code==='EEXIST')throw Error('Another patch operation is active (or interrupted): '+lock);throw e;}
+            const deadline=Date.now()+30000;
+            for(;;){
+                try{await mkdir(lock);break;}
+                catch(e){
+                    if((e as {code?:string}).code!=='EEXIST')throw e;
+                    if(Date.now()>=deadline)throw Error('Patch transaction still locked (active or interrupted): '+lock+'; inspect Git state and confirm no transaction is running before removing a stale lock');
+                    await delay(50);
+                }
+            }
             try{return await work();}finally{await rmdir(lock);}
         },
         commit:async(root:string,message:string)=>{await withPatch(root,new TextEncoder().encode(message),file=>git(root,'commit','--file='+file,'--cleanup=verbatim'));return head(root);},

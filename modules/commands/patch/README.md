@@ -63,16 +63,32 @@ change and attempt require explicit selection.
 `receive` requires a clean working tree and index, a checked-out branch and no
 Git operation underway. It validates the package, checks Git applicability against
 current HEAD, stages only the patch and **commits it immediately**, adding delivery
-trailers and updating the local thread tag. It then runs the project's configured
-`check` script. A failed check returns a failure status but retains the commit and
-thread tag: fix forward with a new change ID. The current thread's latest check
-result is recorded against the committed SHA; the normal check session preserves
-its own execution evidence. `verify` retries the check on the delivered HEAD.
+trailers and updating the local thread tag. It releases the repository transaction lock after committing and updating
+receipt/thread metadata. It then invokes the ordinary project `check` script
+in the **original working directory**, in the foreground. No alternative checkout,
+dependency installation, background mode or prerequisite validation is added.
+Other terminals can receive and commit while a check runs. Concurrent Git
+transactions wait briefly (up to 30 seconds) for the lock. Inbox discovery, ZIP
+reading, verification and archive creation are outside it.
 
-If applicability fails, receive leaves the tree unchanged and generates a revision-
-identified review ZIP and copyable rebase request with the thread, change identity,
-next attempt and archive path; `--full` includes the previous base, Git SHA and actual Git errors. The rebased delivery retains
+The check sees the live working tree; it is not an isolated revision proof.
+If HEAD changes before or during the check, its recorded state is inconclusive
+even if the check command passes. An older check cannot overwrite the state of
+a newer delivery. Existing session recording is unchanged.
+
+A failed check returns a failure status but retains the commit and thread tag:
+fix forward with a new change ID. It automatically creates a normal review ZIP
+of the current working tree, with `.laoban/handover/FOR_AI.md` and only this check's
+existing session evidence (up to 16 MiB; omitted paths listed). Review logs
+before sharing. `verify` invokes the same check on the current delivered HEAD.
+
+If applicability fails, receive releases the lock, leaves the tree unchanged
+and generates a normal review ZIP of the current working tree, with the
+original patch, manifest, commit message and rebase instructions.
+The rebased delivery retains
 its change ID and increases the attempt; a fix to committed software is a new change.
+The review ZIP contains rebase instructions, original manifest, patch and commit
+message inside `.laoban/handover/`, so it can be uploaded without copying terminal output.
 
 `threads` shows known active/closed threads, their last delivered revision and
 verification outcome. `thread start` opens a named thread before any delivery;

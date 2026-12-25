@@ -2,13 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
-import {mkdtemp,mkdir,writeFile,readFile,rm,readdir,utimes,truncate} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,readdir,utimes,truncate,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 const {encodeArchive,decodeArchive}=createRequire(import.meta.url)('@laoban/zip-io');
 const bytes=s=>new TextEncoder().encode(s);
-async function fixture(t,{fail=false}={}){
+async function fixture(t,{fail=false,verificationScript}={}){
     const temp=await mkdtemp(join(tmpdir(),'laoban-patch-'));t.after(()=>rm(temp,{recursive:true,force:true}));
     const root=join(temp,'repo'),incoming=join(temp,'downloads');
     await mkdir(join(root,'.laoban'),{recursive:true});await mkdir(join(root,'modules','a'),{recursive:true});await mkdir(incoming);
@@ -17,9 +17,10 @@ async function fixture(t,{fail=false}={}){
     const put=(name,s)=>writeFile(join(root,name),s);
     await put('.gitignore','*.zip\n.log\n.laoban/config.yaml\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n');
     await put('.laobanKeep','/.laoban/laoban.yaml\n');
-    await put('.laoban/laoban.yaml',JSON.stringify({name:'@test/project',scripts:{check:{description:'Verify',script:'global:node -e "console.log(\'DELIVERY-CHECK\');process.exit('+ (fail?"require('node:fs').readFileSync('source.txt','utf8').trim()==='fixed'?0:7":'0')+')"' }}}));
+    await put('.laoban/laoban.yaml',JSON.stringify({name:'@test/project',scripts:{check:{description:'Verify',script:verificationScript?'global:node verify.cjs':'global:node -e "console.log(\'DELIVERY-CHECK\');process.exit('+ (fail?"require('node:fs').readFileSync('source.txt','utf8').trim()==='fixed'?0:7":'0')+')"' }}}));
     await put('.laoban/config.yaml',JSON.stringify({patches:{directory:incoming,gitHistoryDepth:1}}));
     await put('modules/a/module.laoban.yaml',JSON.stringify({name:'a'}));await put('source.txt','original\n');await put('other.txt','original\n');
+    if(verificationScript)await put('verify.cjs',verificationScript(temp));
     git('add','.');git('commit','-qm','initial');
     const sha=()=>git('rev-parse','HEAD');
     const make=async (name='one-patch.zip',overrides={},file='source.txt',contents='changed\n')=>{
@@ -34,7 +35,7 @@ async function fixture(t,{fail=false}={}){
     const run=(...args)=>runCli(root,['patch',...args]);
     const ok=async(...args)=>{const r=await run(...args);assert.equal(r.status,0,r.stderr+'\n'+r.stdout);return r.stdout;};
     const bad=async(...args)=>{const r=await run(...args);assert.notEqual(r.status,0,r.stdout);return r;};
-    return {root,incoming,git,put,sha,make,run,ok,bad};
+    return {temp,root,incoming,git,put,sha,make,run,ok,bad};
 }
 test('receive commits before verification, advances thread, finds older integrated change',async t=>{
     const f=await fixture(t),before=f.sha();
@@ -57,7 +58,16 @@ test('receive commits before verification, advances thread, finds older integrat
 });
 test('failed check retains commit and thread marker and accepts a fail-forward delivery',async t=>{
     const f=await fixture(t,{fail:true}),before=f.sha();await f.make();
-    const failed=await f.bad('receive'),committed=f.sha();assert.match(failed.stdout,/check FAILED/);
+    await mkdir(join(f.root,'.laoban','sessions','unrelated-old-session'),{recursive:true});
+    await writeFile(join(f.root,'.laoban','sessions','unrelated-old-session','private.txt'),'not this run');
+    const failed=await f.bad('receive'),committed=f.sha();assert.match(failed.stdout,/check FAILED/);assert.match(failed.stdout,/AI handover ZIP:/);
+    const archive=(await readdir(f.root)).find(n=>n.startsWith('review-')&&n.endsWith('.zip'));assert.ok(archive);
+    const handover=decodeArchive(await readFile(join(f.root,archive)));
+    const note=new TextDecoder().decode(handover.find(e=>e.path==='.laoban/handover/FOR_AI.md').bytes);
+    assert.match(note,/Fix forward with a new change ID/);assert.match(note,new RegExp(committed));
+    assert.ok(handover.some(e=>e.path.startsWith('.laoban/handover/sessions/')&&e.path.endsWith('result.json')));
+    assert.ok(!handover.some(e=>e.path.includes('unrelated-old-session')));
+    assert.equal(JSON.parse(new TextDecoder().decode(handover.find(e=>e.path==='.laoban/review.json').bytes)).commitSha,committed);
     assert.notEqual(committed,before);assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
     assert.equal(f.git('status','--porcelain'),'');assert.equal(JSON.parse(await f.ok('status','--json')).pending,null);
     assert.deepEqual(JSON.parse(await f.ok('threads','--json'))[0].check,{revision:committed,state:'failed'});
@@ -80,7 +90,7 @@ test('conflict leaves tree alone, creates revision-identified archive; wrong pro
     assert.match(r.stdout,/Request rebase: review\/first/);assert.match(r.stdout,new RegExp(sha));assert.equal(f.git('status','--porcelain'),'');
     const archive=(await readdir(f.root)).find(n=>n.startsWith('review-')&&n.endsWith('.zip'));assert.ok(archive);
     const entries=decodeArchive(await readFile(join(f.root,archive))),meta=JSON.parse(new TextDecoder().decode(entries.find(e=>e.path==='.laoban/review.json').bytes));
-    assert.equal(meta.commitSha,sha);assert.equal(meta.dirty,false);assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'intervening\n');
+    assert.equal(meta.commitSha,sha);assert.equal(meta.dirty,false);assert.ok(entries.some(e=>e.path==='.laoban/handover/change.patch'));assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'intervening\n');
 });
 test('newest outstanding delivery wins; superseded attempts and other projects are ignored',async t=>{
     const f=await fixture(t);const old=await f.make('first-patch.zip');
@@ -202,4 +212,139 @@ test('legacy diagnosis is restricted to configured recent history',async t=>{
     const f=await fixture(t);await f.make('older.zip');await f.put('source.txt','manual adaptation\n');f.git('add','source.txt');f.git('commit','-qm','fix: verified change');
     await f.put('other.txt','another change\n');f.git('add','other.txt');f.git('commit','-qm','unrelated');
     const rows=JSON.parse(await f.ok('status','--json')).deliveries;assert.equal(rows[0].state,'conflict');
+});
+
+// A file handshake, rather than timing guesses, ensures that the first check
+// is genuinely in flight when the second delivery commits and verifies.
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function waitForFile(path){
+    const deadline=Date.now()+30000;
+    for(;;){
+        try{return JSON.parse(await readFile(path,'utf8'));}catch(e){if(e.code!=='ENOENT'&&!(e instanceof SyntaxError))throw e;}
+        if(Date.now()>deadline)throw Error('Timed out waiting for '+path);
+        await pause(25);
+    }
+}
+test('a second delivery commits and verifies while the first check is blocked; older failure cannot overwrite newer success',async t=>{
+    const f=await fixture(t,{verificationScript:temp=>`
+        const fs=require('node:fs'), {execFileSync}=require('node:child_process'),path=require('node:path');
+        const shared=${JSON.stringify(temp)};
+        const first=fs.readFileSync('other.txt','utf8')==='original\\n';
+        const read=()=>({source:fs.readFileSync('source.txt','utf8'),other:fs.readFileSync('other.txt','utf8'),
+            revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),cwd:process.cwd(),
+            config:JSON.parse(fs.readFileSync('.laoban/config.yaml','utf8')).patches.gitHistoryDepth});
+        const before=read();fs.writeFileSync(path.join(shared,first?'first-started':'second-started'),JSON.stringify(before));
+        if(!first)process.exit(0);
+        const deadline=Date.now()+45000;
+        const timer=setInterval(()=>{
+            if(Date.now()>deadline){clearInterval(timer);process.exit(99);}
+            if(!fs.existsSync(path.join(shared,'release')))return;
+            clearInterval(timer);fs.writeFileSync(path.join(shared,'first-finished'),JSON.stringify(read()));process.exit(7);
+        },25);
+    `});
+    const one=await f.make('one.zip');
+    const first=f.run('receive','--file',one);
+    try{
+        const started=await waitForFile(join(f.temp,'first-started')),revision1=f.sha();
+        assert.equal(started.revision,revision1);assert.equal(started.cwd,f.root);assert.equal(started.config,1);
+        assert.equal(started.source,'changed\n');assert.equal(started.other,'original\n');
+        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),e=>e.code==='ENOENT');
+        assert.match(await f.ok('status'),/HEAD check: PENDING/);
+        const two=await f.make('two.zip',{change:{id:'second',attempt:1}},'other.txt','next\n');
+        await f.ok('receive','--file',two);
+        const second=await waitForFile(join(f.temp,'second-started')),revision2=f.sha();
+        assert.notEqual(revision2,revision1);assert.equal(second.revision,revision2);
+        assert.equal(second.cwd,started.cwd);assert.equal(second.other,'next\n');assert.equal(second.source,'changed\n');
+        assert.equal(f.git('rev-parse','HEAD^'),revision1);
+        assert.deepEqual(JSON.parse(await f.ok('threads','--json'))[0].check,{revision:revision2,state:'passed'});
+        assert.equal(f.git('status','--porcelain'),'');
+        await writeFile(join(f.temp,'release'),'');
+        const result=await first;assert.notEqual(result.status,0,result.stdout);assert.match(result.stdout,/check FAILED/);
+        assert.deepEqual(await waitForFile(join(f.temp,'first-finished')),{...started,other:'next\n',revision:revision2});
+        assert.match(result.stdout,/result is not proof for a single revision/);
+        assert.deepEqual(JSON.parse(await f.ok('threads','--json'))[0].check,{revision:revision2,state:'passed'});
+        assert.equal(f.git('rev-parse','laoban/thread/review'),revision2);
+        assert.equal((await readdir(join(f.root,'.laoban','sessions'))).length,2);
+        assert.equal(JSON.parse(await readFile(join(f.root,'.git','laoban-check-'+revision1+'.json'),'utf8')).state,'inconclusive');
+        assert.equal(JSON.parse(await readFile(join(f.root,'.git','laoban-check-'+revision2+'.json'),'utf8')).state,'passed');
+        assert.equal(f.git('worktree','list','--porcelain').split('worktree ').length-1,1);
+    }finally{await writeFile(join(f.temp,'release'),'');await first;}
+});
+test('concurrent receives wait briefly for the actual Git transaction and refresh HEAD under lock',async t=>{
+    const f=await fixture(t),one=await f.make('one.zip'),two=await f.make('two.zip',{thread:{id:'other',title:'Other'},change:{id:'second',attempt:1}},'other.txt','next\n');
+    const {nativeDeliveryAccess,gitProjectRoot}=createRequire(import.meta.url)('@laoban/node-git');
+    const adapter=nativeDeliveryAccess(gitProjectRoot);
+    let release,entered;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+    const first=runCli(f.root,['patch','receive','--file',one],{patchAccess:{...adapter,commit:async(...args)=>{entered();await gate;return adapter.commit(...args);}}});
+    await started;
+    const second=f.run('receive','--file',two);
+    try{await pause(150);assert.equal(f.git('log','-1','--format=%s'),'initial');}
+    finally{release();}
+    const [r1,r2]=await Promise.all([first,second]);
+    assert.equal(r1.status,0,r1.stderr);assert.equal(r2.status,0,r2.stderr);
+    assert.equal(f.git('rev-list','--count','HEAD'),'3');
+    assert.equal(f.git('status','--porcelain'),'');
+    assert.equal((JSON.parse(await f.ok('threads','--json'))).filter(x=>x.check.state==='passed').length,2);
+});
+test('conflict archive uses the live tree outside the transaction lock',async t=>{
+    const f=await fixture(t),bad=await f.make('bad.zip');
+    await f.put('source.txt','intervening\n');f.git('add','.');f.git('commit','-qm','intervening');
+    const revision=f.sha(),next=await f.make('next.zip',{change:{id:'next',attempt:1}},'other.txt','next\n');
+    const {nativeCommandServices}=createRequire(import.meta.url)('../src/commands');
+    const native=nativeCommandServices(()=>{},()=>{});
+    let release,entered;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+    const first=runCli(f.root,['patch','receive','--file',bad],{rebaseArchive:async(...args)=>{entered();await gate;return native.rebaseArchive(...args);}});
+    await started;
+    try{await f.ok('receive','--file',next);assert.notEqual(f.sha(),revision);}
+    finally{release();}
+    const conflict=await first;assert.notEqual(conflict.status,0);assert.match(conflict.stdout,/REBASE REQUIRED/);
+    const file=(await readdir(f.root)).find(x=>x.startsWith('review-')&&x.endsWith('.zip'));
+    const entries=decodeArchive(await readFile(join(f.root,file)));
+    const meta=JSON.parse(new TextDecoder().decode(entries.find(x=>x.path==='.laoban/review.json').bytes));
+    assert.equal(meta.commitSha,f.sha());assert.equal(meta.dirty,false);
+    assert.equal(new TextDecoder().decode(entries.find(x=>x.path==='other.txt').bytes),'next\n');
+    assert.match(new TextDecoder().decode(entries.find(x=>x.path==='.laoban/handover/FOR_AI.md').bytes),new RegExp(revision));
+});
+
+test('receive holds lock only through applicability/apply/commit, then uses the existing check on the original directory even with pnpm lockfile',async t=>{
+    const f=await fixture(t),stages=[];
+    await f.put('pnpm-lock.yaml','lockfileVersion: "9.0"\n');
+    f.git('add','pnpm-lock.yaml');f.git('commit','-qm','pnpm workspace baseline');
+    const file=await f.make();
+    const require=createRequire(import.meta.url);
+    const {nativeCommandServices}=require('../src/commands');
+    const {nativeDeliveryAccess,gitProjectRoot}=require('@laoban/node-git');
+    const adapter=nativeDeliveryAccess(gitProjectRoot);
+    const native=nativeCommandServices(()=>{},()=>{});
+    const original=native.executors.executors.get('shell'),calls=[];
+    const executors={...native.executors,executors:new Map(native.executors.executors)};
+    executors.executors.set('shell',async(request,sink)=>{
+        calls.push({directory:request.directory,command:request.command});
+        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),e=>e.code==='ENOENT');
+        assert.notEqual(f.sha(),before);assert.match(f.git('log','-1','--format=%B'),/Change-Id: first/);
+        stages.push('check');
+        return original(request,sink);
+    });
+    const before=f.sha(),locked=()=>access(join(f.root,'.git','laoban-delivery.lock'));
+    const result=await runCli(f.root,['patch','receive','--file',file],{executors,patchAccess:{...adapter,
+        applyCheck:async(...args)=>{await locked();stages.push('applicability');return adapter.applyCheck(...args);},
+        apply:async(...args)=>{await locked();stages.push('apply');return adapter.apply(...args);},
+        commit:async(...args)=>{await locked();stages.push('commit');return adapter.commit(...args);}
+    }});
+    assert.equal(result.status,0,result.stderr+'\n'+result.stdout);
+    assert.deepEqual(stages,['applicability','apply','commit','check']);
+    assert.equal(calls.length,1);assert.match(calls[0].command,/DELIVERY-CHECK/);
+    assert.equal(calls[0].directory,f.root);
+    assert.equal(f.git('worktree','list','--porcelain').split('worktree ').length-1,1);
+    assert.equal(f.git('status','--porcelain'),'');
+});
+
+test('normal check can change a tracked file without a hidden checkout or rollback',async t=>{
+    const f=await fixture(t,{verificationScript:()=>`require('node:fs').writeFileSync('other.txt','normal check modification');`});
+    await f.make();
+    const result=await f.ok('receive');
+    assert.match(result,/check PASSED/);
+    assert.equal(await readFile(join(f.root,'other.txt'),'utf8'),'normal check modification');
+    assert.match(f.git('status','--porcelain'),/other.txt/);
+    assert.match(f.git('log','-1','--format=%B'),/Change-Id: first/);
 });
