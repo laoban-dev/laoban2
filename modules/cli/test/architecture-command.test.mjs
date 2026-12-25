@@ -65,3 +65,33 @@ test('ordinary check plans opt in once even when make selects no impacted module
     await settings('architecture: false\n');
     assert.equal((await plan()).nodes.some(n=>n.action.command.includes('admin architecture')),false);
 });
+
+test('architecture text views group the same complete findings and retain the failing exit code',async t=>{
+    const {root,settings}=await workspace(t);
+    await settings('architecture: {policies: [components, hexagonal, no-classes, no-implementation-inheritance]}\n');
+    const defaultReport=await command(root);
+    assert.equal(defaultReport.status,1);
+    assert.match(defaultReport.stdout,/Component: core \(3 violations\)\n  Module: b \[b\] \(3 violations\)/);
+    assert.match(defaultReport.stdout,/src\/index.ts:1: \[hexagonal\/external-import\]/);
+    const byModule=await command(root,'--by','module');
+    assert.equal(byModule.status,1);
+    assert.match(byModule.stdout,/Module: b \[core \| b\] \(3 violations\)/);
+    assert.doesNotMatch(byModule.stdout,/Component: core/);
+    const byDefect=await command(root,'--by','defect');
+    assert.equal(byDefect.status,1);
+    for(const defect of ['hexagonal/external-import','no-classes/class','no-implementation-inheritance/implementation-inheritance'])
+        assert.ok(byDefect.stdout.includes('Defect: '+defect+' (1 violation)'));
+    const summary=await command(root,'--by','defect','--summary');
+    assert.equal(summary.status,1);
+    assert.doesNotMatch(summary.stdout,/Module: b|src\/index\.ts/);
+    assert.equal(summary.stdout.split('\n').filter(line=>line.startsWith('Defect: ')).length,3);
+    const json=await command(root,'--json');
+    assert.equal(json.status,1);
+    assert.deepEqual(JSON.parse(json.stdout).violations.map(v=>v.code),['external-import','class','implementation-inheritance']);
+    for(const args of [['--by','invalid'],['--json','--summary'],['--json','--by','module']]){
+        const invalid=await command(root,...args);
+        assert.equal(invalid.status,1);
+        assert.equal(invalid.stdout,'');
+        assert.match(invalid.stderr,/Unknown architecture grouping|text report options/);
+    }
+});

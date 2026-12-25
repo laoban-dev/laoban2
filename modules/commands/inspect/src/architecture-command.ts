@@ -6,6 +6,8 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import type {LoadWorkspace} from './module-knowledge';
+import {architectureGrouping,renderArchitectureReport} from './architecture-report';
+import type {ArchitectureOptions} from './architecture-report';
 
 const scopes={links:'production',peerLinks:'peer',devLinks:'development'} as const;
 function modulesFor(workspace:LoadedWorkspace):ArchitectureModule[]{
@@ -25,13 +27,11 @@ export async function checkArchitecture(workspace:LoadedWorkspace,sources:Archit
     return value(await acquireAndCheckArchitecture(parsed.value,workspace.root,modulesFor(workspace),definitions,sources,languages));
 }
 export async function architectureCommand(context:ExecutionContext,errorOutput:Output,load:LoadWorkspace,cwd:()=>string,
-                                          sources:ArchitectureSources,languages:()=>ReadonlyMap<string,LanguageAcquirer>,options:{directory?:string;json?:boolean}):Promise<void>{
+                                          sources:ArchitectureSources,languages:()=>ReadonlyMap<string,LanguageAcquirer>,options:ArchitectureOptions):Promise<void>{
+    const by=reportOutcome(architectureGrouping(options),errorOutput);
     const workspace=reportOutcome(await load(options.directory??cwd()),errorOutput);
     const report=reportOutcome(await checkArchitecture(workspace,sources,languages()),errorOutput);
     if(options.json)context.output(JSON.stringify(report)+'\n');
-    else if(!report.policies.length)context.output('Architecture checks disabled\n');
-    else context.output('Architecture: '+report.violations.length+' violation(s) across '+report.moduleCount+' module(s)\n'+
-        report.violations.map(v=>'['+v.policy+'/'+v.code+'] '+(v.file?v.file+(v.line?':'+v.line:'')+': ':'')+v.message+'\n').join('')+
-        report.exceptions.map(e=>'Approved ['+e.policy+'] '+e.file+' '+e.name+': '+e.why+'\n').join(''));
+    else context.output(renderArchitectureReport(report,workspace.projects.flatMap(project=>project.modules),by,options.summary));
     if(report.violations.length)reportOutcome(errors('Architecture check failed: '+report.violations.length+' violation(s)'),errorOutput);
 }

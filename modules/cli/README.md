@@ -70,6 +70,29 @@ JSON: `root`, `moduleCount`, `selectedModuleCount`, `modules`, and `cycles`. Mod
 
 `--focus files` observes `module-graph.load`; `--focus module-graph` observes `module-graph.construct`. Like the other inspection commands, this runs no project scripts. Recursive project discovery remains deferred. Graph construction does not depend on effective module knowledge.
 
+## Architecture inspection
+
+```sh
+pnpm laoban admin architecture
+pnpm laoban admin architecture --by module
+pnpm laoban admin architecture --by defect
+pnpm laoban admin architecture --by component --summary
+pnpm laoban admin architecture --by defect --summary
+pnpm laoban admin architecture --json
+```
+
+The default report groups failures by declared component and then module, with
+counts and module-relative source locations (the module directory appears in
+its heading). `--by module` groups directly by module; `--by defect` groups by
+policy and defect code, then by module. Groups with the most violations appear
+first; ties are ordered by name. Workspace-level findings and unassigned
+modules are retained explicitly. Approved exceptions are separate from failures.
+
+`--summary` shows the total and group counts without individual findings. These
+options affect presentation only: the complete checked workspace and nonzero
+violation exit status remain the same. `--json` returns the original structured
+report and cannot be combined with the text presentation options.
+
 ## Configuration inspection
 
 ```sh

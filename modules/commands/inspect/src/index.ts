@@ -1,4 +1,5 @@
 import {architectureCommand} from './architecture-command';
+import type {ArchitectureOptions} from './architecture-report';
 import type {ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
 import {errors} from '@laoban/errors';
 import {registerCommand} from '@laoban/cli-transport';
@@ -56,8 +57,10 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     registerCommand(cli, admin, {
         name:'architecture', description:'Check enabled workspace architecture policies',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
+            {flags:'--by <group>',description:'Group the text report by component (default), module or defect'},
+            {flags:'--summary',description:'Show counts without individual findings'},
             {flags:'--json',description:'Emit structured architecture findings'}],
-        action:async(_args:[],options:{directory?:string;json?:boolean})=>
+        action:async(_args:[],options:ArchitectureOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
                 architectureCommand(context,services.error,services.loadWorkspace,services.cwd,
                     services.architectureSources??{list:async()=>errors('No architecture source acquisition configured'),read:async()=>errors('No architecture source acquisition configured')},
