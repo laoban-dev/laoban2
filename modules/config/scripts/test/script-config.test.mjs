@@ -118,3 +118,22 @@ test('workspace selection is typed authoring configuration, inherited and overri
     const malformed=parse({x:{description:'x',script:{command:'global:x',selectModules:marker('workspaceModules|notAFunction')}}});
     assert.match(validateScriptFragments(standardExecutorSyntax,malformed).errors[0],/selectModules/);
 });
+
+test('profile partition accepts configurable nonnegative slow runner limits and carries them through resolution',()=>{
+    const policy={slowFactor:4,minimumMs:5000};
+    const withLimit=maxSlowRunners=>({...policy,maxSlowRunners});
+    const script=profilePartition=>({test:{description:'test',script:{command:'global:echo',profilePartition}}});
+    assert.deepEqual(resolve(parse(script(policy))).test.steps[0].policy.profilePartition,policy);
+    for(const limit of [0,1,2,3,Number.MAX_SAFE_INTEGER]){
+        const configured=withLimit(limit);
+        assert.deepEqual(resolve(parse(script(configured))).test.steps[0].policy.profilePartition,configured);
+    }
+    for(const invalid of [-1,1.5,'2',null,true,[],{},NaN,Infinity,Number.MAX_SAFE_INTEGER+1]){
+        const result=parseScriptFragments('example.yaml',script(withLimit(invalid)));
+        assert.deepEqual(result.errors,['example.yaml.scripts.test.script[0].profilePartition.maxSlowRunners: expected nonnegative integer']);
+    }
+    const inherited=resolve(parse({test:{description:'test',profilePartition:withLimit(3),script:[
+        'global:echo',{command:'global:echo',profilePartition:withLimit(0)}
+    ]}})).test.steps;
+    assert.deepEqual(inherited.map(s=>s.policy.profilePartition),[withLimit(3),withLimit(0)]);
+});

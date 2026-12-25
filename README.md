@@ -208,9 +208,11 @@ dependency-chain estimate, it measures overlap directly. See [history commands](
 
 Run `pnpm install` once after changing workspace dependencies, then use
 `pnpm laoban test` or `pnpm laoban check` as usual. The TypeScript test
-bundle automatically uses recent per-module timings to group fast modules
-into one filtered pnpm command and give each substantially slower module its
-own filtered command. No module-specific configuration is needed. The first
+bundle automatically uses recent per-module timings to isolate at most two
+substantially slower modules per compatible group into their own filtered pnpm
+commands, with all remaining modules in one normal group. Set `maxSlowRunners` in the bundle's
+`profilePartition` policy to change the limit, or use `0` to disable
+profile-based splitting. No module-specific configuration is needed. The first
 run (or absent/corrupt history) retains one command per compatible group.
 Node and Jest remain separate where configured. Preview the result with
 `pnpm laoban test --build --dry-run --full`. The worker limit applies to

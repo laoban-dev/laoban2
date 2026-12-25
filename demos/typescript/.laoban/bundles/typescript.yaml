@@ -59,7 +59,7 @@ scripts:
       - command: 'global:${pnpmCommand} -r --if-present run test${testRunnerArgs}'
         selectModules: >-
           ${workspaceModules|filter('${item.module.test|default(true)}')|map('${item.name}')}
-        profilePartition: {slowFactor: 4, minimumMs: 5000}
+        profilePartition: {slowFactor: 4, minimumMs: 5000, maxSlowRunners: 2}
         guard: '${hasValidationModules}'
         result:
           - scope: workspace

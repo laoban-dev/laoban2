@@ -6,6 +6,8 @@ export const profileDurationKey=(module:string,script:string,step:number)=>JSON.
  * an outlier needs both relative and absolute evidence. Keep one group if
  * the evidence is insufficient. The caller determines execution concurrency. */
 export function partitionByProfile<T>(members:readonly T[],duration:(member:T)=>number|undefined,policy:ProfilePartition,baseline:readonly T[]=members):readonly (readonly T[])[]{
+    const maxSlowRunners=policy.maxSlowRunners??2;
+    if(maxSlowRunners===0)return [members];
     const measured=members.map(member=>({member,ms:duration(member)}));
     const valid=(ms:number|undefined):ms is number=>ms!==undefined&&Number.isFinite(ms)&&ms>=0;
     const known=baseline.map(duration).filter(valid).sort((a,b)=>a-b);
@@ -13,9 +15,11 @@ export function partitionByProfile<T>(members:readonly T[],duration:(member:T)=>
     // Use the lower median as the reference: averaging the middle pair
     // lets one slow module inflate the threshold when only two are known.
     const median=known[Math.floor((known.length-1)/2)]!;
-    const slow=measured.filter(({ms})=>valid(ms)&&ms>=policy.minimumMs&&ms>median*policy.slowFactor);
+    // Isolate only the longest-running jobs (stable ties). All remaining members
+    // share the normal group, including outliers beyond the configured limit.
+    const slow=measured.filter(({ms})=>valid(ms)&&ms>=policy.minimumMs&&ms>median*policy.slowFactor)
+        .sort((a,b)=>b.ms!-a.ms!).slice(0,maxSlowRunners);
     if(!slow.length)return [members];
-    const slowSet=new Set(slow.map(x=>x.member)),fast=members.filter(m=>!slowSet.has(m));
-    // Long-running jobs first, stable ties. Fast members form exactly one group.
-    return [...slow.sort((a,b)=>b.ms!-a.ms!).map(({member})=>[member]),...(fast.length?[fast]:[])];
+    const slowSet=new Set(slow.map(x=>x.member)),remaining=members.filter(m=>!slowSet.has(m));
+    return [...slow.map(({member})=>[member]),...(remaining.length?[remaining]:[])];
 }

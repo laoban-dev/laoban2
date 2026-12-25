@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {writeFile,stat} from 'node:fs/promises';
+import {readFile,writeFile,stat} from 'node:fs/promises';
 import {fixture,ok} from '../test-support/failing-fixture.mjs';
 
 test('profile-guided pnpm groups use exact filters, native runner arguments, reports and no new dry-run session',async t=>{
@@ -149,4 +149,31 @@ test('two module histories suffice to split fast and slow pnpm dry-run commands'
     assert.match(groups[0].action.command,/--filter "\.\/modules\/f"/);
     assert.ok(!groups[1].action.command.includes('"./modules/f"'));
     assert.deepEqual(groups.flatMap(g=>g.action.reports.map(r=>r.module)).sort(),['a','b','c','d','e','f']);
+});
+
+test('profile policy bounds real workspace producers and keeps unisolated slow modules in the normal command',async t=>{
+    const {config,store,success}=await fixture(t,{changes:async()=>({kind:'all',reason:'fixture'})});
+    const times={a:400,b:500,c:600,d:8000,e:16000,f:40000};
+    const names=Object.keys(times);
+    for(const [module,ms] of Object.entries(times)){
+        await store.appendProfile({schemaVersion:1,session:'2026-01-01-001-check',instance:module,invocation:'check',script:'test',step:2,
+            directory:'modules/'+module,finishedAt:'2026-01-01T00:00:01.000Z',durationNs:ms*1e6,attribution:{project:'fixture',module,component:null}},'modules/'+module);
+    }
+    const bundle=join(config,'typescript.yaml'),original=await readFile(bundle,'utf8');
+    const groups=async()=>JSON.parse(await success('test','--build','--dry-run','--json')).nodes.filter(n=>n.profilePartition);
+    for(const [limit,expected] of [[undefined,[['f'],['e'],['a','b','c','d']]],[1,[['f'],['a','b','c','d','e']]],[0,[names]],[3,[['f'],['e'],['d'],['a','b','c']]]]){
+        const configured=original.replace(/profilePartition: \{[^}]*\}/,`profilePartition: {slowFactor: 4, minimumMs: 5000${limit===undefined?'':', maxSlowRunners: '+limit}}`);
+        await writeFile(bundle,configured);
+        const actual=await groups();
+        assert.deepEqual(actual.map(g=>g.action.validationMembers),expected);
+        for(const group of actual){
+            assert.deepEqual(group.action.reports.map(r=>r.module),group.action.validationMembers);
+            for(const name of names){
+                const filter=group.action.command.includes('"./modules/'+name+'"');
+                assert.equal(filter,expected.length>1&&group.action.validationMembers.includes(name));
+            }
+        }
+        assert.deepEqual(actual.flatMap(g=>g.action.reports.map(r=>r.module)).sort(),names);
+    }
+    await assert.rejects(stat(join(config,'sessions')),{code:'ENOENT'});
 });

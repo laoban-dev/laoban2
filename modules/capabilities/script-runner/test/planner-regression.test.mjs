@@ -486,3 +486,26 @@ test('workspace filtering preserves prerequisite ordering of excluded members ac
     expectDeps(p,find(p,'alpha',3),[middle,find(p,'alpha',1)]);
     expectDeps(p,find(p,'beta',3),[find(p,'beta',1)]);
 });
+
+test('profile partition caps isolated slow runners even with many outliers, preserving tie order and all work',()=>{
+    const {partitionByProfile}=require('../src/index');
+    const fast=Array.from({length:26},(_,i)=>'fast-'+i);
+    const slow=Array.from({length:24},(_,i)=>'slow-'+i);
+    const members=[slow[0],...fast,...slow.slice(1),'unknown'];
+    const times=new Map([...fast.map(n=>[n,1000]),...slow.map((n,i)=>[n,8000+i*1000])]);
+    times.set(slow[0],100000);times.set(slow[1],100000); // Stable ties follow member order.
+    const duration=n=>times.get(n),policy={slowFactor:4,minimumMs:5000};
+    const longest=[slow[0],slow[1],...slow.slice(2).reverse()];
+    const expected=limit=>[...longest.slice(0,limit).map(n=>[n]),members.filter(n=>!longest.slice(0,limit).includes(n))];
+    assert.deepEqual(partitionByProfile(members,duration,policy),expected(2));
+    for(const limit of [0,1,2,3,24,100]){
+        const groups=partitionByProfile(members,duration,{...policy,maxSlowRunners:limit});
+        assert.deepEqual(groups,expected(limit));
+        assert.ok(groups.length<=limit+1);
+        assert.deepEqual(groups.flat().sort(),[...members].sort());
+    }
+    assert.deepEqual(partitionByProfile(members,()=>{throw Error('disabled profile must not consult history');},{...policy,maxSlowRunners:0}),[members]);
+    // Unselected timings are evidence, not work. Nonselected outliers cannot consume slots.
+    const selected=[fast[0],slow[2],slow[3],slow[4],'unknown'];
+    assert.deepEqual(partitionByProfile(selected,duration,policy,members),[[slow[4]],[slow[3]],[fast[0],slow[2],'unknown']]);
+});

@@ -9,7 +9,7 @@ import type {ErrorsOr} from '@laoban/errors'
 export type LinksOrder=boolean|'reverse'
 export type Scope='module'|'workspace'
 export interface Guard {readonly value:JsonValue;readonly default?:JsonValue;readonly equals?:JsonValue}
-export interface ProfilePartition {readonly slowFactor:number;readonly minimumMs:number}
+export interface ProfilePartition {readonly slowFactor:number;readonly minimumMs:number;readonly maxSlowRunners?:number}
 export interface StepOptions {
     readonly commandPartition?:boolean;readonly selectModules?:string;readonly profilePartition?:ProfilePartition
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
@@ -56,11 +56,13 @@ function options(o:Obj,path:string):StepOptions {
     const linksOrder=optional(o,'linksOrder',path,(v,p):LinksOrder=>typeof v==='boolean'||v==='reverse'?v:fail(p,'expected boolean or reverse'))
     const bools=Object.fromEntries(boolKeys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,typeof o[k]==='boolean'?o[k]:fail(path+'.'+k,'expected boolean')]))
     const profilePartition=optional(o,'profilePartition',path,(v,p):ProfilePartition=>{
-        const o=object(v,p);rejectUnknown(o,['slowFactor','minimumMs'],p);
+        const o=object(v,p);rejectUnknown(o,['slowFactor','minimumMs','maxSlowRunners'],p);
         const {slowFactor,minimumMs}=o;
         if(typeof slowFactor!=='number'||!Number.isFinite(slowFactor)||slowFactor<=1)return fail(p+'.slowFactor','expected number greater than one');
         if(typeof minimumMs!=='number'||!Number.isSafeInteger(minimumMs)||minimumMs<0)return fail(p+'.minimumMs','expected nonnegative integer');
-        return {slowFactor,minimumMs};
+        const maxSlowRunners=optional(o,'maxSlowRunners',p,(v,path)=>
+            typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:fail(path,'expected nonnegative integer'));
+        return {slowFactor,minimumMs,...(maxSlowRunners===undefined?{}:{maxSlowRunners})};
     });
     return {...bools,...(selectModules===undefined?{}:{selectModules}),...(linksOrder===undefined?{}:{linksOrder}),...(profilePartition?{profilePartition}:{}),...(g!==undefined?{guard:g}:{}),...(osGuard!==undefined?{osGuard}:{}),...(directory!==undefined?{directory}:{}),...(scope!==undefined?{scope}:{})}
 }

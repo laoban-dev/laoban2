@@ -167,6 +167,8 @@ The current version string and derived release tag are exposed to consumers;
 counters remain internal. Any SemVer prerelease maps to `next`; a stable
 version (including build metadata) maps to `latest`.
 
+In a `profilePartition` policy, set `maxSlowRunners` to a nonnegative safe integer to cap isolated slow groups per compatible group. It defaults to `2`; `0` disables profile splitting. Remaining modules stay together.
+
 A workspace command may opt into history-guided grouping using `profilePartition: {slowFactor: 4, minimumMs: 5000}`. The factor must be greater than one, the minimum a nonnegative integer in milliseconds. The policy is invalid on script references, module commands, explicitly exclusive steps and steps with workspace file reports. Partitionable commands must use the group selection variables to restrict their own work; each group is an independent invocation of the rendered command. Only per-module file reports are permitted; execution observations are still supported.
 
 A non-singleton workspace command can opt in to capacity-based splitting with
