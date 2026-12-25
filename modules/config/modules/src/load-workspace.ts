@@ -1,8 +1,8 @@
 import {join} from 'node:path';
 import {flatMapErrorsOrK,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
-import type {LocalFileAccess} from '@laoban/config-discovery';
+import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker, standardFileFormats} from '@laoban/config-discovery';
+import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {loadTemplateCatalog,loadFolderTemplateCatalog} from '@laoban/template-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
@@ -21,18 +21,18 @@ export * from './version-file';
  * contributions. No module guard or script resolution occurs at this boundary. */
 export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSource, start: string,
                                     syntax: ExecutorSyntax = standardExecutorSyntax,
-                                    functions: ReadonlyMap<string, TemplateFunction> = defaultFunctions): Promise<ErrorsOr<LoadedWorkspace>> {
+                                    functions: ReadonlyMap<string, TemplateFunction> = defaultFunctions, formats:StructuredFileFormats=standardFileFormats()): Promise<ErrorsOr<LoadedWorkspace>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, start), async root =>
         flatMapErrorsOrK(await discoverConfiguration(files, join(workspaceMarker(root), 'laoban.yaml')), async graph =>
             flatMapErrorsOrK(canonicaliseConfiguration(graph, syntax, functions), async canonical =>
                 flatMapErrorsOrK(parseProject(root, graph.fragments.get(graph.root)!.value), async definition =>
                     flatMapErrorsOrK(await acquireProjectFragment(files, modules, definition), async project =>
-                        flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical)), async templates => {
+                        flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical),formats), async templates => {
                             const overrides=new Map<string,TemplateCatalog>();
                             for(const module of project.modules){
                                 const folder=module.authored.templates;
                                 if(typeof folder!=='string'||overrides.has(folder))continue;
-                                const result=await loadFolderTemplateCatalog(files,root,folder);
+                                const result=await loadFolderTemplateCatalog(files,root,folder,formats);
                                 if(isErrors(result))return result;
                                 overrides.set(folder,result.value);
                             }

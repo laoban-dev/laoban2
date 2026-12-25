@@ -5,7 +5,8 @@ import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-sup
 import type {Output} from '@laoban/observability';
 import {updateCommand} from './update-command';
 import type {UpdateOptions} from './update-command';
-import type {LocalFileAccess} from '@laoban/config-discovery';
+import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
+import {standardFileFormats} from '@laoban/config-discovery';
 import {localFileAccess} from '@laoban/config-discovery/local';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {loadLocalWorkspace} from '@laoban/module-discovery/local';
@@ -21,6 +22,7 @@ export interface UpdateCommandServices {
     readonly error:Output;
     readonly configFiles:LocalFileAccess;
     readonly loadWorkspace:(directory:string)=>Promise<ErrorsOr<LoadedWorkspace>>;
+    readonly formats:StructuredFileFormats;
     readonly updateAccess:(root:string)=>UpdateAccess;
 }
 
@@ -42,5 +44,5 @@ export function registerUpdateCommands<C>(cli:CliTypeclass<C>,root:C,services:Up
     });
 }
 
-export const nativeUpdateServices=(syntax:ExecutorSyntax=standardExecutorSyntax)=>({configFiles:localFileAccess,loadWorkspace:(directory:string)=>loadLocalWorkspace(directory,syntax),updateAccess:localUpdateAccess});
+export const nativeUpdateServices=(syntax:ExecutorSyntax=standardExecutorSyntax,formats:StructuredFileFormats=standardFileFormats())=>({configFiles:localFileAccess,loadWorkspace:(directory:string)=>loadLocalWorkspace(directory,syntax,formats),formats,updateAccess:localUpdateAccess});
 export * from './update-command';

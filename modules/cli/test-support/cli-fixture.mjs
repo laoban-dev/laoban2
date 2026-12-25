@@ -9,10 +9,10 @@ const sourcePreload=['--conditions=development',createRequire(import.meta.url).r
 // Exercise the real Commander parser and native services without loading the CLI
 // launcher in a separate Node process for every assertion. Each invocation owns
 // its services, output and working directory; never change process.cwd/env.
-async function runCli(cwd,args,overrides={}){
+async function runCli(cwd,args,overrides={},formats){
     const {nativeCommandServices,registerCommands}=createRequire(import.meta.url)('../src/commands');
     return runCommandFixture(args,(cli,root,output,scriptOutput)=>{
-        const services={...nativeCommandServices(output.writeOut,output.writeErr,scriptOutput),cwd:()=>cwd,...overrides};
+        const services={...nativeCommandServices(output.writeOut,output.writeErr,scriptOutput,formats),cwd:()=>cwd,...overrides};
         registerCommands(cli,root,services);
     });
 }

@@ -5,8 +5,8 @@ import {join} from 'node:path';
 import {matchingFileName} from '@laoban/directory-walker';
 import {walkProjectFilesWith} from '@laoban/directory-walker/local';
 import {makeErrorFromException, value} from '@laoban/errors';
-import {readLocalDocument, workspaceMarker} from '@laoban/config-discovery';
-import type {LocalFileAccess} from '@laoban/config-discovery';
+import {readLocalDocument, workspaceMarker, standardFileFormats} from '@laoban/config-discovery';
+import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {localFileAccess} from '@laoban/config-discovery/local';
 import {moduleDetailsName} from './discovery';
 import type {ModuleSource} from './discovery';
@@ -30,7 +30,7 @@ export function localModuleSource(files: LocalFileAccess = localFileAccess): Mod
 export const discoverLocalProject = (directory: string) =>
     discoverProject(localFileAccess, localModuleSource(), directory);
 
-export const loadLocalWorkspace = (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax) =>
-    loadWorkspace(localFileAccess, localModuleSource(), directory, syntax);
+export const loadLocalWorkspace = (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax, formats:StructuredFileFormats=standardFileFormats()) =>
+    loadWorkspace(localFileAccess, localModuleSource(), directory, syntax,undefined,formats);
 
 export * from './git-changes';

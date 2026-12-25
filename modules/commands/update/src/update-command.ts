@@ -53,7 +53,7 @@ export async function updateCommand(context:ExecutionContext,services:UpdateComm
     const versionAccess=versionChange?services.updateAccess(join(workspace.root,'.laoban')):undefined;
     const rootContext=!current&&options.module===undefined&&options.component===undefined&&(!selection.folder||selection.folder.test('.'))&&
         (!selection.project||selection.project.test(project.identity.name))?report(rootTemplateContext(project)):undefined;
-    const generated=report(await observed('update.plan',()=>prepareUpdates(services.configFiles,access,rootContext?[rootContext,...contexts]:contexts)));
+    const generated=report(await observed('update.plan',()=>prepareUpdates(services.configFiles,access,rootContext?[rootContext,...contexts]:contexts,{formats:services.formats})));
     let plan=generated;
     if(versionChange){
         const update=report(await captureModuleUpdate(versionAccess!,project.identity.name,'.','version',{

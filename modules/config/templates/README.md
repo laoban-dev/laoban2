@@ -107,3 +107,10 @@ sentinel; existence checks and installation are handled by the separate update p
 
 `pnpm laoban admin templates --json` shows declared and effective definitions
 without generating or writing any files.
+
+The `parse` field selects a named structured file codec. The CLI composition
+root shares its registry with generation; the standard named codecs are
+`json` and `yaml`. Standalone catalogue loaders and `parseTemplate` accept an
+optional `StructuredFileFormats` registry from `@laoban/config-discovery`.
+Unregistered names fail validation, including in initialisation groups and
+module-specific catalogues. Descriptor decoding itself remains JSON/YAML.

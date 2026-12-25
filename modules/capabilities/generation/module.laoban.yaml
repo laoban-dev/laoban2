@@ -16,8 +16,6 @@ publish: true
 
 contributions:
   package.json:
-    dependencies:
-      yaml: 2.8.2
     exports:
       ./local:
         development: ./src/local.ts

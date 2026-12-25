@@ -243,9 +243,6 @@ importers:
       '@laoban/template-config':
         specifier: workspace:*
         version: link:../../config/templates
-      yaml:
-        specifier: 2.8.2
-        version: 2.8.2
     linkDirectory: false
     publishDirectory: dist
 
@@ -377,6 +374,9 @@ importers:
       '@laoban/command-zip':
         specifier: workspace:*
         version: link:../commands/zip
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../config/contributions
       '@laoban/errors':
         specifier: workspace:*
         version: link:../utils/errors

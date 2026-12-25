@@ -3,12 +3,12 @@ import {errors, value, isErrors, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr,
 import type {ErrorsOr} from '@laoban/errors';
 import {dependencyOrder} from '@laoban/graph';
 import type {DiscoveredGraph, Fragment} from '@laoban/graph';
-import {isDocumentObject, decodeDocument} from '@laoban/config-discovery';
-import type {DocumentValue, LocalFileAccess, OrderedContribution} from '@laoban/config-discovery';
+import {isDocumentObject, decodeDocument, standardFileFormats} from '@laoban/config-discovery';
+import type {DocumentValue, LocalFileAccess, OrderedContribution, StructuredFileFormats} from '@laoban/config-discovery';
 import {compileTextTemplate, compileValueTemplate} from '@laoban/template';
 
 export type Ownership = 'managed' | 'create-if-missing';
-export type StructuredFormat = 'json' | 'yaml';
+export type StructuredFormat = string;
 export interface Injection {readonly from: string; readonly to: string}
 export interface TemplateFile {
     readonly source: string;
@@ -76,12 +76,12 @@ function parseInjection(v:DocumentValue):ErrorsOr<Injection>{
     if(!isDocumentObject(v)||!nonBlank(v.from)||typeof v.to!=='string')return errors('inject: expected {from, to}');
     return mapErrorsOr(flattenArrayOfErrorsOr<unknown>([compileValueTemplate('${'+v.from+'}'),injectionKeys(v.to)]),()=>({from:v.from as string,to:v.to as string}));
 }
-function parseFile(declaration:string, item:DocumentValue, initial=false):ErrorsOr<TemplateFile>{
+function parseFile(declaration:string, item:DocumentValue, formats:StructuredFileFormats, initial=false):ErrorsOr<TemplateFile>{
     const f=typeof item==='string'?{file:item}:item;
     if(!isDocumentObject(f)||!nonBlank(f.file))return errors('files: expected file name or object containing file');
     const {file,target=file,template,parse,ownership=initial?'create-if-missing':'managed',inject=[]}=f;
     if(!nonBlank(target)|| (template!==undefined&&template!=='dollarsBrace') ||
-        (parse!==undefined&&parse!=='json'&&parse!=='yaml') ||
+        (parse!==undefined&&(typeof parse!=='string'||!formats.has(parse))) ||
         (ownership!=='managed'&&ownership!=='create-if-missing') || (initial&&ownership!=='create-if-missing') ||
         !Array.isArray(inject) || (inject.length>0&&parse===undefined))
         return errors('Invalid file definition: '+file);
@@ -91,25 +91,25 @@ function parseFile(declaration:string, item:DocumentValue, initial=false):Errors
             ...(template===undefined?{}:{template}),...(parse===undefined?{}:{parse})
         })));
 }
-function parseFiles(declaration:string, input:DocumentValue|undefined,initial=false):ErrorsOr<TemplateFile[]>{
-    return input===undefined?value([]):Array.isArray(input)?flattenArrayOfErrorsOr(input.map(f=>parseFile(declaration,f,initial))):errors('files: expected an array');
+function parseFiles(declaration:string, input:DocumentValue|undefined,formats:StructuredFileFormats,initial=false):ErrorsOr<TemplateFile[]>{
+    return input===undefined?value([]):Array.isArray(input)?flattenArrayOfErrorsOr(input.map(f=>parseFile(declaration,f,formats,initial))):errors('files: expected an array');
 }
-function parseInitialisation(declaration:string,input:DocumentValue|undefined):ErrorsOr<Initialisation[]>{
+function parseInitialisation(declaration:string,input:DocumentValue|undefined,formats:StructuredFileFormats):ErrorsOr<Initialisation[]>{
     if(input===undefined)return value([]);
     const groups=Array.isArray(input)?input:[input];
     return flattenArrayOfErrorsOr(groups.map(group=>{
         if(!isDocumentObject(group)||!nonBlank(group.whenMissing)||!Array.isArray(group.files)||!group.files.length)
             return errors('initialise: expected whenMissing and non-empty files');
         const whenMissing=group.whenMissing;
-        return flatMapErrorsOr(targetSyntax(whenMissing),()=>mapErrorsOr(parseFiles(declaration,group.files,true),files=>({whenMissing,files})));
+        return flatMapErrorsOr(targetSyntax(whenMissing),()=>mapErrorsOr(parseFiles(declaration,group.files,formats,true),files=>({whenMissing,files})));
     }));
 }
-export function parseTemplate(name:string,declaration:string,document:DocumentValue):ErrorsOr<TemplateDefinition>{
+export function parseTemplate(name:string,declaration:string,document:DocumentValue,formats:StructuredFileFormats=standardFileFormats()):ErrorsOr<TemplateDefinition>{
     if(!isDocumentObject(document))return errors(declaration+': expected template object');
     const {parent,language,files,initialise}=document;
     if((parent!==undefined&&!nonBlank(parent))||(language!==undefined&&!nonBlank(language)))
         return errors(declaration+': parent and language must be non-empty strings');
-    const parsedFiles=parseFiles(declaration,files), groups=parseInitialisation(declaration,initialise);
+    const parsedFiles=parseFiles(declaration,files,formats), groups=parseInitialisation(declaration,initialise,formats);
     return at(declaration,flatMapErrorsOr(parsedFiles,fs=>mapErrorsOr(groups,init=>({
         name,declaration,files:fs,initialise:init,...(parent===undefined?{}:{parent}),...(language===undefined?{}:{language})
     }))));
@@ -161,7 +161,7 @@ export async function readTemplateBytes(files:LocalFileAccess,base:string,path:s
 /** Folder mode recursively manages ordinary files at their existing relative paths.
  * Explicit declarations override discovery for their source files, including
  * initialisation sources; the descriptor itself is never copied. */
-async function folderTemplate(files:LocalFileAccess,name:string,base:string):Promise<ErrorsOr<TemplateDefinition>>{
+async function folderTemplate(files:LocalFileAccess,name:string,base:string,formats:StructuredFileFormats):Promise<ErrorsOr<TemplateDefinition>>{
     const declaration=join(base,'template.yaml');
     const inspect=files.inspectEntry??files.inspect;
     const list=files.readDirectoryEntries;
@@ -171,7 +171,7 @@ async function folderTemplate(files:LocalFileAccess,name:string,base:string):Pro
         if(kind!==undefined&&kind!=='file')return errors('Expected ordinary template descriptor: '+declaration);
         const document=kind===undefined?value({} as DocumentValue):
             flatMapErrorsOr(await readTemplateBytes(files,base,'template.yaml'),bytes=>decodeDocument(declaration,bytes));
-        const parsed=flatMapErrorsOr(document,d=>parseTemplate(name,declaration,d));
+        const parsed=flatMapErrorsOr(document,d=>parseTemplate(name,declaration,d,formats));
         if(isErrors(parsed))return parsed;
         const explicit=new Set([...parsed.value.files,...parsed.value.initialise.flatMap(g=>g.files)].map(f=>f.sourcePath));
         const implicit:string[]=[];
@@ -189,7 +189,7 @@ async function folderTemplate(files:LocalFileAccess,name:string,base:string):Pro
             }
         }
         await walk(base,'');
-        return mapErrorsOr(parseFiles(declaration,implicit),fs=>({...parsed.value,files:[...parsed.value.files,...fs]}));
+        return mapErrorsOr(parseFiles(declaration,implicit,formats),fs=>({...parsed.value,files:[...parsed.value.files,...fs]}));
     }catch(e){return makeErrorFromException('Discover template '+name,e);}
 }
 type Registration={base:string;path:string;folder?:true};
@@ -216,26 +216,26 @@ async function folderRegistrations(files:LocalFileAccess,base:string,path:string
         return value(found);
     }catch(e){return makeErrorFromException('Discover template folder '+path,e);}
 }
-async function resolveRegistrations(files:LocalFileAccess,registrations:ReadonlyMap<string,Registration>):Promise<ErrorsOr<TemplateCatalog>>{
+async function resolveRegistrations(files:LocalFileAccess,registrations:ReadonlyMap<string,Registration>,formats:StructuredFileFormats):Promise<ErrorsOr<TemplateCatalog>>{
     const cache=new Map<string,ErrorsOr<DocumentValue>>();
     const results:ErrorsOr<TemplateDefinition>[]=[];
     for(const [name,{base,path,folder}] of registrations){
         const file=join(base,...path.split('/'));
-        if(folder){results.push(await folderTemplate(files,name,file));continue;}
+        if(folder){results.push(await folderTemplate(files,name,file,formats));continue;}
         let document=cache.get(file);
         if(!document){
             document=flatMapErrorsOr(await readTemplateBytes(files,base,path),bytes=>decodeDocument(file,bytes));
             cache.set(file,document);
         }
-        results.push(flatMapErrorsOr(document,d=>parseTemplate(name,file,d)));
+        results.push(flatMapErrorsOr(document,d=>parseTemplate(name,file,d,formats)));
     }
     return flatMapErrorsOr(flattenArrayOfErrorsOr(results),defs=>resolveTemplates(new Map(defs.map(d=>[d.name,d]))));
 }
-export async function loadFolderTemplateCatalog(files:LocalFileAccess,base:string,path:string):Promise<ErrorsOr<TemplateCatalog>>{
-    return flatMapErrorsOrK(await folderRegistrations(files,base,path),registrations=>resolveRegistrations(files,registrations));
+export async function loadFolderTemplateCatalog(files:LocalFileAccess,base:string,path:string,formats:StructuredFileFormats=standardFileFormats()):Promise<ErrorsOr<TemplateCatalog>>{
+    return flatMapErrorsOrK(await folderRegistrations(files,base,path),registrations=>resolveRegistrations(files,registrations,formats));
 }
 /** Undefined means legacy configuration with no template registry at all. */
-export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly OrderedContribution[]):Promise<ErrorsOr<TemplateCatalog|undefined>>{
+export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly OrderedContribution[],formats:StructuredFileFormats=standardFileFormats()):Promise<ErrorsOr<TemplateCatalog|undefined>>{
     const registrations=new Map<string,Registration>();
     let declared=false;
     for(const [source,c] of ordered){
@@ -256,5 +256,5 @@ export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly
             registrations.set(name,{base:dirname(source),path});
         }
     }
-    return declared?resolveRegistrations(files,registrations):value(undefined);
+    return declared?resolveRegistrations(files,registrations,formats):value(undefined);
 }

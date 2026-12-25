@@ -8,8 +8,7 @@
     "@laoban/module-discovery": "workspace:*",
     "@laoban/records": "workspace:*",
     "@laoban/template": "workspace:*",
-    "@laoban/template-config": "workspace:*",
-    "yaml": "2.8.2"
+    "@laoban/template-config": "workspace:*"
   },
   "devDependencies": {},
   "peerDependencies": {},

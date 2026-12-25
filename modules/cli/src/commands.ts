@@ -19,6 +19,8 @@ import type {ScriptCommandServices} from '@laoban/command-script';
 import {registerHistoryCommands,copyLocalClipboard} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
 import {nativeExecutors} from '@laoban/execution/local';
+import {standardFileFormats} from '@laoban/config-discovery';
+import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=ZipCommandServices & InitCommandServices & CleanCommandServices &
@@ -53,12 +55,12 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerScriptCommands(cli,root,services);
 }
 
-export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput):CommandServices=>{
+export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats()):CommandServices=>{
     const executors=nativeExecutors();
-    const inspect=nativeInspectServices(executors.syntax);
+    const inspect=nativeInspectServices(executors.syntax,formats);
     return {...nativeZipServices(),...nativeInitServices(),...inspect,
         architectureSources:nativeArchitectureSources(inspect.configFiles),
         architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
-        ...nativeUpdateServices(executors.syntax),...nativeScriptServices(executors),...nativeCleanServices(),
+        ...nativeUpdateServices(executors.syntax,formats),...nativeScriptServices(executors,formats),...nativeCleanServices(),
         cwd:()=>process.cwd(),output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

@@ -1,14 +1,13 @@
 import {errors, value, isErrors, flatMapErrorsOr, mapErrorsOr, flattenArrayOfErrorsOr, makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import type {DocumentObject, DocumentValue, LocalFileAccess} from '@laoban/config-discovery';
-import {decodeDocument, isDocumentObject} from '@laoban/config-discovery';
+import type {DocumentObject, DocumentValue, LocalFileAccess, StructuredFileFormat, StructuredFileFormats} from '@laoban/config-discovery';
+import {standardFileFormats, isDocumentObject} from '@laoban/config-discovery';
 import type {ModuleContext} from '@laoban/module-discovery';
 import {injectionKeys, portablePath, readTemplateBytes} from '@laoban/template-config';
-import type {EffectiveTemplate, TemplateFile, Ownership, StructuredFormat} from '@laoban/template-config';
+import type {EffectiveTemplate, TemplateFile, Ownership} from '@laoban/template-config';
 import {compileTextTemplate, compileValueTemplate, defaultFunctions} from '@laoban/template';
 import type {TemplateFunction} from '@laoban/template';
 import {deepCombineTwoObject} from '@laoban/records';
-import {stringify} from 'yaml';
 
 export type SourceFiles = ReadonlyMap<string, Uint8Array>;
 export interface GeneratedFile {
@@ -38,6 +37,7 @@ export const typescriptContributions:LanguageContributor = context=>{
 };
 export const standardLanguages:ReadonlyMap<string,LanguageContributor>=new Map([['typescript',typescriptContributions]]);
 export interface GenerationOptions {
+    readonly formats?:StructuredFileFormats;
     readonly languages?:ReadonlyMap<string,LanguageContributor>;
     readonly functions?:ReadonlyMap<string,TemplateFunction>;
 }
@@ -70,15 +70,15 @@ function readFile(spec:TemplateFile,sources:SourceFiles,dictionary:DocumentObjec
     try{return flatMapErrorsOr(compileTextTemplate(decoder.decode(bytes),functions),evaluate=>mapErrorsOr(evaluate(dictionary),s=>encoder.encode(s)));}
     catch(e){return makeErrorFromException('Decode template '+spec.source,e);}
 }
-function layer(spec:TemplateFile,format:StructuredFormat,sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>):ErrorsOr<readonly DocumentObject[]>{
+function layer(spec:TemplateFile,format:StructuredFileFormat,sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>):ErrorsOr<readonly DocumentObject[]>{
     return flatMapErrorsOr(readFile(spec,sources,dictionary,functions),bytes=>
-        flatMapErrorsOr(decodeDocument(spec.source+'.'+format,bytes),doc=>flatMapErrorsOr(object(doc),base=>
+        flatMapErrorsOr(format.parse(spec.source,bytes),doc=>flatMapErrorsOr(object(doc),base=>
             mapErrorsOr(flattenArrayOfErrorsOr(spec.inject.map(injection=>
                 flatMapErrorsOr(compileValueTemplate('${'+injection.from+'}',functions),evaluate=>
                     flatMapErrorsOr(evaluate(dictionary),v=>v===undefined?errors('Missing injection source '+injection.from):injectAt(injection.to,v))))),
                 injections=>[base,...injections]))));
 }
-function renderGroup(target:string,specs:readonly TemplateFile[],sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>,language:DocumentObject|undefined,local:DocumentValue|undefined):ErrorsOr<GeneratedFile>{
+function renderGroup(target:string,specs:readonly TemplateFile[],sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>,language:DocumentObject|undefined,local:DocumentValue|undefined,registry:StructuredFileFormats):ErrorsOr<GeneratedFile>{
     const last=specs.at(-1)!;
     if(specs.some(s=>s.ownership!==last.ownership))return errors('Conflicting ownership for '+target);
     const formats=new Set(specs.map(s=>s.parse));
@@ -89,20 +89,19 @@ function renderGroup(target:string,specs:readonly TemplateFile[],sources:SourceF
         if(local!==undefined)return errors('Module contribution requires a structured target: '+target);
         return mapErrorsOr(readFile(last,sources,dictionary,functions),output);
     }
+    const codec=registry.get(format);
+    if(!codec)return errors('Unknown structured file format: '+format);
     const prefix=language===undefined?value({}):object(language);
     const suffix=local===undefined?value({}):object(local);
-    return flatMapErrorsOr(prefix,p=>flatMapErrorsOr(flattenArrayOfErrorsOr(specs.map(s=>at(s.source,layer(s,format,sources,dictionary,functions)))),layers=>
-        mapErrorsOr(suffix,s=>{
-            const combined=combineLayers([p,...layers.flat(),s]);
-            return output(encoder.encode(format==='json'?JSON.stringify(combined,null,2)+'\n':stringify(combined)));
-        })));
+    return flatMapErrorsOr(prefix,p=>flatMapErrorsOr(flattenArrayOfErrorsOr(specs.map(s=>at(s.source,layer(s,codec,sources,dictionary,functions)))),layers=>
+        flatMapErrorsOr(suffix,s=>mapErrorsOr(codec.serialise(combineLayers([p,...layers.flat(),s])),output))));
 }
-function renderFiles(specs:readonly TemplateFile[],sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>,language:ReadonlyMap<string,DocumentObject>,local:DocumentObject):ErrorsOr<GeneratedFile[]>{
+function renderFiles(specs:readonly TemplateFile[],sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>,language:ReadonlyMap<string,DocumentObject>,local:DocumentObject,formats:StructuredFileFormats):ErrorsOr<GeneratedFile[]>{
     return flatMapErrorsOr(flattenArrayOfErrorsOr(specs.map(spec=>mapErrorsOr(renderPath(spec.target,dictionary,functions),target=>({target,spec} as ResolvedFile)))),resolved=>{
         const groups=new Map<string,TemplateFile[]>();
         for(const {target,spec} of resolved){const group=groups.get(target)??[];group.push(spec);groups.set(target,group);}
         for(const target of Object.keys(local))if(!groups.has(target))return errors('Module contribution has no declared target: '+target);
-        return flattenArrayOfErrorsOr([...groups].map(([target,group])=>at(target,renderGroup(target,group,sources,dictionary,functions,language.get(target),Object.hasOwn(local,target)?local[target]:undefined))));
+        return flattenArrayOfErrorsOr([...groups].map(([target,group])=>at(target,renderGroup(target,group,sources,dictionary,functions,language.get(target),Object.hasOwn(local,target)?local[target]:undefined,formats))));
     });
 }
 /** Check the whole plan, including groups, before returning any files. */
@@ -131,14 +130,15 @@ export function generateModule(context:ModuleContext,template:EffectiveTemplate,
     if(context.module.language!==null&&context.module.language!==language)return errors('Effective language mismatch');
     const contributor=(options.languages??standardLanguages).get(language);
     const functions=options.functions??defaultFunctions;
+    const formats=options.formats??standardFileFormats();
     const raw=context.module.authored.contributions;
     const local=raw===undefined?value({}):object(raw);
     return flatMapErrorsOr(local,contributions=>flatMapErrorsOr(contributor?contributor(context):value({variables:{},files:new Map<string,DocumentObject>()}),languageData=>{
         const dictionary:DocumentObject={...context.variables,language,moduleDetails:context.module.authored,languageContributions:languageData.variables};
-        return flatMapErrorsOr(renderFiles(template.files,sources,dictionary,functions,languageData.files,contributions),files=>
+        return flatMapErrorsOr(renderFiles(template.files,sources,dictionary,functions,languageData.files,contributions,formats),files=>
             flatMapErrorsOr(flattenArrayOfErrorsOr(template.initialise.map(group=>
                 flatMapErrorsOr(renderPath(group.whenMissing,dictionary,functions),whenMissing=>
-                    mapErrorsOr(renderFiles(group.files,sources,dictionary,functions,new Map(),{}),files=>({whenMissing,files}))))),
+                    mapErrorsOr(renderFiles(group.files,sources,dictionary,functions,new Map(),{},formats),files=>({whenMissing,files}))))),
                 initialise=>validateTargets({files,initialise})));
     }));
 }

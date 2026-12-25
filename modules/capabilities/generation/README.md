@@ -136,3 +136,14 @@ source acquisition, template rendering, conflict detection and update planning.
 The current version from version.yaml is the reserved string variable `version`;
 `releaseTag` is `next` for prereleases and `latest` otherwise. Prerelease counters are internal. The CLI preflights version updates through a separate
 update access rooted at .laoban and applies them with the generated plan.
+
+### Structured formats
+
+The generation engine accepts a `formats` registry in `GenerationOptions`.
+Each named codec implements `parse(source, bytes)` and `serialise(document)`
+returning ErrorsOr values. The engine retains the existing object validation,
+ordered merge and injection semantics; the codec is only responsible for
+conversion between bytes and document values. The same registry is supplied to
+template validation from the CLI composition root. Standalone callers can use
+the default JSON/YAML registry or provide their own. A supplied registry is
+authoritative; unregistered formats are rejected, not treated as YAML.

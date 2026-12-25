@@ -98,3 +98,28 @@ test('non-associative shape changes use the exact language/file/injection/module
     const result=ok(generateModule(ctx,template,sources([['a','x','{"entry":2}']]),{languages}));
     assert.deepEqual(json(result.files[0]),{entry:{b:1}});
 });
+
+test('registered third codec participates in template layers, injections and initialisation without special dispatch',()=>{
+    const {standardFileFormats}=require('@laoban/config-discovery');
+    const calls=[];
+    const codec={
+        parse:(source,bytes)=>{calls.push(source);return value(JSON.parse(Buffer.from(bytes).toString().slice(1)));},
+        serialise:doc=>value(Buffer.from('!'+JSON.stringify(doc)))
+    };
+    const formats=new Map([...standardFileFormats(),['custom',codec]]);
+    const parse=(name,document)=>ok(parseTemplate(name,join(base,name,'template.yaml'),document,formats));
+    const a=parse('a',{language:'typescript',files:[{file:'a',target:'settings',parse:'custom',inject:[{from:'text',to:'injected'}]}]});
+    const b=parse('b',{parent:'a',files:[{file:'b',target:'settings',parse:'custom'}],initialise:{whenMissing:'start',files:[{file:'start',parse:'custom'}]}});
+    const src=sources([['a','a','!{"items":[1]}'],['b','b','!{"items":[2]}'],['b','start','!{"start":true}']]);
+    const ctx=context({contributions:{settings:{items:[3]}}});
+    const plan=ok(generateModule(ctx,effective(a,b),src,{formats}));
+    assert.equal(Buffer.from(plan.files[0].bytes).toString(),'!{"items":[1,2,3],"injected":"hello"}');
+    assert.equal(Buffer.from(plan.initialise[0].files[0].bytes).toString(),'!{"start":true}');
+    assert.deepEqual(calls,[join(base,'a','a'),join(base,'b','b'),join(base,'b','start')]);
+    fail(generateModule(ctx,effective(a,b),src),/Unknown structured file format: custom/);
+    fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,parse:()=>errors('parse failed')} ]])}),/parse failed/);
+    fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,serialise:()=>errors('serialise failed')} ]])}),/serialise failed/);
+    fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,parse:()=>value([])} ]])}),/structured object/);
+    fail(parseTemplate('a','a.yaml',{files:[{file:'a',parse:'custom'}]}),/Invalid/);
+    fail(parseTemplate('a','a.yaml',{files:[{file:'a',parse:'json'}]},new Map([['custom',codec]])),/Invalid/);
+});

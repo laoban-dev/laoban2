@@ -17,6 +17,7 @@ links:
 - '@laoban/command-support'
 - '@laoban/command-update'
 - '@laoban/command-zip'
+- '@laoban/config-discovery'
 - '@laoban/errors'
 - '@laoban/execution'
 - '@laoban/observability'

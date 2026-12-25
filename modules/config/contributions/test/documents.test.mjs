@@ -64,3 +64,19 @@ test('native nearest marker, explicit missing path, file path and incomplete wor
     failed(await findWorkspaceRoot(localFileAccess,join(root,'missing')),/does not exist/);
     failed(await findWorkspaceRoot(localFileAccess,join(root,'.laoban','laoban.yaml')),/not a directory/);
 });
+
+test('standard format codecs retain exact legacy bytes, strict decoding and fresh registries',()=>{
+    const {standardFileFormats}=require('../src/index');
+    const {stringify}=require('yaml');
+    const registry=standardFileFormats(), document={name:'demo',enabled:false,items:[1,null,'two']};
+    assert.deepEqual([...registry.keys()],['json','yaml']);
+    for(const [name,codec] of registry){
+        const oldBytes=bytes(name==='json'?JSON.stringify(document,null,2)+'\n':stringify(document));
+        assert.deepEqual(valueOrThrow(codec.serialise(document)),oldBytes);
+        assert.deepEqual(codec.parse('wrong.extension',oldBytes),decodeDocument('wrong.extension.'+name,oldBytes));
+        for(const bad of [bytes('name: ['),bytes('name: a\nname: b'),new Uint8Array([255])])
+            assert.deepEqual(codec.parse('wrong.extension',bad),decodeDocument('wrong.extension.'+name,bad));
+    }
+    registry.delete('json');
+    assert.ok(standardFileFormats().has('json'));
+});

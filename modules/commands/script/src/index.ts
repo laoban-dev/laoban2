@@ -6,7 +6,8 @@ import type {Output} from '@laoban/observability';
 import {invokeScript} from './script-command';
 import type {ScriptOptions} from './script-command';
 import type {ReportAccess} from './script-results';
-import type {LocalFileAccess} from '@laoban/config-discovery';
+import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
+import {standardFileFormats} from '@laoban/config-discovery';
 import {localFileAccess} from '@laoban/config-discovery/local';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {loadLocalWorkspace,localGitChanges,localGitSnapshot} from '@laoban/module-discovery/local';
@@ -62,13 +63,13 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
     });
     cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');}
 
-export const nativeScriptServices=(executors:ExecutorRegistry=nativeExecutors())=>({
+export const nativeScriptServices=(executors:ExecutorRegistry=nativeExecutors(),formats:StructuredFileFormats=standardFileFormats())=>({
     executors,configFiles:localFileAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},
     changes:localGitChanges,gitSnapshot:localGitSnapshot,platform:()=>process.platform,
     currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env),
     sessionStores:(root:string)=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}),
     observationStore:localObservationStore,observationSource:localObservationStore,
-    loadWorkspace:(directory:string)=>loadLocalWorkspace(directory,executors.syntax)
+    loadWorkspace:(directory:string)=>loadLocalWorkspace(directory,executors.syntax,formats)
 });
 export * from './script-command';
 export * from './script-results';
