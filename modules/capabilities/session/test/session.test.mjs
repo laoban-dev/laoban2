@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-const {defaultSessionRecording,runSession,InstanceRecorder,Serial}=require('../src/index');
+const {defaultSessionRecording,runSession,createInstanceRecorder,createSerial}=require('../src/index');
 
 const {renameLocalFile}=require('@laoban/filesystem-local');
 const {localSessionStore,localInstanceLogStore,instanceLogPath,portableComponent,legacyInstanceLogPath,readableLogComponent,instanceLogName}=require('../src/local');
@@ -78,7 +78,7 @@ test('Haskell portable distinct identities, write-once combined raw bytes and re
     assert.equal(new Set(names.map(portableComponent)).size,names.length);
     assert.equal(legacyInstanceLogPath('run','@laoban/errors','@laoban/laoban2'),'logs/module-id-%40laoban%2ferrors/id-run.log');
     assert.equal(instanceLogPath('run','@laoban/errors','@laoban/laoban2'),'logs/module-@laoban_errors/~i-run.log');
-    const recorder=new InstanceRecorder(logs,b=>{output.push(Buffer.from(b));});
+    const recorder=createInstanceRecorder(logs,b=>{output.push(Buffer.from(b));});
     for(const name of names){
         const req=request(name,directory);
         const data=Buffer.from(name+' ✔\n');
@@ -112,12 +112,12 @@ test('Haskell concurrent whole projections, missing source preserves previous lo
 });
 test('Haskell acquisition failures prevent dispatch; write, close, events, projection and replay failures independent of exit code',async()=>{
     let called=0;
-    const denied=new InstanceRecorder({acquire:async()=>{throw Error('denied');}},()=>{});
+    const denied=createInstanceRecorder({acquire:async()=>{throw Error('denied');}},()=>{});
     const result=await denied.run(session('id'),request('a','dir'),async()=>{called++;return done;});
     assert.equal(called,0);assert.ok(result.command.errors);assert.match(result.evidence[0],/denied/);
     const attempts=[];
     const bad=label=>async()=>{attempts.push(label);throw Error(label);};
-    const recorder=new InstanceRecorder({acquire:async()=>({write:bad('write'),close:bad('close'),replay:bad('replay')}),project:bad('projection')},()=>{});
+    const recorder=createInstanceRecorder({acquire:async()=>({write:bad('write'),close:bad('close'),replay:bad('replay')}),project:bad('projection')},()=>{});
     const exit=value({kind:'exited',code:7});
     const recorded=await recorder.run(session('id',bad('event')),request('b','dir'),async sink=>{await payload(sink,'data');return exit;});
     assert.deepEqual(recorded.command,exit);assert.equal(recorded.evidence.length,6);
@@ -125,7 +125,7 @@ test('Haskell acquisition failures prevent dispatch; write, close, events, proje
 });
 test('runtime exclusive streams immediately; ordinary replay waits for close; concurrent replay has no interleaving',async t=>{
     const {directory,store,logs}=await fixture(t),id=await store.allocate(),out=[];
-    const recorder=new InstanceRecorder(logs,async b=>{await Promise.resolve();out.push(Buffer.from(b).toString());});
+    const recorder=createInstanceRecorder(logs,async b=>{await Promise.resolve();out.push(Buffer.from(b).toString());});
     await recorder.run(session(id),request('exclusive',directory,true),async sink=>{
         await payload(sink,'live');assert.deepEqual(out,['live']);return done;
     });
@@ -139,10 +139,19 @@ test('runtime exclusive streams immediately; ordinary replay waits for close; co
     const all=out.slice(1).join('');assert.ok(all==='a'.repeat(150000)+'b'.repeat(150000)||all==='b'.repeat(150000)+'a'.repeat(150000));
 });
 test('serial queue continues after a rejected publication',async()=>{
-    const serial=new Serial(),observed=[];
+    const serial=createSerial(),observed=[];
     const failed=serial.run(async()=>{observed.push(1);throw Error('fail');});
     const next=serial.run(async()=>{observed.push(2);return 3;});
     await assert.rejects(failed);assert.equal(await next,3);assert.deepEqual(observed,[1,2]);
+});
+
+test('separate serial factories do not share pending work', {timeout:5000},async()=>{
+    const first=createSerial(),second=createSerial();
+    let release;const gate=new Promise(resolve=>release=resolve);
+    const pending=first.run(async()=>{await gate;return 1;});
+    try{assert.equal(await second.run(async()=>2),2);}
+    finally{release();}
+    assert.equal(await pending,1);
 });
 
 test('readable session allocation shares a UTC daily counter across commands, ignores legacy IDs and resets on next day',async t=>{

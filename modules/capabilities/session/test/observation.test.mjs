@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
-const {observeExecution,statusRecord,decodeStatus,decodeProfile,InstanceRecorder}=require('../src/index');
+const {observeExecution,statusRecord,decodeStatus,decodeProfile,createInstanceRecorder}=require('../src/index');
 const {localObservationStore:createObservationStore,historyFileName,historyRelativePath}=require('../src/local');
 const observationFiles=require('@laoban/filesystem-local');
 const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
@@ -69,7 +69,7 @@ test('clock failure is evidence failure, not a failed command',async()=>{
 });
 test('Haskell denied mandatory log acquisition never observes dispatch',async()=>{
     const h=harness();
-    const recorder=new InstanceRecorder({acquire:async()=>{throw Error('denied');}},()=>{});
+    const recorder=createInstanceRecorder({acquire:async()=>{throw Error('denied');}},()=>{});
     const result=await recorder.run({id:identity.session,event:async()=>{}},{id:identity.instance,path:'log',directory:'.',exclusive:false},
         async()=> (await observeExecution(h.store,h.clock,true,identity,h.work(done))).command);
     assert.ok(result.command.errors);assert.deepEqual(h.trace,[]);

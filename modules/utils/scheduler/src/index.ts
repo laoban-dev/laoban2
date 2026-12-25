@@ -1,7 +1,7 @@
 import type {LabelledGraph} from '@laoban/graph';
-import {Readiness} from './readiness';
+import {createReadiness} from './readiness';
 import type {Completion,KeyOrder,TerminalState} from './readiness';
-import {WorkQueue} from './queue';
+import {createWorkQueue} from './queue';
 export * from './readiness';
 export * from './queue';
 
@@ -20,8 +20,8 @@ export type TaskVisitor<K,N,R>=(key:K,node:N,signal:AbortSignal,context:TaskCont
  * before propagating the first failure. */
 export async function runDag<K extends string,N,E,R>(graph:LabelledGraph<K,N,E>,options:SchedulerOptions<K>,visit:TaskVisitor<K,N,R>):Promise<ReadonlyMap<K,TerminalState<R>>>{
     if(!validWorkerCount(options.workers))throw new Error('Worker count must be a positive safe integer');
-    const readiness=new Readiness<K,R>(graph,options.compare);
-    const queue=new WorkQueue<K>(),controller=new AbortController();
+    const readiness=createReadiness<K,R>(graph,options.compare);
+    const queue=createWorkQueue<K>(),controller=new AbortController();
     const stop=(reason:unknown)=>{
         if(controller.signal.aborted)return;
         controller.abort(reason);queue.close();

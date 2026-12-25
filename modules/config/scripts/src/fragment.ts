@@ -28,8 +28,9 @@ export const mergeScriptFragments=(a:ScriptFragments,b:ScriptFragments):ScriptFr
     }))
 type Obj={readonly [key:string]:JsonValue}
 const isObject=(v:unknown):v is Obj=>v!==null&&typeof v==='object'&&!Array.isArray(v)
-class ParseFailure extends Error {}
-const fail=(path:string,message:string):never=>{throw new ParseFailure(path+': '+message)}
+const parseFailureTag=Symbol('ParseFailure')
+const isParseFailure=(error:unknown):error is Error=>error instanceof Error&&Object.hasOwn(error,parseFailureTag)
+const fail=(path:string,message:string):never=>{throw Object.defineProperty(new Error(path+': '+message),parseFailureTag,{value:true})}
 const object=(v:unknown,path:string):Obj=>isObject(v)?v:fail(path,'expected object')
 const nonempty=(v:unknown,path:string):string=>typeof v==='string'&&v.trim()?v:fail(path,'expected non-empty string')
 function rejectUnknown(o:Obj,known:readonly string[],path:string){
@@ -44,7 +45,7 @@ function guard(v:JsonValue,path:string):Guard {
     if(!Object.hasOwn(v,'value'))return fail(path+'.value','required field missing')
     return {value:v.value!,...(Object.hasOwn(v,'default')?{default:v.default!}:{}),...(Object.hasOwn(v,'equals')?{equals:v.equals!}:{})}
 }
-function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(e instanceof ParseFailure)return errors(e.message);throw e}}
+function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(isParseFailure(e))return errors(e.message);throw e}}
 export const parseGuard=(v:JsonValue,path='guard'):ErrorsOr<Guard>=>parsed(()=>guard(v,path))
 const boolKeys=['make','stopOnError','singleton','status'] as const
 const optionKeys=['guard','osGuard','scope','directory','profilePartition','linksOrder',...boolKeys]

@@ -93,13 +93,17 @@ export async function runSession<T extends CommandSummary>(
     }
 }
 /** FIFO promise serialization; a failed operation does not poison later jobs. */
-export class Serial {
-    private tail:Promise<void>=Promise.resolve();
-    run<T>(work:()=>Promise<T>):Promise<T>{
-        const result=this.tail.then(work);
-        this.tail=result.then(()=>{},()=>{});
+export interface Serial {
+    run<T>(work:()=>Promise<T>):Promise<T>;
+}
+export function createSerial():Serial{
+    let tail:Promise<void>=Promise.resolve();
+    function run<T>(work:()=>Promise<T>):Promise<T>{
+        const result=tail.then(work);
+        tail=result.then(()=>{},()=>{});
         return result;
     }
+    return {run};
 }
 export type ByteOutput=(bytes:Uint8Array)=>void|Promise<void>;
 export interface InstanceLog {
@@ -120,21 +124,23 @@ export interface RecordedInstance {
 /** Console publication and durable recording are distinct from command success.
  * A mandatory log acquisition failure prevents dispatch; later failures do not
  * change the command result or dependency routing. */
-export class InstanceRecorder {
-    private readonly console=new Serial();
-    constructor(private readonly store:InstanceLogStore,private readonly output:ByteOutput){}
-    async run(session:Session,request:InstanceRequest,dispatch:(sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>):Promise<RecordedInstance>{
+export interface InstanceRecorder {
+    run(session:Session,request:InstanceRequest,dispatch:(sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>):Promise<RecordedInstance>;
+}
+export function createInstanceRecorder(store:InstanceLogStore,output:ByteOutput):InstanceRecorder{
+    const consoleQueue=createSerial();
+    async function run(session:Session,request:InstanceRequest,dispatch:(sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>):Promise<RecordedInstance>{
         const evidence:string[]=[];
         const attempt=async(label:string,work:()=>void|Promise<void>)=>{
             try{await work();return true;}catch(e){evidence.push(...problem(request.id+': '+label,e));return false;}
         };
         let log:InstanceLog;
-        try{log=await this.store.acquire(session.id,request.path);}
+        try{log=await store.acquire(session.id,request.path);}
         catch(e){
             evidence.push(...problem(request.id+': Acquire instance log',e));
             return {command:errors('Command not executed: mandatory instance log unavailable'),evidence};
         }
-        const header=async()=>{if(request.header)await this.output(new TextEncoder().encode(request.header));};
+        const header=async()=>{if(request.header)await output(new TextEncoder().encode(request.header));};
         const event=(kind:string,extra={})=>attempt('Publish '+kind+' event',()=>session.event({kind,instance:request.id,time:new Date().toISOString(),...extra}));
         const execute=async()=>{
             await event('started');
@@ -144,24 +150,25 @@ export class InstanceRecorder {
             try{
                 command=await dispatch(async chunk=>{
                     if(logOk)logOk=await attempt('Write instance log',()=>log.write(chunk.content));
-                    if(request.exclusive&&consoleOk)consoleOk=await attempt('Stream console',()=>this.output(chunk.content));
+                    if(request.exclusive&&consoleOk)consoleOk=await attempt('Stream console',()=>output(chunk.content));
                 });
             }finally{await attempt('Close instance log',()=>log.close());}
             await event('completed',{command});
             return command;
         };
-        const command=request.exclusive?await this.console.run(execute):await execute();
+        const command=request.exclusive?await consoleQueue.run(execute):await execute();
         // Projection and replay use the already closed log. Each is attempted
         // independently, including for expected command failures.
         await Promise.all([
-            attempt('Project directory log',()=>this.store.project(session.id,request.path,request.directory)),
-            ...(request.exclusive?[]:[this.console.run(async()=>{
+            attempt('Project directory log',()=>store.project(session.id,request.path,request.directory)),
+            ...(request.exclusive?[]:[consoleQueue.run(async()=>{
                 await attempt('Show command',header);
-                await attempt('Replay console',()=>log.replay(this.output));
+                await attempt('Replay console',()=>log.replay(output));
             })])
         ]);
         return {command,evidence};
     }
+    return {run};
 }
 
 // Lowercase ASCII with an escaping alphabet, safe on case-insensitive Windows

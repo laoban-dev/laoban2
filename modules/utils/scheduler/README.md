@@ -11,8 +11,8 @@ const results = await runDag(graph, {workers: 4}, async (key, node, signal) => {
 });
 ```
 
-- `Readiness` projects a validated graph into an index per vertex, integer prerequisite counts, downstream index arrays, phases and an unfinished count. Transitions are synchronous; no STM or locks are needed in a single JavaScript event loop. Unknown claims, duplicate completion and impossible transitions fail.
-- `WorkQueue` is FIFO. An empty open queue waits; closing a drained queue terminates pending pulls. The finite DAG bounds queue size.
+- `createReadiness` returns a `Readiness` interface implemented with per-invocation closure state. It projects a validated graph into an index per vertex, integer prerequisite counts, downstream index arrays, phases and an unfinished count. Transitions are synchronous; no STM or locks are needed in a single JavaScript event loop. Unknown claims, duplicate completion and impossible transitions fail.
+- `createWorkQueue` returns a FIFO `WorkQueue` interface with private closure state. An empty open queue waits; closing a drained queue terminates pending pulls. The finite DAG bounds queue size.
 - `runDag` seeds roots, starts at most the requested number of identical async worker loops (capped by vertex count), and returns terminal state for every vertex. Empty graphs start no workers. The scheduler validates acyclicity but never uses generations as execution batches. Work executes outside readiness transitions.
 
 A completion records its ordinary result and either releases or blocks dependants. Release decrements immediate live dependants once; a transition to zero publishes exactly once. Block immediately marks all unexecuted descendants, even if other prerequisites still run. Converging failure paths are idempotent. Independent tasks continue. A blocked task has no invented result. Hard and soft failures are values supplied by the caller.

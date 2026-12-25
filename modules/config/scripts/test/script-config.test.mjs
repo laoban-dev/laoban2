@@ -17,6 +17,15 @@ test('Haskell script authoring string/list/object; absence, false, null guard an
         if(Array.isArray(v)||v===null||v===false||Object.keys(v).length)assert.ok(parseScriptFragments('bad',v).errors,JSON.stringify(v))
     }
 })
+test('expected fragment diagnostics retain their paths; unrelated exceptions escape unchanged',()=>{
+    assert.deepEqual(parseGuard({},'custom').errors,['custom.value: required field missing']);
+    assert.deepEqual(parseScriptFragments('example.yaml',{a:{scope:'wrong'}}).errors,
+        ['example.yaml.scripts.a.scope: expected module or workspace']);
+    for(const unexpected of [new Error('unexpected'),new SyntaxError('unexpected'),Object.assign(new Error('unexpected'),{name:'ParseFailure'})]){
+        assert.throws(()=>parseGuard({get value(){throw unexpected;}}),e=>e===unexpected);
+        assert.throws(()=>parseScriptFragments('example.yaml',{get a(){throw unexpected;}}),e=>e===unexpected);
+    }
+});
 test('Haskell monoid laws: identity and associativity, last-present fields and ordered step append',()=>{
     const samples=[{},parse({x:{description:'X',status:true,script:'first'}}),parse({x:{status:false,guard:null,script:'second'},y:'y'}),parse({x:{description:'Later',script:[{command:'third',dependsOn:[]}]}})]
     for(const a of samples){assert.deepEqual(mergeScriptFragments(a,{}),a);assert.deepEqual(mergeScriptFragments({},a),a)

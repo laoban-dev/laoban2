@@ -5,9 +5,9 @@ import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import type {RenameFile} from '@laoban/filesystem';
-import {Serial} from './index';
+import {createSerial} from './index';
 export {portableComponent,instanceLogPath,legacyInstanceLogPath,readableLogComponent,instanceLogName} from './index';
-import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput} from './index';
+import type {SessionStore,InstanceLogStore,DocumentName,ByteOutput,Serial} from './index';
 
 function child(root:string,path:string):string{
     const target=join(root,path),rel=relative(root,target);
@@ -43,7 +43,7 @@ async function writeBytes(handle:Awaited<ReturnType<typeof open>>,bytes:Uint8Arr
     }
 }
 export function localSessionStore(root:string,clock=()=>new Date()):SessionStore{
-    const events=new Serial();
+    const events=createSerial();
     return {
         allocate:async(command='run',started=clock())=>{
             await mkdir(root,{recursive:true});
@@ -71,7 +71,7 @@ export function localSessionStore(root:string,clock=()=>new Date()):SessionStore
             catch(e){if(!missing(e))throw e;}
             const directory=join(session,'invocations');
             const id=await reserve(directory,commandLabel(command)),dir=join(directory,id);
-            const queue=new Serial();
+            const queue=createSerial();
             return {id,document:async(name,data)=>{
                 if(!['session.json','plan.json','result.json'].includes(name))throw Error('Invalid invocation document');
                 await writeFile(join(dir,name==='session.json'?'invocation.json':name),JSON.stringify(data,null,2)+'\n',{flag:'wx'});
@@ -98,7 +98,7 @@ export function localInstanceLogStore(root:string,renameFile:RenameFile):Instanc
             const file=source(session,path);
             await ordinaryFile(file); // validate before touching any previous .log
             const canonical=await realpath(directory),key=process.platform==='win32'?canonical.toLowerCase():canonical;
-            const lock=locks.get(key)??new Serial();locks.set(key,lock);
+            const lock=locks.get(key)??createSerial();locks.set(key,lock);
             await lock.run(async()=>{
                 const dest=join(canonical,'.log');
                 // Completed log references are immutable. Separate processes reserve

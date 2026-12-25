@@ -10,7 +10,7 @@ import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironment,sessionInstanceId,sessionLogPath,failingModuleScripts,moduleProfileEstimates} from '@laoban/session';
+import {createInstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironment,sessionInstanceId,sessionLogPath,failingModuleScripts,moduleProfileEstimates} from '@laoban/session';
 import type {Session} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
@@ -181,7 +181,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const logPath=(n:Candidate)=>sessionLogPath(session,baseLogPath(n));
             const decoder=new StringDecoder('utf8');
-            const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));
+            const recorder=createInstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));
             const evidence=new Map<string,readonly string[]>();
             const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
                 const observations:string[]=[];

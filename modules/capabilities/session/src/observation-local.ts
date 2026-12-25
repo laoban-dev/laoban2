@@ -2,7 +2,7 @@ import {mkdir,appendFile,lstat} from 'node:fs/promises';
 import {join,isAbsolute,posix,win32} from 'node:path';
 import {mapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {Serial,portableComponent} from './index';
+import {createSerial,portableComponent} from './index';
 import {decodeStatus,decodeProfile,validObservationSession} from './observation';
 import type {Observation,ObservationStore,ObservationSource,StatusRecord,ProfileRecord} from './observation';
 import type {SessionHistoryAccess} from './session-history';
@@ -37,7 +37,7 @@ async function ordinaryDirectory(path:string){
     if(!(await lstat(path)).isDirectory())throw Error('Not an ordinary history directory: '+path);
 }
 // One process-local queue also covers multiple adapters in the same process.
-const serial=new Serial();
+const serial=createSerial();
 /** One append-only JSONL per module/project. No cross-process locking;
  * separate CLI invocations may contend. The previous layouts stay readable. */
 export function localObservationStore(root:string,access:SessionHistoryAccess):ObservationStore&ObservationSource{

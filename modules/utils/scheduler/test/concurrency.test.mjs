@@ -5,18 +5,25 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const {buildGraph}=require('@laoban/graph');
 
-const {runDag,WorkQueue,validWorkerCount}=require('../src/index');
+const {runDag,createWorkQueue,validWorkerCount}=require('../src/index');
 
 const graph=(nodes,edges=[])=>buildGraph(nodes.map(k=>[k,k]),edges.map(([a,b])=>[a,b,true])).value;
 const done=(result='success')=>({disposition:result==='hard'?'block':'release',result});
 const gate=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 const options={timeout:5000};
 test('queue FIFO, pending pull waits, close drains and wakes waiters',async()=>{
-    const q=new WorkQueue();q.add('a');q.add('b');assert.equal(await q.take(),'a');assert.equal(await q.take(),'b');
+    const q=createWorkQueue();q.add('a');q.add('b');assert.equal(await q.take(),'a');assert.equal(await q.take(),'b');
     const pending=q.take();let settled=false;pending.then(()=>settled=true);await Promise.resolve();assert.equal(settled,false);
     q.add('c');assert.equal(await pending,'c');const a=q.take(),b=q.take();q.close();q.close();
     assert.equal(await a,undefined);assert.equal(await b,undefined);assert.throws(()=>q.add('d'));
-    const other=new WorkQueue();other.add('x');other.close();assert.equal(await other.take(),'x');assert.equal(await other.take(),undefined);
+    const other=createWorkQueue();other.add('x');other.close();assert.equal(await other.take(),'x');assert.equal(await other.take(),undefined);
+});
+test('separate work queues keep buffered values, pending pulls and closure independent',options,async()=>{
+    const first=createWorkQueue(),second=createWorkQueue();
+    const a=first.take(),b=second.take();first.add('a');second.add('b');
+    assert.equal(await a,'a');assert.equal(await b,'b');
+    first.close();assert.equal(await first.take(),undefined);
+    second.add('c');assert.equal(await second.take(),'c');second.close();
 });
 test('empty DAG no visitors, invalid count and cyclic graph rejected before visiting',async()=>{
     for(const count of [0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]){assert.equal(validWorkerCount(count),false);await assert.rejects(runDag(graph(['a']),{workers:count},async()=>{throw Error('must not run')}),/Worker count/);}
