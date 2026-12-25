@@ -1,7 +1,7 @@
 import {errors,value,flatMapErrorsOr,flatMapErrorsOrK,mapErrorsOr,flattenArrayOfErrorsOr,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ArchiveFile} from '@laoban/zip';
-import type {EntryKind} from '@laoban/filesystem';
+import type {EntryKind,PathOperations} from '@laoban/filesystem';
 
 const reserved=/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i;
 const safeSegment=(part:string):boolean=>!!part&&part!=='.'&&part!=='..'&&!/[\x00-\x1f\x7f-\x9f\\:<>"|?*]/.test(part)&&
@@ -108,6 +108,7 @@ export const initialise=(destination:Destination,source:DemoSource,name:string,p
     initialisationPlan(source,name).then(plan=>flatMapErrorsOrK(plan,p=>install(destination,p,policy)));
 
 export interface InitServices {
+    readonly paths:Pick<PathOperations,'resolve'>;
     source(root:string|undefined):DemoSource;
     nuke(directory:string,plan:InstallationPlan,demoRoot:string|undefined):Promise<ErrorsOr<{directory:string;files:readonly string[]}>>;
     install(directory:string,plan:InstallationPlan,policy:ExistingFilePolicy):Promise<ErrorsOr<{directory:string;files:readonly string[]}>>;

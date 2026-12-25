@@ -26,3 +26,16 @@ export function nextSequenceNumber(prefix:string,names:readonly string[],suffix:
 }
 
 export type RenameFile=(from:string,to:string)=>Promise<void>;
+
+/** Host path syntax is supplied by the filesystem adapter. Portable validation
+ * remains behaviour; absolute-path and separator rules belong to this port. */
+export interface PathOperations {
+    readonly dirname:(path:string)=>string;
+    readonly join:(...parts:string[])=>string;
+    readonly relative:(from:string,to:string)=>string;
+    readonly resolve:(...parts:string[])=>string;
+    readonly isAbsolute:(path:string)=>boolean;
+    readonly sep:string;
+    readonly basename:(path:string)=>string;
+    readonly windowsIsAbsolute:(path:string)=>boolean;
+}

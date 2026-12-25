@@ -1,16 +1,16 @@
-import {join} from 'node:path';
 import {errors,value,makeErrorFromException,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import type {InspectPath,ReadBinaryFile,ReadDirectoryEntries} from '@laoban/filesystem';
+import type {InspectPath,PathOperations,ReadBinaryFile,ReadDirectoryEntries} from '@laoban/filesystem';
 import {validObservationSession} from './observation';
 import {compareTime} from './history';
 
 export interface SessionHistoryAccess {
+    readonly paths:Pick<PathOperations,'join'>;
     readonly inspect:InspectPath;
     readonly readBytes:ReadBinaryFile;
     readonly list:ReadDirectoryEntries;
 }
-type Reader=Pick<SessionHistoryAccess,'inspect'|'readBytes'>;
+type Reader=Pick<SessionHistoryAccess,'paths'|'inspect'|'readBytes'>;
 export interface SessionHistoryRecord {
     readonly session:string;
     readonly started:string|null;
@@ -47,7 +47,7 @@ export function decodeSessionHistory(session:string,metadata:unknown,result:unkn
 async function sessionsDirectory(access:Reader,root:string):Promise<string|undefined>{
     let directory=root;
     for(const part of ['.laoban','sessions']){
-        directory=join(directory,part);const kind=await access.inspect(directory);
+        directory=access.paths.join(directory,part);const kind=await access.inspect(directory);
         if(kind===undefined)return undefined;
         if(kind!=='directory')throw Error('Not an ordinary session directory: '+part);
     }
@@ -55,7 +55,7 @@ async function sessionsDirectory(access:Reader,root:string):Promise<string|undef
 }
 async function readDocument(access:Reader,directory:string,session:string,name:'session.json'|'result.json'):Promise<ErrorsOr<unknown>>{
     try{
-        const file=join(directory,name),kind=await access.inspect(file);
+        const file=access.paths.join(directory,name),kind=await access.inspect(file);
         if(kind===undefined)return value(undefined);
         if(kind!=='file')return errors(session+': not an ordinary '+name);
         return value(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await access.readBytes(file))));
@@ -67,7 +67,7 @@ export async function readSessionInvocation(access:Reader,root:string,id:string)
     try{
         const directory=await sessionsDirectory(access,root);
         if(!directory)return undefined;
-        const child=join(directory,id);
+        const child=access.paths.join(directory,id);
         if(await access.inspect(child)!=='directory')return undefined;
         const doc=await readDocument(access,child,id,'session.json');
         if(isErrors(doc)||!object(doc.value)||doc.value.schema!==1||doc.value.session!==id)return undefined;
@@ -85,7 +85,7 @@ export async function readSessionHistory(access:SessionHistoryAccess,root:string
         // Limit simultaneous document reads for large histories.
         for(let i=0;i<entries.length;i+=16){
             const batch=await Promise.all(entries.slice(i,i+16).map(async ({name:id})=>{
-                const child=join(directory,id);
+                const child=access.paths.join(directory,id);
                 if(await access.inspect(child)!=='directory')return errors(id+': session directory unavailable');
                 const [metadata,result]=await Promise.all([readDocument(access,child,id,'session.json'),readDocument(access,child,id,'result.json')]);
                 const decoded=decodeSessionHistory(id,isErrors(metadata)?undefined:metadata.value,isErrors(result)?undefined:result.value);

@@ -141,7 +141,7 @@ test('mocked acquisition reads root and shared parents once; guard compilation a
     ]);
     const reads=[], evaluated=[];
     const files={inspect:async p=>docs.has(key(p))?'file':[key(root),key(laoban)].includes(key(p))?'directory':undefined,
-        canonicalPath:async p=>p,pathIdentity:p=>p,readBytes:async p=>{reads.push(key(p));return new TextEncoder().encode(JSON.stringify(docs.get(key(p))))}};
+        paths:require('@laoban/filesystem-local').nativePathOperations,canonicalPath:async p=>p,pathIdentity:p=>p,readBytes:async p=>{reads.push(key(p));return new TextEncoder().encode(JSON.stringify(docs.get(key(p))))}};
     const modules={findModuleFiles:async()=>({value:['a/module.laoban.yaml','b/module.laoban.yaml'],warnings:['walker warning']}),
         readModuleDocument:async p=>({value:{name:p.includes(join('a','module.laoban.yaml'))?'a':'b'}})};
     const functions=new Map(defaultFunctions);

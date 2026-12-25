@@ -1,10 +1,10 @@
 import {buildGraphWith, graphEdges, graphKeyTypeclass, dependencyClosure} from '@laoban/graph';
+import type {PathOperations} from '@laoban/config-discovery';
 import type {LabelledGraph, GraphEdge} from '@laoban/graph';
 import {topologicalSort, reduceAcyclicGraph, exclusiveVertices} from '@laoban/topological-sort';
 import {errors, value, flatMapErrorsOr, mapErrorsOr, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {GuardDecision, Scope, ResultDefinition, LinksOrder} from '@laoban/script-config';
-import {isAbsolute} from 'node:path';
 
 export interface CallSite {readonly step: number; readonly script: string}
 export type SkipReason = Exclude<GuardDecision,'passed'> | 'os-mismatch' | 'unaffected';
@@ -43,7 +43,7 @@ export function compareCandidates(a:Candidate,b:Candidate):number {
     }
     return x.length-y.length||a.group-b.group||compare(a.id,b.id);
 }
-export function candidateGraph(expanded:Expansion):ErrorsOr<CandidateGraph> {
+export function candidateGraph(paths:Pick<PathOperations,'isAbsolute'>,expanded:Expansion):ErrorsOr<CandidateGraph> {
     const problems:string[]=[];
     const cardinality=new Map<string,number>(),requested=new Set<string>(),scopes=new Map<string,Set<Scope>>();
     for(const c of expanded.candidates){
@@ -52,7 +52,7 @@ export function candidateGraph(expanded:Expansion):ErrorsOr<CandidateGraph> {
         const key=JSON.stringify([c.group,occurrence(c)]),groupScopes=scopes.get(key)??new Set<Scope>();
         groupScopes.add(c.target.scope);scopes.set(key,groupScopes);
         if(isReady(c)){
-            if(!isAbsolute(c.action.directory)||!c.action.command.trim())problems.push(c.id+': expected absolute directory and nonblank command');
+            if(!paths.isAbsolute(c.action.directory)||!c.action.command.trim())problems.push(c.id+': expected absolute directory and nonblank command');
             cardinality.set(key,(cardinality.get(key)??0)+1);
             if(c.singleton)requested.add(key);
         }
@@ -104,8 +104,8 @@ export interface ExecutionPlan {
 }
 /** Contract skipped vertices in prerequisite-first order, retaining every
  * surviving edge reason and skip provenance. Validate before contraction. */
-export function normaliseExecutionPlan(expanded:Expansion,reduce=true):ErrorsOr<ExecutionPlan>{
-    return flatMapErrorsOr(candidateGraph(wireSingletonBarriers(expanded)),graph=>
+export function normaliseExecutionPlan(paths:Pick<PathOperations,'isAbsolute'>,expanded:Expansion,reduce=true):ErrorsOr<ExecutionPlan>{
+    return flatMapErrorsOr(candidateGraph(paths,wireSingletonBarriers(expanded)),graph=>
         flatMapErrorsOr(generations(graph),order=>{
             const frontier=new Map<string,Map<string,Reasons>>(),edges:CandidateEdge[]=[],ready:ReadyCandidate[]=[],skipped:Candidate[]=[];
             for(const id of order.flat()){

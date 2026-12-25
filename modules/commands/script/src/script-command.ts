@@ -1,4 +1,3 @@
-import {join,relative,isAbsolute,sep} from 'node:path';
 import {errors,isErrors,isValue,value} from '@laoban/errors';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
@@ -27,6 +26,7 @@ export interface ScriptOptions extends SelectionOptions,ListingPresentationOptio
     all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;
 }
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions):Promise<void>{
+    const paths=services.configFiles.paths;
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
@@ -43,7 +43,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     const current=options.all?undefined:currentModuleDirectory(start,workspace);
     const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
     const matches:ModulePredicate=(identity,module)=>matchesOwnedModule(selection,identity,module)&&
-        (!current||relative(current,moduleDirectoryAbsolute(identity,module))==='');
+        (!current||paths.relative(current,moduleDirectoryAbsolute(identity,module))==='');
     const selected=members.filter(m=>matches(m.project,m.module));
     let impact:ModuleImpact;
     if(intent.mode==='failing'){
@@ -69,13 +69,13 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
     debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
     const expand=(predicate:ModulePredicate,knowledge:ModuleImpact,profileDurations?:ReadonlyMap<string,number>)=>expandWorkspaceRequest(workspace,request,args,predicate,
-        {platform:services.platform(),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
+        {paths,platform:services.platform(),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
             changedModules:knowledge.changed===null?null:new Set(knowledge.changed),...(profileDurations?{profileDurations}:{})} satisfies CompositionOptions);
     let expanded:Expansion;
     let finalPredicate=matches;
     if(intent.mode==='failing'){
         if(!selected.length)report(errors('No selected modules'));
-        const statuses=report(await observed('scripts.read-status',()=>services.observationSource(join(workspace.root,'.laoban')).readStatus()));
+        const statuses=report(await observed('scripts.read-status',()=>services.observationSource(paths.join(workspace.root,'.laoban')).readStatus()));
         const failed=new Map<string,Set<string>>();
         for(const key of failingModuleScripts(statuses)){
             if(!selected.some(m=>m.project.name===key.project&&m.module.name===key.module))continue;
@@ -107,7 +107,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     if(expanded.candidates.some(c=>c.profilePartition&&c.action.kind==='ready')){
         const durations=new Map<string,number>();
         try{
-            const history=await observed('scripts.read-profile',()=>services.observationSource(join(workspace.root,'.laoban')).readProfile());
+            const history=await observed('scripts.read-profile',()=>services.observationSource(paths.join(workspace.root,'.laoban')).readProfile());
             if(isErrors(history))debugMessage(context,'scripts',()=> 'Profile partition unavailable: '+history.errors.join('; '));
             else for(const estimate of moduleProfileEstimates(history.value)){
                 if(selected.some(m=>m.project.name===estimate.project&&m.module.name===estimate.module))
@@ -120,12 +120,12 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
         }
     }
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
-    const displayDirectory=(path:string)=>{const rel=relative(workspace.root,path);return normalPath(isAbsolute(rel)?path:rel||'.');};
+    const displayDirectory=(path:string)=>{const rel=paths.relative(workspace.root,path);return normalPath(paths.isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
         ? displayDirectory(candidate.action.directory)+'> '+commandText(candidate.action)
         : candidate.id+' [skipped: '+candidate.action.reason+']';
     if(options.plan==='expanded'){
-        const original=report(candidateGraph(wireSingletonBarriers(expanded)));
+        const original=report(candidateGraph(paths,wireSingletonBarriers(expanded)));
         const graph=options.reduction===false?original:report(reduceAcyclicGraph(original));
         const edges=graphEdges(graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]}));
         const nodes=[...graph.nodes.values()].sort(compareCandidates);
@@ -133,7 +133,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
             nodes.map(n=>n.id+' '+show(n)).concat(edges.map(e=>e.from+' depends on '+e.to+' ('+e.reasons.join(', ')+')')).join('\n')+'\n');
         return;
     }
-    const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
+    const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(paths,expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
     const baseLogPath=(n:Candidate)=>services.logPaths.instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name,
         {script:n.path.at(-1)?.script??n.rootScript,step:n.step,group:n.group});
@@ -169,9 +169,9 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     const parent=inherited&&sameRoot(inherited.root,canonicalRoot)?inherited:undefined;
     const git=runtime.session.metadata?await snapshot():undefined;
     if(git)debugMessage(context,'scripts',()=>formatGitSnapshot(git));
-    const root=join(workspace.root,'.laoban','sessions');
+    const root=paths.join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
-    const history=services.observationStore(join(workspace.root,'.laoban'));
+    const history=services.observationStore(paths.join(workspace.root,'.laoban'));
     const failedPackages=new Set<string>();
     const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
         directory:options.directory,all:options.all,workers:options.workers};
@@ -186,8 +186,8 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 const observations:string[]=[];
                 const owner=members.find(m=>m.module.name===candidate.target.module);
                 const project=owner?.project??members.find(m=>candidate.members.includes(m.module.name))?.project??workspace.projects[0].identity;
-                const offset=relative(workspace.root,candidate.action.directory);
-                const outside=isAbsolute(offset)||offset==='..'||offset.startsWith('..'+sep);
+                const offset=paths.relative(workspace.root,candidate.action.directory);
+                const outside=paths.isAbsolute(offset)||offset==='..'||offset.startsWith('..'+paths.sep);
                 const identity={session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
                     ...(session.invocationId?{invocationId:session.invocationId}:{}),
                     script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(outside?candidate.action.directory:offset||'.'),

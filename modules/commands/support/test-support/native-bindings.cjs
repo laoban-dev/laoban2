@@ -13,7 +13,7 @@ function projectBindings(require){
 function fileBindings(require){
     const fs=require('@laoban/filesystem-local');
     const execution=require('@laoban/node-execution');
-    const files=execution.nativeFileAccess(fs.inspectLocalPath,fs.readLocalDirectoryEntries);
+    const files=execution.nativeFileAccess(fs.nativePathOperations,fs.inspectLocalPath,fs.readLocalDirectoryEntries);
     const cleanup={...files,readText:fs.readLocalTextFile,readBytes:fs.readLocalBinaryFile,replaceText:fs.replaceLocalTextFile};
     return {...fs,files,cleanup};
 }

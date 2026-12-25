@@ -1,9 +1,12 @@
 import {dirname, join} from 'node:path';
 import {errors, value, makeErrorFromException, flatMapErrorsOrK, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import type {CanonicalPath, InspectPath, ReadBinaryFile, ReadDirectoryEntries} from '@laoban/filesystem';
+import type {CanonicalPath, PathOperations, InspectPath, ReadBinaryFile, ReadDirectoryEntries} from '@laoban/filesystem';
+
+export type {PathOperations} from '@laoban/filesystem';
 
 export interface LocalFileAccess {
+    readonly paths:PathOperations;
     readonly canonicalPath: CanonicalPath;
     /** Comparison key for a canonical path, including host case semantics. */
     readonly pathIdentity: (path:string)=>string;

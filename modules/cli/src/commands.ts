@@ -74,7 +74,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
 export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats(yamlFileFormat)):CommandServices=>{
     const {walkProjectFilesWith,listProjectFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
     const {discoverLocalProject,loadLocalWorkspace}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,formats);
-    const files=nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries);
+    const files=nativeFileAccess(nativePathOperations,inspectLocalPath,readLocalDirectoryEntries);
     const executors=nativeExecutors(files,inspectLocalTarget);
     const loadWorkspace=(directory:string)=>loadLocalWorkspace(directory,executors.syntax);
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,nativePathOperations,executors.syntax);

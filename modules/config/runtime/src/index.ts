@@ -1,5 +1,4 @@
-import {join} from 'node:path';
-import {isDocumentObject,readLocalDocument,workspaceMarker} from '@laoban/config-discovery';
+import {isDocumentObject,readLocalDocument} from '@laoban/config-discovery';
 import type {StructuredFileFormats,LocalFileAccess} from '@laoban/config-discovery';
 import {errors,value,flatMapErrorsOr,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
@@ -63,7 +62,7 @@ export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefi
 /** Machine-local settings: one optional file at the canonical invocation
  * workspace root, not inherited project configuration. */
 export async function loadRuntimeConfig(files:LocalFileAccess,root:string,formats:StructuredFileFormats,defaultWorkers:number):Promise<ErrorsOr<RuntimeConfig>>{
-    const path=join(workspaceMarker(root),'config.yaml');
+    const path=files.paths.join(root,'.laoban','config.yaml');
     try{
         const kind=await files.inspect(path);
         if(kind===undefined)return value(defaultRuntimeConfig(defaultWorkers));

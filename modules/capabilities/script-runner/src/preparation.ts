@@ -1,5 +1,5 @@
-import {resolve} from 'node:path';
 import {compileTextTemplate,defaultFunctions} from '@laoban/template';
+import type {PathOperations} from '@laoban/config-discovery';
 import type {TemplateFunction} from '@laoban/template';
 import {compileGuardDecision,portableReportPath,compileReportExtract} from '@laoban/script-config';
 import type {StepPolicy,ResultDefinition,ReportExtraction} from '@laoban/script-config';
@@ -18,10 +18,10 @@ export function renderRequired(dictionary:DocumentObject,source:string,functions
     return flatMapErrorsOr(compileTextTemplate(source,functions),evaluate=>
         flatMapErrorsOr(evaluate(dictionary),text=>text.trim()?value(text):errors('Template resolved to an empty command, directory or script name')));
 }
-export function resolveRequest(dictionary:DocumentObject,directory:string,policy:StepPolicy,source:string,functions=defaultFunctions):ErrorsOr<{command:string;directory:string}>{
+export function resolveRequest(paths:Pick<PathOperations,'resolve'>,dictionary:DocumentObject,directory:string,policy:StepPolicy,source:string,functions=defaultFunctions):ErrorsOr<{command:string;directory:string}>{
     return flatMapErrorsOr(renderRequired(dictionary,source,functions),command=>mapErrorsOr(
         policy.directory===null?value(directory):renderRequired(dictionary,policy.directory,functions),
-        path=>({command,directory:normalPath(resolve(directory,path))})));
+        path=>({command,directory:normalPath(paths.resolve(directory,path))})));
 }
 
 export type FileResultDefinition=Extract<ResultDefinition,{file:string}>;

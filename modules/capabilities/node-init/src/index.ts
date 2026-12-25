@@ -155,4 +155,4 @@ export function createLocalInit(inspectLocalPath:InspectPath,readLocalDirectoryE
     return {defaultDemoSource,directoryDemoSource,installLocal,nukeLocal};
 }
 
-export const nativeInitServices=({directoryDemoSource,defaultDemoSource,installLocal,nukeLocal}:ReturnType<typeof createLocalInit>):InitServices=>({source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])});
+export const nativeInitServices=({directoryDemoSource,defaultDemoSource,installLocal,nukeLocal}:ReturnType<typeof createLocalInit>):InitServices=>({paths:{resolve},source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])});

@@ -1,11 +1,11 @@
-import {join,resolve,isAbsolute,win32} from 'node:path';
 import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import type {EntryKind,InspectPath,ReadDirectoryEntries} from '@laoban/filesystem';
+import type {EntryKind,InspectPath,PathOperations,ReadDirectoryEntries} from '@laoban/filesystem';
 import {validateRequest} from './index';
 import type {Executor,ExecutionResult,OutputSink} from './index';
 
 export interface FileAccess {
+    readonly paths:PathOperations;
     readonly inspect:InspectPath;
     readonly list:ReadDirectoryEntries;
     readonly mkdir:(path:string)=>Promise<void>;
@@ -52,19 +52,19 @@ export function fileArguments(raw:string):ErrorsOr<string[]>{
     return value(result);
 }
 interface Target {path:string;kind:EntryKind|undefined;missingParents:string[]}
-export function relativeParts(supplied:string,allowRoot=false):ErrorsOr<string[]>{
+export function relativeParts(paths:Pick<PathOperations,'windowsIsAbsolute'>,supplied:string,allowRoot=false):ErrorsOr<string[]>{
     const path=supplied.replaceAll('\\','/'),parts=path.split('/').filter(p=>p&&p!=='.');
-    if(!path||path.startsWith('/')||win32.isAbsolute(supplied)||/[<>:"|?*\x00-\x1f]/.test(path)||
+    if(!path||path.startsWith('/')||paths.windowsIsAbsolute(supplied)||/[<>:"|?*\x00-\x1f]/.test(path)||
         parts.some(p=>p==='..'||/[.\s]$/.test(p)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p)))
         return errors('Expected portable relative path inside working directory: '+supplied);
     return !parts.length&&!allowRoot?errors('Refusing to modify the working directory itself'):value(parts);
 }
 export async function target(access:FileAccess,root:string,supplied:string,allowRoot=false):Promise<ErrorsOr<Target>>{
-    const parts=relativeParts(supplied,allowRoot);if(isErrors(parts))return parts;
+    const parts=relativeParts(access.paths,supplied,allowRoot);if(isErrors(parts))return parts;
     if(await access.inspect(root)!=='directory')return errors('Working directory is not an ordinary directory: '+root);
     let path=root,kind:EntryKind|undefined='directory';const missingParents:string[]=[];
     for(let i=0;i<parts.value.length;i++){
-        path=join(path,parts.value[i]!);
+        path=access.paths.join(path,parts.value[i]!);
         kind=kind===undefined?undefined:await access.inspect(path);
         if(kind==='symlink'||kind==='other')return errors('Refusing symbolic link or special path: '+path);
         if(i<parts.value.length-1){if(kind==='file')return errors('Path component is not a directory: '+path);if(kind===undefined)missingParents.push(path);}
@@ -76,7 +76,7 @@ export async function target(access:FileAccess,root:string,supplied:string,allow
 export async function deletionPlan(access:FileAccess,directory:string):Promise<ErrorsOr<readonly (readonly [string,EntryKind])[]>>{
     const nodes:(readonly [string,EntryKind])[]=[];
     for(const entry of await access.list(directory)){
-        const path=join(directory,entry.name);
+        const path=access.paths.join(directory,entry.name);
         if(entry.kind==='other')return errors('Refusing special entry in removal tree: '+path);
         if(entry.kind==='directory'){const child=await deletionPlan(access,path);if(isErrors(child))return child;nodes.push(...child.value);}
         else nodes.push([path,entry.kind]);
@@ -123,8 +123,8 @@ export function portableFileOperations(access:FileAccess):ReadonlyMap<string,Fil
         ['copyFile',async(root,args)=>{
             if(args.length!==2)return errors('copyFile expects source and destination paths');
             const raw=args[0]!;
-            if(!isAbsolute(raw)&&(/^[A-Za-z]:/.test(raw)||/^[\\/]/.test(raw)))return errors('Invalid copy source: '+raw);
-            const source=resolve(root,raw);if(await access.inspect(source)!=='file')return errors('Copy source is not a regular file: '+source);
+            if(!access.paths.isAbsolute(raw)&&(/^[A-Za-z]:/.test(raw)||/^[\\/]/.test(raw)))return errors('Invalid copy source: '+raw);
+            const source=access.paths.resolve(root,raw);if(await access.inspect(source)!=='file')return errors('Copy source is not a regular file: '+source);
             const info=await target(access,root,args[1]!);if(isErrors(info))return info;
             if(info.value.kind!==undefined)return errors('Copy destination already exists: '+info.value.path);
             if(info.value.missingParents.length)return errors('Copy destination parent is missing');
@@ -134,7 +134,7 @@ export function portableFileOperations(access:FileAccess):ReadonlyMap<string,Fil
 }
 export function fileExecutor(access:FileAccess,operations=portableFileOperations(access)):Executor{
     return async(request,sink)=>{
-        const valid=validateRequest(request);if(isErrors(valid))return valid;
+        const valid=validateRequest(access.paths,request);if(isErrors(valid))return valid;
         const match=/^([^\s(]+)([\s\S]*)$/.exec(request.command.trim());
         if(!match)return errors('Expected file operation');
         const operation=operations.get(match[1]!);if(!operation)return errors('Unknown file operation '+match[1]+'; available: '+[...operations.keys()].join(', '));

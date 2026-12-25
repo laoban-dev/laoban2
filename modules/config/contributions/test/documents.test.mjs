@@ -33,7 +33,7 @@ test('read failures stay ErrorsOr and identify the file',async()=>{
 test('workspace lookup is an injected acquisition policy, does not read configuration',async()=>{
     const root=resolve('workspace'), child=join(root,'modules','src');
     const dirs=new Set([child,join(root,'.laoban')]);
-    const files={canonicalPath:async p=>p,pathIdentity:p=>p,inspect:async p=>dirs.has(p)?'directory':undefined,readBytes:async()=>{throw Error('must not read')}};
+    const files={paths:require('@laoban/filesystem-local').nativePathOperations,canonicalPath:async p=>p,pathIdentity:p=>p,inspect:async p=>dirs.has(p)?'directory':undefined,readBytes:async()=>{throw Error('must not read')}};
     assert.equal(valueOrThrow(await findWorkspaceRoot(files,child)),root);
     dirs.clear();dirs.add(child);
     failed(await findWorkspaceRoot(files,child),/No .laoban directory found/);

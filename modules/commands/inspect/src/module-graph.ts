@@ -1,5 +1,5 @@
-import {isAbsolute,join,relative,sep} from 'node:path'
 import {compileSelection,linkKinds,matchesOwnedModule,moduleLocation,workspaceModuleGraph} from '@laoban/module-discovery'
+import type {PathOperations} from '@laoban/config-discovery'
 import type {ModuleGraph,ModuleSelection,LinkKind} from '@laoban/module-discovery'
 import {cyclicComponents,reduceAcyclicGraph} from '@laoban/topological-sort'
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability'
@@ -11,19 +11,19 @@ import {reportOutcome} from '@laoban/command-support'
 /** Commander normalizes --no-reduction to reduction=false. */
 export interface ModuleGraphOptions extends ListingOptions {readonly reduction?: boolean}
 const slash = (path:string) => path.replace(/\\/g,'/')
-const displayPath = (root:string,path:string):string => {
-    const rel = relative(root,path)
-    return slash(isAbsolute(rel)||rel==='..'||rel.startsWith('..'+sep) ? path : rel||'.')
+const displayPath = (paths:PathOperations,root:string,path:string):string => {
+    const rel = paths.relative(root,path)
+    return slash(paths.isAbsolute(rel)||rel==='..'||rel.startsWith('..'+paths.sep) ? path : rel||'.')
 }
 const kindNames = (kinds:ReadonlySet<LinkKind>): LinkKind[] => linkKinds.filter(kind=>kinds.has(kind))
 
 /** Selection projects sources only. Counts, SCCs and target edges come from the entire graph. */
-export function moduleGraphView(root:string, selection:ModuleSelection, graph:ModuleGraph) {
+export function moduleGraphView(paths:PathOperations,root:string, selection:ModuleSelection, graph:ModuleGraph) {
     const modules = [...graph.nodes].filter(([,owned])=>matchesOwnedModule(selection,owned.project,owned.module))
         .map(([name,owned])=>({
-            name,project:owned.project.name,projectDirectory:displayPath(root,owned.project.directory),
-            directory:displayPath(root,join(owned.project.directory,...owned.module.directory.split('/'))),
-            file:displayPath(root,moduleLocation(owned)),component:owned.module.component,language:owned.module.language,description:owned.module.description,
+            name,project:owned.project.name,projectDirectory:displayPath(paths,root,owned.project.directory),
+            directory:displayPath(paths,root,paths.join(owned.project.directory,...owned.module.directory.split('/'))),
+            file:displayPath(paths,root,moduleLocation(owned)),component:owned.module.component,language:owned.module.language,description:owned.module.description,
             dependencies:[...graph.outgoing.get(name)!].map(([target,kinds])=>({target,kinds:kindNames(kinds)}))
         }))
     const cycles = cyclicComponents(graph).map(members=>{
@@ -50,7 +50,7 @@ export function renderGraph(view:ModuleGraphView,json:boolean):string {
     ].join('\n')+'\n'
 }
 
-export async function inspectModuleGraph(context:ExecutionContext,errorOutput:Output,load:LoadProject,cwd:()=>string,options:ModuleGraphOptions):Promise<void> {
+export async function inspectModuleGraph(paths:PathOperations,context:ExecutionContext,errorOutput:Output,load:LoadProject,cwd:()=>string,options:ModuleGraphOptions):Promise<void> {
     const selection = reportOutcome(compileSelection(options),errorOutput)
     const directory = options.directory ?? cwd()
     debugMessage(context,'files',()=> 'Loading workspace for module graph from '+directory)
@@ -62,5 +62,5 @@ export async function inspectModuleGraph(context:ExecutionContext,errorOutput:Ou
     debugMessage(context,'module-graph',()=> 'Constructed module graph: '+(isValue(constructed)?constructed.value.nodes.size+' modules':'failed'))
     const graph = reportOutcome(constructed,errorOutput)
     const view = options.reduction===false ? graph : reportOutcome(reduceAcyclicGraph(graph),errorOutput)
-    context.output(renderGraph(moduleGraphView(project.definition.identity.directory,selection,view),!!options.json))
+    context.output(renderGraph(moduleGraphView(paths,project.definition.identity.directory,selection,view),!!options.json))
 }

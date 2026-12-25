@@ -9,13 +9,13 @@ import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
-const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
+const localObservationStore=root=>createObservationStore(root,{paths:observationFiles.nativePathOperations,inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {prepareReports,collectReports}=require('@laoban/command-script');
 const {compileReportExtract}=require('@laoban/script-config');
 const {nativeFileAccess}=require('@laoban/node-execution');
 const {readLocalTextFile,inspectLocalPath,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
-const access={...nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile};
+const access={...nativeFileAccess(require('@laoban/filesystem-local').nativePathOperations,inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile};
 const file='report.txt';
 const definition={scope:'modules',file,clean:{file},extractor:'grep',extract:{
     status:{pattern:'^error',operation:'none'},errors:{pattern:'^error',operation:'lines'},

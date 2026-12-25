@@ -77,7 +77,7 @@ export async function inspectSessionHistory(context:ExecutionContext,services:Hi
     const report=<T>(x:ErrorsOr<T>)=>reportOutcome(x,services.error);
     const query=report(compileSessionQuery(options));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
-    const records=report(await readSessionHistory({inspect:services.configFiles.inspectEntry??services.configFiles.inspect,
+    const records=report(await readSessionHistory({paths:services.configFiles.paths,inspect:services.configFiles.inspectEntry??services.configFiles.inspect,
         readBytes:services.configFiles.readBytes,list:services.list},root));
     context.output(renderSessionHistory(root,selectSessionHistory(records.map(sessionHistoryRow),query.matches,query.count),options.json===true));
 }

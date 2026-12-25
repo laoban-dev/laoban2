@@ -22,7 +22,7 @@ test('memory CLI executes actual declaration without Commander or filesystem; re
     const members=[{name:'a',links:['b','c']},{name:'b',links:['c']},{name:'c'}].map(module=>valueOrThrow(parseModule(module.name+'/module.laoban.yaml',module)))
     const project={definition:{identity:{name:'demo',description:null,directory:'root'},references:[]},componentDefinitions:new Map(),modules:members}
     registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>'/cwd',output:output.write,error:error.write,zip:async()=>{throw Error('not zip')},
-        loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async directory=>{calls.push(directory);return {value:project}}})
+        loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{paths:requireFormats(import.meta.url)('@laoban/filesystem-local').nativePathOperations},loadProject:async directory=>{calls.push(directory);return {value:project}}})
     const command=root.children.find(c=>c.name==='admin').children.find(c=>c.name==='module-graph')
     assert.ok(command.options.some(o=>o.flags==='--no-reduction'));assert.deepEqual(calls,[])
     await invokeMemoryAction(command,[],{directory:'explicit',json:true,reduction:false,module:'^a$'})

@@ -8,7 +8,7 @@ import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
-const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
+const localObservationStore=root=>createObservationStore(root,{paths:observationFiles.nativePathOperations,inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const {valueOrThrow:ok}=require('@laoban/errors');
 async function fixture(t){
     const parent=await mkdtemp(join(tmpdir(),'laoban-observation-cli-'));t.after(()=>rm(parent,{recursive:true,force:true}));

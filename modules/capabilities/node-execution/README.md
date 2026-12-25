@@ -8,8 +8,8 @@ policy and dispatch remain in the behaviour package.
 
 ```typescript
 import {nativeExecutors, nativeFileAccess} from '@laoban/node-execution'
-import {inspectLocalPath, inspectLocalTarget, readLocalDirectoryEntries} from '@laoban/filesystem-local'
-const files = nativeFileAccess(inspectLocalPath, readLocalDirectoryEntries)
+import {nativePathOperations, inspectLocalPath, inspectLocalTarget, readLocalDirectoryEntries} from '@laoban/filesystem-local'
+const files = nativeFileAccess(nativePathOperations, inspectLocalPath, readLocalDirectoryEntries)
 const executors = nativeExecutors(files, inspectLocalTarget)
 ```
 

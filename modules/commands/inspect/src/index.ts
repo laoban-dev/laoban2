@@ -171,7 +171,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
         options: [...listingOptions, {flags: '--no-reduction', description: 'Keep redundant dependency edges for diagnostics (default: transitive reduction)'}],
         action: async (_args: [], options: ModuleGraphOptions) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
-                inspectModuleGraph(context, services.error, services.loadProject, services.cwd, options))
+                inspectModuleGraph(services.configFiles.paths,context, services.error, services.loadProject, services.cwd, options))
     });
     for (const name of ['variables', 'scripts'] as const) registerCommand(cli, admin, {
         name, description: name === 'variables' ? 'Show each selected module’s evaluation variables' : 'Inspect resolved script definitions for each selected module',

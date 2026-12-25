@@ -1,4 +1,3 @@
-import {join,relative,isAbsolute,sep,dirname} from 'node:path';
 import {findWorkspaceRoot,resolveProjectDirectory} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import {directoryContentsForWalking,emptyRules,findEmptyDirectories,gitFilter,isProjectMarker,matchingFileName,noFilter,walkDirectory} from '@laoban/directory-walker';
@@ -17,7 +16,7 @@ export type Removal = readonly [path:string,kind:EntryKind];
 export type CleanupAccess=FileAccess & {readonly readText:ReadTextFile;readonly readBytes:ReadBinaryFile;readonly replaceText:(path:string,text:string)=>Promise<void>};
 export interface CleanOptions {readonly directory?:string;readonly dryRun?:boolean;readonly last?:string;readonly full?:boolean}
 export interface CleanEmptyOptions {readonly directory?:string;readonly all?:boolean;readonly nuke?:boolean}
-const show=(root:string,path:string)=>relative(root,path).split(sep).join('/');
+const show=(access:CleanupAccess,root:string,path:string)=>access.paths.relative(root,path).split(access.paths.sep).join('/');
 const reservedHistory=['sessions','profile','status','results'] as const;
 const defaultRetention=10;
 export interface HistoryRewrite {readonly path:string;readonly original:string;readonly text:string;readonly removed:number}
@@ -31,16 +30,16 @@ function retentionCount(options:CleanOptions):ErrorsOr<number|null>{
 /** An active session may still append status/profile or publish logs. Refuse
  * cleanup rather than delete underneath it; callers must not run concurrently. */
 async function checkOperationalDirectories(access:CleanupAccess,root:string):Promise<ErrorsOr<void>>{
-    const marker=join(root,'.laoban');
+    const marker=access.paths.join(root,'.laoban');
     if(await access.inspect(root)!=='directory'||await access.inspect(marker)!=='directory')
         return errors('Not an ordinary workspace marker directory: '+marker);
     for(const name of reservedHistory){
-        const path=join(marker,name),kind=await access.inspect(path);
+        const path=access.paths.join(marker,name),kind=await access.inspect(path);
         if(kind===undefined)continue;
         if(kind!=='directory')return errors('Refusing to remove non-directory operational history: '+path);
         if(name==='sessions')for(const entry of await access.list(path)){
             if(entry.kind==='directory'&&validObservationSession(entry.name)&&
-                await access.inspect(join(path,entry.name,'.active'))!==undefined)
+                await access.inspect(access.paths.join(path,entry.name,'.active'))!==undefined)
                 return errors('Refusing cleanup while a session is active: '+entry.name);
         }
     }
@@ -52,7 +51,7 @@ export async function planRetainedCleanup(access:CleanupAccess,root:string,count
     try{
         if(!Number.isSafeInteger(count)||count<1)return errors('Retention count must be a positive integer');
         const checked=await checkOperationalDirectories(access,root);if(isErrors(checked))return checked;
-        const marker=join(root,'.laoban');
+        const marker=access.paths.join(root,'.laoban');
         const sessions=await readSessionHistory(access,root);if(isErrors(sessions))return sessions;
         const status=await readObservationFiles(access,marker,'status',decodeStatus);if(isErrors(status))return status;
         const profile=await readObservationFiles(access,marker,'profile',decodeProfile);if(isErrors(profile))return profile;
@@ -61,7 +60,7 @@ export async function planRetainedCleanup(access:CleanupAccess,root:string,count
         const removals:Removal[]=[],rewrites:HistoryRewrite[]=[];
         for(const session of sessions.value){
             if(keep.has(session.session))continue;
-            const dir=join(marker,'sessions',session.session);
+            const dir=access.paths.join(marker,'sessions',session.session);
             if(await access.inspect(dir)!=='directory')return errors('Session directory changed: '+dir);
             const tree=await deletionPlan(access,dir);if(isErrors(tree))return tree;
             removals.push(...tree.value);
@@ -70,18 +69,18 @@ export async function planRetainedCleanup(access:CleanupAccess,root:string,count
         // shard; current and flat JSONL files are compacted record by record.
         const expiredShards=new Set<string>();
         for(const name of ['profile','status']){
-            const folder=join(marker,name);
+            const folder=access.paths.join(marker,name);
             if(await access.inspect(folder)===undefined)continue;
             for(const entry of await access.list(folder)){
                 if(entry.kind==='directory'&&validObservationSession(entry.name)&&!keep.has(entry.name)){
-                    const dir=join(folder,entry.name);
+                    const dir=access.paths.join(folder,entry.name);
                     const tree=await deletionPlan(access,dir);if(isErrors(tree))return tree;
                     removals.push(...tree.value);expiredShards.add(dir);
                 }
             }
         }
         for(const file of files){
-            if(expiredShards.has(dirname(file.path)))continue;
+            if(expiredShards.has(access.paths.dirname(file.path)))continue;
             const retained=file.records.filter(r=>keep.has(r.record.session));
             if(retained.length===file.records.length)continue;
             if(!retained.length)removals.push([file.path,'file']);
@@ -96,11 +95,11 @@ export async function planRetainedCleanup(access:CleanupAccess,root:string,count
  * completely acquired before any mutation. Invalid state is an error. */
 export async function planOperationalCleanup(access:CleanupAccess,root:string):Promise<ErrorsOr<readonly Removal[]>>{
     try{
-        const marker=join(root,'.laoban');
+        const marker=access.paths.join(root,'.laoban');
         const checked=await checkOperationalDirectories(access,root);if(isErrors(checked))return checked;
-        const filter=gitFilter(path=>access.readText(join(root,path)));
+        const filter=gitFilter(path=>access.readText(access.paths.join(root,path)));
         const logs=await walkDirectory(async path=>{
-            const entries=await access.list(join(root,path));
+            const entries=await access.list(access.paths.join(root,path));
             // Do not enter independent child checkouts or workspace histories.
             return path&&entries.some(e=>isProjectMarker(e.name))?{files:[],directories:[]}:directoryContentsForWalking(entries);
         },async(rules,path,contents)=>{
@@ -108,9 +107,9 @@ export async function planOperationalCleanup(access:CleanupAccess,root:string):P
             return {...decision,keepFiles:contents.files.filter(name=>name==='.log'),
                 descendInto:decision.descendInto.filter(name=>!isProjectMarker(name))};
         },matchingFileName('.log'),emptyRules);
-        const plan:Removal[]=logs.map(path=>[join(root,path),'file']);
+        const plan:Removal[]=logs.map(path=>[access.paths.join(root,path),'file']);
         for(const name of reservedHistory){
-            const path=join(marker,name),kind=await access.inspect(path);
+            const path=access.paths.join(marker,name),kind=await access.inspect(path);
             if(kind===undefined)continue;
             if(kind!=='directory')return errors('Refusing to remove non-directory operational history: '+path);
             const tree=await deletionPlan(access,path);
@@ -128,16 +127,16 @@ export interface EmptyCleanupPlan {readonly directories:readonly string[];readon
 export async function planEmptyCleanup(access:CleanupAccess,root:string,all:boolean):Promise<ErrorsOr<EmptyCleanupPlan>>{
     try{
         if(await access.inspect(root)!=='directory')return errors('Not an ordinary cleanup directory: '+root);
-        const read=(path:string)=>access.list(join(root,path));
+        const read=(path:string)=>access.list(access.paths.join(root,path));
         const candidates=all?await findEmptyDirectories(read,noFilter,undefined):
-            await findEmptyDirectories(read,gitFilter(path=>access.readText(join(root,path))),emptyRules);
-        const directories=candidates.map(path=>join(root,path)),removals:Removal[]=[];
+            await findEmptyDirectories(read,gitFilter(path=>access.readText(access.paths.join(root,path))),emptyRules);
+        const directories=candidates.map(path=>access.paths.join(root,path)),removals:Removal[]=[];
         for(const path of directories){
             const tree=await deletionPlan(access,path);
             if(isErrors(tree))return tree;
             // Hidden subtrees may contain independent projects: do not erase
             // them just because the parent appears to have no visible content.
-            if(tree.value.some(([entry])=>isProjectMarker(entry.split(sep).at(-1)!)))
+            if(tree.value.some(([entry])=>isProjectMarker(entry.split(access.paths.sep).at(-1)!)))
                 return errors('Refusing hidden Git or Laoban project metadata in removal tree: '+path);
             removals.push(...tree.value);
         }
@@ -157,12 +156,12 @@ export async function applyCleanup(access:CleanupAccess,root:string,plan:readonl
             return inspected.get(path);
         };
         for(const [path,kind] of [...plan,...rewrites.map(r=>[r.path,'file'] as const)]){
-            const offset=relative(root,path);
-            if(!offset||offset==='..'||offset.startsWith('..'+sep)||isAbsolute(offset))return errors('Removal outside cleanup root: '+path);
+            const offset=access.paths.relative(root,path);
+            if(!offset||offset==='..'||offset.startsWith('..'+access.paths.sep)||access.paths.isAbsolute(offset))return errors('Removal outside cleanup root: '+path);
             let parent=root;
-            for(const part of offset.split(sep).slice(0,-1)){
+            for(const part of offset.split(access.paths.sep).slice(0,-1)){
                 if(await inspect(parent)!=='directory')return errors('Cleanup parent is no longer an ordinary directory: '+parent);
-                parent=join(parent,part);
+                parent=access.paths.join(parent,part);
             }
             if(await inspect(parent)!=='directory')return errors('Cleanup parent is no longer an ordinary directory: '+parent);
             if(kind==='other'||await inspect(path)!==kind)return errors('Cleanup entry changed since planning or is special: '+path);
@@ -182,8 +181,8 @@ export async function cleanCommand(context:ExecutionContext,error:Output,files:L
     const plan:RetainedCleanupPlan=count===null?{removals:reportOutcome(await planOperationalCleanup(access,root),error),rewrites:[]}
         :reportOutcome(await planRetainedCleanup(access,root,count),error);
     if(options.dryRun){
-        for(const [path] of plan.removals)logMessage(context,show(root,path));
-        for(const rewrite of plan.rewrites)logMessage(context,'compact '+show(root,rewrite.path)+' (remove '+rewrite.removed+' records)');
+        for(const [path] of plan.removals)logMessage(context,show(access,root,path));
+        for(const rewrite of plan.rewrites)logMessage(context,'compact '+show(access,root,rewrite.path)+' (remove '+rewrite.removed+' records)');
     }else{
         reportOutcome(await checkOperationalDirectories(access,root),error);
         reportOutcome(await applyCleanup(access,root,plan.removals,false,plan.rewrites),error);
@@ -198,7 +197,7 @@ export async function cleanEmptyCommand(context:ExecutionContext,error:Output,fi
         logMessage(context,'Cleanup root: '+root);
         logMessage(context,options.all?'Including ignored directories':'Respecting .gitignore (use --all to include ignored directories)');
         logMessage(context,options.nuke?'Removing':'Dry run: would remove');
-        for(const path of plan.directories)logMessage(context,show(root,path));
+        for(const path of plan.directories)logMessage(context,show(access,root,path));
         reportOutcome(await applyCleanup(access,root,plan.removals,!options.nuke),error);
         logMessage(context,plan.directories.length+(options.nuke?' directories removed.':
             ' directories selected. Use '+(options.all?'--all --nuke':'--nuke')+' to delete them.'));

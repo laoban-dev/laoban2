@@ -12,7 +12,7 @@ const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLoc
 const {discoverLocalProject}=require('@laoban/module-discovery/local').createLocalModuleServices(localFileAccess,walkProjectFilesWith,testFormats);
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
-const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
+const localObservationStore=root=>createObservationStore(root,{paths:observationFiles.nativePathOperations,inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 
 async function fixture(t){
     const root=await mkdtemp(join(tmpdir(),'laoban-critical-'));t.after(()=>rm(root,{recursive:true,force:true}));

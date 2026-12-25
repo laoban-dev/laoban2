@@ -12,7 +12,7 @@ test('proposed migration files retain the underlying filesystem identity for vir
     const existing=win32.join(root,'.laoban','Existing.yaml');
     const canonicalReads=[],identityReads=[];
     const files={
-        canonicalPath:async path=>{canonicalReads.push(path);return path;},
+        paths:{...win32,windowsIsAbsolute:win32.isAbsolute},canonicalPath:async path=>{canonicalReads.push(path);return path;},
         pathIdentity:path=>{identityReads.push(path);return path.toLowerCase();},
         inspect:async path=>path===existing?'file':undefined,
         readBytes:async()=>{throw Error('identity should not read content');}

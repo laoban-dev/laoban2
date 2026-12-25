@@ -1,4 +1,3 @@
-import {join} from 'node:path';
 import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {validObservationSession} from './observation';
@@ -18,7 +17,7 @@ async function directoryEntries(access:SessionHistoryAccess,path:string){
  * Preserve original rows so compaction does not reserialize retained records. */
 export async function readObservationFiles<T extends Observation>(access:SessionHistoryAccess,root:string,kind:ObservationKind,decode:(input:unknown)=>ErrorsOr<T>):Promise<ErrorsOr<readonly ObservationFile<T>[]>>{
         const problems:string[]=[],files:ObservationFile<T>[]=[],seen=new Set<string>();
-        const folder=join(root,kind);
+        const folder=access.paths.join(root,kind);
         async function snapshot(path:string,shard?:string){
             try{
                 if(await access.inspect(path)!=='file')throw Error('Not an ordinary history file');
@@ -41,11 +40,11 @@ export async function readObservationFiles<T extends Observation>(access:Session
         }
         try{
             for(const entry of await directoryEntries(access,folder)){
-                const path=join(folder,entry.name);
+                const path=access.paths.join(folder,entry.name);
                 if(entry.name==='by-module'||entry.name==='by-project'){
                     const walk=async(directory:string):Promise<void>=>{
                         for(const child of await directoryEntries(access,directory)){
-                            const childPath=join(directory,child.name);
+                            const childPath=access.paths.join(directory,child.name);
                             if(child.name.endsWith('.jsonl'))await snapshot(childPath);
                             else if(child.kind==='directory')await walk(childPath);
                             else if(child.kind==='symlink'&&!child.name.endsWith('.lock'))problems.push('Not an ordinary history path: '+childPath);
@@ -56,7 +55,7 @@ export async function readObservationFiles<T extends Observation>(access:Session
                 else if(entry.name.endsWith('.jsonl'))await snapshot(path);
                 else if(validObservationSession(entry.name)){
                     if(entry.kind!=='directory'){problems.push('Not an ordinary history shard: '+path);continue;}
-                    for(const file of await directoryEntries(access,path))if(file.name.endsWith('.jsonl'))await snapshot(join(path,file.name),entry.name);
+                    for(const file of await directoryEntries(access,path))if(file.name.endsWith('.jsonl'))await snapshot(access.paths.join(path,file.name),entry.name);
                 }
             }
         }catch(e){problems.push(...makeErrorFromException('Read '+kind+' history '+folder,e).errors);}

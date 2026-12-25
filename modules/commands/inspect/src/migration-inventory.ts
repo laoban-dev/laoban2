@@ -1,5 +1,5 @@
 import {isDocumentObject,readLocalDocument,resolveProjectDirectory,configurationReferences,canonicaliseContribution} from '@laoban/config-discovery';
-import type {DocumentObject,LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
+import type {DocumentObject,LocalFileAccess,PathOperations,StructuredFileFormats} from '@laoban/config-discovery';
 import {duplicateModuleNameErrors,nonBlank,parseModule,parseModuleDependencies,parseProject,readVersionSnapshot,rootTemplateContext} from '@laoban/module-discovery';
 import {releaseVersion} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
@@ -14,14 +14,7 @@ import type {MigrationReadiness} from './migration-readiness';
 import type {UpdateAccess} from '@laoban/generation';
 
 /** Native paths are supplied by the composition root, just like file access. */
-export interface MigrationPaths {
-    readonly dirname:(path:string)=>string;
-    readonly join:(...parts:string[])=>string;
-    readonly relative:(from:string,to:string)=>string;
-    readonly resolve:(...parts:string[])=>string;
-    readonly isAbsolute:(path:string)=>boolean;
-    readonly sep:string;
-}
+export type MigrationPaths = Pick<PathOperations,'dirname'|'join'|'relative'|'resolve'|'isAbsolute'|'sep'>;
 export type MigrationState = 'absent'|'legacy-only'|'new-only'|'both'|'invalid'|'conflict';
 export interface MigrationDiagnostic {
     readonly severity:'error'|'warning';

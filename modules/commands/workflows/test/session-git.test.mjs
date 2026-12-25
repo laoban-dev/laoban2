@@ -11,7 +11,7 @@ const {nativeCommandServices,registerCommands}=require('../test-support/commands
 const {localGitSnapshot}=require('@laoban/node-git');
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
-const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
+const localObservationStore=root=>createObservationStore(root,{paths:observationFiles.nativePathOperations,inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 
 test('record Git facts before execution; history uses saved facts after Git disappears; preview and disabled metadata do not capture',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-session-git-'));t.after(()=>rm(root,{recursive:true,force:true}));

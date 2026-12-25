@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdtemp,mkdir,writeFile,rm,symlink,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,win32} from 'node:path';
 const require=createRequire(import.meta.url);
 const {decodeSessionHistory,readSessionHistory,readSessionInvocation,selectSessionHistory}=require('../src/index');
-const {inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
-const access={inspect:inspectLocalPath,readBytes:readLocalBinaryFile,list:readLocalDirectoryEntries};
+const {nativePathOperations,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
+const access={paths:nativePathOperations,inspect:inspectLocalPath,readBytes:readLocalBinaryFile,list:readLocalDirectoryEntries};
 const ok=r=>{assert.ok(!r.errors,JSON.stringify(r));return r.value};
 const id=n=>'2026-12-24-'+String(n).padStart(3,'0')+'-check';
 const at=n=>'2026-12-24T00:00:'+String(n).padStart(2,'0')+'.000Z';
@@ -50,4 +50,17 @@ test('read history without mutation: missing, metadata-only, result-only, corrup
     assert.equal(await readSessionInvocation(access,root,id(6)),undefined);
     assert.equal(await readSessionInvocation(access,root,'../bad'),undefined);
     assert.deepEqual(await readdir(sessions),before);
+});
+
+test('session history follows the injected path syntax without host filesystem access',async()=>{
+    const root='C:\\Repo',session=id(1),directory=win32.join(root,'.laoban','sessions'),child=win32.join(directory,session);
+    const documents=new Map([[win32.join(child,'session.json'),metadata(1)],[win32.join(child,'result.json'),result(1)]]);
+    const dirs=new Set([win32.join(root,'.laoban'),directory,child]);
+    const historyAccess={paths:win32,inspect:async path=>dirs.has(path)?'directory':documents.has(path)?'file':undefined,
+        list:async path=>{assert.equal(path,directory);return [{name:session,kind:'directory'}];},
+        readBytes:async path=>new TextEncoder().encode(JSON.stringify(documents.get(path)))};
+    const rows=ok(await readSessionHistory(historyAccess,root));
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].succeeded,true);
+    assert.deepEqual(await readSessionInvocation(historyAccess,root,session),metadata(1).invocation);
 });

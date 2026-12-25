@@ -1,4 +1,3 @@
-import {join} from 'node:path';
 import {findWorkspaceRoot} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import {compileSelection,matchesSelectionFields,normalPath} from '@laoban/module-discovery';
@@ -142,7 +141,7 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
         if(files.pathIdentity(canonical)!==files.pathIdentity(currentSessionRoot))
             report(errors('--session current belongs to another workspace'));
     }
-    const source=sourceFor(join(root,'.laoban'));
+    const source=sourceFor(files.paths.join(root,'.laoban'));
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
     if(options.timeline){
         context.output(report(inspectTimeline(normalPath(root),options,selected(await source.readProfile()),selected(await source.readStatus()))));

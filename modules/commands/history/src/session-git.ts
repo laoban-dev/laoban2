@@ -13,5 +13,5 @@ export function invocationGit(invocation:unknown):GitSnapshot|undefined{
 /** The historical display is based only on the saved invocation, never Git.
  * Read both the new metadata shape and the previous invocation.git field. */
 export async function readSessionGit(files:LocalFileAccess,root:string,session:string):Promise<GitSnapshot|undefined>{
-    return invocationGit(await readSessionInvocation({inspect:files.inspectEntry??files.inspect,readBytes:files.readBytes},root,session));
+    return invocationGit(await readSessionInvocation({paths:files.paths,inspect:files.inspectEntry??files.inspect,readBytes:files.readBytes},root,session));
 }

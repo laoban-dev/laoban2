@@ -6,7 +6,7 @@ const {localFileAccess}=require('@laoban/filesystem-local');
 const {readLocalDirectoryEntries}=require('@laoban/filesystem-local');
 const {localObservationStore:createObservationStore,localLogPaths}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
-const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
+const localObservationStore=root=>createObservationStore(root,{paths:observationFiles.nativePathOperations,inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 
 // Deliberately no CLI composition, script runner or project discovery service.
 export function runHistory(cwd,args,overrides={}){

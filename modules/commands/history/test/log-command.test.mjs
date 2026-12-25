@@ -10,7 +10,7 @@ const {failureLogHints,resolveLogSession}=require('../src/log-command');
 const {instanceLogPath,legacyInstanceLogPath}=require('@laoban/node-session');
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
-const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
+const localObservationStore=root=>createObservationStore(root,{paths:observationFiles.nativePathOperations,inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 const ids=['2026-12-25-001-test','2026-12-25-002-test','2026-12-26-001-check'];
 const module='@laoban/session',project='@laoban/root';
 const direct=instanceLogPath('i',module,project,{script:'test',step:1,group:1});

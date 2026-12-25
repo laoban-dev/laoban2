@@ -12,7 +12,7 @@ const {findEmptyDirectories,noFilter,gitFilter,emptyRules}=require('@laoban/dire
 const {nativeFileAccess}=require('@laoban/node-execution');
 const {readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,inspectLocalPath,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
 const {memoryCli,memoryCommand,invokeMemoryAction}=require('@laoban/cli-transport');
-const access={...nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
+const access={...nativeFileAccess(require('@laoban/filesystem-local').nativePathOperations,inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
 const portable=(root,p)=>relative(root,p).split(sep).join('/');
 const entry=(name,kind='directory')=>({name,kind});
 const exists=async p=>{try{await lstat(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
@@ -100,10 +100,10 @@ test('Haskell injected clean-empty command uses memory CLI, output sink and reco
     const root=join(tmpdir(),'imaginary'),at=p=>join(root,p);
     const tree=new Map([[root,[entry('.gitignore','file'),entry('ignored'),entry('stale')]], [at('ignored'),[]],[at('stale'),[]]]);
     const removed=[];let stdout='';
-    const cleanup={inspect:async p=>tree.has(p)?'directory':undefined,list:async p=>{assert.ok(tree.has(p),p);return tree.get(p);},
+    const cleanup={paths:require('@laoban/filesystem-local').nativePathOperations,inspect:async p=>tree.has(p)?'directory':undefined,list:async p=>{assert.ok(tree.has(p),p);return tree.get(p);},
         readText:async p=>{assert.equal(p,at('.gitignore'));return 'ignored/\n';},remove:async(p,k)=>removed.push([p,k])};
     const cli=memoryCommand('laoban');
-    registerCommands(memoryCli,cli,{cwd:()=>root,cleanup,configFiles:{inspect:cleanup.inspect,canonicalPath:async p=>p,pathIdentity:p=>p},output:s=>stdout+=s,error:()=>{}});
+    registerCommands(memoryCli,cli,{cwd:()=>root,cleanup,configFiles:{inspect:cleanup.inspect,paths:require('@laoban/filesystem-local').nativePathOperations,canonicalPath:async p=>p,pathIdentity:p=>p},output:s=>stdout+=s,error:()=>{}});
     const cmd=cli.children.find(c=>c.name==='admin').children.find(c=>c.name==='clean-empty');
     await invokeMemoryAction(cmd,[],{all:true});
     assert.equal(stdout,['Cleanup root: '+root,'Including ignored directories','Dry run: would remove','ignored','stale',
@@ -156,7 +156,7 @@ test('hidden nested metadata, special entries and stale paths fail preflight wit
     await rm(at('a'),{recursive:true});await write('a');
     assert.match((await applyCleanup(access,root,plan.removals,false)).errors.join(' '),/changed/);
     assert.equal(await exists(at('a')),true);
-    const removed=[];const mock={inspect:async p=>p===root?'directory':undefined,remove:async p=>removed.push(p)};
+    const removed=[];const mock={paths:access.paths,inspect:async p=>p===root?'directory':undefined,remove:async p=>removed.push(p)};
     assert.ok('errors' in await applyCleanup(mock,root,[[dirname(root),'directory']],false));assert.deepEqual(removed,[]);
     const special={...access,list:async p=>p===root?[entry('stale')]:[entry('.socket','other')]};
     assert.match((await planEmptyCleanup(special,root,true)).errors.join(' '),/special entry/);

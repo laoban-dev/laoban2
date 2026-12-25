@@ -4,7 +4,7 @@ import {tmpdir,availableParallelism} from 'node:os';
 import {parseEnv,isDeepStrictEqual} from 'node:util';
 import {createReadStream,constants} from 'node:fs';
 import {mkdir,rmdir,unlink,copyFile,open,readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
-import type {InspectPath,ReadDirectoryEntries} from '@laoban/filesystem';
+import type {InspectPath,PathOperations,ReadDirectoryEntries} from '@laoban/filesystem';
 import {errors,value,makeErrorFromException,valueOrThrow} from '@laoban/errors';
 import {createExecutorRegistry,shellExecutor,fileExecutor} from '@laoban/execution';
 import {npmPrepareExecutor} from './publication';
@@ -69,8 +69,8 @@ async function readOutput(path:string,sink:OutputSink,tail?:number):Promise<void
     }
     for await(const chunk of createReadStream(path,{start}))await sink({channel:'stdout',content:chunk as Buffer});
 }
-export const nativeFileAccess=(inspectLocalPath:InspectPath,readLocalDirectoryEntries:ReadDirectoryEntries):FileAccess=>({
-    inspect:inspectLocalPath,list:readLocalDirectoryEntries,mkdir:async path=>{await mkdir(path);},
+export const nativeFileAccess=(paths:PathOperations,inspectLocalPath:InspectPath,readLocalDirectoryEntries:ReadDirectoryEntries):FileAccess=>({
+    paths,inspect:inspectLocalPath,list:readLocalDirectoryEntries,mkdir:async path=>{await mkdir(path);},
     remove:async(path,kind)=>{if(kind==='directory')await rmdir(path);else await unlink(path);},
     copy:async(source,target)=>{await copyFile(source,target,constants.COPYFILE_EXCL);},
     read:readOutput
@@ -118,8 +118,8 @@ export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Pr
     }catch{return errors('Publication could not be started or completed');}
     finally{if(temp)await rm(temp,{recursive:true,force:true});}
 };
-export const nativeExecutors=(files:FileAccess,inspectLocalTarget:InspectPath)=>valueOrThrow(createExecutorRegistry(new Map<string,Executor>([
-    ['shell',shellExecutor(async path=>await inspectLocalTarget(path)==='directory',nativeShellRunner)],
+export const nativeExecutors=(files:FileAccess,inspectLocalTarget:InspectPath)=>valueOrThrow(createExecutorRegistry(files.paths,new Map<string,Executor>([
+    ['shell',shellExecutor(files.paths,async path=>await inspectLocalTarget(path)==='directory',nativeShellRunner)],
     ['file',fileExecutor(files)],
     ['npm-prepare',npmPrepareExecutor(files.inspect)],
     ['npm-publish',npmPublishExecutor(nativeShellRunner,localPublishToken)]

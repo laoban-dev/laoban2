@@ -11,7 +11,7 @@ const {profileHistory}=require('@laoban/session');
 const {legacyInstanceLogPath,instanceLogPath}=require('@laoban/node-session');
 const {localObservationStore:createObservationStore}=require('@laoban/node-session');
 const observationFiles=require('@laoban/filesystem-local');
-const localObservationStore=root=>createObservationStore(root,{inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
+const localObservationStore=root=>createObservationStore(root,{paths:observationFiles.nativePathOperations,inspect:observationFiles.inspectLocalPath,list:observationFiles.readLocalDirectoryEntries,readBytes:observationFiles.readLocalBinaryFile});
 
 const s1='20261222-120000-first',s2='20261222-120001-second';
 const ownerA={project:'workspace',module:'ownerA',component:'library'};

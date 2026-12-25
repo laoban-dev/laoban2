@@ -3,9 +3,10 @@ const require=createRequire(import.meta.url);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {tmpdir} from 'node:os';
+import {isAbsolute,posix,win32} from 'node:path';
 const {value,valueOrThrow}=require('@laoban/errors');
 
-const {createExecutorRegistry,dispatch,fileArguments,relativeParts}=require('../src/index');
+const {createExecutorRegistry,dispatch,fileArguments,relativeParts,target}=require('../src/index');
 
 
 test('file argument grammar',()=>{
@@ -13,12 +14,12 @@ test('file argument grammar',()=>{
     for(const invalid of ['a','(a,)','(,a)','("foo)','("a"b)','(a(b))'])assert.ok(fileArguments(invalid).errors,invalid);
 });
 test('portable destination path policy',()=>{
-    for(const path of ['.','../out','x/../out','C:relative','C:\\absolute','/absolute','//host/share','foo/NUL.txt','foo.','foo '])assert.ok(relativeParts(path).errors,path);
-    assert.deepEqual(valueOrThrow(relativeParts('a\\b/c')),['a','b','c']);
+    for(const path of ['.','../out','x/../out','C:relative','C:\\absolute','/absolute','//host/share','foo/NUL.txt','foo.','foo '])assert.ok(relativeParts({windowsIsAbsolute:win32.isAbsolute},path).errors,path);
+    assert.deepEqual(valueOrThrow(relativeParts({windowsIsAbsolute:win32.isAbsolute},'a\\b/c')),['a','b','c']);
 });
 test('open executor registry: third executor needs only registration',async()=>{
     const executor=async(request,sink)=>{sink({channel:'stdout',content:new TextEncoder().encode(request.command)});return value({kind:'completed'});};
-    const registry=valueOrThrow(createExecutorRegistry(new Map([['custom',executor]])));
+    const registry=valueOrThrow(createExecutorRegistry({isAbsolute},new Map([['custom',executor]])));
     assert.equal(registry.syntax.get('custom').executor,'custom');
     const chunks=[];assert.deepEqual(valueOrThrow(await dispatch(registry,'custom',{directory:tmpdir(),command:'hi'},c=>chunks.push(c))),{kind:'completed'});
     assert.equal(Buffer.from(chunks[0].content).toString(),'hi');
@@ -49,4 +50,22 @@ test('publication manifest is pure, repeatable, and replaces only release-specif
     for(const overrides of [{private:true},{main:'src/index.ts'},{main:'./dist/../secret'},{main:'/dist/index.js'},{files:['.env']},{dependencies:{x:'workspace:../x'}},{exports:{development:'./src/index.ts'}}]){
         assert.ok(publicationManifest({...source,...overrides},'1.2.3').errors,JSON.stringify(overrides));
     }
+});
+
+
+test('executor request and file target use the injected path dialect, not the host',async()=>{
+    const root='C:\\Repo',paths={...win32,windowsIsAbsolute:win32.isAbsolute};
+    const executor=async()=>value({kind:'completed'});
+    const windows=valueOrThrow(createExecutorRegistry(paths,new Map([['custom',executor]])));
+    const unix=valueOrThrow(createExecutorRegistry(posix,new Map([['custom',executor]])));
+    const request={directory:root,command:'run'};
+    assert.deepEqual(valueOrThrow(await dispatch(windows,'custom',request,()=>{})),{kind:'completed'});
+    assert.match((await dispatch(unix,'custom',request,()=>{})).errors.join(' '),/must be absolute/);
+    const seen=[];
+    const access={paths,inspect:async path=>{seen.push(path);return path===root?'directory':undefined;}};
+    const result=valueOrThrow(await target(access,root,'nested/file.txt'));
+    assert.deepEqual(seen,[root,win32.join(root,'nested')]);
+    assert.equal(result.path,win32.join(root,'nested','file.txt'));
+    assert.deepEqual(result.missingParents,[win32.join(root,'nested')]);
+    assert.match((await target(access,root,'D:\\outside')).errors.join(' '),/portable relative path/);
 });

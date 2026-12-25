@@ -1,5 +1,5 @@
-import {relative,sep,resolve} from 'node:path';
 import {errors,value,flatMapErrorsOr,mapErrorsOr,flattenArrayOfErrorsOr,isErrors} from '@laoban/errors';
+import type {PathOperations} from '@laoban/config-discovery';
 import type {ErrorsOr} from '@laoban/errors';
 import {mergeContributions} from '@laoban/config-discovery';
 import type {DocumentObject} from '@laoban/config-discovery';
@@ -33,7 +33,7 @@ export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequ
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }
-export interface CompositionOptions {readonly platform:string;readonly sameScriptData:(a:unknown,b:unknown)=>boolean;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
+export interface CompositionOptions {readonly paths:PathOperations;readonly platform:string;readonly sameScriptData:(a:unknown,b:unknown)=>boolean;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
@@ -66,13 +66,13 @@ function sameGroup(a:ResolvedMember,b:ResolvedMember,sameScriptData:CompositionO
 }
 /** A single producer may have several extractors for one raw file. It may
  * only archive that file once, and distinct reports cannot share a destination. */
-export function validateReportPaths(root:string,reports:readonly PlannedReport[]):ErrorsOr<void>{
-    const source=(r:PlannedReport)=>resolve(r.directory,r.definition.file).split(sep).join('/').toLowerCase();
+export function validateReportPaths(paths:PathOperations,root:string,reports:readonly PlannedReport[]):ErrorsOr<void>{
+    const source=(r:PlannedReport)=>paths.resolve(r.directory,r.definition.file).split(paths.sep).join('/').toLowerCase();
     const destinations=new Map<string,string>(),sources=new Map<string,string>();
     const overlap=(a:string,b:string)=>a===b||a.startsWith(b+'/')||b.startsWith(a+'/');
     for(const r of reports){
         if(!r.definition.archive)continue;
-        const from=source(r),to=resolve(root,r.definition.archive).split(sep).join('/').toLowerCase();
+        const from=source(r),to=paths.resolve(root,r.definition.archive).split(paths.sep).join('/').toLowerCase();
         if(reports.some(other=>overlap(source(other),to)))return errors('Report archive overlaps a producer file: '+r.definition.archive);
         if(sources.has(from)&&sources.get(from)!==to)return errors('One report file cannot have two archives: '+r.definition.file);
         if([...destinations].some(([path,owner])=>overlap(path,to)&&(path!==to||owner!==from)))
@@ -122,7 +122,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     });
     const dictionary=(group:Group,member:ScriptMember,scope:Scope):DocumentObject=>{
         const impacted=group.members.filter(m=>options.impactedModules?.has(m.name)??true);
-        const directories=(members:readonly ScriptMember[])=>members.map(m=>relative(m.projectDirectory,m.directory).split(sep).join('/')||'.');
+        const directories=(members:readonly ScriptMember[])=>members.map(m=>options.paths.relative(m.projectDirectory,m.directory).split(options.paths.sep).join('/')||'.');
         const changed=options.changedModules;
         const validation=intent.mode==='build'?group.members:impacted;
         const projectModules=options.projectModuleNames?.get(member.projectDirectory);
@@ -170,7 +170,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
             concreteUnpartitioned({...group,id:nextGroup++,members},path,step,action))),chunks=>{
             const combined=combineChunks(chunks);
             const reports=combined.candidates.flatMap(c=>c.action.kind==='ready'?c.action.reports??[]:[]);
-            return mapErrorsOr(validateReportPaths(options.workspaceRoot??group.members[0]!.projectDirectory,reports),()=>combined);
+            return mapErrorsOr(validateReportPaths(options.paths,options.workspaceRoot??group.members[0]!.projectDirectory,reports),()=>combined);
         });
     }
     function concreteUnpartitioned(group:Group,path:readonly CallSite[],step:Step,action:Extract<Step['action'],{scope:Scope}>):ErrorsOr<Chunk>{
@@ -185,7 +185,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
                     if(!options.impactedModules.has(member.name))return value(skipped(group,path,step,scope,module,'unaffected',false));
                 }
                 if(step.policy.linksOrder&&scope==='workspace')return errors('linksOrder requires module scope');
-                return flatMapErrorsOr(resolveRequest(dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),request=>{
+                return flatMapErrorsOr(resolveRequest(options.paths,dict,scope==='workspace'?member.projectDirectory:member.directory,step.policy,action.command,functions),request=>{
                     const validation=group.members.filter(m=>intent.mode==='build'||(options.impactedModules?.has(m.name)??true));
                     const reports=flattenArrayOfErrorsOr((step.result??[]).flatMap((definition,index)=>{
                         if(!('file' in definition))return [];
@@ -194,8 +194,8 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
                             const workspaceRoot=options.workspaceRoot??target.projectDirectory;
                             const directory=definition.scope==='modules'?target.directory:request.directory;
                             const variables=mergeVariables(dictionary(group,target,reportScope),{
-                                ...(reportScope==='module'?{workspaceModuleOffset:relative(workspaceRoot,target.directory).split(sep).join('/')||'.'}:{}),
-                                workspaceProjectOffset:relative(workspaceRoot,target.projectDirectory).split(sep).join('/')||'.'
+                                ...(reportScope==='module'?{workspaceModuleOffset:options.paths.relative(workspaceRoot,target.directory).split(options.paths.sep).join('/')||'.'}:{}),
+                                workspaceProjectOffset:options.paths.relative(workspaceRoot,target.projectDirectory).split(options.paths.sep).join('/')||'.'
                             });
                             return contextual('result '+(index+1)+' ('+(reportScope==='module'?target.name:'workspace')+')',
                                 mapErrorsOr(resolveReport(variables,definition,functions),definition=>({
@@ -203,7 +203,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
                                 } satisfies PlannedReport)));
                         });
                     }));
-                    return flatMapErrorsOr(reports,reports=>mapErrorsOr(validateReportPaths(options.workspaceRoot??member.projectDirectory,reports),()=>
+                    return flatMapErrorsOr(reports,reports=>mapErrorsOr(validateReportPaths(options.paths,options.workspaceRoot??member.projectDirectory,reports),()=>
                         leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,
                             stopOnError:step.policy.stopOnError,status:step.policy.status,
                             ...(step.result?.length?{results:step.result,validationMembers:validation.map(m=>m.name),reports}:{})}))));

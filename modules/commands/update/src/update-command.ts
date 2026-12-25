@@ -1,4 +1,3 @@
-import {relative,join} from 'node:path';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleContextsMatching,moduleDirectoryAbsolute,rootTemplateContext,versionFileName,encodeVersionState,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {prepareUpdates,applyUpdates,captureModuleUpdate,sameObservation} from '@laoban/generation';
@@ -48,9 +47,9 @@ export async function updateCommand(context:ExecutionContext,services:UpdateComm
     const workspace={...loaded,projects:[project] as const};
     const current=options.all||versionChange?undefined:currentModuleDirectory(start,workspace);
     const contexts=report(moduleContextsMatching((identity,module)=>matchesOwnedModule(selection,identity,module)&&
-        (!current||relative(current,moduleDirectoryAbsolute(identity,module))===''),workspace));
+        (!current||services.configFiles.paths.relative(current,moduleDirectoryAbsolute(identity,module))===''),workspace));
     const access:UpdateAccess=services.updateAccess(workspace.root);
-    const versionAccess=versionChange?services.updateAccess(join(workspace.root,'.laoban')):undefined;
+    const versionAccess=versionChange?services.updateAccess(services.configFiles.paths.join(workspace.root,'.laoban')):undefined;
     const rootContext=!current&&options.module===undefined&&options.component===undefined&&(!selection.folder||selection.folder.test('.'))&&
         (!selection.project||selection.project.test(project.identity.name))?report(rootTemplateContext(project)):undefined;
     const generated=report(await observed('update.plan',()=>prepareUpdates(services.configFiles,access,rootContext?[rootContext,...contexts]:contexts,{formats:services.formats})));

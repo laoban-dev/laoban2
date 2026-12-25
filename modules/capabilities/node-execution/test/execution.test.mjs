@@ -13,7 +13,7 @@ const {dispatch}=require('@laoban/execution');
 
 const {nativeExecutors:createNativeExecutors,nativeFileAccess,localPublishToken,npmPublishExecutor}=require('../src/index');
 const {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
-const nativeExecutors=()=>createNativeExecutors(nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries),inspectLocalTarget);
+const nativeExecutors=()=>createNativeExecutors(nativeFileAccess(require('@laoban/filesystem-local').nativePathOperations,inspectLocalPath,readLocalDirectoryEntries),inspectLocalTarget);
 
 test('native file operations, idempotence, literal bytes, tail, copy and scope safety',async t=>{
     const dir=await mkdtemp(join(tmpdir(),'laoban-execution-'));t.after(()=>rm(dir,{recursive:true,force:true}));

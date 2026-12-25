@@ -56,3 +56,14 @@ test('canonical path identity retains platform-specific case semantics',()=>{
     assert.equal(localPathIdentity(path),expected);
     assert.equal(localFileAccess.pathIdentity(path),expected);
 });
+
+test('native path port supplies host semantics and is shared by file access',()=>{
+    const {nativePathOperations:paths,localFileAccess}=require('../src');
+    const native=require('node:path');
+    assert.equal(localFileAccess.paths,paths);
+    for(const method of ['dirname','join','relative','resolve','isAbsolute','basename'])
+        assert.equal(paths[method],native[method],method);
+    assert.equal(paths.sep,native.sep);
+    for(const path of ['C:\\file','C:file','\\\\server\\share','/file','file'])
+        assert.equal(paths.windowsIsAbsolute(path),native.win32.isAbsolute(path),path);
+});

@@ -11,6 +11,7 @@ export function proposedProjectFiles(files:LocalFileAccess,paths:MigrationPaths,
     for(const file of proposed.keys())for(let parent=parentOf(file);parent!=='.';parent=parentOf(parent))directories.add(parent);
     const virtualKind=(path:string)=>proposed.has(key(path))?'file' as const:directories.has(key(path))?'directory' as const:undefined;
     return {
+        paths:files.paths,
         canonicalPath:async path=>virtualKind(path)?paths.resolve(path):files.canonicalPath(path),
         pathIdentity:files.pathIdentity,
         readBytes:async path=>proposed.get(key(path))??files.readBytes(path),
