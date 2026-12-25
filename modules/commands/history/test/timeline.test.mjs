@@ -36,6 +36,12 @@ test('timeline reads recorded intervals without current YAML or graph; JSON, ful
     const text=await run('--session',session,'--full');assert.equal(text.status,0,text.stderr);
     assert.match(text.stdout,/peak concurrent groups: 2/);assert.match(text.stdout,/\[#{32}\]/);assert.match(text.stdout,/2\.00s/);
     assert.match(text.stdout,/Group 1: a\n  alpha\n  beta/);
+    const summary=await run('--session',session);assert.equal(summary.status,0,summary.stderr);
+    assert.ok(text.stdout.startsWith('Recorded group members and instance identities:'));
+    assert.ok(text.stdout.endsWith(summary.stdout),'full output must end with the entire timeline summary');
+    assert.doesNotMatch(summary.stdout,/Recorded group members/);
+    assert.deepEqual(JSON.parse((await run('--successful','--full','--json')).stdout),j);
+
     assert.equal(JSON.parse((await run('--json')).stdout).session,later);
     for(const args of [['--critical-path'],['--module','alpha'],['--folder','modules'],['--sort','last'],['--last','2']]){
         const invalid=await run(...args);assert.notEqual(invalid.status,0);assert.match(invalid.stderr,/--timeline requires/);

@@ -33,8 +33,9 @@ export function inspectTimeline(root:string,options:HistoryOptions,profiles:read
     const table=historyTable([['GROUP','MODULES','START','FINISH','TIME','STATUS','TIMELINE'],...groups.map((g,i)=>[
         String(i+1),label(g.modules),formatHistoryDuration(g.startNs),formatHistoryDuration(g.finishNs),formatHistoryDuration(g.durationNs),
         status(g.succeeded),bar(g.startNs,g.finishNs)])],i=>i===0||i>=2&&i<=4);
-    const detail=options.full?'\nRecorded group members and instance identities:\n'+groups.map((g,i)=>
-        'Group '+(i+1)+': '+clean(g.instance)+'\n'+(g.modules.length?g.modules.map(m=>'  '+clean(m)).join('\n'):'  (no module reports)')+'\n').join(''):'';
-    const missing=missingTimingInstances.length?'\nStatus recorded without timing; concurrency may be incomplete:\n'+missingTimingInstances.map(i=>'  '+clean(i)).join('\n')+'\n':'';
-    return value(header+table+detail+missing);
+    const detail=options.full?'Recorded group members and instance identities:\n'+groups.map((g,i)=>
+        'Group '+(i+1)+': '+clean(g.instance)+'\n'+(g.modules.length?g.modules.map(m=>'  '+clean(m)).join('\n'):'  (no module reports)')+'\n').join('')+'\n':'';
+    const missing=missingTimingInstances.length?'Status recorded without timing; concurrency may be incomplete:\n'+missingTimingInstances.map(i=>'  '+clean(i)).join('\n')+'\n\n':'';
+    // Put verbose evidence first so the timeline remains visible at the prompt.
+    return value(detail+missing+header+table);
 }
