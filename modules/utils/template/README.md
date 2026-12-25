@@ -24,10 +24,16 @@ A caller may supply a ReadonlyMap of TemplateFunction factories. Each binds argu
 `map(template)` transforms an array in order. The nested template has access to
 the enclosing dictionary plus local `item` and zero-based `index`. A whole
 placeholder preserves the item's native type; mixed text produces strings.
-Nested maps shadow these two local names without mutating their outer scope.
+Nested collection operations shadow these two local names without mutating their outer scope.
+`filter(template)` retains the original array items in order when the nested
+predicate returns true. It has the same `item`, `index`, enclosing dictionary,
+function registry and diagnostic semantics as `map`. The predicate must return
+a native boolean for every item; missing and non-boolean values are errors.
+For example, `${modules|filter('${item.test|default(true)}')}` retains modules with
+no test setting or with an explicit true setting.
 `join(separator)` converts array elements to text using the same rules as
 ordinary interpolation, then joins them; joining an empty array returns an empty
-string. Both reject non-arrays and incorrect arguments. Missing mapped values
+string. All three reject non-arrays and incorrect arguments. Missing mapped values
 are errors, rather than silently dropped items. Nested templates use the same
 function registry and propagate diagnostics.
 
@@ -57,7 +63,7 @@ pnpm --filter "./modules/alpha" --filter "./modules/beta" -r run build
 Definitions are evaluated only when referenced, so unused definitions are not
 validated. Cycles return an error identifying the variable chain. Calculated
 template sources bind once per top-level evaluation; their values are not
-cached, so a reference inside a map sees each item's own scope. There is no
+cached, so a reference inside a map or filter sees each item's own scope. There is no
 global cache. Binding warnings are emitted once per compiled source within an
 evaluation, and runtime warnings propagate per use.
 

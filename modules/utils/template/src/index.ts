@@ -119,6 +119,16 @@ export const defaultFunctions:ReadonlyMap<string,TemplateFunction>=new Map<strin
                 result=>result===undefined?errors('Missing map value at index '+index):value(result))))
         })
     }],
+    ['filter',(args,functions=defaultFunctions)=>{
+        if(args.length!==1||typeof args[0]!=='string')return errors('filter expects one template string')
+        return mapErrorsOr(compileValueTemplate(args[0],functions),evaluate=>(d,input,state)=>{
+            if(!Array.isArray(input))return errors('filter expects an array')
+            const scope=state??freshState()
+            return mapErrorsOr(flattenArrayOfErrorsOr(input.map((item,index)=>flatMapErrorsOr(
+                evaluate({...(isObject(d)?d:{}),item,index},scope),
+                result=>typeof result==='boolean'?value(result?[item]:[]):errors('Filter predicate at index '+index+' must return a boolean')))),selected=>selected.flat())
+        })
+    }],
     ['join',args=>{
         if(args.length!==1||typeof args[0]!=='string')return errors('join expects one separator string')
         const separator=args[0]

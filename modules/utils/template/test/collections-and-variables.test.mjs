@@ -110,3 +110,77 @@ test('equals is a strict primitive predicate suitable for calculated variables a
     assert.equal(run(marker('options.mode|equals("failing") ? " --onlyFailures" : ""'),{options:{mode:'build'}}),'');
     for(const expr of ['x|equals()','x|equals(1,2)'])assert.ok(compileValueTemplate(marker(expr)).errors);
 });
+
+test('filter retains the original native items in order, including false, zero and null',()=>{
+    const xs=[false,0,null,'',{},['x']];
+    const input={xs};
+    const all=run(marker("xs|filter('${true}')"),input);
+    assert.deepEqual(all,xs);
+    assert.notEqual(all,xs);
+    assert.equal(all[4],xs[4]);assert.equal(all[5],xs[5]);
+    assert.deepEqual(run(marker("xs|filter('${false}')"),input),[]);
+    assert.deepEqual(run(marker("xs|filter('${true}')"),{xs:[]}),[]);
+    assert.deepEqual(run(marker("xs|filter('${item|equals(false)}')"),input),[false]);
+    assert.deepEqual(input,{xs:[false,0,null,'',{},['x']]});
+});
+
+test('filter composes with map and join for module selections using strict boolean defaults',()=>{
+    const xs=[{name:'a'},{name:'b',test:false},{name:'c',test:true},{name:'d',test:false}];
+    const predicate="xs|filter('${item.test|default(true)}')";
+    assert.deepEqual(run(marker(predicate),{xs}),[xs[0],xs[2]]);
+    assert.equal(run(marker(predicate+"|map('--filter ${item.name}')|join(' ')"),{xs}),'--filter a --filter c');
+    assert.deepEqual(run(marker("xs|filter('${enabled ? item.test|default(true) : false}')"),{xs,enabled:false}),[]);
+    assert.deepEqual(run(marker("xs|filter('${index|equals(2)}')"),{xs,index:99,item:'outer'}),[xs[2]]);
+});
+
+test('nested filter and map preserve lexical item/index and restore the outer scope',()=>{
+    const expr=marker("xs|map('${index}:${item|filter(\"${index|equals(0)}\")|join(\",\")}:${index}')");
+    assert.deepEqual(run(expr,{xs:[[1,2],[3,4]],index:99,item:'outside'}),['0:1:0','1:3:1']);
+    const nested=marker("xs|filter('${matching.0|equals(1)}')");
+    const variables={matching:"${item|filter('${item|equals(1)}')}"};
+    assert.deepEqual(run(nested,{xs:[[1,2],[3],[2,1]],variables}),[[1,2],[2,1]]);
+});
+
+test('filter rejects invalid arguments, non-arrays and every missing or non-boolean predicate',()=>{
+    for(const expr of ['xs|filter()','xs|filter(1)','xs|filter(true)','xs|filter("a","b")','xs|filter("${item|unknown}")'])
+        assert.ok(compileValueTemplate(marker(expr)).errors,expr);
+    const filter=ok(compileValueTemplate(marker("xs|filter('${item.keep}')")));
+    for(const xs of [undefined,null,1,'value',{}])assert.deepEqual(filter({xs}).errors,['filter expects an array']);
+    const invalid=[{}, {keep:true}, {keep:null}, {keep:'false'}, {keep:0},{keep:false},{keep:{}},{keep:[]}];
+    assert.deepEqual(filter({xs:invalid}).errors,[0,2,3,4,6,7].map(i=>'Filter predicate at index '+i+' must return a boolean'));
+});
+
+test('filter binds an injected predicate once and retains warnings from excluded items and errors',()=>{
+    let binds=0;
+    const functions=new Map(defaultFunctions);
+    functions.set('observe',()=>{binds++;return {warnings:['bound'],value:(_d,v)=>v===0?{errors:['zero'],warnings:['zero-warning']}:{value:v===1,warnings:['value:'+v]}}});
+    const compiled=compileValueTemplate(marker("xs|filter('${item|observe}')"),functions);
+    assert.deepEqual(compiled.warnings,['bound']);assert.equal(binds,1);
+    assert.deepEqual(ok(compiled)({xs:[1,2,1]}),{value:[1,1],warnings:['value:1','value:2','value:1']});
+    assert.deepEqual(ok(compiled)({xs:[0,2,0]}),{errors:['zero','zero'],warnings:['zero-warning','value:2','zero-warning']});
+    assert.equal(binds,1);
+});
+
+test('calculated filter predicates are evaluated in each item scope; cycles fail explicitly',()=>{
+    let binds=0;
+    const functions=new Map(defaultFunctions);
+    functions.set('observe',()=>{binds++;return {warnings:['bind'],value:(_d,v)=>({value:v===1,warnings:['value:'+v]})}});
+    const evaluate=ok(compileValueTemplate(marker("xs|filter('${predicate}')"),functions));
+    const variables={predicate:'${item|observe}'};
+    assert.deepEqual(evaluate({xs:[1,2,1],variables}),{value:[1,1],warnings:['bind','value:1','value:2','value:1']});
+    assert.equal(binds,1);
+    assert.deepEqual(evaluate({xs:[2,1],variables}).value,[1]);assert.equal(binds,2);
+    const cyclic={xs:[1],variables:{a:"${xs|filter('${a}')}"}};
+    assert.match(ok(compileValueTemplate('${a}'))(cyclic).errors.join(' '),/Calculated variable cycle/);
+});
+
+test('filter identity, idempotence and distribution over concatenation for item predicates',()=>{
+    const lists=[[],[true],[false,true],[null,{},'true'],[true,1,false,true]];
+    const select=xs=>run(marker("xs|filter('${item|equals(true)}')"),{xs});
+    for(const xs of lists){
+        assert.deepEqual(run(marker("xs|filter('${true}')"),{xs}),xs);
+        assert.deepEqual(select(xs),xs.filter(x=>x===true));
+        assert.deepEqual(select(select(xs)),select(xs));
+        for(const ys of lists)assert.deepEqual(select([...xs,...ys]),[...select(xs),...select(ys)]);
+    }
+});
