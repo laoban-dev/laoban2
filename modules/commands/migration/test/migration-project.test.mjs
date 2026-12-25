@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink,access,rename} from 'node:fs/promises';
@@ -15,7 +17,7 @@ async function fixture(t,legacy={}){
     t.after(()=>rm(root,{recursive:true,force:true}));
     const put=async(path,data)=>{const dest=join(root,path);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,typeof data==='string'?data:JSON.stringify(data));};
     const read=path=>readFile(join(root,path));
-    const doc=async path=>valueOrThrow(decodeDocument(path,await read(path),formats));
+    const doc=async path=>valueOrThrow(decodeDocument(testPaths,path,await read(path),formats));
     const run=(args=[],overrides={},registry)=>runCli(root,['admin','migration','project',...args],overrides,registry);
     await put('laoban.json',legacy);
     return {root,put,read,doc,run};

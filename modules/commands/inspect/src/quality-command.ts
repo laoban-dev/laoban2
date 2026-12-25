@@ -33,7 +33,7 @@ export function architectureModules(workspace:LoadedWorkspace):ArchitectureModul
  * file owns enforcement; legacy whitelist metadata can still be authored
  * without a policies field. Never silently combine competing policy lists. */
 export async function loadQualitySettings(workspace:LoadedWorkspace,services:QualityServices):Promise<ErrorsOr<QualitySettings>>{
-    const file=workspaceMarker(workspace.root,'metrics.yaml');
+    const file=workspaceMarker(services.configFiles.paths,workspace.root,'metrics.yaml');
     const raw=workspace.projects[0].architecture;
     try{
         const kind=await (services.configFiles.inspectEntry??services.configFiles.inspect)(file);
@@ -49,7 +49,7 @@ export async function loadQualitySettings(workspace:LoadedWorkspace,services:Qua
         const acquisition=parseArchitectureConfig(isDocumentObject(raw)?{...raw,policies:[]}:raw);
         if(!isValue(acquisition))return acquisition;
         const bytes=new Uint8Array(await services.configFiles.readBytes(file));
-        const decoded=decodeDocument(file,bytes,services.formats);
+        const decoded=decodeDocument(services.configFiles.paths,file,bytes,services.formats);
         if(!isValue(decoded))return decoded;
         const config=parseMetricsConfig(decoded.value,definitions);
         return isValue(config)?value({file,bytes,config:config.value,architecture:acquisition.value}):config;
@@ -143,7 +143,7 @@ export async function qualityCheckCommand(context:ExecutionContext,services:Qual
     // both even if enforcement fails. Ordinary admin inspection is read-only.
     const publicationErrors:string[]=[];
     if(options.record){
-        const path=workspaceMarker(workspace.root,'metrics-result.json');
+        const path=workspaceMarker(services.configFiles.paths,workspace.root,'metrics-result.json');
         try{
             if(!services.createQualityReport)throw Error('No quality report writer configured');
             await services.createQualityReport(path,JSON.stringify(result,null,2)+'\n');
@@ -171,10 +171,10 @@ export async function ratchetCommand(context:ExecutionContext,services:QualitySe
         services.error('Warning: Regression not accepted: '+metricDecisionMessage(decision)+'\n');
     if(!update.changes.length){context.output('Ratchet baselines unchanged\n');return;}
     if(!services.replaceQualityFile)get(errors('No ratchet configuration writer configured'));
-    const encoded=get(editDocumentFields(settings.file,settings.bytes!,update.changes.map(c=>({
+    const encoded=get(editDocumentFields(services.configFiles.paths,settings.file,settings.bytes!,update.changes.map(c=>({
         path:[c.family,c.metric,'values',c.scope],value:c.next})),services.formats));
     // Verify alias/codec behaviour did not alter other authored settings.
-    const decoded=get(decodeDocument(settings.file,encoded,services.formats));
+    const decoded=get(decodeDocument(services.configFiles.paths,settings.file,encoded,services.formats));
     const rewritten=get(parseMetricsConfig(decoded,definitions));
     const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
     const canonical=(c:MetricsConfig)=>JSON.stringify(configuredMetrics(c).sort((a,b)=>

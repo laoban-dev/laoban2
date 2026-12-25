@@ -1,4 +1,3 @@
-import {join} from 'node:path';
 import {flatMapErrorsOrK,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
@@ -23,9 +22,9 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
                                     syntax: ExecutorSyntax = standardExecutorSyntax,
                                     functions: ReadonlyMap<string, TemplateFunction> = defaultFunctions): Promise<ErrorsOr<LoadedWorkspace>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, start), async root =>
-        flatMapErrorsOrK(await discoverConfiguration(files, join(workspaceMarker(root), 'laoban.yaml'),formats), async graph =>
+        flatMapErrorsOrK(await discoverConfiguration(files, workspaceMarker(files.paths,root,'laoban.yaml'),formats), async graph =>
             flatMapErrorsOrK(canonicaliseConfiguration(graph, syntax, functions), async canonical =>
-                flatMapErrorsOrK(parseProject(root, graph.fragments.get(graph.root)!.value), async definition =>
+                flatMapErrorsOrK(parseProject(files.paths,root, graph.fragments.get(graph.root)!.value), async definition =>
                     flatMapErrorsOrK(await acquireProjectFragment(files, modules, definition,formats), async project =>
                         flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical),formats), async templates => {
                             const overrides=new Map<string,TemplateCatalog>();
@@ -39,9 +38,9 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
                             // Presence opts into the quality step. Read/validate policy data only in
                             // that step, so an unrelated script does not evaluate metrics.
                             let metricsFilePresent:boolean;
-                            try{metricsFilePresent=await (files.inspectEntry??files.inspect)(workspaceMarker(root,'metrics.yaml'))!==undefined;}
+                            try{metricsFilePresent=await (files.inspectEntry??files.inspect)(workspaceMarker(files.paths,root,'metrics.yaml'))!==undefined;}
                             catch(e){return makeErrorFromException('Inspect metrics.yaml',e);}
                             const snapshot=await readVersionSnapshot(files,root,formats);
-                            return flatMapErrorsOrK(snapshot,async snapshot=>prepareWorkspace({...project,definition:{...definition,identity:{...definition.identity,...(snapshot?{version:snapshot.state.version}:{})}}}, canonical, syntax, templates,overrides,snapshot,metricsFilePresent));
+                            return flatMapErrorsOrK(snapshot,async snapshot=>prepareWorkspace(files.paths,{...project,definition:{...definition,identity:{...definition.identity,...(snapshot?{version:snapshot.state.version}:{})}}}, canonical, syntax, templates,overrides,snapshot,metricsFilePresent));
                         }))))));
 }

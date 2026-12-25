@@ -1,4 +1,4 @@
-import {relative, isAbsolute, sep} from 'node:path';
+import type {PathOperations} from '@laoban/config-discovery';
 import {dependantClosure, buildGraph, graphEdges} from '@laoban/graph';
 import {flatMapErrorsOr, mapErrorsOr, value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
@@ -24,19 +24,19 @@ const shared=(path:string)=>path.startsWith('.laoban/')||['package.json','pnpm-l
 /** Attribute to the innermost owner. Unknown/deleted modules and shared inputs
  * invalidate the project conservatively. Ripple only to consumers; unchanged
  * prerequisites are not impacted. */
-export function moduleImpact(root:string, members:readonly OwnedModule[], changes:ChangeSet):ErrorsOr<ModuleImpact> {
+export function moduleImpact(paths:PathOperations,root:string, members:readonly OwnedModule[], changes:ChangeSet):ErrorsOr<ModuleImpact> {
     const all=sorted(members.map(m=>m.module.name));
     const full=(reason:string,changed:readonly string[]|null=null):ErrorsOr<ModuleImpact>=>value({changed,affected:all,reason,fullValidation:true});
     if(changes.kind==='all')return full(changes.reason);
     if(!changes.paths.length)return value({changed:[],affected:[],reason:changes.baseline});
     const directories=members.map(m=>({name:m.module.name,file:m.module.file,
-        directory:relative(root,moduleDirectoryAbsolute(m.project,m.module)).split(sep).join('/')||'.'}))
+        directory:paths.relative(root,moduleDirectoryAbsolute(paths,m.project,m.module)).split(paths.sep).join('/')||'.'}))
         .sort((a,b)=>b.directory.length-a.directory.length);
     const changed=new Set<string>();
     let fullReason:string|undefined;
     for(const path of changes.paths){
         if(shared(path)){fullReason??='Shared input: '+path;continue;}
-        if(isAbsolute(path)||path.split('/').some(p=>p==='..')){
+        if(paths.isAbsolute(path)||path.split('/').some(p=>p==='..')){
             fullReason??='Unowned input: '+path;continue;
         }
         if(path.split('/').at(-1)==='module.laoban.yaml'&&!directories.some(d=>d.file===path)){
@@ -47,7 +47,7 @@ export function moduleImpact(root:string, members:readonly OwnedModule[], change
         changed.add(owner.name);
     }
     if(fullReason!==undefined)return full(fullReason,sorted(changed));
-    return flatMapErrorsOr(buildModuleGraph(members),graph=>
+    return flatMapErrorsOr(buildModuleGraph(paths,members),graph=>
         mapErrorsOr(buildGraph([...graph.nodes],graphEdges(graph).filter(([, , kinds])=>kinds.has('links')||kinds.has('devLinks'))),ripple=>{
             const affected=dependantClosure(ripple,[...changed])!;
             return {changed:sorted(changed),affected:sorted(affected),reason:changes.baseline};

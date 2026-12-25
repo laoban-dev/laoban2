@@ -1,4 +1,4 @@
-import {join, posix} from 'node:path';
+import type {PathOperations} from '@laoban/config-discovery';
 import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, flattenArrayOfErrorsOr, mapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {isDocumentObject} from '@laoban/config-discovery';
@@ -37,8 +37,12 @@ export function parseModule(file: string, document: DocumentValue): ErrorsOr<Mod
     if (Object.hasOwn(document, 'language') && !nonBlank(language)) return errors(file + ': $.language: expected a non-empty string');
     if (Object.hasOwn(document, 'component') && !nonBlank(component)) return errors(file + ': $.component: expected a non-empty string');
     if (Object.hasOwn(document, 'description') && typeof description !== 'string') return errors(file + ': $.description: expected a string');
+    // The walker supplies portable, workspace-relative marker paths, not host paths.
+    // Ignore trailing separators and retain the portable dirname root conventions.
+    const end=file.replace(/\/+$/,'').lastIndexOf('/');
+    const directory=end<0?(file.startsWith('/')?'/':'.'):end===0?'/':end===1&&file.startsWith('/')?'//':file.slice(0,end);
     return mapErrorsOr(parseModuleDependencies(file, document), dependencies => ({
-        file, directory: posix.dirname(file), name,
+        file, directory, name,
         language: typeof language === 'string' ? language : null,
         component: typeof component === 'string' ? component : null,
         description: typeof description === 'string' ? description : null,
@@ -47,11 +51,11 @@ export function parseModule(file: string, document: DocumentValue): ErrorsOr<Mod
 }
 
 /** Stable ordering and independent success/failure accumulation via ErrorsOr. */
-export async function discoverModules(source: ModuleSource, root: string): Promise<ErrorsOr<ModuleInfo[]>> {
+export async function discoverModules(paths:Pick<PathOperations,'join'>,source: ModuleSource, root: string): Promise<ErrorsOr<ModuleInfo[]>> {
     return flatMapErrorsOrK(await source.findModuleFiles(root), async files => {
         const results: ErrorsOr<ModuleInfo>[] = [];
         for (const file of [...files].sort(compareText))
-            results.push(flatMapErrorsOr(await source.readModuleDocument(join(root, ...file.split('/'))),
+            results.push(flatMapErrorsOr(await source.readModuleDocument(paths.join(root, ...file.split('/'))),
                 document => parseModule(file, document)));
         return flattenArrayOfErrorsOr(results);
     });
@@ -71,7 +75,7 @@ export function duplicateModuleNameErrors(declarations: readonly {name: string; 
 }
 
 /** Validate names before any display filter. */
-export function validateModuleNames(root: string, modules: readonly ModuleInfo[]): ErrorsOr<readonly ModuleInfo[]> {
-    const duplicates = duplicateModuleNameErrors(modules.map(module=>({name:module.name,file:join(root,...module.file.split('/'))})));
+export function validateModuleNames(paths:Pick<PathOperations,'join'>,root: string, modules: readonly ModuleInfo[]): ErrorsOr<readonly ModuleInfo[]> {
+    const duplicates = duplicateModuleNameErrors(modules.map(module=>({name:module.name,file:paths.join(root,...module.file.split('/'))})));
     return duplicates.length ? errors(...duplicates) : value(modules);
 }

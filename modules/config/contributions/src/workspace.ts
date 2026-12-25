@@ -1,4 +1,3 @@
-import {dirname, join} from 'node:path';
 import {errors, value, makeErrorFromException, flatMapErrorsOrK, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {CanonicalPath, PathOperations, InspectPath, ReadBinaryFile, ReadDirectoryEntries} from '@laoban/filesystem';
@@ -16,7 +15,7 @@ export interface LocalFileAccess {
     readonly readDirectoryEntries?: ReadDirectoryEntries;
     readonly readBytes: ReadBinaryFile;
 }
-export const workspaceMarker = (directory: string,...parts:string[]): string => join(directory, '.laoban',...parts);
+export const workspaceMarker = (paths:Pick<PathOperations,'join'>,directory: string,...parts:string[]): string => paths.join(directory, '.laoban',...parts);
 
 /** A caller must identify an existing directory; never silently fall upward from a missing path. */
 export async function resolveProjectDirectory(files: LocalFileAccess, directory: string): Promise<ErrorsOr<string>> {
@@ -35,8 +34,8 @@ export async function findWorkspaceRoot(files: LocalFileAccess, current: string)
     try {
         let directory = resolved.value;
         for (;;) {
-            if (await files.inspect(workspaceMarker(directory)) === 'directory') return value(directory);
-            const parent = dirname(directory);
+            if (await files.inspect(workspaceMarker(files.paths,directory)) === 'directory') return value(directory);
+            const parent = files.paths.dirname(directory);
             if (parent === directory) return errors('No .laoban directory found above ' + current);
             directory = parent;
         }
@@ -45,7 +44,7 @@ export async function findWorkspaceRoot(files: LocalFileAccess, current: string)
 
 export async function findConfigFile(files: LocalFileAccess, current: string): Promise<ErrorsOr<string>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, current), async root => {
-        const path = join(workspaceMarker(root), 'laoban.yaml');
+        const path = workspaceMarker(files.paths,root,'laoban.yaml');
         try {
             return await files.inspect(path) === 'file'
                 ? value(await files.canonicalPath(path)) : errors('Missing workspace configuration: ' + path);

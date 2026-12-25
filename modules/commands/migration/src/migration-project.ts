@@ -137,7 +137,7 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
                 if(source===undefined)throw Error('Missing bundled configuration: '+path);
                 bytes=new TextEncoder().encode(source);
             }else{bytes=await localRead(path);sourceBytes.set(path,bytes);}
-            const doc=object(valueOrThrow(decodeDocument(path,bytes,formats)),path);
+            const doc=object(valueOrThrow(decodeDocument(files.paths,path,bytes,formats)),path);
             if(!safe(doc))throw Error(path+': unsafe configuration key');
             const {parents,...own}=doc;
             let merged:DocumentObject={};
@@ -189,7 +189,7 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
     const prepare=async(path:string,bytes:Uint8Array,document?:DocumentObject)=>{
         const before=await access.observe('.',path);
         if(before.kind==='directory'||before.kind==='file'&&!(document
-            ?sameDocument(document,valueOrThrow(decodeDocument(path,before.bytes,formats)))
+            ?sameDocument(document,valueOrThrow(decodeDocument(files.paths,path,before.bytes,formats)))
             :bytesEqual(before.bytes,bytes)))throw Error('Existing project migration target differs; leaving untouched: '+path);
         plan.push({path,bytes,before});
     };
@@ -198,7 +198,7 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
         if(entries.length!==1)throw Error('Missing or duplicate standard V2 workflow resource: '+path);
         const bytes=entries[0]!.bytes;
         if(path.endsWith('.yaml')){
-            const doc=object(valueOrThrow(decodeDocument(path,bytes,formats)),path);
+            const doc=object(valueOrThrow(decodeDocument(files.paths,path,bytes,formats)),path);
             valueOrThrow(canonicaliseContribution(path,doc,syntax));
             for(const name of keys(dictionary(doc.scripts,path+'.scripts')))reservedScripts.add(name);
             await prepare(path,bytes,doc);
@@ -220,13 +220,13 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
         ...(selected.length?{scripts:migrated}:{})
     };
     if(properties.packageManager!==undefined&&properties.packageManager!=='pnpm')warnings.add('Legacy properties.packageManager replaced by pnpm for V2 workflows.');
-    valueOrThrow(parseProject(root,doc));valueOrThrow(canonicaliseContribution(target,doc,syntax));
-    const bytes=valueOrThrow(encodeDocument(target,doc,formats));
-    if(!sameDocument(doc,valueOrThrow(decodeDocument(target,bytes,formats))))throw Error('Serialisation changed project configuration');
+    valueOrThrow(parseProject(files.paths,root,doc));valueOrThrow(canonicaliseContribution(target,doc,syntax));
+    const bytes=valueOrThrow(encodeDocument(files.paths,target,doc,formats));
+    if(!sameDocument(doc,valueOrThrow(decodeDocument(files.paths,target,bytes,formats))))throw Error('Serialisation changed project configuration');
     await prepare(target,bytes,doc); // root marker is created last, after its dependencies
     const workspace=report(await services.loadProposedMigrationWorkspace(root,proposedProjectFiles(files,paths,root,plan.map(p=>({path:p.path,bytes:p.before.kind==='file'?p.before.bytes:p.bytes})))));
     const owned=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
-    valueOrThrow(buildModuleGraph(owned));
+    valueOrThrow(buildModuleGraph(files.paths,owned));
     const discovered=new Set(owned.map(m=>m.module.name));
     for(const m of inventory.modules)if(m.current.name&&!discovered.has(m.current.name))
         warnings.add('Converted module not included by V2 discovery: '+m.directory);

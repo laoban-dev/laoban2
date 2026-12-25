@@ -40,16 +40,16 @@ export function wireModuleLinks(graph:ModuleGraph,expanded:Expansion):Expansion 
     return {...expanded,edges};
 }
 export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptRequest,args:readonly string[],matches:ModulePredicate,options:CompositionOptions):ErrorsOr<Expansion>{
-    return flatMapErrorsOr(moduleContextsMatching(matches,workspace),initial=>{
+    return flatMapErrorsOr(moduleContextsMatching(options.paths,matches,workspace),initial=>{
         const name='name' in request?request.name:'run';
         // Compare each concrete group's validation set to the entire project,
         // not just the modules surviving selection or compatible grouping.
         const projectModuleNames=new Map(workspace.projects.map(p=>[p.identity.directory,new Set(p.modules.map(m=>m.name))]));
-        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(c,request,args)),{...options,workspaceRoot:workspace.root,projectModuleNames});
+        const expand=(contexts:readonly ModuleContext[])=>expandScriptComposition(name,contexts.map(c=>scriptMemberFromContext(options.paths,c,request,args)),{...options,workspaceRoot:workspace.root,projectModuleNames});
         const selected=new Set(initial.map(c=>c.module.name)),contexts=[...initial],known=new Set(selected);
         let expanded=expand(contexts);
         if(isErrors(expanded)||!orderedSeeds(expanded.value).length)return expanded;
-        const graph=buildModuleGraph(workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
+        const graph=buildModuleGraph(options.paths,workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
         if(isErrors(graph))return graph;
         // Failure retries are exact selections. Preserve links ordering among
         // selected modules (including through hidden nodes), but do not add prerequisites.
@@ -65,7 +65,7 @@ export function expandWorkspaceRequest(workspace:LoadedWorkspace,request:ScriptR
                 return flatMapErrorsOr({...expanded,...(warnings.length?{warnings:[...warnings,...expanded.warnings??[]]}:{})},
                     candidates=>restrictExpansion(wireModuleLinks(graph.value,candidates),selected));
             }
-            const more=moduleContextsMatching((_,m)=>extra.has(m.name),workspace);
+            const more=moduleContextsMatching(options.paths,(_,m)=>extra.has(m.name),workspace);
             warnings.push(...more.warnings??[]);
             if(isErrors(more))return {...more,warnings};
             contexts.push(...more.value);for(const c of more.value)known.add(c.module.name);

@@ -1,7 +1,7 @@
 import {errors,value,flatMapErrorsOr,mapErrorsOr,flattenArrayOfErrorsOr,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {mergeContributions} from '@laoban/config-discovery';
-import type {DocumentObject} from '@laoban/config-discovery';
+import type {DocumentObject,PathOperations} from '@laoban/config-discovery';
 import {contextProgramVariables,moduleDirectoryAbsolute,mergeVariables} from '@laoban/module-discovery';
 import type {ModuleContext} from '@laoban/module-discovery';
 import {resolveScript} from '@laoban/script-config';
@@ -24,10 +24,10 @@ export function withArguments(args:readonly string[],variables:DocumentObject):D
     return {...Object.fromEntries(Object.entries(variables).filter(([key])=>!/^args\d+$/.test(key))),
         args:[...args],...Object.fromEntries(args.map((arg,i)=>['args'+i,arg]))};
 }
-export function scriptMemberFromContext(context:ModuleContext,request:ScriptRequest,args:readonly string[]):ScriptMember{
+export function scriptMemberFromContext(paths:PathOperations,context:ModuleContext,request:ScriptRequest,args:readonly string[]):ScriptMember{
     const scripts=mergeContributions(context.contributions);
-    return {name:context.module.name,projectDirectory:context.project.directory,directory:moduleDirectoryAbsolute(context.project,context.module),
-        variables:withArguments(args,context.variables),programVariables:withArguments(args,contextProgramVariables(context)),
+    return {name:context.module.name,projectDirectory:context.project.directory,directory:moduleDirectoryAbsolute(paths,context.project,context.module),
+        variables:withArguments(args,context.variables),programVariables:withArguments(args,contextProgramVariables(paths,context)),
         contributionNames:context.contributions.filter(c=>c.included).map(c=>c.name),syntax:context.executorSyntax,
         scripts:'name' in request?scripts:{...scripts,run:{description:'Ad-hoc command',defaults:{},steps:[{command:request.command,options:{}}]}}};
 }

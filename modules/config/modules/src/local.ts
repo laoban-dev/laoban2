@@ -1,7 +1,6 @@
 import {loadWorkspace} from './load-workspace';
 import {standardExecutorSyntax} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
-import {join} from 'node:path';
 import {matchingFileName} from '@laoban/directory-walker';
 import type {WalkProjectFilesWith} from '@laoban/directory-walker';
 import {makeErrorFromException, value} from '@laoban/errors';
@@ -17,13 +16,13 @@ export function localModuleSource(files: LocalFileAccess, walkProjectFilesWith: 
             try {
                 return value(await walkProjectFilesWith(strategy => async (rules, directory, contents) => {
                     // The walker's paths are relative POSIX paths. Root is the empty string.
-                    if (directory && await files.inspect(workspaceMarker(join(root, ...directory.split('/')))) === 'directory')
+                    if (directory && await files.inspect(workspaceMarker(files.paths,files.paths.join(root, ...directory.split('/')))) === 'directory')
                         return {keepFiles: [], descendInto: [], childRules: rules};
                     return strategy(rules,directory,contents);
                 }, matchingFileName(moduleDetailsName), root));
             } catch (error) { return makeErrorFromException('Discover modules in ' + root, error); }
         },
-        readModuleDocument: file => readLocalDocument(files.readBytes,file,formats)
+        readModuleDocument: file => readLocalDocument(files.paths,files.readBytes,file,formats)
     };
 }
 export function createLocalModuleServices(localFileAccess: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith,formats:StructuredFileFormats) {

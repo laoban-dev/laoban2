@@ -23,7 +23,7 @@ export function moduleGraphView(paths:PathOperations,root:string, selection:Modu
         .map(([name,owned])=>({
             name,project:owned.project.name,projectDirectory:displayPath(paths,root,owned.project.directory),
             directory:displayPath(paths,root,paths.join(owned.project.directory,...owned.module.directory.split('/'))),
-            file:displayPath(paths,root,moduleLocation(owned)),component:owned.module.component,language:owned.module.language,description:owned.module.description,
+            file:displayPath(paths,root,moduleLocation(paths,owned)),component:owned.module.component,language:owned.module.language,description:owned.module.description,
             dependencies:[...graph.outgoing.get(name)!].map(([target,kinds])=>({target,kinds:kindNames(kinds)}))
         }))
     const cycles = cyclicComponents(graph).map(members=>{
@@ -58,7 +58,7 @@ export async function inspectModuleGraph(paths:PathOperations,context:ExecutionC
         withMetrics(context.metrics('files'),'module-graph.load',isValue,load))(directory)
     const project = reportOutcome(loaded,errorOutput)
     const constructed = await withProfiling(context.clock,context.profiling('module-graph'),'module-graph.construct',
-        withMetrics(context.metrics('module-graph'),'module-graph.construct',isValue,async()=>workspaceModuleGraph(project)))()
+        withMetrics(context.metrics('module-graph'),'module-graph.construct',isValue,async()=>workspaceModuleGraph(paths,project)))()
     debugMessage(context,'module-graph',()=> 'Constructed module graph: '+(isValue(constructed)?constructed.value.nodes.size+' modules':'failed'))
     const graph = reportOutcome(constructed,errorOutput)
     const view = options.reduction===false ? graph : reportOutcome(reduceAcyclicGraph(graph),errorOutput)

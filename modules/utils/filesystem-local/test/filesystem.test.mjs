@@ -61,7 +61,7 @@ test('native path port supplies host semantics and is shared by file access',()=
     const {nativePathOperations:paths,localFileAccess}=require('../src');
     const native=require('node:path');
     assert.equal(localFileAccess.paths,paths);
-    for(const method of ['dirname','join','relative','resolve','isAbsolute','basename'])
+    for(const method of ['dirname','join','relative','resolve','isAbsolute','basename','normalize','extname'])
         assert.equal(paths[method],native[method],method);
     assert.equal(paths.sep,native.sep);
     for(const path of ['C:\\file','C:file','\\\\server\\share','/file','file'])

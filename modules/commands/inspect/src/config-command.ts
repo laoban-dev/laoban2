@@ -28,7 +28,7 @@ export async function inspectConfig(context:ExecutionContext,error:Output,files:
         withMetrics(context.metrics('config'),'config.acquire',isValue,()=>discoverConfiguration(files,file,formats)))(),error)
     const directory=paths.dirname(graph.root),root=paths.basename(directory)==='.laoban'?paths.dirname(directory):directory
     const label=(name:string)=>display(paths,root,name)
-    const emit=(v:unknown)=>context.output(options.json?JSON.stringify(v)+'\n':renderYamlView(v,formats,error))
+    const emit=(v:unknown)=>context.output(options.json?JSON.stringify(v)+'\n':renderYamlView(paths,v,formats,error))
     if(operation==='tree'){
         const keep=options.reduction===false?()=>true:reportOutcome(reducedEdges(graph),error)
         if(options.json)emit(treeData(graph,label,keep));else context.output(renderTree(graph,label,keep))
@@ -38,7 +38,7 @@ export async function inspectConfig(context:ExecutionContext,error:Output,files:
     const canonical=reportOutcome(await withProfiling(context.clock,context.profiling('config'),'config.canonical',
         withMetrics(context.metrics('config'),'config.canonical',isValue,async()=>canonicaliseConfiguration(graph,syntax)))(),error)
     if(stage==='canonical'){emit(canonicalView(canonical,label));return}
-    const dictionary=options.context===undefined?{}:reportOutcome(await readLocalDocument(files.readBytes,paths.resolve(start,options.context),formats),error)
+    const dictionary=options.context===undefined?{}:reportOutcome(await readLocalDocument(paths,files.readBytes,paths.resolve(start,options.context),formats),error)
     if(!isDocumentObject(dictionary)){reportOutcome(errors('Expected a context object: '+options.context),error);return}
     const selected=reportOutcome(selectContributions(dictionary,canonical),error)
     if(stage==='merged')emit(mergedView(selected,label))

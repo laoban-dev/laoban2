@@ -67,7 +67,7 @@ export async function loadRuntimeConfig(files:LocalFileAccess,root:string,format
         const kind=await files.inspect(path);
         if(kind===undefined)return value(defaultRuntimeConfig(defaultWorkers));
         if(kind!=='file')return errors(path+': expected an ordinary file');
-        return flatMapErrorsOr(await readLocalDocument(files.readBytes,path,formats),input=>{
+        return flatMapErrorsOr(await readLocalDocument(files.paths,files.readBytes,path,formats),input=>{
             const result=parseRuntimeConfig(input,defaultWorkers);
             return 'errors' in result?{...result,errors:result.errors.map(e=>path+': '+e)}:result;
         });

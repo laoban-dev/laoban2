@@ -144,22 +144,22 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
     const source=sourceFor(files.paths.join(root,'.laoban'));
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
     if(options.timeline){
-        context.output(report(inspectTimeline(normalPath(root),options,selected(await source.readProfile()),selected(await source.readStatus()))));
+        context.output(report(inspectTimeline(normalPath(files.paths,root),options,selected(await source.readProfile()),selected(await source.readStatus()))));
     }else if(options.criticalPath){
         if(!loadProject)throw Error('Critical path requires a project graph source');
         const profiles=selected(await source.readProfile()),statuses=selected(await source.readStatus());
-        context.output(report(await inspectCriticalPath(normalPath(root),options,profiles,statuses,()=>loadProject(root))));
+        context.output(report(await inspectCriticalPath(files.paths,normalPath(files.paths,root),options,profiles,statuses,()=>loadProject(root))));
     }else if(detail==='status'){
-        context.output(renderStatus(normalPath(root),options,statusHistory(selected(await source.readStatus())),logPaths));
+        context.output(renderStatus(normalPath(files.paths,root),options,statusHistory(selected(await source.readStatus())),logPaths));
     }else if(detail==='metrics'){
         const statuses=selected(await source.readStatus());
         const session=options.session??latestMetricSession(statuses);
         const profiles=selected(await source.readProfile());
-        const text=renderMetrics(normalPath(root),options,session,statuses,profiles,session?await readSessionGit(files,root,session):undefined);
+        const text=renderMetrics(normalPath(files.paths,root),options,session,statuses,profiles,session?await readSessionGit(files,root,session):undefined);
         context.output(text);
     }else{
         const profiles=profileHistory(selected(await source.readProfile()));
         const eligible=options.successful?successfulProfiles(statusHistory(selected(await source.readStatus())),profiles):profiles;
-        context.output(renderProfile(normalPath(root),options,order,recentHistory(count,eligible)));
+        context.output(renderProfile(normalPath(files.paths,root),options,order,recentHistory(count,eligible)));
     }
 }

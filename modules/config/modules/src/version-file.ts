@@ -1,4 +1,4 @@
-import {join} from 'node:path';
+import type {PathOperations} from '@laoban/config-discovery';
 import {errors,value,isErrors,flatMapErrorsOr,mapErrorsOr,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {decodeDocument,encodeDocument,workspaceMarker} from '@laoban/config-discovery';
@@ -14,13 +14,13 @@ export interface VersionSnapshot {
 /** The optional version file is authored knowledge. Reject malformed files
  * and nonordinary paths; absence alone is valid for unversioned projects. */
 export async function readVersionSnapshot(files:LocalFileAccess,root:string,formats:StructuredFileFormats):Promise<ErrorsOr<VersionSnapshot|undefined>>{
-    const path=join(workspaceMarker(root),versionFileName);
+    const path=workspaceMarker(files.paths,root,versionFileName);
     try{
         const kind=await (files.inspectEntry??files.inspect)(path);
         if(kind===undefined)return value(undefined);
         if(kind!=='file')return errors(path+': expected an ordinary file');
         const bytes=new Uint8Array(await files.readBytes(path));
-        const state=flatMapErrorsOr(decodeDocument(path,bytes,formats),parseVersionState);
+        const state=flatMapErrorsOr(decodeDocument(files.paths,path,bytes,formats),parseVersionState);
         return isErrors(state)?errors(...state.errors.map(e=>path+': '+e)):value({bytes,state:state.value});
     }catch(e){return makeErrorFromException('Read '+path,e);}
 }
@@ -28,6 +28,6 @@ export async function readProjectVersion(files:LocalFileAccess,root:string,forma
     return mapErrorsOr(await readVersionSnapshot(files,root,formats),snapshot=>snapshot?.state.version);
 }
 /** Retain the existing quoted version and field order, but use the injected codec. */
-export function encodeVersionState(state:VersionState,formats:StructuredFileFormats):ErrorsOr<Uint8Array>{
-    return encodeDocument(versionFileName,{version:state.version,alpha:state.alpha,beta:state.beta,rc:state.rc},formats,{quoteStrings:true});
+export function encodeVersionState(paths:Pick<PathOperations,'extname'>,state:VersionState,formats:StructuredFileFormats):ErrorsOr<Uint8Array>{
+    return encodeDocument(paths,versionFileName,{version:state.version,alpha:state.alpha,beta:state.beta,rc:state.rc},formats,{quoteStrings:true});
 }

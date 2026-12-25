@@ -90,7 +90,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             ...(name === 'variables' ? [{flags: '--full', description: 'Show the complete evaluation dictionary'}] : [])],
         action: async (_args: [], options: VariablesOptions) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
-                inspectModuleKnowledge(context, services.error, services.loadWorkspace, services.cwd, name, options, services.formats))
+                inspectModuleKnowledge(services.configFiles.paths,context, services.error, services.loadWorkspace, services.cwd, name, options, services.formats))
     });
     registerCommand(cli, admin, {
         name:'templates', description:'Inspect named templates and effective inheritance',
@@ -98,7 +98,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--json',description:'Emit JSON instead of YAML'}],
         action:async(_args:[],options:{directory?:string;json?:boolean})=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                inspectTemplates(context,services.error,services.loadWorkspace,services.cwd,options,services.formats))
+                inspectTemplates(services.configFiles.paths,context,services.error,services.loadWorkspace,services.cwd,options,services.formats))
     });
 }
 

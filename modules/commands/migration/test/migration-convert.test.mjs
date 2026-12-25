@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink} from 'node:fs/promises';
@@ -9,7 +11,7 @@ const require=createRequire(import.meta.url);
 const {decodeDocument,standardFileFormats}=require('@laoban/config-discovery');
 const {valueOrThrow}=require('@laoban/errors');
 const formats=standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
-const readDocument=async(root,path)=>valueOrThrow(decodeDocument(path,await readFile(join(root,path)),formats));
+const readDocument=async(root,path)=>valueOrThrow(decodeDocument(testPaths,path,await readFile(join(root,path)),formats));
 async function snapshot(root){
     const files={};
     async function walk(dir){

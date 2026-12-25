@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -96,11 +98,11 @@ test('stale snapshot in a later module prevents all writes, including changed se
 });
 test('workspace planning reuses one source snapshot, propagates warnings and blocks late failures',async()=>{
     const {parseTemplate,resolveTemplates}=require('@laoban/template-config');
-    const template=ok(parseTemplate('base',join(tmpdir(),'template.yaml'),{language:'custom',files:['shared.txt']},testFormats));
+    const template=ok(parseTemplate(testPaths,'base',join(tmpdir(),'template.yaml'),{language:'custom',files:['shared.txt']},testFormats));
     const effective=ok(resolveTemplates(new Map([['base',template]]))).effective.get('base');
     const context=(name,directory)=>({module:{name,directory,language:'custom',description:null,authored:{},effectiveTemplate:effective,dependencies:{links:new Set(),devLinks:new Set(),peerLinks:new Set()}},variables:{}});
     let reads=0;
-    const files={inspect:async()=> 'file',readBytes:async()=>{reads++;return Buffer.from('shared '+reads);}};
+    const files={paths:testPaths,inspect:async()=> 'file',readBytes:async()=>{reads++;return Buffer.from('shared '+reads);}};
     const m=memory();
     const languages=new Map([['custom',()=>({value:{variables:{},files:new Map()},warnings:['language warning']})]]);
     const result=await prepareUpdates(files,m.access,[context('b','b'),context('a','a')],{formats:testFormats,languages});

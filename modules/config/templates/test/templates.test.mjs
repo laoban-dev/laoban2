@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -11,7 +13,7 @@ const {parseTemplate,resolveTemplates,extendTemplate,portablePath,injectionKeys,
 const fail=(r,p)=>assert.match(r.errors?.join('\n')??'',p);
 const marker=s=>'$'+'{'+s+'}';
 const base=resolve('catalog');
-const def=(name,v={})=>ok(parseTemplate(name,join(base,name,'template.yaml'),v,testFormats));
+const def=(name,v={})=>ok(parseTemplate(testPaths,name,join(base,name,'template.yaml'),v,testFormats));
 const catalog=(...ds)=>resolveTemplates(new Map(ds.map(d=>[d.name,d])));
 test('parent-first inheritance resolves every definition, retains declaring source, and overrides language without mutating input',()=>{
     const a=def('a',{language:'typescript',files:['a.txt']});
@@ -50,14 +52,14 @@ test('portable targets, source names, injection paths and file schema are strict
     assert.deepEqual(ok(injectionKeys('')),[]);
     for(const p of ['a..b','a.','__proto__','a.constructor','"prototype"','a[0]'])fail(injectionKeys(p),/Invalid|Unsafe/);
     for(const files of [[{file:'../outside'}],[{file:'a',parse:'xml'}],[{file:'a',inject:[{from:'x',to:''}]}],[{file:'a',parse:'json',inject:[{from:'x',to:'__proto__'}]}],[{file:'a',target:marker('broken')} ,{file:'b',ownership:'unknown'}]])
-        fail(parseTemplate('a','a.yaml',{files},testFormats),/Invalid|Unsafe|inject/i);
-    fail(parseTemplate('a','a.yaml',{initialise:{whenMissing:'x',files:[{file:'a',ownership:'managed'}]}},testFormats),/Invalid/);
+        fail(parseTemplate(testPaths,'a','a.yaml',{files},testFormats),/Invalid|Unsafe|inject/i);
+    fail(parseTemplate(testPaths,'a','a.yaml',{initialise:{whenMissing:'x',files:[{file:'a',ownership:'managed'}]}},testFormats),/Invalid/);
 });
 test('registration uses declaration-relative references, right bias, reads aliases once, and rejects linked paths',async()=>{
     const root=join(base,'root.yaml'),parent=join(base,'parent','base.yaml');
     const data=new Map([[join(base,'parent','t.yaml'),{language:'parent'}],[join(base,'t.yaml'),{language:'typescript'}]]);
     const reads=[];
-    const files={inspect:async p=>data.has(p)?'file':'directory',readBytes:async p=>{reads.push(p);return Buffer.from(JSON.stringify(data.get(p)));}};
+    const files={paths:testPaths,inspect:async p=>data.has(p)?'file':'directory',readBytes:async p=>{reads.push(p);return Buffer.from(JSON.stringify(data.get(p)));}};
     const c=(templates,inheritedBy)=>({otherFields:{templates},inheritedBy});
     const result=ok(await loadTemplateCatalog(files,[[parent,c({parent:'t.yaml',child:'t.yaml'})],[root,c({child:'t.yaml',alias:'t.yaml'})]],testFormats));
     assert.equal(result.effective.get('parent').language,'parent');
@@ -70,7 +72,7 @@ test('registration uses declaration-relative references, right bias, reads alias
 });
 test('non-following entry inspection takes precedence over legacy target inspection',async()=>{
     const root=join(base,'root.yaml');
-    const files={inspect:async()=> 'file',inspectEntry:async()=> 'symlink',readBytes:async()=>{assert.fail('must not read linked file');}};
+    const files={paths:testPaths,inspect:async()=> 'file',inspectEntry:async()=> 'symlink',readBytes:async()=>{assert.fail('must not read linked file');}};
     fail(await loadTemplateCatalog(files,[[root,{otherFields:{templates:{a:'link.yaml'}}}]],testFormats),/non-linked/);
 });
 

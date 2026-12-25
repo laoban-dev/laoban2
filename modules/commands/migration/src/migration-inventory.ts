@@ -193,7 +193,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
             const kind=await ordinary(path);
             if(kind===undefined)return result('missing');
             if(kind!=='file'){err('not-ordinary-file',path,'Expected an ordinary file');return result('invalid');}
-            const decoded=await readLocalDocument(bundled(path)?async()=>new TextEncoder().encode(legacyResources.get(path.slice(bundlePrefix.length))!):files.readBytes,path,formats);
+            const decoded=await readLocalDocument(files.paths,bundled(path)?async()=>new TextEncoder().encode(legacyResources.get(path.slice(bundlePrefix.length))!):files.readBytes,path,formats);
             if(isErrors(decoded)){report('invalid-document',path,decoded);return result('invalid');}
             if(!isDocumentObject(decoded.value)){err('invalid-document',path,'Expected an object');return result('invalid');}
             return result(validate&&!validate(decoded.value)?'invalid':'valid',decoded.value);
@@ -245,7 +245,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     const legacyPath=join(root,'laoban.json'),currentPath=join(root,'.laoban','laoban.yaml');
     const legacy=await document(legacyPath,d=>legacyConfigValid(legacyPath,d));
     const current=await document(currentPath,d=>{
-        const a=report('invalid-current-config',currentPath,parseProject(root,d));
+        const a=report('invalid-current-config',currentPath,parseProject(files.paths,root,d));
         const b=report('invalid-current-config',currentPath,canonicaliseContribution(currentPath,d,syntax));
         return a&&b;
     });
@@ -523,7 +523,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     // The manifest may contain private settings. Expose only a bounded package-manager identifier.
     const declared=typeof manager==='string'&&/^[a-zA-Z0-9@.+-]{1,150}$/.test(manager)?manager:undefined;
     const rootTemplate=current.document?.template;
-    const rootContext=loadedWorkspace&&rootTemplateContext(loadedWorkspace.projects[0]);
+    const rootContext=loadedWorkspace&&rootTemplateContext(files.paths,loadedWorkspace.projects[0]);
     if(rootContext&&isErrors(rootContext))report('invalid-root-template',currentPath,rootContext);
     const rootFile=(target:string):RootFileManagement=>{
         if(current.file.state==='invalid'||current.file.state==='valid'&&!loadedWorkspace||rootContext&&isErrors(rootContext))return 'unknown';

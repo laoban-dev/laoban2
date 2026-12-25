@@ -19,17 +19,17 @@ async function loadDebtTypes(files: LocalFileAccess, file: string, formats: Stru
 /** The review vocabulary remains inspectable while an inventory is being repaired. */
 export async function loadDebtVocabulary(files: LocalFileAccess, start: string, formats: StructuredFileFormats): Promise<ErrorsOr<DebtTypes>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, start), root =>
-        loadDebtTypes(files, workspaceMarker(root, 'debt-types.yaml'), formats));
+        loadDebtTypes(files, workspaceMarker(files.paths,root, 'debt-types.yaml'), formats));
 }
 
 /** Debt review depends on authored workspace knowledge, not module discovery,
  * language tools, scripts or templates. Invalid debt cannot block ordinary builds. */
 export async function loadDebt(files: LocalFileAccess, start: string, formats: StructuredFileFormats): Promise<ErrorsOr<DebtKnowledge>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, start), async root => {
-        const componentsFile = workspaceMarker(root, 'components.yaml'), debtFile = workspaceMarker(root, 'debt.yaml');
+        const componentsFile = workspaceMarker(files.paths,root, 'components.yaml'), debtFile = workspaceMarker(files.paths,root, 'debt.yaml');
         return flatMapErrorsOrK(flatMapErrorsOr(await optionalDocument(files, componentsFile, false, formats),
             doc => parseComponentDefinitions(componentsFile, doc)), async components =>
-            flatMapErrorsOrK(await loadDebtTypes(files, workspaceMarker(root, 'debt-types.yaml'), formats), async types =>
+            flatMapErrorsOrK(await loadDebtTypes(files, workspaceMarker(files.paths,root, 'debt-types.yaml'), formats), async types =>
                 flatMapErrorsOr(await optionalDocument(files, debtFile, false, formats),
                     doc => parseDebt(debtFile, doc, components, types))));
     });

@@ -18,7 +18,7 @@ export async function migrationCatalogue(root:string,services:MigrationCommandSe
     const configKind=await inspect(config);
     if(configKind!==undefined){
         if(configKind!=='file')throw Error('Expected ordinary project configuration: .laoban/laoban.yaml');
-        const document=valueOrThrow(decodeDocument(config,await files.readBytes(config),formats));
+        const document=valueOrThrow(decodeDocument(files.paths,config,await files.readBytes(config),formats));
         if(!isDocumentObject(document))throw Error('Expected project configuration object: .laoban/laoban.yaml');
         if(document.templates!==undefined){
             if(document.templates===defaultMigrationCatalogue||document.templates===previousMigrationCatalogue)return document.templates;

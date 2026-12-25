@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
@@ -55,10 +57,10 @@ for(const field of ['links','devLinks','peerLinks']) test('Haskell malformed ' +
 test('Haskell independently discovered failures and warnings accumulate in deterministic path order',async()=>{
     const source={findModuleFiles:async()=>({value:['b/module.laoban.yaml','a/module.laoban.yaml'],warnings:['discovery warning']}),
         readModuleDocument:async()=>({value:false})};
-    const result=await discoverModules(source,'root');
+    const result=await discoverModules(testPaths,source,'root');
     assert.equal(result.errors.length,2);assert.match(result.errors[0],/a\/module.laoban.yaml/);assert.match(result.errors[1],/b\/module.laoban.yaml/);
     assert.deepEqual(result.warnings,['discovery warning']);
-    const malformed=await discoverModules({...source,readModuleDocument:async file=>file.includes('a'+(process.platform==='win32'?'\\':'/')+'module.laoban.yaml')
+    const malformed=await discoverModules(testPaths,{...source,readModuleDocument:async file=>file.includes('a'+(process.platform==='win32'?'\\':'/')+'module.laoban.yaml')
         ? {value:{name:'a',links:null},warnings:['a warning']} : {value:{name:'b',peerLinks:[false]},warnings:['b warning']}},'root');
     assert.equal(malformed.errors.length,2);failed(malformed,/a\/module.laoban.yaml.*\$\.links/);failed(malformed,/b\/module.laoban.yaml.*\$\.peerLinks/);
     assert.deepEqual(malformed.warnings,['discovery warning','a warning','b warning']);
@@ -66,12 +68,12 @@ test('Haskell independently discovered failures and warnings accumulate in deter
 
 test('Haskell project parsing: default identity, root description, parents distinct from child projects',()=>{
     const directory=join('some','project-root');
-    const fallback=ok(parseProject(directory,{}));assert.equal(fallback.identity.name,'project-root');assert.equal(fallback.identity.description,null);
-    const named=ok(parseProject(directory,{name:'named',description:'example',parents:['not-a-child'],projects:['child']}));
+    const fallback=ok(parseProject(testPaths,directory,{}));assert.equal(fallback.identity.name,'project-root');assert.equal(fallback.identity.description,null);
+    const named=ok(parseProject(testPaths,directory,{name:'named',description:'example',parents:['not-a-child'],projects:['child']}));
     assert.deepEqual(named.identity,{name:'named',description:'example',directory});assert.deepEqual(named.references,['child']);
-    assert.deepEqual(ok(parseProject(directory,{parents:['not-a-child']})).references,[]);
+    assert.deepEqual(ok(parseProject(testPaths,directory,{parents:['not-a-child']})).references,[]);
     for(const bad of [false,{name:' '},{name:false},{description:true},{projects:'child'},{projects:[' ']}])
-        failed(parseProject(directory,bad),/laoban.yaml/);
+        failed(parseProject(testPaths,directory,bad),/laoban.yaml/);
 });
 
 test('Haskell component definitions: metadata retained, membership derived, languages and members sorted, unassigned last',()=>{
@@ -101,8 +103,8 @@ test('selectors intersect, case-sensitive exact regex, folder paths portable, un
 
 test('name validation sees all modules, unresolved endpoints allowed until 4b',()=>{
     const a=parse({name:'a',links:['unknown']},'a/module.laoban.yaml'), duplicate=parse({name:'a'},'b/module.laoban.yaml');
-    assert.deepEqual(ok(validateModuleNames('root',[a])),[a]);
-    const result=validateModuleNames('root',[a,duplicate]);
+    assert.deepEqual(ok(validateModuleNames(testPaths,'root',[a])),[a]);
+    const result=validateModuleNames(testPaths,'root',[a,duplicate]);
     failed(result,/Duplicate module name "a"/);failed(result,/a[\\/]module.laoban.yaml/);failed(result,/b[\\/]module.laoban.yaml/);
 });
 
@@ -120,7 +122,7 @@ test('Haskell native module discovery: ignored files, child markers, root module
     await write('ignored/invalid/module.laoban.yaml','false');await write('node_modules/invalid/module.laoban.yaml','false');
     await write('child/modules/other/module.laoban.yaml','name: other\nlanguage: java');await mkdir(join(root,'child','.laoban'));
     await mkdir(join(root,'modules','hello','src'));
-    const modules=ok(await discoverModules(localModuleSource(),await realpath(root)));
+    const modules=ok(await discoverModules(testPaths,localModuleSource(),await realpath(root)));
     assert.deepEqual(modules.map(m=>m.directory),['.','modules/backend','modules/hello']);
     assert.deepEqual(modules.map(m=>m.name),['root-module','backend','hello']);
     assert.deepEqual(modules.map(m=>m.language),[null,null,'typescript']);
@@ -155,4 +157,10 @@ test('incomplete project warnings survive independent invalid module metadata',a
     const {root,write}=await fixture(t);await mkdir(join(root,'.laoban'));
     await write('a/module.laoban.yaml','false');await write('b/module.laoban.yaml','name: false');
     const result=await discoverLocalProject(root);assert.equal(result.errors.length,2);assert.match(result.warnings[0],/Missing workspace configuration/);
+});
+
+test('module marker directory is portable and independent of the native path dialect',()=>{
+    for(const file of ['module.laoban.yaml','a/module.laoban.yaml','a/nested/module.laoban.yaml','a//module.laoban.yaml','/module.laoban.yaml','//module.laoban.yaml','a/','']) {
+        assert.equal(ok(parseModule(file,{name:'x'})).directory,nodePaths.posix.dirname(file),file);
+    }
 });

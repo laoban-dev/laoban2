@@ -3,7 +3,7 @@ const require=createRequire(import.meta.url);
 const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {resolve,join,win32} from 'node:path';
+import {resolve,join,win32,extname} from 'node:path';
 const {parseRuntimeConfig:parse,parseWorkerOverride,loadRuntimeConfig,effectiveWorkers,defaultRuntimeConfig:defaults,selectWorkers}=require('../src/index');
 
 const cpu=7,defaultRuntimeConfig=defaults(cpu),parseRuntimeConfig=input=>parse(input,cpu);
@@ -23,7 +23,7 @@ test('CLI override is validated and wins over valid config, default available lo
 });
 test('acquisition reads exactly workspace runtime file, missing safe, bad YAML/read/type fail',async()=>{
     const root=resolve('fixture'),expected=join(root,'.laoban','config.yaml'),calls=[];
-    const load=(kind,source)=>loadRuntimeConfig({paths:{join},inspect:async path=>{calls.push(path);return kind;},readBytes:async path=>{calls.push(path);if(source instanceof Error)throw source;return new TextEncoder().encode(source);}},root,testFormats,cpu);
+    const load=(kind,source)=>loadRuntimeConfig({paths:{join,extname},inspect:async path=>{calls.push(path);return kind;},readBytes:async path=>{calls.push(path);if(source instanceof Error)throw source;return new TextEncoder().encode(source);}},root,testFormats,cpu);
     assert.deepEqual((await load(undefined)).value,defaultRuntimeConfig);assert.deepEqual(calls.splice(0),[expected]);
     assert.equal((await load('file','local:\n  workers: 6\n')).value.local.workers,6);assert.deepEqual(calls.splice(0),[expected,expected]);
     for(const [kind,source] of [['directory',''],['symlink',''],['file','local: ['],['file',''],['file','local: null'],['file',Error('cannot read')]])assert.ok((await load(kind,source)).errors);

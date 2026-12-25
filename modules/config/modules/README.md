@@ -4,7 +4,7 @@ Port of the Haskell authored module discovery, project identity, component defin
 
 ## Discovery
 
-`ModuleSource` separates finding workspace-relative POSIX module marker paths from reading the decoded documents. The native adapter uses the existing project directory walker and configuration document reader. It honours the existing Git and Laoban ignore rules, ignores nonordinary walker entries, and stops at nested working areas (any directory containing a `.laoban` marker, even an incomplete one). A module at the root is ordinary and has directory `.`.
+`ModuleSource` separates finding workspace-relative POSIX module marker paths from reading the decoded documents. The native adapter uses the existing project directory walker and configuration document reader. Host path operations are explicitly supplied by the existing filesystem port, while authored module marker paths remain portable. It honours the existing Git and Laoban ignore rules, ignores nonordinary walker entries, and stops at nested working areas (any directory containing a `.laoban` marker, even an incomplete one). A module at the root is ordinary and has directory `.`.
 
 `discoverModules` processes all discovered files in stable path order and uses ErrorsOr to accumulate independent errors and warnings. `parseModule` requires a nonblank, exact case-sensitive module name. Optional language/component must be nonblank strings when present; description must be a string when present. Missing metadata is represented by null. The untouched authored object is retained for later evaluation.
 
@@ -55,7 +55,7 @@ The domain graph constructor can accept already-acquired owned modules from diff
 
 `loadWorkspace(files, modules, start, formats, syntax?, functions?)` strictly acquires the nearest workspace's configuration graph, canonicalises it, then loads the owning project's modules and component definitions through the already established ports. Unlike metadata-only inspection, a missing root configuration is an error. The root authored document is read once: project identity and canonical contributions come from the same acquisition. Duplicate module names and invalid configuration fragments (even excluded ones) fail before selection. Child composition is still intentionally deferred with a warning.
 
-`prepareWorkspace` constructs a prepared, read-only project context containing the ordered contributions, complete local module set and component membership. It does not evaluate inheritance or resolve scripts. `moduleContexts(selection, workspace)` interprets selected modules only; `moduleContextsMatching(predicate, workspace)` accepts a consumer-supplied predicate. `projectModuleContexts` is the corresponding per-project operation. Independent module guard errors and warnings accumulate. `currentModuleDirectory(absoluteDirectory, workspace)` chooses the innermost containing module without evaluating any module dictionary.
+`prepareWorkspace` constructs a prepared, read-only project context containing the ordered contributions, complete local module set and component membership. It does not evaluate inheritance or resolve scripts. `moduleContexts(paths, selection, workspace)` interprets selected modules only; `moduleContextsMatching(paths, predicate, workspace)` accepts a consumer-supplied predicate. `projectModuleContexts` is the corresponding per-project operation. Independent module guard errors and warnings accumulate. `currentModuleDirectory(paths, absoluteDirectory, workspace)` chooses the innermost containing module without evaluating any module dictionary.
 
 ### Variables
 
@@ -74,9 +74,9 @@ The resulting dictionary contains:
 
 The derived keys are reserved, even when absent: configuration cannot supply an inferred language. Absolute paths use forward slashes. Language is authored, not inferred from templates. Environment, positional arguments and selected group names will be added by invocation planning.
 
-`importantVariables(context)` projects the same dictionary: retains declared properties, module-specific flags, names/descriptions and derived path fields, omits bulky linkage/template metadata and ancillary configuration. `contextProgramVariables(context)` uses selected configuration plus owning project identity and directory, without module-specific derived values. Neither evaluates guards again.
+`importantVariables(context)` projects the same dictionary: retains declared properties, module-specific flags, names/descriptions and derived path fields, omits bulky linkage/template metadata and ancillary configuration. `contextProgramVariables(paths, context)` uses selected configuration plus owning project identity and directory, without module-specific derived values. Neither evaluates guards again.
 
-`resolveModuleScripts(context)` uses the stored contribution selection and same executor syntax to resolve complete script definitions with the existing script-config library. Missing required script fields can fail here while variables inspection succeeds. Step guards, reference expansion, invocation arguments, executors and scheduling remain separate.
+`resolveModuleScripts(paths, context)` uses the stored contribution selection and same executor syntax to resolve complete script definitions with the existing script-config library. Missing required script fields can fail here while variables inspection succeeds. Step guards, reference expansion, invocation arguments, executors and scheduling remain separate.
 
 ### Inspection
 
@@ -90,7 +90,7 @@ These use the prepared workspace and existing intersecting selection options. Co
 
 ### Git impact selection (Phase 10)
 
-`moduleImpact(root, members, changes)` is pure. Attribute Git's relative paths to the innermost module (whole path segments, not string prefixes). Shared configuration, unowned paths and removed module markers invalidate all modules. Otherwise compute reverse closure through links/devLinks using @laoban/graph. Unchanged prerequisites are not added. Peer-only links do not contribute. The result separates directly changed and affected names. Full-validation snapshots set `fullValidation: true`; `changed` contains only attributable module names, or null when no reliable baseline is available. Cycles terminate and duplicate paths do not duplicate work.
+`moduleImpact(paths, root, members, changes)` is pure. Attribute Git's relative paths to the innermost module (whole path segments, not string prefixes). Shared configuration, unowned paths and removed module markers invalidate all modules. Otherwise compute reverse closure through links/devLinks using @laoban/graph. Unchanged prerequisites are not added. Peer-only links do not contribute. The result separates directly changed and affected names. Full-validation snapshots set `fullValidation: true`; `changed` contains only attributable module names, or null when no reliable baseline is available. Cycles terminate and duplicate paths do not duplicate work.
 
 `localGitChanges(root)` is the local adapter, exported from `@laoban/node-git`. It invokes Git without a shell, reads NUL-separated paths, and treats a rename as a deletion plus an addition. It unions staged, unstaged and non-ignored untracked paths; a clean tree uses HEAD^..HEAD. Missing/unusable history conservatively returns an all-modules snapshot. It never changes the index or writes a baseline. The CLI uses a full snapshot if graph validation fails and records the reason. Explicit build bypasses Git for impact selection.
 

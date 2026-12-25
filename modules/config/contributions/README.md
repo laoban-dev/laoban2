@@ -8,7 +8,7 @@ Workspace-root identification and authored document acquisition. Ports the Haske
 
 `findConfigFile` additionally requires `.laoban/laoban.yaml` in that nearest workspace. It does not fall back to an ancestor with complete configuration.
 
-`readLocalDocument` uses the injected binary reader and `decodeDocument`. The required `StructuredFileFormats` registry selects a codec by case-insensitive filename extension. Unregistered extensions (including extensionless files and `.yml`) retain the legacy YAML fallback. Explicit template parse names must be registered. JSON is parsed strictly. YAML is limited to one strict document with string keys, no duplicate keys, finite JSON-compatible values and no cyclic aliases. Unknown YAML tags and parser warnings are treated as errors, and alias expansion is bounded. Invalid UTF-8, read errors and malformed documents produce contextual `ErrorsOr` results. Raw authored values (including null, false and unknown fields) are retained.
+`readLocalDocument` uses the injected path operations, binary reader and `decodeDocument`. The required `StructuredFileFormats` registry selects a codec by case-insensitive filename extension. Unregistered extensions (including extensionless files and `.yml`) retain the legacy YAML fallback. Explicit template parse names must be registered. JSON is parsed strictly. YAML is limited to one strict document with string keys, no duplicate keys, finite JSON-compatible values and no cyclic aliases. Unknown YAML tags and parser warnings are treated as errors, and alias expansion is bounded. Invalid UTF-8, read errors and malformed documents produce contextual `ErrorsOr` results. Raw authored values (including null, false and unknown fields) are retained.
 
 ```typescript
 import {findWorkspaceRoot, findConfigFile, readLocalDocument, standardFileFormats} from '@laoban/config-discovery';
@@ -19,7 +19,7 @@ const root = await findWorkspaceRoot(localFileAccess, process.cwd());
 const config = await findConfigFile(localFileAccess, process.cwd());
 // Both results use ErrorsOr, not thrown expected errors.
 const formats = standardFileFormats(yamlFileFormat); // composition root only
-if ("value" in config) await readLocalDocument(localFileAccess.readBytes, config.value, formats);
+if ("value" in config) await readLocalDocument(localFileAccess.paths,localFileAccess.readBytes, config.value, formats);
 ```
 
 Run source tests:

@@ -40,10 +40,10 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     const observed=<T>(label:string,action:()=>Promise<import('@laoban/errors').ErrorsOr<T>>,success:(r:import('@laoban/errors').ErrorsOr<T>)=>boolean=isValue)=>
         withProfiling(context.clock,context.profiling('scripts'),label,withMetrics(context.metrics('scripts'),label,success,action))();
     const workspace=report(await observed('scripts.load',()=>services.loadWorkspace(start)));
-    const current=options.all?undefined:currentModuleDirectory(start,workspace);
+    const current=options.all?undefined:currentModuleDirectory(paths,start,workspace);
     const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
     const matches:ModulePredicate=(identity,module)=>matchesOwnedModule(selection,identity,module)&&
-        (!current||paths.relative(current,moduleDirectoryAbsolute(identity,module))==='');
+        (!current||paths.relative(current,moduleDirectoryAbsolute(paths,identity,module))==='');
     const selected=members.filter(m=>matches(m.project,m.module));
     let impact:ModuleImpact;
     if(intent.mode==='failing'){
@@ -51,10 +51,10 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     }else{
         const snapshot=intent.mode==='build'?{kind:'all' as const,reason:'--build'}
             :report(await observed('scripts.git-changes',async()=>value(await services.changes?.(workspace.root)??{kind:'all' as const,reason:'No change source'})));
-        const impactResult=moduleImpact(workspace.root,members,snapshot);
+        const impactResult=moduleImpact(paths,workspace.root,members,snapshot);
         // Ordinary scripts should not become unusable because unrelated module
         // links are invalid. Fail open to full validation, not to an empty plan.
-        impact=report(isErrors(impactResult)?moduleImpact(workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
+        impact=report(isErrors(impactResult)?moduleImpact(paths,workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
         debugMessage(context,'scripts',()=>impact.fullValidation
             ? 'Impact: Full validation ('+impact.reason+'); '+impact.affected.length+' workspace modules required'+
                 (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
@@ -120,7 +120,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
         }
     }
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
-    const displayDirectory=(path:string)=>{const rel=paths.relative(workspace.root,path);return normalPath(paths.isAbsolute(rel)?path:rel||'.');};
+    const displayDirectory=(path:string)=>{const rel=paths.relative(workspace.root,path);return normalPath(paths,paths.isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
         ? displayDirectory(candidate.action.directory)+'> '+commandText(candidate.action)
         : candidate.id+' [skipped: '+candidate.action.reason+']';
@@ -191,11 +191,11 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 const outside=paths.isAbsolute(offset)||offset==='..'||offset.startsWith('..'+paths.sep);
                 const identity={session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
                     ...(session.invocationId?{invocationId:session.invocationId}:{}),
-                    script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(outside?candidate.action.directory:offset||'.'),
+                    script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(paths,outside?candidate.action.directory:offset||'.'),
                     attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
                 const reports:ReportTarget[]=(candidate.action.reports??[]).map(({definition,index,module,directory})=>{
                     const m=members.find(m=>m.module.name===module);
-                    return {definition,directory,ownerDirectory:displayDirectory(m?moduleDirectoryAbsolute(m.project,m.module):project.directory),archiveRoot:workspace.root,identity:{...identity,
+                    return {definition,directory,ownerDirectory:displayDirectory(m?moduleDirectoryAbsolute(paths,m.project,m.module):project.directory),archiveRoot:workspace.root,identity:{...identity,
                         instance:JSON.stringify([identity.instance,'report',index,module]),
                         directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
                         reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file,
@@ -209,7 +209,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),
                             candidate.target.scope==='workspace'?{...identity,workspaceStep:occurrence(candidate)}:identity,
                             ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance)},sink),
-                            displayDirectory(owner?moduleDirectoryAbsolute(owner.project,owner.module):project.directory));
+                            displayDirectory(owner?moduleDirectoryAbsolute(paths,owner.project,owner.module):project.directory));
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{
                             if(!status.succeeded&&status.attribution?.module)failedPackages.add(status.attribution.module);
                         }));

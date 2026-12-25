@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {standardFileFormats,jsonFileFormat}=require('../src/structured-formats');
@@ -15,7 +17,7 @@ const {valueOrThrow}=require('@laoban/errors');
 
 
 const bytes = text => new TextEncoder().encode(text);
-const decode = (file,text) => decodeDocument(file,bytes(text),testFormats);
+const decode = (file,text) => decodeDocument(testPaths,file,bytes(text),testFormats);
 const failed = (result, pattern) => assert.match(result.errors?.join('\n') ?? '',pattern);
 
 test('strict JSON decoder preserves data and rejects malformed/non-finite values',()=>{
@@ -23,11 +25,11 @@ test('strict JSON decoder preserves data and rejects malformed/non-finite values
     assert.deepEqual(valueOrThrow(decode('file.JSON',JSON.stringify(expected))),expected);
     failed(decode('file.JSON','name: hello'),/file.JSON/);
     failed(decode('bad.json','1e999'),/bad.json/);
-    failed(decodeDocument('bad.json', new Uint8Array([255]),testFormats),/bad.json/);
+    failed(decodeDocument(testPaths,'bad.json', new Uint8Array([255]),testFormats),/bad.json/);
 });
 
 test('read failures stay ErrorsOr and identify the file',async()=>{
-    failed(await readLocalDocument(async()=>{throw Error('denied')},'root.yaml',testFormats),/root.yaml.*denied/);
+    failed(await readLocalDocument(testPaths,async()=>{throw Error('denied')},'root.yaml',testFormats),/root.yaml.*denied/);
 });
 
 test('workspace lookup is an injected acquisition policy, does not read configuration',async()=>{
@@ -62,7 +64,17 @@ test('extension selection uses the injected codecs and preserves the YAML fallba
     const codec=name=>({parse:(file,input)=>{calls.push([name,file]);return {value:new TextDecoder().decode(input)};}});
     const formats=new Map([['json',codec('json')],['yaml',codec('yaml')],['third',codec('third')]]);
     for(const file of ['a.JSON','a.YML','a','a.unknown','a.THIRD'])
-        assert.equal(valueOrThrow(decodeDocument(file,bytes('sentinel'),formats)),'sentinel');
+        assert.equal(valueOrThrow(decodeDocument(testPaths,file,bytes('sentinel'),formats)),'sentinel');
     assert.deepEqual(calls,[['json','a.JSON'],['yaml','a.YML'],['yaml','a'],['yaml','a.unknown'],['third','a.THIRD']]);
-    failed(decodeDocument('a.unknown',bytes('sentinel'),new Map()),/no structured file format/);
+    failed(decodeDocument(testPaths,'a.unknown',bytes('sentinel'),new Map()),/no structured file format/);
+});
+
+test('codec selection observes the supplied filesystem extension rules for hidden files and dotted directories',()=>{
+    const codec=name=>({parse:()=>({value:name}),serialise:()=>({value:bytes(name)})});
+    const formats=new Map([['json',codec('json')],['yaml',codec('yaml')]]);
+    const file='C:\\dir.with.dot\\.json';
+    assert.equal(valueOrThrow(decodeDocument(nodePaths.win32,file,bytes(''),formats)),'yaml');
+    assert.equal(valueOrThrow(decodeDocument(nodePaths.posix,file,bytes(''),formats)),'json');
+    assert.equal(valueOrThrow(decodeDocument(nodePaths.win32,'C:\\dir.with.dot\\file.JSON',bytes(''),formats)),'json');
+    assert.equal(valueOrThrow(decodeDocument(nodePaths.posix,'/dir.with.dot/file',bytes(''),formats)),'yaml');
 });

@@ -1,3 +1,4 @@
+import type {PathOperations} from '@laoban/config-discovery';
 import {workspaceModuleGraph,normalPath} from '@laoban/module-discovery';
 import type {ProjectFragment} from '@laoban/module-discovery';
 import {weightedCriticalPath} from '@laoban/topological-sort';
@@ -15,7 +16,7 @@ const id=(r:ProfileRecord|StatusRecord)=>JSON.stringify([r.session,r.instance]);
 /** One logical workspace step, not the latest duration of each module independently.
  * Current authored graph is the model; it does not claim to reconstruct past scheduling.
  * Missing module durations contribute zero ONLY to a labelled known-time bound. */
-export async function inspectCriticalPath(root:string,options:HistoryOptions,profiles:readonly ProfileRecord[],statuses:readonly StatusRecord[],
+export async function inspectCriticalPath(paths:PathOperations,root:string,options:HistoryOptions,profiles:readonly ProfileRecord[],statuses:readonly StatusRecord[],
         loadProject:()=>Promise<ErrorsOr<ProjectFragment>>):Promise<ErrorsOr<string>>{
     const script=options.script??'compile';
     const statusById=new Map(statuses.map(r=>[id(r),r]));
@@ -34,7 +35,7 @@ export async function inspectCriticalPath(root:string,options:HistoryOptions,pro
     if(isErrors(project))return project;
     if(project.value.definition.identity.name!==workspace.attribution!.project)
         return errors('Recorded workspace project does not match the current project');
-    const graph=workspaceModuleGraph(project.value);
+    const graph=workspaceModuleGraph(paths,project.value);
     if(isErrors(graph))return graph;
     const reports=new Map<string,ProfileRecord[]>();
     const unmatched=new Set<string>();
@@ -46,7 +47,7 @@ export async function inspectCriticalPath(root:string,options:HistoryOptions,pro
             !r.reportSource||!producers.has(r.reportSource.instance)||r.reportSource.project!==workspace.attribution!.project||
             r.reportSource.module!==null||r.attribution?.project!==workspace.attribution!.project||r.attribution.module===null)continue;
         const name=r.attribution.module;
-        if(!graph.value.nodes.has(name)||normalPath(graph.value.nodes.get(name)!.module.directory)!==normalPath(r.directory)){
+        if(!graph.value.nodes.has(name)||normalPath(paths,graph.value.nodes.get(name)!.module.directory)!==normalPath(paths,r.directory)){
             unmatched.add(name);continue;
         }
         const existing=reports.get(name)??[];

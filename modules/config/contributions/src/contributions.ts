@@ -1,6 +1,5 @@
 import {defaultFunctions} from '@laoban/template'
 import type {TemplateFunction} from '@laoban/template'
-import {dirname,extname,resolve} from 'node:path'
 import {errors,value,isErrors,makeErrorFromException,flatMapErrorsOr,flatMapErrorsOrK,mapErrorsOr,flattenArrayOfErrorsOr} from '@laoban/errors'
 import type {ErrorsOr} from '@laoban/errors'
 import {discoverAll,dependencyOrder,traverseFragments,buildGraphWith} from '@laoban/graph'
@@ -30,11 +29,11 @@ export async function identifyLocalName(files:LocalFileAccess,path:string):Promi
 }
 export function configurationFileSource(files:LocalFileAccess,formats:StructuredFileFormats):FragmentSource<DocumentValue>{
     return {
-        references:configurationReferences,fetch:name=>readLocalDocument(files.readBytes,name,formats),
+        references:configurationReferences,fetch:name=>readLocalDocument(files.paths,files.readBytes,name,formats),
         resolve:(declaring,reference)=>{
             if(/^[a-z][a-z0-9+.-]*:\/\//i.test(reference))return Promise.resolve(errors('URL acquisition is unsupported: '+reference))
-            const path=resolve(dirname(declaring),reference)
-            return identifyLocalName(files,extname(path)?path:path+'.yaml')
+            const path=files.paths.resolve(files.paths.dirname(declaring),reference)
+            return identifyLocalName(files,files.paths.extname(path)?path:path+'.yaml')
         }
     }
 }

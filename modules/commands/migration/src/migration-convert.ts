@@ -83,18 +83,18 @@ export async function migrationConvert(context:ExecutionContext,services:Migrati
             const input=fileBytes(sourceBefore,label);
             let bytes:Uint8Array;
             if(kind==='module'){
-                const converted=valueOrThrow(convertLegacyModule(label,valueOrThrow(decodeDocument(label,input,services.formats))));
-                bytes=valueOrThrow(encodeDocument(targetLabel,converted,services.formats));
+                const converted=valueOrThrow(convertLegacyModule(label,valueOrThrow(decodeDocument(services.configFiles.paths,label,input,services.formats))));
+                bytes=valueOrThrow(encodeDocument(services.configFiles.paths,targetLabel,converted,services.formats));
                 // Verify serialisation before writing (including injected codecs).
-                if(!sameDocument(converted,valueOrThrow(decodeDocument(targetLabel,bytes,services.formats))))throw Error('Serialisation changed module contents');
-                if(targetBefore.kind==='file'&&!sameDocument(converted,valueOrThrow(decodeDocument(targetLabel,targetBefore.bytes,services.formats))))
+                if(!sameDocument(converted,valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,bytes,services.formats))))throw Error('Serialisation changed module contents');
+                if(targetBefore.kind==='file'&&!sameDocument(converted,valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,targetBefore.bytes,services.formats))))
                     throw Error('Existing module differs from proposed conversion; leaving it untouched');
             }else{
                 const state=valueOrThrow(setVersionState(new TextDecoder('utf-8',{fatal:true}).decode(input).trim()));
-                bytes=valueOrThrow(encodeVersionState(state,services.formats));
-                if(!sameDocument({...state},valueOrThrow(decodeDocument(targetLabel,bytes,services.formats))))throw Error('Serialisation changed version state');
+                bytes=valueOrThrow(encodeVersionState(services.configFiles.paths,state,services.formats));
+                if(!sameDocument({...state},valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,bytes,services.formats))))throw Error('Serialisation changed version state');
                 if(targetBefore.kind==='file'){
-                    const current=valueOrThrow(parseVersionState(valueOrThrow(decodeDocument(targetLabel,targetBefore.bytes,services.formats))));
+                    const current=valueOrThrow(parseVersionState(valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,targetBefore.bytes,services.formats))));
                     if(current.version!==state.version)throw Error('Existing version differs from legacy version; leaving it untouched');
                 }
             }

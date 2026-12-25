@@ -80,7 +80,7 @@ export async function migrationTemplates(context:ExecutionContext,services:Migra
         if(active.has(descriptor))throw Error('Template inheritance cycle: '+descriptor);
         active.add(descriptor);
         try{
-            const doc=valueOrThrow(decodeDocument(descriptor,await read(descriptor),formats));
+            const doc=valueOrThrow(decodeDocument(files.paths,descriptor,await read(descriptor),formats));
             if(!isDocumentObject(doc))throw Error('Expected template object');
             const folder=parentOf(descriptor),effective=new Map<string,LegacyFile>(),parents:string[]=[],own=new Set<string>();
             let deleted=false;
@@ -173,8 +173,8 @@ export async function migrationTemplates(context:ExecutionContext,services:Migra
             // contributor for dependency links (node/react included).
             const doc:DocumentObject={...(parent?{parent}:{}),language:[...legacy.files.values()].some(f=>f.packageJson)?'typescript':'custom',files:specs};
             const descriptor=folder+'/template.yaml';
-            definitions.set(name,valueOrThrow(parseTemplate(name,descriptor,doc,formats)));
-            planned.push({target:descriptor,bytes:valueOrThrow(encodeDocument(descriptor,doc,formats))});
+            definitions.set(name,valueOrThrow(parseTemplate(files.paths,name,descriptor,doc,formats)));
+            planned.push({target:descriptor,bytes:valueOrThrow(encodeDocument(files.paths,descriptor,doc,formats))});
         }catch(e){problems.push(entry.name+': '+String(e));}
     }
     if(problems.length)throw Error(problems.join('\n'));

@@ -1,6 +1,6 @@
 import {lstat, stat, realpath, readdir, readFile, rename, open, rm} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {dirname,join,relative,resolve,isAbsolute,sep,basename,win32} from 'node:path';
+import {dirname,join,relative,resolve,isAbsolute,sep,basename,normalize,extname,win32} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Dirent, Stats} from 'node:fs';
 import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, PathOperations, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile, RenameFile} from '@laoban/filesystem';
@@ -31,7 +31,7 @@ export const inspectLocalPath: InspectPath = async path => {
 // The directory walker's entry inspection remains non-following.
 export const canonicalLocalPath: CanonicalPath = realpath;
 export const localPathIdentity=(path:string):string=>process.platform==='win32'?path.toLowerCase():path;
-export const nativePathOperations:PathOperations = {dirname,join,relative,resolve,isAbsolute,sep,basename,windowsIsAbsolute:win32.isAbsolute};
+export const nativePathOperations:PathOperations = {dirname,join,relative,resolve,isAbsolute,sep,basename,normalize,extname,windowsIsAbsolute:win32.isAbsolute};
 export const inspectLocalTarget: InspectPath = async path => {
     try { return kind(await stat(path)); }
     catch (error) {

@@ -86,7 +86,7 @@ export async function inspectPackageCompatibility(
     const unavailable=(directory:string)=>result.push({severity:'warning',code:packageCompatibilityUnavailable,path:pathFor(directory),
         message:'Could not preview the effective package manifest; checking only available literal declarations and existing manifest.'});
     const decode=(path:string,bytes:Uint8Array)=>{
-        const doc=valueOrThrow(decodeDocument(path,bytes,formats));
+        const doc=valueOrThrow(decodeDocument(files.paths,path,bytes,formats));
         if(!isDocumentObject(doc))throw Error('Expected document object');
         return doc;
     };
@@ -130,8 +130,8 @@ export async function inspectPackageCompatibility(
         const target='pnpm-workspace.yaml';
         try{
             const project=workspace?.projects[0];
-            const context=project?valueOrThrow(rootTemplateContext(project)):undefined;
-            const contexts=context?[context]:project?valueOrThrow(projectModuleContextsMatching((_,m)=>m.directory==='.',project)):[];
+            const context=project?valueOrThrow(rootTemplateContext(files.paths,project)):undefined;
+            const contexts=context?[context]:project?valueOrThrow(projectModuleContextsMatching(files.paths,(_,m)=>m.directory==='.',project)):[];
             const document=contexts.length?await previewDocument('.',target,contexts):await read('.',target);
             return document?.blockExoticSubdeps===false;
         }catch{
@@ -146,7 +146,7 @@ export async function inspectPackageCompatibility(
         seen.add(directory);
         try{
             if(!module.effectiveTemplate){await fallback(directory,byDirectory.get(directory));continue;}
-            const contexts=valueOrThrow(projectModuleContextsMatching((_,m)=>m.directory===module.directory,project));
+            const contexts=valueOrThrow(projectModuleContextsMatching(files.paths,(_,m)=>m.directory===module.directory,project));
             const doc=await previewDocument(directory,'package.json',contexts);
             result.push(...warnings(directory,entries(doc,pathFor(directory)),allowExoticSubdeps));
         }catch{unavailable(directory);await fallback(directory,byDirectory.get(directory));}

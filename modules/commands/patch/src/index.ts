@@ -122,7 +122,7 @@ interface Scope {root:string;project:string;incoming:string;depth:number;scanLim
 async function scope(s:PatchServices,o:Options):Promise<Scope>{
     const root=await s.patchAccess.root(o.directory??s.cwd());
     const file=s.patchAccess.directory(root,'.laoban/laoban.yaml');
-    const doc=reportOutcome(await readLocalDocument(s.configFiles.readBytes,file,s.formats),s.error);
+    const doc=reportOutcome(await readLocalDocument(s.configFiles.paths,s.configFiles.readBytes,file,s.formats),s.error);
     if(!isDocumentObject(doc)||!nonblank(doc.name))throw Error('Delivery intake requires an explicit project name in '+file);
     const config=reportOutcome(await loadRuntimeConfig(s.configFiles,root,s.formats,s.defaultWorkers),s.error).patches;
     return {root,project:doc.name,incoming:config.directory?s.patchAccess.directory(root,config.directory):s.patchAccess.defaultDirectory(),

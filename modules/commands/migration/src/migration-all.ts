@@ -49,9 +49,9 @@ export async function migrationAll(context:ExecutionContext,services:MigrationCo
     const generate=await run('generate',async()=>{
         const files=plan.virtualFiles();
         const loaded=report(await load(root,files));
-        report(buildModuleGraph(loaded.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules))));
-        const contexts=report(moduleContextsMatching(()=>true,loaded));
-        const rootContext=report(rootTemplateContext(loaded.projects[0]));
+        report(buildModuleGraph(configFiles.paths,loaded.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules))));
+        const contexts=report(moduleContextsMatching(configFiles.paths,()=>true,loaded));
+        const rootContext=report(rootTemplateContext(configFiles.paths,loaded.projects[0]));
         if(!rootContext)throw Error('Managed root template is missing');
         const update=report(await prepareUpdates(files,plan.updateAccess,[rootContext,...contexts],{formats}));
         report(await applyUpdates(plan.updateAccess,update));

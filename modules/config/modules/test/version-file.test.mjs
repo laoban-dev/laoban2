@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {createRequire as requireFormats} from 'node:module';
 const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats(requireFormats(import.meta.url)('@laoban/yaml-format').yamlFileFormat);
 import {test} from 'node:test';
@@ -9,7 +11,7 @@ const root=join(process.cwd(),'version-fixture'),file=join(root,'.laoban','versi
 const port=(text,kind='file')=>{
     const bytes=new TextEncoder().encode(text);
     const inspected=[];
-    return {inspected,bytes,files:{inspectEntry:async p=>{inspected.push(p);return p===file?kind:undefined;},
+    return {inspected,bytes,files:{paths:testPaths,inspectEntry:async p=>{inspected.push(p);return p===file?kind:undefined;},
         inspect:async()=>{throw Error('Use non-following inspection');},readBytes:async p=>{assert.equal(p,file);return bytes;}}};
 };
 test('strict version acquisition: only YAML is inspected, valid state and exact snapshot are returned',async()=>{
@@ -31,7 +33,7 @@ test('version acquisition rejects malformed YAML, inconsistent counters, links a
 
 test('version state encoding preserves the legacy bytes and delegates to the registry',()=>{
     const state={version:'1.0.0-beta.2',alpha:3,beta:2,rc:0};
-    assert.equal(new TextDecoder().decode(encodeVersionState(state,testFormats).value),'version: "1.0.0-beta.2"\nalpha: 3\nbeta: 2\nrc: 0\n');
+    assert.equal(new TextDecoder().decode(encodeVersionState(testPaths,state,testFormats).value),'version: "1.0.0-beta.2"\nalpha: 3\nbeta: 2\nrc: 0\n');
     const formats=new Map([['yaml',{serialise:doc=>({value:new TextEncoder().encode(JSON.stringify(doc))})}]]);
-    assert.deepEqual(JSON.parse(new TextDecoder().decode(encodeVersionState(state,formats).value)),state);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(encodeVersionState(testPaths,state,formats).value)),state);
 });

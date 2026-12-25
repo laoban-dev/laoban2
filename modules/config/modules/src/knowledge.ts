@@ -1,4 +1,4 @@
-import {isAbsolute, join, normalize, relative, sep} from 'node:path';
+import type {PathOperations} from '@laoban/config-discovery';
 import {flattenArrayOfErrorsOr, mapErrorsOr, flatMapErrorsOr, errors, value, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {includedContributions, orderedContributions, selectOrderedContributions, resolveSelectedScripts, isDocumentObject} from '@laoban/config-discovery';
@@ -42,10 +42,10 @@ export interface LoadedWorkspace {
     readonly root: string;
     readonly projects: readonly [ProjectContext];
 }
-export function prepareWorkspace(project: ProjectFragment, canonical: CanonicalConfiguration,
+export function prepareWorkspace(paths:Pick<PathOperations,'join'>,project: ProjectFragment, canonical: CanonicalConfiguration,
                                  executorSyntax: ExecutorSyntax = standardExecutorSyntax, templates?: TemplateCatalog, overrides:ReadonlyMap<string,TemplateCatalog>=new Map(), versionSnapshot?:VersionSnapshot, metricsFilePresent=false): ErrorsOr<LoadedWorkspace> {
     const identity = project.definition.identity;
-    return flatMapErrorsOr(validateModuleNames(identity.directory, project.modules), authored =>
+    return flatMapErrorsOr(validateModuleNames(paths,identity.directory, project.modules), authored =>
         mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, typeof module.authored.templates==='string'?overrides.get(module.authored.templates):templates))), modules => ({
         [prepared]: true, root: identity.directory, projects: [{
             key: identity.directory, identity, ...(project.definition.architecture!==undefined?{architecture:project.definition.architecture}:{}),
@@ -100,16 +100,16 @@ const mergeOrdinaryFields=(contributions:readonly CanonicalContribution[]):Docum
         const next=isDocumentObject(fields.variables)?fields.variables:undefined;
         return {...mergeVariables(merged,fields),...(next===undefined?{}:{variables:mergeVariables(previous,next)})};
     },{} as DocumentObject);
-export const normalPath = (path: string): string => normalize(path).split(sep).join('/');
-export const moduleDirectoryAbsolute = (identity: ProjectIdentity, module: ModuleInfo): string =>
-    normalPath(join(identity.directory, ...module.directory.split('/')));
+export const normalPath = (paths:Pick<PathOperations,'normalize'|'sep'>,path: string): string => paths.normalize(path).split(paths.sep).join('/');
+export const moduleDirectoryAbsolute = (paths:Pick<PathOperations,'join'|'normalize'|'sep'>,identity: ProjectIdentity, module: ModuleInfo): string =>
+    normalPath(paths,paths.join(identity.directory, ...module.directory.split('/')));
 const projectFields = (identity: ProjectIdentity): DocumentObject => ({
     name: identity.name, ...(identity.description === null ? {} : {description: identity.description})
 });
 
 const versionFields=(identity:ProjectIdentity):DocumentObject=>identity.version===undefined?{}:{version:identity.version,releaseTag:releaseTag(identity.version)};
 
-function derivedFields(project: ProjectContext, component: Component, module: ModuleInfo): DocumentObject {
+function derivedFields(paths:PathOperations,project: ProjectContext, component: Component, module: ModuleInfo): DocumentObject {
     const authored = component.name === null ? {} : project.componentDefinitions.get(component.name)?.authored ?? {};
     const componentFields = mergeVariables(omit(authored, ['name']), {
         languages: componentLanguages(component), ...(component.name === null ? {} : {name: component.name})
@@ -119,9 +119,9 @@ function derivedFields(project: ProjectContext, component: Component, module: Mo
         ...(project.architecture===undefined?{}:{architecture:project.architecture}),
         ...(project.qualityMetrics?{qualityMetrics:true}:{}),
         module: module.authored, component: componentFields, project: projectFields(project.identity),
-        moduleName: module.name, laobanDirectory: normalPath(project.identity.directory),
-        moduleDirectory: moduleDirectoryAbsolute(project.identity, module), moduleOffset: module.directory,
-        projectOffset: normalPath(relative(moduleDirectoryAbsolute(project.identity,module),project.identity.directory)),
+        moduleName: module.name, laobanDirectory: normalPath(paths,project.identity.directory),
+        moduleDirectory: moduleDirectoryAbsolute(paths,project.identity, module), moduleOffset: module.directory,
+        projectOffset: normalPath(paths,paths.relative(moduleDirectoryAbsolute(paths,project.identity,module),project.identity.directory)),
         ...(module.language === null ? {} : {language: module.language})
     };
 }
@@ -129,14 +129,14 @@ function derivedFields(project: ProjectContext, component: Component, module: Mo
 /** Every guard sees the same seed: unguarded contributions plus actual module,
  * component and project identity. Guarded properties cannot bootstrap other
  * guards, and configuration can never supply a reserved derived field. */
-function buildContext(project: ProjectContext, component: Component, module: ModuleInfo): ErrorsOr<ModuleContext> {
-    const derived = derivedFields(project, component, module);
+function buildContext(paths:PathOperations,project: ProjectContext, component: Component, module: ModuleInfo): ErrorsOr<ModuleContext> {
+    const derived = derivedFields(paths,project, component, module);
     const dictionary = (fields: DocumentObject) => mergeVariables(withoutReserved(fields), derived);
     const unguarded = project.contributions.filter(([, c]) => c.inheritedBy === undefined).map(([, c]) => c);
     const seed = dictionary(mergeOrdinaryFields(unguarded));
     const selected = selectOrderedContributions(seed, project.contributions);
     if (isErrors(selected)) return {...selected, errors: selected.errors.map(error =>
-        moduleDirectoryAbsolute(project.identity, module) + ': ' + error)};
+        moduleDirectoryAbsolute(paths,project.identity, module) + ': ' + error)};
     return mapErrorsOr(selected, contributions => {
         const included = includedContributions(contributions).map(([, c]) => c);
         return {module, project: project.identity, contributions, executorSyntax: project.executorSyntax,
@@ -146,26 +146,26 @@ function buildContext(project: ProjectContext, component: Component, module: Mod
 }
 
 export type ModulePredicate = (project: ProjectIdentity, module: ModuleInfo) => boolean;
-export function projectModuleContextsMatching(matches: ModulePredicate, project: ProjectContext): ErrorsOr<ModuleContext[]> {
+export function projectModuleContextsMatching(paths:PathOperations,matches: ModulePredicate, project: ProjectContext): ErrorsOr<ModuleContext[]> {
     return flattenArrayOfErrorsOr(project.components.flatMap(component =>
-        component.modules.filter(module => matches(project.identity, module)).map(module => buildContext(project, component, module))));
+        component.modules.filter(module => matches(project.identity, module)).map(module => buildContext(paths,project, component, module))));
 }
-export const projectModuleContexts = (selection: ModuleSelection, project: ProjectContext): ErrorsOr<ModuleContext[]> =>
-    projectModuleContextsMatching((identity, module) => matchesOwnedModule(selection, identity, module), project);
-export function moduleContextsMatching(matches: ModulePredicate, workspace: LoadedWorkspace): ErrorsOr<ModuleContext[]> {
-    return mapErrorsOr(flattenArrayOfErrorsOr(workspace.projects.map(project => projectModuleContextsMatching(matches, project))),
+export const projectModuleContexts = (paths:PathOperations,selection: ModuleSelection, project: ProjectContext): ErrorsOr<ModuleContext[]> =>
+    projectModuleContextsMatching(paths,(identity, module) => matchesOwnedModule(selection, identity, module), project);
+export function moduleContextsMatching(paths:PathOperations,matches: ModulePredicate, workspace: LoadedWorkspace): ErrorsOr<ModuleContext[]> {
+    return mapErrorsOr(flattenArrayOfErrorsOr(workspace.projects.map(project => projectModuleContextsMatching(paths,matches, project))),
         contexts => contexts.flat());
 }
-export const moduleContexts = (selection: ModuleSelection, workspace: LoadedWorkspace): ErrorsOr<ModuleContext[]> =>
-    moduleContextsMatching((identity, module) => matchesOwnedModule(selection, identity, module), workspace);
+export const moduleContexts = (paths:PathOperations,selection: ModuleSelection, workspace: LoadedWorkspace): ErrorsOr<ModuleContext[]> =>
+    moduleContextsMatching(paths,(identity, module) => matchesOwnedModule(selection, identity, module), workspace);
 
 /** Find the innermost containing module without evaluating any module guards.
  * Native path-relative comparison avoids string-prefix false positives. */
-export function currentModuleDirectory(directory: string, workspace: LoadedWorkspace): string | undefined {
+export function currentModuleDirectory(paths:PathOperations,directory: string, workspace: LoadedWorkspace): string | undefined {
     const candidates = workspace.projects.flatMap(project =>
-        project.modules.map(module => moduleDirectoryAbsolute(project.identity, module))).filter(parent => {
-        const path = relative(parent, directory);
-        return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+        project.modules.map(module => moduleDirectoryAbsolute(paths,project.identity, module))).filter(parent => {
+        const path = paths.relative(parent, directory);
+        return !paths.isAbsolute(path) && path !== '..' && !path.startsWith('..' + paths.sep);
     });
     return candidates.sort((a,b) => b.length - a.length)[0];
 }
@@ -189,28 +189,28 @@ export function importantVariables(context: ModuleContext): DocumentObject {
 
 /** Workspace-scope actions use the selected configuration and project identity,
  * never the module which happened to supply that selection. */
-export function contextProgramVariables(context: ModuleContext): DocumentObject {
+export function contextProgramVariables(paths:PathOperations,context: ModuleContext): DocumentObject {
     const included = includedContributions(context.contributions).map(([, c]) => c);
     return mergeVariables(withoutReserved(mergeOrdinaryFields(included)), {
         ...versionFields(context.project),
         ...(context.variables.architecture===undefined?{}:{architecture:context.variables.architecture}),
         ...(context.variables.qualityMetrics===true?{qualityMetrics:true}:{}),
-        project: projectFields(context.project), laobanDirectory: normalPath(context.project.directory)
+        project: projectFields(context.project), laobanDirectory: normalPath(paths,context.project.directory)
     });
 }
-export function resolveModuleScripts(context: ModuleContext): ErrorsOr<Scripts> {
+export function resolveModuleScripts(paths:PathOperations,context: ModuleContext): ErrorsOr<Scripts> {
     const result = resolveSelectedScripts(context.executorSyntax, context.contributions);
     return isErrors(result) ? {...result, errors: result.errors.map(problem =>
-        moduleDirectoryAbsolute(context.project, context.module) + ': ' + problem)} : result;
+        moduleDirectoryAbsolute(paths,context.project, context.module) + ': ' + problem)} : result;
 }
 
 /** A root generation context is not a discovered module and never enters a graph. */
-export function rootTemplateContext(project:ProjectContext):ErrorsOr<ModuleContext|undefined>{
+export function rootTemplateContext(paths:PathOperations,project:ProjectContext):ErrorsOr<ModuleContext|undefined>{
     if(!project.rootTemplate)return value(undefined);
     if(project.modules.some(m=>m.directory==='.'))return errors('Root template conflicts with a module at the project root');
     if(!project.templates?.effective.has(project.rootTemplate))return errors('Unknown root template: '+project.rootTemplate);
     return flatMapErrorsOr(parseModule('module.laoban.yaml',{name:project.identity.name,
         ...(project.identity.description===null?{}:{description:project.identity.description}),template:project.rootTemplate}),module=>
         flatMapErrorsOr(resolveModuleTemplate(module,project.templates),resolved=>
-            buildContext(project,{name:null,description:null,modules:[]},resolved)));
+            buildContext(paths,project,{name:null,description:null,modules:[]},resolved)));
 }

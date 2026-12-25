@@ -38,8 +38,8 @@ export async function assessMigrationReadiness(inventory:Evidence,files:LocalFil
     if(reasons.length)return result('incomplete',reasons);
     if(!workspace||!access)return result('incomplete',['Managed file generation has not been verified.']);
     try{
-        const graph=buildModuleGraph(workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
-        const contexts=moduleContextsMatching(()=>true,workspace),rootContext=rootTemplateContext(workspace.projects[0]);
+        const graph=buildModuleGraph(files.paths,workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)));
+        const contexts=moduleContextsMatching(files.paths,()=>true,workspace),rootContext=rootTemplateContext(files.paths,workspace.projects[0]);
         if(isErrors(graph)||isErrors(contexts)||isErrors(rootContext)||!rootContext.value)
             return result('blocked',['Resolve the V2 module graph and template contexts.']);
         const plan=await prepareUpdates(files,{observe:access.observe,write:async()=>{throw Error('Readiness preview is read-only');}},

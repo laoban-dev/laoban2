@@ -37,5 +37,7 @@ export interface PathOperations {
     readonly isAbsolute:(path:string)=>boolean;
     readonly sep:string;
     readonly basename:(path:string)=>string;
+    readonly normalize:(path:string)=>string;
+    readonly extname:(path:string)=>string;
     readonly windowsIsAbsolute:(path:string)=>boolean;
 }

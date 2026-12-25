@@ -18,10 +18,10 @@ export function renderRequired(dictionary:DocumentObject,source:string,functions
     return flatMapErrorsOr(compileTextTemplate(source,functions),evaluate=>
         flatMapErrorsOr(evaluate(dictionary),text=>text.trim()?value(text):errors('Template resolved to an empty command, directory or script name')));
 }
-export function resolveRequest(paths:Pick<PathOperations,'resolve'>,dictionary:DocumentObject,directory:string,policy:StepPolicy,source:string,functions=defaultFunctions):ErrorsOr<{command:string;directory:string}>{
+export function resolveRequest(paths:Pick<PathOperations,'resolve'|'normalize'|'sep'>,dictionary:DocumentObject,directory:string,policy:StepPolicy,source:string,functions=defaultFunctions):ErrorsOr<{command:string;directory:string}>{
     return flatMapErrorsOr(renderRequired(dictionary,source,functions),command=>mapErrorsOr(
         policy.directory===null?value(directory):renderRequired(dictionary,policy.directory,functions),
-        path=>({command,directory:normalPath(paths.resolve(directory,path))})));
+        path=>({command,directory:normalPath(paths,paths.resolve(directory,path))})));
 }
 
 export type FileResultDefinition=Extract<ResultDefinition,{file:string}>;

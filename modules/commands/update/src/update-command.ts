@@ -35,7 +35,7 @@ export async function updateCommand(context:ExecutionContext,services:UpdateComm
     const loaded=report(await observed('update.load',()=>services.loadWorkspace(start)));
     // Selectors control writes, not the domain in which internal links resolve.
     // Validate the entire graph before planning any generated file or version change.
-    report(await observed('update.graph',async()=>buildModuleGraph(loaded.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)))));
+    report(await observed('update.graph',async()=>buildModuleGraph(services.configFiles.paths,loaded.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules)))));
     const oldProject=loaded.projects[0];
     const snapshot=oldProject.versionSnapshot;
     const state=versionChange?report(changeVersionState(snapshot?.state??report(setVersionState(oldProject.identity.version??'0.0.0')),{
@@ -45,18 +45,18 @@ export async function updateCommand(context:ExecutionContext,services:UpdateComm
     const version=state?.version??oldProject.identity.version;
     const project={...oldProject,identity:{...oldProject.identity,...(version===undefined?{}:{version})}};
     const workspace={...loaded,projects:[project] as const};
-    const current=options.all||versionChange?undefined:currentModuleDirectory(start,workspace);
-    const contexts=report(moduleContextsMatching((identity,module)=>matchesOwnedModule(selection,identity,module)&&
-        (!current||services.configFiles.paths.relative(current,moduleDirectoryAbsolute(identity,module))===''),workspace));
+    const current=options.all||versionChange?undefined:currentModuleDirectory(services.configFiles.paths,start,workspace);
+    const contexts=report(moduleContextsMatching(services.configFiles.paths,(identity,module)=>matchesOwnedModule(selection,identity,module)&&
+        (!current||services.configFiles.paths.relative(current,moduleDirectoryAbsolute(services.configFiles.paths,identity,module))===''),workspace));
     const access:UpdateAccess=services.updateAccess(workspace.root);
     const versionAccess=versionChange?services.updateAccess(services.configFiles.paths.join(workspace.root,'.laoban')):undefined;
     const rootContext=!current&&options.module===undefined&&options.component===undefined&&(!selection.folder||selection.folder.test('.'))&&
-        (!selection.project||selection.project.test(project.identity.name))?report(rootTemplateContext(project)):undefined;
+        (!selection.project||selection.project.test(project.identity.name))?report(rootTemplateContext(services.configFiles.paths,project)):undefined;
     const generated=report(await observed('update.plan',()=>prepareUpdates(services.configFiles,access,rootContext?[rootContext,...contexts]:contexts,{formats:services.formats})));
     let plan=generated;
     if(versionChange){
         const update=report(await captureModuleUpdate(versionAccess!,project.identity.name,'.','version',{
-            files:[{target:versionFileName,ownership:'managed',sources:[],bytes:report(encodeVersionState(state!,services.formats))}],initialise:[]
+            files:[{target:versionFileName,ownership:'managed',sources:[],bytes:report(encodeVersionState(services.configFiles.paths,state!,services.formats))}],initialise:[]
         }));
         const observations=update.observations;
         const expected:Observation=snapshot?{kind:'file',bytes:snapshot.bytes}:{kind:'missing'};

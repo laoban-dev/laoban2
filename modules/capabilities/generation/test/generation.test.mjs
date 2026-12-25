@@ -1,3 +1,5 @@
+import * as nodePaths from 'node:path';
+const testPaths={...nodePaths,windowsIsAbsolute:nodePaths.win32.isAbsolute};
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -11,7 +13,7 @@ const {generateModule,combineLayers,acquireGenerationSources}=require('../src/in
 const fail=(r,p)=>assert.match(r.errors?.join('\n')??'',p);
 const mark=s=>'$'+'{'+s+'}';
 const base=resolve('generation');
-const def=(name,details)=>ok(parseTemplate(name,join(base,name,'template.yaml'),details,testFormats));
+const def=(name,details)=>ok(parseTemplate(testPaths,name,join(base,name,'template.yaml'),details,testFormats));
 const effective=(...ds)=>ok(resolveTemplates(new Map(ds.map(d=>[d.name,d])))).effective.get(ds.at(-1).name);
 const context=(authored={},variables={})=>({module:{name:'@scope/demo',language:'typescript',description:'a "quote" \\ slash',authored,dependencies:{links:new Set(['@scope/a','@scope/b']),devLinks:new Set(['@scope/dev']),peerLinks:new Set(['@scope/peer'])}},variables:{moduleName:'@scope/demo',text:'hello',...variables}});
 const bytes=v=>typeof v==='string'?Buffer.from(v):v;
@@ -35,7 +37,7 @@ test('byte copy, text, JSON, YAML, dependencies, generic injection, ordered laye
     assert.deepEqual(plan.files.map(f=>f.target),['binary.dat','package.json','settings.yaml','src/demo.txt']);
     assert.deepEqual([...plan.files[0].bytes],[254,1,0]);
     assert.deepEqual(json(plan.files[1]),{name:'@scope/demo',description:'override',dependencies:{'@scope/a':'workspace:*','@scope/b':'workspace:*',external:'^1'},devDependencies:{'@scope/dev':'workspace:*'},peerDependencies:{'@scope/peer':'workspace:*'},scripts:{compile:'tsc',test:'local'},arr:[1,2,3],config:{feature:{enabled:true}}});
-    assert.deepEqual(ok(decodeDocument('x.yaml',plan.files[2].bytes,testFormats)),{nested:{a:2,more:[false,0]}});
+    assert.deepEqual(ok(decodeDocument(testPaths,'x.yaml',plan.files[2].bytes,testFormats)),{nested:{a:2,more:[false,0]}});
     assert.equal(Buffer.from(plan.files[3].bytes).toString(),'hello');
     assert.equal(plan.initialise[0].whenMissing,'src/index.ts');
     assert.equal(plan.initialise[0].files[0].ownership,'create-if-missing');
@@ -87,7 +89,7 @@ test('language contributor is open for extension and warnings survive success an
 test('source acquisition deduplicates, never writes, refuses a linked segment',async()=>{
     const template=effective(def('a',{files:[{file:'dir/x',target:'a'},{file:'dir/x',target:'b'}]}));
     const reads=[];
-    const files={inspect:async p=>p.endsWith(join('dir','x'))?'file':'directory',readBytes:async p=>{reads.push(p);return Buffer.from('hi');}};
+    const files={paths:testPaths,inspect:async p=>p.endsWith(join('dir','x'))?'file':'directory',readBytes:async p=>{reads.push(p);return Buffer.from('hi');}};
     const acquired=ok(await acquireGenerationSources(files,template));
     assert.equal(acquired.size,1);assert.equal(reads.length,1);
     fail(await acquireGenerationSources({...files,inspect:async()=> 'symlink'},template),/non-linked/);
@@ -108,7 +110,7 @@ test('registered third codec participates in template layers, injections and ini
         serialise:doc=>value(Buffer.from('!'+JSON.stringify(doc)))
     };
     const formats=new Map([...standardFileFormats(require('@laoban/yaml-format').yamlFileFormat),['custom',codec]]);
-    const parse=(name,document)=>ok(parseTemplate(name,join(base,name,'template.yaml'),document,formats));
+    const parse=(name,document)=>ok(parseTemplate(testPaths,name,join(base,name,'template.yaml'),document,formats));
     const a=parse('a',{language:'typescript',files:[{file:'a',target:'settings',parse:'custom',inject:[{from:'text',to:'injected'}]}]});
     const b=parse('b',{parent:'a',files:[{file:'b',target:'settings',parse:'custom'}],initialise:{whenMissing:'start',files:[{file:'start',parse:'custom'}]}});
     const src=sources([['a','a','!{"items":[1]}'],['b','b','!{"items":[2]}'],['b','start','!{"start":true}']]);
@@ -121,6 +123,6 @@ test('registered third codec participates in template layers, injections and ini
     fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,parse:()=>errors('parse failed')} ]])}),/parse failed/);
     fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,serialise:()=>errors('serialise failed')} ]])}),/serialise failed/);
     fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,parse:()=>value([])} ]])}),/structured object/);
-    fail(parseTemplate('a','a.yaml',{files:[{file:'a',parse:'custom'}]},testFormats),/Invalid/);
-    fail(parseTemplate('a','a.yaml',{files:[{file:'a',parse:'json'}]},new Map([['custom',codec]])),/Invalid/);
+    fail(parseTemplate(testPaths,'a','a.yaml',{files:[{file:'a',parse:'custom'}]},testFormats),/Invalid/);
+    fail(parseTemplate(testPaths,'a','a.yaml',{files:[{file:'a',parse:'json'}]},new Map([['custom',codec]])),/Invalid/);
 });

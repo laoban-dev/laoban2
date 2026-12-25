@@ -1,4 +1,4 @@
-import {dirname, join} from 'node:path';
+import type {PathOperations} from '@laoban/config-discovery';
 import {errors, value, isErrors, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr, flattenArrayOfErrorsOr, makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {dependencyOrder} from '@laoban/graph';
@@ -76,7 +76,7 @@ function parseInjection(v:DocumentValue):ErrorsOr<Injection>{
     if(!isDocumentObject(v)||!nonBlank(v.from)||typeof v.to!=='string')return errors('inject: expected {from, to}');
     return mapErrorsOr(flattenArrayOfErrorsOr<unknown>([compileValueTemplate('${'+v.from+'}'),injectionKeys(v.to)]),()=>({from:v.from as string,to:v.to as string}));
 }
-function parseFile(declaration:string, item:DocumentValue, formats:StructuredFileFormats, initial=false):ErrorsOr<TemplateFile>{
+function parseFile(paths:Pick<PathOperations,'join'|'dirname'>,declaration:string, item:DocumentValue, formats:StructuredFileFormats, initial=false):ErrorsOr<TemplateFile>{
     const f=typeof item==='string'?{file:item}:item;
     if(!isDocumentObject(f)||!nonBlank(f.file))return errors('files: expected file name or object containing file');
     const {file,target=file,template,parse,ownership=initial?'create-if-missing':'managed',inject=[]}=f;
@@ -87,29 +87,29 @@ function parseFile(declaration:string, item:DocumentValue, formats:StructuredFil
         return errors('Invalid file definition: '+file);
     return flatMapErrorsOr(flattenArrayOfErrorsOr<unknown>([portablePath(file),targetSyntax(target)]),()=>
         mapErrorsOr(flattenArrayOfErrorsOr(inject.map(parseInjection)),injections=>({
-            source:join(dirname(declaration),...file.split('/')),sourceBase:dirname(declaration),sourcePath:file,target,ownership,inject:injections,
+            source:paths.join(paths.dirname(declaration),...file.split('/')),sourceBase:paths.dirname(declaration),sourcePath:file,target,ownership,inject:injections,
             ...(template===undefined?{}:{template}),...(parse===undefined?{}:{parse})
         })));
 }
-function parseFiles(declaration:string, input:DocumentValue|undefined,formats:StructuredFileFormats,initial=false):ErrorsOr<TemplateFile[]>{
-    return input===undefined?value([]):Array.isArray(input)?flattenArrayOfErrorsOr(input.map(f=>parseFile(declaration,f,formats,initial))):errors('files: expected an array');
+function parseFiles(paths:Pick<PathOperations,'join'|'dirname'>,declaration:string, input:DocumentValue|undefined,formats:StructuredFileFormats,initial=false):ErrorsOr<TemplateFile[]>{
+    return input===undefined?value([]):Array.isArray(input)?flattenArrayOfErrorsOr(input.map(f=>parseFile(paths,declaration,f,formats,initial))):errors('files: expected an array');
 }
-function parseInitialisation(declaration:string,input:DocumentValue|undefined,formats:StructuredFileFormats):ErrorsOr<Initialisation[]>{
+function parseInitialisation(paths:Pick<PathOperations,'join'|'dirname'>,declaration:string,input:DocumentValue|undefined,formats:StructuredFileFormats):ErrorsOr<Initialisation[]>{
     if(input===undefined)return value([]);
     const groups=Array.isArray(input)?input:[input];
     return flattenArrayOfErrorsOr(groups.map(group=>{
         if(!isDocumentObject(group)||!nonBlank(group.whenMissing)||!Array.isArray(group.files)||!group.files.length)
             return errors('initialise: expected whenMissing and non-empty files');
         const whenMissing=group.whenMissing;
-        return flatMapErrorsOr(targetSyntax(whenMissing),()=>mapErrorsOr(parseFiles(declaration,group.files,formats,true),files=>({whenMissing,files})));
+        return flatMapErrorsOr(targetSyntax(whenMissing),()=>mapErrorsOr(parseFiles(paths,declaration,group.files,formats,true),files=>({whenMissing,files})));
     }));
 }
-export function parseTemplate(name:string,declaration:string,document:DocumentValue,formats:StructuredFileFormats):ErrorsOr<TemplateDefinition>{
+export function parseTemplate(paths:Pick<PathOperations,'join'|'dirname'>,name:string,declaration:string,document:DocumentValue,formats:StructuredFileFormats):ErrorsOr<TemplateDefinition>{
     if(!isDocumentObject(document))return errors(declaration+': expected template object');
     const {parent,language,files,initialise}=document;
     if((parent!==undefined&&!nonBlank(parent))||(language!==undefined&&!nonBlank(language)))
         return errors(declaration+': parent and language must be non-empty strings');
-    const parsedFiles=parseFiles(declaration,files,formats), groups=parseInitialisation(declaration,initialise,formats);
+    const parsedFiles=parseFiles(paths,declaration,files,formats), groups=parseInitialisation(paths,declaration,initialise,formats);
     return at(declaration,flatMapErrorsOr(parsedFiles,fs=>mapErrorsOr(groups,init=>({
         name,declaration,files:fs,initialise:init,...(parent===undefined?{}:{parent}),...(language===undefined?{}:{language})
     }))));
@@ -150,7 +150,7 @@ export async function readTemplateBytes(files:LocalFileAccess,base:string,path:s
             let current=base;
             const parts=relative.split('/');
             for(const [i,part] of parts.entries()){
-                current=join(current,part);
+                current=files.paths.join(current,part);
                 if(await (files.inspectEntry??files.inspect)(current)!==(i===parts.length-1?'file':'directory'))
                     return errors('Expected non-linked template '+(i===parts.length-1?'file: ':'directory: ')+current);
             }
@@ -162,7 +162,7 @@ export async function readTemplateBytes(files:LocalFileAccess,base:string,path:s
  * Explicit declarations override discovery for their source files, including
  * initialisation sources; the descriptor itself is never copied. */
 async function folderTemplate(files:LocalFileAccess,name:string,base:string,formats:StructuredFileFormats):Promise<ErrorsOr<TemplateDefinition>>{
-    const declaration=join(base,'template.yaml');
+    const declaration=files.paths.join(base,'template.yaml');
     const inspect=files.inspectEntry??files.inspect;
     const list=files.readDirectoryEntries;
     if(!list)return errors('Folder templates require directory listing support');
@@ -170,8 +170,8 @@ async function folderTemplate(files:LocalFileAccess,name:string,base:string,form
         const kind=await inspect(declaration);
         if(kind!==undefined&&kind!=='file')return errors('Expected ordinary template descriptor: '+declaration);
         const document=kind===undefined?value({} as DocumentValue):
-            flatMapErrorsOr(await readTemplateBytes(files,base,'template.yaml'),bytes=>decodeDocument(declaration,bytes,formats));
-        const parsed=flatMapErrorsOr(document,d=>parseTemplate(name,declaration,d,formats));
+            flatMapErrorsOr(await readTemplateBytes(files,base,'template.yaml'),bytes=>decodeDocument(files.paths,declaration,bytes,formats));
+        const parsed=flatMapErrorsOr(document,d=>parseTemplate(files.paths,name,declaration,d,formats));
         if(isErrors(parsed))return parsed;
         const explicit=new Set([...parsed.value.files,...parsed.value.initialise.flatMap(g=>g.files)].map(f=>f.sourcePath));
         const implicit:string[]=[];
@@ -181,7 +181,7 @@ async function folderTemplate(files:LocalFileAccess,name:string,base:string,form
                 if(path==='template.yaml')continue;
                 const check=portablePath(path,true);
                 if(isErrors(check))throw Error(check.errors.join('; '));
-                const child=join(dir,entry.name);
+                const child=files.paths.join(dir,entry.name);
                 const actual=await inspect(child);
                 if(actual==='directory')await walk(child,path+'/');
                 else if(actual==='file'){if(!explicit.has(path))implicit.push(path);}
@@ -189,7 +189,7 @@ async function folderTemplate(files:LocalFileAccess,name:string,base:string,form
             }
         }
         await walk(base,'');
-        return mapErrorsOr(parseFiles(declaration,implicit,formats),fs=>({...parsed.value,files:[...parsed.value.files,...fs]}));
+        return mapErrorsOr(parseFiles(files.paths,declaration,implicit,formats),fs=>({...parsed.value,files:[...parsed.value.files,...fs]}));
     }catch(e){return makeErrorFromException('Discover template '+name,e);}
 }
 type Registration={base:string;path:string;folder?:true};
@@ -200,12 +200,12 @@ async function folderRegistrations(files:LocalFileAccess,base:string,path:string
         const inspect=files.inspectEntry??files.inspect;
         let directory=base;
         for(const part of path.split('/')){
-            directory=join(directory,part);
+            directory=files.paths.join(directory,part);
             if(await inspect(directory)!=='directory')return errors('Expected non-linked template directory: '+directory);
         }
         const found=new Map<string,Registration>(),seen=new Set<string>();
         for(const entry of [...await files.readDirectoryEntries(directory)].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
-            const child=join(directory,entry.name);
+            const child=files.paths.join(directory,entry.name);
             if(entry.kind==='file')continue; // catalogue-level README etc.
             if(entry.kind!=='directory'||await inspect(child)!=='directory')return errors('Expected non-linked template directory: '+child);
             const valid=portablePath(entry.name,true);if(isErrors(valid))return valid;
@@ -220,14 +220,14 @@ async function resolveRegistrations(files:LocalFileAccess,registrations:Readonly
     const cache=new Map<string,ErrorsOr<DocumentValue>>();
     const results:ErrorsOr<TemplateDefinition>[]=[];
     for(const [name,{base,path,folder}] of registrations){
-        const file=join(base,...path.split('/'));
+        const file=files.paths.join(base,...path.split('/'));
         if(folder){results.push(await folderTemplate(files,name,file,formats));continue;}
         let document=cache.get(file);
         if(!document){
-            document=flatMapErrorsOr(await readTemplateBytes(files,base,path),bytes=>decodeDocument(file,bytes,formats));
+            document=flatMapErrorsOr(await readTemplateBytes(files,base,path),bytes=>decodeDocument(files.paths,file,bytes,formats));
             cache.set(file,document);
         }
-        results.push(flatMapErrorsOr(document,d=>parseTemplate(name,file,d,formats)));
+        results.push(flatMapErrorsOr(document,d=>parseTemplate(files.paths,name,file,d,formats)));
     }
     return flatMapErrorsOr(flattenArrayOfErrorsOr(results),defs=>resolveTemplates(new Map(defs.map(d=>[d.name,d]))));
 }
@@ -244,7 +244,7 @@ export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly
         if(c.inheritedBy!==undefined)return errors(source+': templates cannot be registered by a guarded contribution');
         const entries=c.otherFields.templates;
         if(typeof entries==='string'){
-            const found=await folderRegistrations(files,dirname(source),entries);
+            const found=await folderRegistrations(files,files.paths.dirname(source),entries);
             if(isErrors(found))return at(source,found);
             for(const [name,registration] of found.value)registrations.set(name,registration);
             continue;
@@ -253,7 +253,7 @@ export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly
         for(const [name,path] of Object.entries(entries)){
             if(!nonBlank(name)||!nonBlank(path))return errors(source+': invalid template registration '+name);
             const checked=portablePath(path);if(isErrors(checked))return at(source,checked);
-            registrations.set(name,{base:dirname(source),path});
+            registrations.set(name,{base:files.paths.dirname(source),path});
         }
     }
     return declared?resolveRegistrations(files,registrations,formats):value(undefined);

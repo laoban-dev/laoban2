@@ -1,4 +1,4 @@
-import {extname} from 'node:path';
+import type {PathOperations} from '@laoban/filesystem';
 import {errors, value, makeErrorFromException, flatMapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ReadBinaryFile} from '@laoban/filesystem';
@@ -35,30 +35,30 @@ export const serialiseStructuredDocument=(name:string,render:(doc:DocumentObject
 };
 
 /** Select by registered extension (case-insensitive); retain legacy YAML fallback. */
-function formatForFile(file:string,formats:StructuredFileFormats):ErrorsOr<StructuredFileFormat>{
-    const name=extname(file).slice(1).toLowerCase();
+function formatForFile(paths:Pick<PathOperations,'extname'>,file:string,formats:StructuredFileFormats):ErrorsOr<StructuredFileFormat>{
+    const name=paths.extname(file).slice(1).toLowerCase();
     const codec=formats.get(name)||formats.get('yaml');
     return codec?value(codec):errors(file+': no structured file format registered for '+(name||'extensionless document'));
 }
 
-export function decodeDocument(file:string,bytes:Uint8Array,formats:StructuredFileFormats):ErrorsOr<DocumentValue>{
-    return flatMapErrorsOr(formatForFile(file,formats),codec=>codec.parse(file,bytes));
+export function decodeDocument(paths:Pick<PathOperations,'extname'>,file:string,bytes:Uint8Array,formats:StructuredFileFormats):ErrorsOr<DocumentValue>{
+    return flatMapErrorsOr(formatForFile(paths,file,formats),codec=>codec.parse(file,bytes));
 }
 
-export function encodeDocument(file:string,doc:DocumentObject,formats:StructuredFileFormats,options?:StructuredFileSerialisationOptions):ErrorsOr<Uint8Array>{
-    return flatMapErrorsOr(formatForFile(file,formats),codec=>codec.serialise(doc,options));
+export function encodeDocument(paths:Pick<PathOperations,'extname'>,file:string,doc:DocumentObject,formats:StructuredFileFormats,options?:StructuredFileSerialisationOptions):ErrorsOr<Uint8Array>{
+    return flatMapErrorsOr(formatForFile(paths,file,formats),codec=>codec.serialise(doc,options));
 }
 
 /** Edit only named fields in authored configuration using the registered
  * document codec. Refuse if it cannot preserve the existing document. */
-export function editDocumentFields(file:string,bytes:Uint8Array,edits:readonly StructuredFieldEdit[],formats:StructuredFileFormats):ErrorsOr<Uint8Array>{
-    return flatMapErrorsOr(formatForFile(file,formats),codec=>codec.editFields?
+export function editDocumentFields(paths:Pick<PathOperations,'extname'>,file:string,bytes:Uint8Array,edits:readonly StructuredFieldEdit[],formats:StructuredFileFormats):ErrorsOr<Uint8Array>{
+    return flatMapErrorsOr(formatForFile(paths,file,formats),codec=>codec.editFields?
         codec.editFields(file,bytes,edits):errors(file+': structured format does not support scoped edits'));
 }
 
-export async function readLocalDocument(read:ReadBinaryFile,file:string,formats:StructuredFileFormats):Promise<ErrorsOr<DocumentValue>>{
+export async function readLocalDocument(paths:Pick<PathOperations,'extname'>,read:ReadBinaryFile,file:string,formats:StructuredFileFormats):Promise<ErrorsOr<DocumentValue>>{
     let bytes:Uint8Array;
     try{bytes=await read(file);}
     catch(error){return makeErrorFromException('Read configuration '+file,error);}
-    return decodeDocument(file,bytes,formats);
+    return decodeDocument(paths,file,bytes,formats);
 }

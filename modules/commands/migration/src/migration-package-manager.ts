@@ -78,7 +78,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     const manifestBefore=await access.observe(manifestPath),workspaceBefore=await access.observe(workspacePath),projectBefore=await access.observe(projectPath);
     const read=(path:string,before:MigrationObservation)=>{
         if(before.kind!=='file')throw Error('Expected ordinary file: '+path);
-        const doc=object(valueOrThrow(decodeDocument(path,before.bytes,formats)),path);
+        const doc=object(valueOrThrow(decodeDocument(files.paths,path,before.bytes,formats)),path);
         if(!safe(doc))throw Error('Unsafe document keys: '+path);
         return doc;
     };
@@ -166,21 +166,21 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     ];
     const prepared=plan.map(p=>{
         const unchanged=p.before.kind==='file'&&sameDocument(p.doc,read(p.path,p.before));
-        const bytes=unchanged&&p.before.kind==='file'?p.before.bytes:valueOrThrow(encodeDocument(p.path,p.doc,formats));
-        if(!sameDocument(p.doc,valueOrThrow(decodeDocument(p.path,bytes,formats))))throw Error('Serialisation changed '+p.path);
+        const bytes=unchanged&&p.before.kind==='file'?p.before.bytes:valueOrThrow(encodeDocument(files.paths,p.path,p.doc,formats));
+        if(!sameDocument(p.doc,valueOrThrow(decodeDocument(files.paths,p.path,bytes,formats))))throw Error('Serialisation changed '+p.path);
         return {...p,bytes,action:unchanged?'unchanged':p.before.kind==='missing'?'create':'update'};
     });
     // Use the actual loader and generator against the proposed filesystem before
     // making any changes, including on a dry run.
     const proposed=proposedProjectFiles(files,paths,root,prepared);
     const loaded=report(await services.loadProposedMigrationWorkspace(root,proposed));
-    const rootContext=report(rootTemplateContext(loaded.projects[0]));
+    const rootContext=report(rootTemplateContext(files.paths,loaded.projects[0]));
     if(!rootContext?.module.effectiveTemplate)throw Error('Proposed workspace root template cannot be resolved');
     const sources=report(await acquireGenerationSources(proposed,rootContext.module.effectiveTemplate));
     const generated=report(generateModule(rootContext,rootContext.module.effectiveTemplate,sources,{formats}));
     for(const p of prepared.slice(0,2)){
         const output=generated.files.find(f=>f.target===p.path&&f.ownership==='managed');
-        if(!output||!sameDocument(p.doc,valueOrThrow(decodeDocument(p.path,output.bytes,formats))))
+        if(!output||!sameDocument(p.doc,valueOrThrow(decodeDocument(files.paths,p.path,output.bytes,formats))))
             throw Error('Root template does not reproduce migrated '+p.path+'; review metadata manually');
         // Store exactly the bytes which the normal update command will generate.
         if(p.before.kind!=='file'||!sameObservation(p.before,{kind:'file',bytes:output.bytes})){
