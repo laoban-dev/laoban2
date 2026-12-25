@@ -2,6 +2,7 @@
   "name": "@laoban/command-inspect",
   "description": "Configuration and module inspection CLI commands",
   "dependencies": {
+    "@laoban/architecture": "workspace:*",
     "@laoban/cli-transport": "workspace:*",
     "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",

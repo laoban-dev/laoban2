@@ -12,3 +12,6 @@ template: workspace
 
 variables:
   releaseCli: pnpm laoban
+
+architecture:
+  policies: [components, hexagonal, no-classes, no-implementation-inheritance]

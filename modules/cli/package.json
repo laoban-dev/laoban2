@@ -2,6 +2,8 @@
   "name": "@laoban/cli",
   "description": "Command-line interface and application composition",
   "dependencies": {
+    "@laoban/architecture-local": "workspace:*",
+    "@laoban/architecture-typescript": "workspace:*",
     "@laoban/cli-commander": "workspace:*",
     "@laoban/cli-transport": "workspace:*",
     "@laoban/command-clean": "workspace:*",

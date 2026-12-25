@@ -341,6 +341,12 @@ importers:
 
   modules/cli:
     dependencies:
+      '@laoban/architecture-local':
+        specifier: workspace:*
+        version: link:../config/architecture-local
+      '@laoban/architecture-typescript':
+        specifier: workspace:*
+        version: link:../config/architecture-typescript
       '@laoban/cli-commander':
         specifier: workspace:*
         version: link:../utils/cli-commander
@@ -479,6 +485,9 @@ importers:
 
   modules/commands/inspect:
     dependencies:
+      '@laoban/architecture':
+        specifier: workspace:*
+        version: link:../../config/architecture
       '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../../utils/cli-transport
@@ -685,6 +694,51 @@ importers:
       fflate:
         specifier: 0.8.2
         version: 0.8.2
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/config/architecture:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/graph':
+        specifier: workspace:*
+        version: link:../../utils/graph
+      '@laoban/topological-sort':
+        specifier: workspace:*
+        version: link:../../utils/topological-sort
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/config/architecture-local:
+    dependencies:
+      '@laoban/architecture':
+        specifier: workspace:*
+        version: link:../architecture
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../contributions
+      '@laoban/directory-walker':
+        specifier: workspace:*
+        version: link:../../capabilities/directory-walker
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/config/architecture-typescript:
+    dependencies:
+      '@laoban/architecture':
+        specifier: workspace:*
+        version: link:../architecture
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      typescript:
+        specifier: 5.8.3
+        version: 5.8.3
     linkDirectory: false
     publishDirectory: dist
 

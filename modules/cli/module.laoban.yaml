@@ -3,7 +3,10 @@ description: Command-line interface and application composition
 language: typescript
 template: typescript
 component: cli
+roles: [composition]
 links:
+- '@laoban/architecture-local'
+- '@laoban/architecture-typescript'
 - '@laoban/cli-commander'
 - '@laoban/cli-transport'
 - '@laoban/command-clean'

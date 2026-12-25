@@ -1,3 +1,6 @@
+import {architectureCommand} from './architecture-command';
+import type {ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
+import {errors} from '@laoban/errors';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {runWithObservability,listingOptions} from '@laoban/command-support';
@@ -22,6 +25,8 @@ export interface InspectCommandServices {
     readonly output:Output;
     readonly error:Output;
     readonly configFiles:LocalFileAccess;
+    readonly architectureSources?:ArchitectureSources;
+    readonly architectureLanguages?:()=>ReadonlyMap<string,LanguageAcquirer>;
     readonly loadProject:LoadProject;
     readonly loadWorkspace:LoadWorkspace;
     readonly executors?:{readonly syntax:ExecutorSyntax};
@@ -48,6 +53,16 @@ export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:I
     });
 }
 export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:InspectCommandServices):void{
+    registerCommand(cli, admin, {
+        name:'architecture', description:'Check enabled workspace architecture policies',
+        options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
+            {flags:'--json',description:'Emit structured architecture findings'}],
+        action:async(_args:[],options:{directory?:string;json?:boolean})=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
+                architectureCommand(context,services.error,services.loadWorkspace,services.cwd,
+                    services.architectureSources??{list:async()=>errors('No architecture source acquisition configured'),read:async()=>errors('No architecture source acquisition configured')},
+                    services.architectureLanguages??(()=>new Map()),options))
+    });
     for (const name of ['modules', 'components'] as const) registerCommand(cli, admin, {
         name, description: name === 'modules' ? "List the project's modules by component" : "List the project's components and module counts",
         options: listingOptions,
@@ -86,3 +101,5 @@ export * from './config-command';
 export * from './module-listing';
 export * from './module-graph';
 export * from './module-knowledge';
+
+export * from './architecture-command';

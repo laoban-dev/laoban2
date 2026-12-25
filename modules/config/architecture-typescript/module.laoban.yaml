@@ -1,0 +1,14 @@
+name: '@laoban/architecture-typescript'
+description: TypeScript architectural fact acquisition
+language: typescript
+template: typescript
+component: configuration
+roles: [adapter]
+links:
+- '@laoban/architecture'
+- '@laoban/errors'
+publish: true
+contributions:
+  package.json:
+    dependencies:
+      typescript: 5.8.3

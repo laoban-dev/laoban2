@@ -1,0 +1,12 @@
+name: '@laoban/architecture-local'
+description: Local filesystem acquisition for architecture checks
+language: typescript
+template: typescript
+component: configuration
+roles: [adapter]
+links:
+- '@laoban/architecture'
+- '@laoban/config-discovery'
+- '@laoban/directory-walker'
+- '@laoban/errors'
+publish: true

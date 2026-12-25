@@ -1,3 +1,4 @@
+import {nativeArchitectureSources} from '@laoban/architecture-local';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output} from '@laoban/observability';
@@ -54,7 +55,10 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
 
 export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput):CommandServices=>{
     const executors=nativeExecutors();
-    return {...nativeZipServices(),...nativeInitServices(),...nativeInspectServices(executors.syntax),
+    const inspect=nativeInspectServices(executors.syntax);
+    return {...nativeZipServices(),...nativeInitServices(),...inspect,
+        architectureSources:nativeArchitectureSources(inspect.configFiles),
+        architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
         ...nativeUpdateServices(executors.syntax),...nativeScriptServices(executors),...nativeCleanServices(),
         cwd:()=>process.cwd(),output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

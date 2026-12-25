@@ -10,6 +10,11 @@ scripts:
   check:
     description: Check the software
     script:
+      - command: 'global:${releaseCli} admin architecture'
+        singleton: true
+        guard: '${architecture|default(false)}'
+        status: true
+        result: {scope: workspace, source: execution}
       - script:compile
       - script:test
       - script:testSummary

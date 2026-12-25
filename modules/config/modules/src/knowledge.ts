@@ -22,6 +22,7 @@ export const mergeVariables = (older: DocumentObject, newer: DocumentObject): Do
 export interface ProjectContext {
     readonly key: string;
     readonly rootTemplate?:string;
+    readonly architecture?:DocumentValue;
     readonly versionSnapshot?:VersionSnapshot;
     readonly templates?: TemplateCatalog;
     readonly templateOverrides?: ReadonlyMap<string,TemplateCatalog>;
@@ -46,7 +47,7 @@ export function prepareWorkspace(project: ProjectFragment, canonical: CanonicalC
     return flatMapErrorsOr(validateModuleNames(identity.directory, project.modules), authored =>
         mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, typeof module.authored.templates==='string'?overrides.get(module.authored.templates):templates))), modules => ({
         [prepared]: true, root: identity.directory, projects: [{
-            key: identity.directory, identity, ...(versionSnapshot?{versionSnapshot}:{}), ...(project.definition.template?{rootTemplate:project.definition.template}:{}), contributions: orderedContributions(canonical),
+            key: identity.directory, identity, ...(project.definition.architecture!==undefined?{architecture:project.definition.architecture}:{}), ...(versionSnapshot?{versionSnapshot}:{}), ...(project.definition.template?{rootTemplate:project.definition.template}:{}), contributions: orderedContributions(canonical),
             modules, componentDefinitions: project.componentDefinitions,
             components: groupComponents(project.componentDefinitions, modules), executorSyntax,
             ...(templates===undefined?{}:{templates}),
@@ -77,7 +78,7 @@ export interface ModuleContext {
     readonly properties: DocumentObject;
     readonly executorSyntax: ExecutorSyntax;
 }
-const reserved = ['language', 'module', 'component', 'project', 'moduleName', 'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'projectOffset', 'version', 'releaseTag'];
+const reserved = ['architecture', 'language', 'module', 'component', 'project', 'moduleName', 'laobanDirectory', 'moduleDirectory', 'moduleOffset', 'projectOffset', 'version', 'releaseTag'];
 const omit = (fields: DocumentObject, keys: readonly string[]): DocumentObject =>
     Object.fromEntries(Object.entries(fields).filter(([key]) => !keys.includes(key)));
 const pick = (fields: DocumentObject, keys: readonly string[]): DocumentObject =>
@@ -113,6 +114,7 @@ function derivedFields(project: ProjectContext, component: Component, module: Mo
     });
     return {
         ...versionFields(project.identity),
+        ...(project.architecture===undefined?{}:{architecture:project.architecture}),
         module: module.authored, component: componentFields, project: projectFields(project.identity),
         moduleName: module.name, laobanDirectory: normalPath(project.identity.directory),
         moduleDirectory: moduleDirectoryAbsolute(project.identity, module), moduleOffset: module.directory,
@@ -188,6 +190,7 @@ export function contextProgramVariables(context: ModuleContext): DocumentObject 
     const included = includedContributions(context.contributions).map(([, c]) => c);
     return mergeVariables(withoutReserved(mergeOrdinaryFields(included)), {
         ...versionFields(context.project),
+        ...(context.variables.architecture===undefined?{}:{architecture:context.variables.architecture}),
         project: projectFields(context.project), laobanDirectory: normalPath(context.project.directory)
     });
 }

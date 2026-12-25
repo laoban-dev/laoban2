@@ -1,0 +1,198 @@
+import {errors, value, isValue} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
+import {buildGraph} from '@laoban/graph';
+import type {GraphEdge} from '@laoban/graph';
+import {cyclicComponents} from '@laoban/topological-sort';
+
+export const policies = ['components', 'hexagonal', 'no-classes', 'no-implementation-inheritance'] as const;
+export type Policy = typeof policies[number];
+export type Role = 'behaviour' | 'adapter' | 'composition';
+export type Scope = 'production' | 'peer' | 'development';
+export interface DependencyFact {readonly name:string; readonly scope:Scope}
+export interface SourceLocation {readonly file:string; readonly line:number}
+export interface ClassFact extends SourceLocation {readonly name:string|null; readonly extendsImplementation:boolean}
+export interface ImportFact extends SourceLocation {readonly name:string; readonly builtin:boolean}
+export interface SourceFacts {readonly classes:readonly ClassFact[]; readonly imports:readonly ImportFact[]}
+export interface LanguageFacts extends SourceFacts {readonly dependencies:readonly DependencyFact[]}
+export interface ArchitectureModule {
+    readonly name:string;
+    readonly file:string;
+    readonly directory:string;
+    readonly component:string|null;
+    readonly language:string|null;
+    readonly roles?:unknown;
+    readonly authored:unknown;
+    readonly links:readonly DependencyFact[];
+}
+export interface SourceText {readonly file:string; readonly text:string}
+export interface LanguageAcquirer {
+    readonly sourceFile:(file:string)=>boolean;
+    readonly dependencies:(module:ArchitectureModule,read:(workspaceFile:string)=>Promise<ErrorsOr<SourceText>>)=>
+        ErrorsOr<readonly DependencyFact[]>|Promise<ErrorsOr<readonly DependencyFact[]>>;
+    readonly source:(source:SourceText)=>ErrorsOr<SourceFacts>;
+}
+export interface ClassException {readonly file:string; readonly name:string; readonly why:string}
+export interface PolicyConfig {
+    readonly policies:readonly Policy[];
+    readonly classWhitelist:readonly ClassException[];
+    readonly inheritanceWhitelist:readonly ClassException[];
+}
+export interface Violation {
+    readonly policy:Policy;
+    readonly code:string;
+    readonly message:string;
+    readonly module?:string;
+    readonly file?:string;
+    readonly line?:number;
+}
+export interface ApprovedException {readonly policy:Policy; readonly file:string; readonly name:string; readonly why:string}
+export interface ArchitectureReport {
+    readonly policies:readonly Policy[];
+    readonly moduleCount:number;
+    readonly violations:readonly Violation[];
+    readonly exceptions:readonly ApprovedException[];
+}
+export const object = (v:unknown):v is Record<string,unknown> => typeof v==='object' && v!==null && !Array.isArray(v);
+const nonBlank = (v:unknown):v is string => typeof v==='string' && v.trim().length>0;
+const portableFile=(file:string)=>!file.includes('\\')&&!file.includes(':')&&file.split('/').every(p=>p!==''&&p!=='.'&&p!=='..');
+
+export function parseArchitectureConfig(raw:unknown):ErrorsOr<PolicyConfig> {
+    const empty={policies:[],classWhitelist:[],inheritanceWhitelist:[]};
+    if(raw===undefined||raw===false)return value(empty);
+    if(!object(raw))return errors('architecture: expected an object or false');
+    const allowed=new Set<string>(policies);
+    if(!Array.isArray(raw.policies)||!raw.policies.every(p=>typeof p==='string'&&allowed.has(p)))
+        return errors('architecture.policies: expected an array of known policies: '+policies.join(', '));
+    const problems:string[]=[];
+    for(const key of Object.keys(raw))if(!['policies','classWhitelist','inheritanceWhitelist'].includes(key))
+        problems.push('architecture: unknown field '+key);
+    const whitelist=(key:string):ClassException[]=>{
+        if(!Object.hasOwn(raw,key))return [];
+        const entries=raw[key];
+        if(!Array.isArray(entries)){problems.push('architecture.'+key+': expected an array');return [];}
+        const valid:ClassException[]=[];
+        for(const entry of entries){
+            if(!object(entry)||!nonBlank(entry.file)||!portableFile(entry.file)||!nonBlank(entry.name)||!nonBlank(entry.why))
+                problems.push('architecture.'+key+': expected workspace-relative file, class name and why');
+            else valid.push({file:entry.file,name:entry.name,why:entry.why});
+        }
+        return valid;
+    };
+    const classWhitelist=whitelist('classWhitelist'), inheritanceWhitelist=whitelist('inheritanceWhitelist');
+    return problems.length?errors(...problems):value({policies:[...new Set(raw.policies as Policy[])],classWhitelist,inheritanceWhitelist});
+}
+const issue=(policy:Policy,code:string,message:string,module?:ArchitectureModule,source?:SourceLocation):Violation=>({
+    policy,code,message,...(module?{module:module.name,file:module.file}:{}),...(source?{file:source.file,line:source.line}:{})
+});
+export function parseRole(raw:unknown):ErrorsOr<Role>{
+    if(raw===undefined||(Array.isArray(raw)&&raw.length===0))return value('behaviour');
+    if(Array.isArray(raw)&&raw.length===1&&(raw[0]==='adapter'||raw[0]==='composition'))return value(raw[0]);
+    return errors('roles: expected [adapter], [composition], or no role');
+}
+const allows=(from:Role,to:Role)=>to==='behaviour'||(from==='composition'&&to==='adapter');
+function cycleIssues(policy:Policy,code:string,vertices:readonly string[],edges:readonly GraphEdge<string,boolean>[]):Violation[]{
+    const graph=buildGraph(vertices.map(v=>[v,v] as const),edges);
+    return isValue(graph)?cyclicComponents(graph.value).map(c=>issue(policy,code,c.join(', '))):
+        graph.errors.map(e=>issue(policy,code,e));
+}
+export function checkComponents(modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>){
+    const problems:Violation[]=[];
+    const approved=new Map<string,ApprovedException>();
+    const permitted=new Map<string,Set<string>>();
+    const seen=new Map<string,ArchitectureModule>();
+    for(const [name,raw] of definitions){
+        const fields=object(raw)?raw:{};
+        const deps=fields.dependsOn;
+        if(!Array.isArray(deps)||!deps.every(nonBlank)){
+            problems.push(issue('components','invalid-component',name+': dependsOn must be an array of component names'));
+            permitted.set(name,new Set());continue;
+        }
+        permitted.set(name,new Set(deps));
+        for(const dep of new Set(deps))if(!definitions.has(dep))
+            problems.push(issue('components','unknown-component',name+' depends on unknown component '+dep));
+    }
+    const declared:GraphEdge<string,boolean>[]=[];
+    for(const [name,raw] of definitions){
+        if(!object(raw)||!Object.hasOwn(raw,'exceptions'))continue;
+        if(!Array.isArray(raw.exceptions)||!raw.exceptions.every(e=>object(e)&&nonBlank(e.from)&&nonBlank(e.to)&&nonBlank(e.why)))
+            problems.push(issue('components','invalid-component-exception',name+': exceptions must identify from, to and why'));
+    }
+    for(const [name,deps] of permitted)for(const dep of deps)if(definitions.has(dep))declared.push([name,dep,true]);
+    problems.push(...cycleIssues('components','declared-component-cycle',[...definitions.keys()],declared));
+    for(const module of modules){
+        seen.set(module.name,module);
+        if(module.component===null||!definitions.has(module.component))
+            problems.push(issue('components','unknown-component',module.name+' has no declared component: '+module.component,module));
+    }
+    const observed=new Map<string,GraphEdge<string,boolean>>(),links=new Map<string,GraphEdge<string,boolean>>();
+    for(const module of modules)for(const dep of module.links){
+        const target=seen.get(dep.name);
+        if(!target){problems.push(issue('components','unknown-module',module.name+' -> '+dep.name+' ('+dep.scope+')',module));continue;}
+        links.set(JSON.stringify([module.name,target.name]),[module.name,target.name,true]);
+        const a=module.component,b=target.component;
+        if(a===null||b===null||a===b||!definitions.has(a)||!definitions.has(b))continue;
+        observed.set(JSON.stringify([a,b]),[a,b,true]);
+        if(!permitted.get(a)?.has(b)){
+            const raw=definitions.get(a);
+            const exceptions=object(raw)&&Array.isArray(raw.exceptions)?raw.exceptions:[];
+            const exception=exceptions.find(e=>object(e)&&e.from===module.name&&e.to===target.name&&nonBlank(e.why));
+            if(object(exception)&&nonBlank(exception.why))
+                approved.set(JSON.stringify([module.name,target.name]),{policy:'components',file:module.file,name:module.name+' -> '+target.name,why:exception.why});
+            else problems.push(issue('components','forbidden-component-dependency',module.name+' ('+a+') -> '+target.name+' ('+b+', '+dep.scope+')',module));
+        }
+    }
+    problems.push(...cycleIssues('components','module-cycle',[...seen.keys()],[...links.values()]),
+        ...cycleIssues('components','observed-component-cycle',[...definitions.keys()],[...observed.values()]));
+    return {violations:problems,exceptions:[...approved.values()]};
+}
+export function evaluateArchitecture(config:PolicyConfig,modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>,
+                                     facts:ReadonlyMap<string,LanguageFacts>,acquisitionViolations:readonly Violation[]=[]):ArchitectureReport {
+    const violations:Violation[]=[...acquisitionViolations];
+    const exceptions:ApprovedException[]=[];
+    const enabled=new Set(config.policies);
+    if(enabled.has('components')){
+        const checked=checkComponents(modules,definitions);
+        violations.push(...checked.violations);exceptions.push(...checked.exceptions);
+    }
+    const roles=new Map<string,Role>();
+    if(enabled.has('hexagonal')){
+        for(const module of modules){
+            const role=parseRole(module.roles);
+            if(isValue(role))roles.set(module.name,role.value);
+            else violations.push(issue('hexagonal','invalid-role',role.errors.join('; '),module));
+        }
+        for(const module of modules){
+            const role=roles.get(module.name);
+            if(!role)continue;
+            for(const dependency of module.links)if(dependency.scope!=='development'){
+                const target=roles.get(dependency.name);
+                if(!target&&!modules.some(m=>m.name===dependency.name))violations.push(issue('hexagonal','unknown-module',module.name+' -> '+dependency.name,module));
+                if(target&&!allows(role,target))violations.push(issue('hexagonal','forbidden-role-dependency',role+' '+module.name+' -> '+target+' '+dependency.name+' ('+dependency.scope+')',module));
+            }
+            if(role!=='adapter')for(const dependency of facts.get(module.name)?.dependencies??[])
+                if(dependency.scope!=='development')violations.push(issue('hexagonal','external-dependency',role+' module declares '+dependency.scope+' dependency '+dependency.name,module));
+            const declared=new Set(module.links.filter(d=>d.scope!=='development').map(d=>d.name));
+            const external=new Set((facts.get(module.name)?.dependencies??[]).filter(d=>d.scope!=='development').map(d=>d.name));
+            for(const source of facts.get(module.name)?.imports??[]){
+                const internal=modules.some(m=>m.name===source.name);
+                if(source.builtin){
+                    if(role!=='adapter')violations.push(issue('hexagonal','external-import',role+' module imports '+source.name,module,source));
+                }else if(internal){
+                    if(source.name!==module.name&&!declared.has(source.name))
+                        violations.push(issue('hexagonal','undeclared-import','Undeclared production import '+source.name,module,source));
+                }else if(!external.has(source.name))
+                    violations.push(issue('hexagonal','undeclared-import','Undeclared external import '+source.name,module,source));
+            }
+        }
+    }
+    const checks=[['no-classes',config.classWhitelist],['no-implementation-inheritance',config.inheritanceWhitelist]] as const;
+    for(const [policy,whitelist] of checks)if(enabled.has(policy))
+        for(const module of modules)for(const declaration of facts.get(module.name)?.classes??[]){
+            if(policy==='no-implementation-inheritance'&&!declaration.extendsImplementation)continue;
+            const exception=whitelist.find(e=>e.file===declaration.file&&e.name===declaration.name);
+            if(exception)exceptions.push({policy,...exception});
+            else violations.push(issue(policy,policy==='no-classes'?'class':'implementation-inheritance',
+                (declaration.name??'<anonymous>')+(policy==='no-classes'?' is a class':' extends a class'),module,declaration));
+        }
+    return {policies:config.policies,moduleCount:modules.length,violations,exceptions};
+}

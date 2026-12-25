@@ -80,6 +80,25 @@ pnpm run laoban admin module-graph --json -m '^@laoban/cli$'
 
 The graph validates the entire acquired workspace before filtering. It retains labelled dependencies and reports cycles rather than refusing inspection. Reduction is a view, never a change to authored knowledge. See [CLI documentation](modules/cli/README.md).
 
+## Opt-in architecture checks
+
+Architecture governance is independent of compilation and tests. Enable named policies in the project's authored `.laoban/laoban.yaml`:
+
+```yaml
+architecture:
+  policies: [components, hexagonal, no-classes, no-implementation-inheritance]
+  classWhitelist: []
+  inheritanceWhitelist: []
+```
+
+Omit `architecture` (or set it to `false`) to opt out. Run `laoban admin architecture` (add `--json` for structured findings). The common `check` script runs the architecture command as a workspace singleton, before compiling; it checks the entire owning workspace even if make or a module filter selects only part of it. Direct invocation is also available for custom check scripts. Violations fail with a nonzero exit code, not a ratchet. Unknown policy names and unavailable language acquisition fail rather than silently approving code.
+
+- `components`: validates component membership, declared direct dependencies, declared and observed component cycles, unknown module links and module cycles. All link categories participate.
+- `hexagonal`: a module without a role is behaviour. A module can explicitly declare `roles: [adapter]` or `roles: [composition]` in its module details; the two roles are mutually exclusive. Adapters and behaviour may live in the same component. Only adapters may acquire external production or peer dependencies. Behaviour and adapters may depend on behaviour; composition may depend on behaviour and adapters. Development/test edges are exempt from the role rules, not the component rules.
+- `no-classes` and `no-implementation-inheritance`: check class declarations/expressions and class extends clauses independently. Interface extension is allowed. A whitelist entry is an exact workspace-relative file and class name plus a nonempty reason: `{file: modules/example/src/integration.ts, name: ExternalAdapter, why: Required by external API}`. Anonymous classes cannot be whitelisted.
+
+TypeScript acquisition reads the authored `contributions.package.json.dependencies` and `peerDependencies` maps, not generated package.json, and recognises literal package imports and Node built-ins in source. Development dependencies and test files are excluded from source policies (test directories and *.test/spec.* files); the Laoban walker respects project ignore rules, and generated declarations and dist/node_modules are excluded. The TypeScript syntax tree identifies classes, inheritance and literal import forms without confusing comments or text with code. Other languages can supply the same facts through a language adapter, with an injected reader for native manifests. See [architecture](modules/config/architecture/README.md), [architecture-typescript](modules/config/architecture-typescript/README.md) and [architecture-local](modules/config/architecture-local/README.md). This first implementation does not determine whether an adapter contains inappropriate application behaviour, resolve arbitrary dynamic imports or identify external dependencies contributed solely by a template. Review those responsibilities from a source ZIP; no AI integration or policy DSL is required.
+
 ## Critical path profiling
 
 ```sh

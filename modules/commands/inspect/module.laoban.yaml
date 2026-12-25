@@ -4,6 +4,7 @@ language: typescript
 template: typescript
 component: cli
 links:
+- '@laoban/architecture'
 - '@laoban/cli-transport'
 - '@laoban/command-support'
 - '@laoban/config-discovery'

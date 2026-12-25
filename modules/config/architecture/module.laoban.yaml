@@ -1,0 +1,10 @@
+name: '@laoban/architecture'
+description: Language-independent architectural policy evaluation
+language: typescript
+template: typescript
+component: configuration
+links:
+- '@laoban/errors'
+- '@laoban/graph'
+- '@laoban/topological-sort'
+publish: true
