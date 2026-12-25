@@ -347,6 +347,12 @@ importers:
       '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../utils/cli-transport
+      '@laoban/command-history':
+        specifier: workspace:*
+        version: link:../commands/history
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../commands/support
       '@laoban/config-discovery':
         specifier: workspace:*
         version: link:../config/contributions
@@ -415,6 +421,48 @@ importers:
         specifier: 0.8.2
         version: 0.8.2
     linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/history:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+      '@laoban/session':
+        specifier: workspace:*
+        version: link:../../capabilities/session
+    publishDirectory: dist
+
+  modules/commands/support:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+    devDependencies:
+      '@laoban/cli-commander':
+        specifier: workspace:*
+        version: link:../../utils/cli-commander
     publishDirectory: dist
 
   modules/config/contributions:

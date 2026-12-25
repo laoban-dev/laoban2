@@ -5,8 +5,8 @@ import {readSessionHistory,selectSessionHistory,validObservationSession} from '@
 import type {SessionHistoryRecord} from '@laoban/session';
 import type {GitSnapshot} from '@laoban/module-discovery/local';
 import type {ExecutionContext} from '@laoban/observability';
-import type {CommandServices} from './commands';
-import {reportOutcome} from './diagnostics';
+import type {HistoryCommandServices} from './index';
+import {reportOutcome} from '@laoban/command-support';
 import {historyTable} from './history-command';
 import {invocationGit} from './session-git';
 import {isGitSnapshot} from '@laoban/module-discovery/local';
@@ -72,11 +72,11 @@ export function renderSessionHistory(root:string,rows:readonly SessionHistoryRow
             git?.commitMessage?.split(/\r?\n/,1)[0]??'',...(hasChanges?changed(row)&&row.gitAtEnd?.kind==='repository'?[row.gitAtEnd.commitSha?.slice(0,12)??'',row.gitAtEnd.commitMessage?.split(/\r?\n/,1)[0]??'']:['','']:[])];
     })]);
 }
-export async function inspectSessionHistory(context:ExecutionContext,services:CommandServices,options:SessionHistoryOptions):Promise<void>{
+export async function inspectSessionHistory(context:ExecutionContext,services:HistoryCommandServices,options:SessionHistoryOptions):Promise<void>{
     const report=<T>(x:ErrorsOr<T>)=>reportOutcome(x,services.error);
     const query=report(compileSessionQuery(options));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
     const records=report(await readSessionHistory({inspect:services.configFiles.inspectEntry??services.configFiles.inspect,
-        readBytes:services.configFiles.readBytes,list:services.cleanup.list},root));
+        readBytes:services.configFiles.readBytes,list:services.list},root));
     context.output(renderSessionHistory(root,selectSessionHistory(records.map(sessionHistoryRow),query.matches,query.count),options.json===true));
 }

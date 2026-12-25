@@ -9,7 +9,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {EntryKind,ReadTextFile} from '@laoban/filesystem';
 import {debugMessage,logMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext,Output} from '@laoban/observability';
-import {reportOutcome} from './diagnostics';
+import {reportOutcome} from '@laoban/command-support';
 
 export type Removal = readonly [path:string,kind:EntryKind];
 export type CleanupAccess=FileAccess & {readonly readText:ReadTextFile};

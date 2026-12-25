@@ -2,19 +2,20 @@ import {join} from 'node:path';
 import {findWorkspaceRoot} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import {compileSelection,matchesSelectionFields,normalPath} from '@laoban/module-discovery';
-import type {ModuleSelection} from '@laoban/module-discovery';
+import type {ModuleSelection,SelectionOptions} from '@laoban/module-discovery';
 import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
     legacyInstanceLogPath,validObservationSession,latestMetricSession,metricRows,metricTotals} from '@laoban/session';
 import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,Rational} from '@laoban/session';
-import type {ListingOptions} from './module-listing';
-import {reportOutcome} from './diagnostics';
+import type {ListingPresentationOptions} from '@laoban/command-support';
+import {reportOutcome} from '@laoban/command-support';
 import type {GitSnapshot} from '@laoban/module-discovery/local';
-import {formatGitSnapshot,readSessionGit} from './session-git';
+import {readSessionGit} from './session-git';
+import {formatGitSnapshot} from '@laoban/module-discovery/local';
 
-export interface HistoryOptions extends ListingOptions {
+export interface HistoryOptions extends SelectionOptions,ListingPresentationOptions {
     readonly script?:string;
     readonly invocation?:string;
     readonly session?:string;

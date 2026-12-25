@@ -8,7 +8,7 @@ import {renderTree} from '@laoban/graph'
 import {errors,isValue} from '@laoban/errors'
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability'
 import type {ExecutionContext,Output} from '@laoban/observability'
-import {reportOutcome} from './diagnostics'
+import {reportOutcome} from '@laoban/command-support'
 
 export interface ConfigOptions {directory?:string;file?:string;json?:boolean;reduction?:boolean;stage?:string;context?:string}
 const stages=['fragments','canonical','merged','effective']

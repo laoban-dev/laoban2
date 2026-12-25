@@ -6,7 +6,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import {debugMessage, withMetrics, withProfiling} from '@laoban/observability';
 import type {ExecutionContext, Output} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
-import {reportOutcome} from './diagnostics';
+import {reportOutcome} from '@laoban/command-support';
 
 export type LoadWorkspace = (directory: string) => Promise<ErrorsOr<LoadedWorkspace>>;
 export interface VariablesOptions extends ListingOptions {readonly full?: boolean}

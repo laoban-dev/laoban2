@@ -4,7 +4,7 @@ import {initialisationPlan,initialisationPlanAll,validProjectName} from '@laoban
 import type {DemoSource,InstallationPlan,ExistingFilePolicy} from '@laoban/init';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
-import {reportOutcome} from './diagnostics';
+import {reportOutcome} from '@laoban/command-support';
 
 export interface InitOptions {readonly directory?:string;readonly demo?:string;readonly demoRoot?:string;readonly demoTypescript?:boolean;readonly list?:boolean;readonly all?:boolean;readonly force?:boolean;readonly nuke?:boolean}
 export interface InitServices {

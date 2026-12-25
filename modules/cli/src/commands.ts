@@ -5,8 +5,9 @@ import type {ConfigOptions} from './config-command';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output, ExecutionContext} from '@laoban/observability';
-import {observationSystems, runWithObservability} from './observability';
-import type {GlobalOptions} from './observability';
+import {observationSystems, runWithObservability, listingOptions} from '@laoban/command-support';
+import {registerHistoryCommands} from '@laoban/command-history';
+import type {GlobalOptions} from '@laoban/command-support';
 import {discoverLocalProject, loadLocalWorkspace, localGitChanges, localGitSnapshot} from '@laoban/module-discovery/local';
 import {inspectModuleGraph} from './module-graph';
 import type {ModuleGraphOptions} from './module-graph';
@@ -26,10 +27,6 @@ import type {ExecutorRegistry} from '@laoban/execution';
 import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource} from '@laoban/session';
 import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/session/local';
 import {sessionEnvironmentVariable,inheritedSession} from '@laoban/session';
-import {inspectHistory} from './history-command';
-import {inspectSessionHistory} from './session-history-command';
-import type {SessionHistoryOptions} from './session-history-command';
-import type {HistoryOptions} from './history-command';
 import {invokeScript} from './script-command';
 import type {ScriptOptions} from './script-command';
 import {zipCommand} from './zip-command';
@@ -130,14 +127,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
         action:async(_args:[],options:CleanEmptyOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>cleanEmptyCommand(context,services.error,services.configFiles,services.cleanup,services.cwd,options))
     });
-    const listingOptions = [
-        {flags: '--directory <directory>', description: 'Start discovery in this directory (default: current directory)'},
-        {flags: '-m, --module <pattern>', description: 'Select by logical module name (case-sensitive regex)'},
-        {flags: '-c, --component <pattern>', description: 'Select by component name (case-sensitive regex)'},
-        {flags: '--project <pattern>', description: 'Select by logical project name (case-sensitive regex)'},
-        {flags: '--folder <pattern>', description: 'Select by workspace-relative module directory (case-sensitive regex, forward slashes)'},
-        {flags: '--json', description: 'Emit JSON instead of a table'}
-    ];
     registerCommand(cli,root,{
         name:'update',description:'Update managed root and module files from templates',
         options:[...listingOptions,{flags:'-a, --all',description:'Select across the workspace even from inside a module'},
@@ -184,43 +173,10 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
                 inspectTemplates(context,services.error,services.loadWorkspace,services.cwd,options))
     });
-    for (const name of ['status','profile','metrics'] as const) registerCommand(cli,admin,{
-        name,description:name==='status'?'Inspect latest recorded execution status':name==='profile'?'Inspect historical execution durations':'Summarise recorded numeric metrics and timings',
-        options:[...listingOptions.map(option=>option.flags.startsWith('--folder')?
-            {...option,description:'Select by recorded working directory (case-sensitive regex)'}:option),
-            {flags:'--script <name>',description:'Exact leaf script name'},
-            {flags:'--invocation <name>',description:'Exact root invocation name'},
-            {flags:'--session <id>',description:'Select one recorded session (or current inside an execution)'},
-            ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
-            ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
-                {flags:'--last <count>',description:'Recent sessions per directory and script (default: 10)'},
-                {flags:'--successful',description:'Use only successful sessions'},
-                {flags:'--sort <order>',description:'directory (default), last, mean, min or max'}
-            ]:[])],
-        action:async(_args:[],options:HistoryOptions)=>
-            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root))
-    });
-    registerCommand(cli,admin,{
-        name:'sessions',description:'List recorded session history (latest 10 by default)',
-        options:[
-            {flags:'--directory <directory>',description:'Start workspace discovery here'},
-            {flags:'--last <count>',description:'Maximum matching sessions (default: 10)'},
-            {flags:'--all',description:'Show all matching sessions'},
-            {flags:'--command <pattern>',description:'Filter displayed command (case-sensitive regex)'},
-            {flags:'--status <status>',description:'passed, failed or unknown'},
-            {flags:'--failed',description:'Only failed sessions'},
-            {flags:'--successful',description:'Only successful sessions'},
-            {flags:'--dirty',description:'Only sessions with uncommitted changes'},
-            {flags:'--clean',description:'Only sessions known to be clean'},
-            {flags:'--message <text>',description:'Case-insensitive substring of full commit message'},
-            {flags:'--commit <sha>',description:'Commit SHA or hexadecimal prefix'},
-            {flags:'--session <id>',description:'Exact session identifier'},
-            {flags:'--json',description:'Emit full recorded history as JSON'}
-        ],
-        action:async(_args:[],options:SessionHistoryOptions)=>
-            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectSessionHistory(context,services,options))
-    });
+    registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,list:directory=>services.cleanup.list(directory),
+        observationSource:services.observationSource,cwd:services.cwd,output:services.output,error:services.error,
+        ...(services.currentSession?{currentSession:services.currentSession}:{}),
+        ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});
     registerCommand(cli, admin, {
         name: 'systems', description: 'List available observation systems',
         action: async () => {

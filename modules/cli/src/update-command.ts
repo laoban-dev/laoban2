@@ -10,7 +10,7 @@ import {changeVersionState,releaseVersion,releaseStages,setVersionState,encodeVe
 import type {ErrorsOr} from '@laoban/errors';
 import type {CommandServices} from './commands';
 import type {ListingOptions} from './module-listing';
-import {reportOutcome} from './diagnostics';
+import {reportOutcome} from '@laoban/command-support';
 
 export interface UpdateOptions extends ListingOptions {readonly all?:boolean;readonly dryRun?:boolean;readonly patch?:boolean;readonly minor?:boolean;readonly major?:boolean;readonly alpha?:boolean;readonly beta?:boolean;readonly rc?:boolean;readonly release?:boolean;readonly setVersion?:string}
 export const updateView=(plan:UpdatePlan,dryRun:boolean)=>({

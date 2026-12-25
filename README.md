@@ -404,3 +404,30 @@ environment-variable reference, never its value.
 The demo templates generate an ignored, create-if-missing `.env` with an
 empty token placeholder and keep their packages private by default. The
 published package allowlists exclude .env, tests, source and local reports.
+
+### Command packages
+
+The CLI is the application composition point. Independently testable command families
+live in `modules/commands/*` and register their declarations through the
+`@laoban/cli-transport` port. A command package depends on capabilities and narrow
+injected services, never on `@laoban/cli`. Shared presentation, diagnostics and
+observation options live in `@laoban/command-support`, which has only errors and observability as runtime dependencies. Commander is test-only; the support library does not depend on workspace discovery, sessions or any command family.
+
+History commands (`admin status`, `profile`, `metrics`, `sessions`) are implemented
+by `@laoban/command-history`. Their file-backed integration tests exercise the real
+Commander parser with the family alone. The root CLI retains end-to-end tests of
+composition, nested sessions and report-producing scripts. Both suites share the
+test-only in-process Commander fixture in `modules/commands/support/test-support`.
+
+Run from source (without building):
+
+```sh
+pnpm --filter @laoban/command-history test
+pnpm --filter @laoban/command-support test
+```
+
+The managed workspace template discovers command packages automatically. Their
+`module.laoban.yaml` links drive make selection. A history-only edit selects the
+history package and its downstream consumer (the CLI); an unrelated command edit
+need not run the history suite. This is ordinary dependency-graph impact selection,
+not a special test exclusion.

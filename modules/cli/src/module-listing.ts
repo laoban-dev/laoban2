@@ -3,11 +3,12 @@ import type {Component, ModuleInfo, ProjectFragment, ProjectView, SelectionOptio
 import {debugMessage, withMetrics, withProfiling} from '@laoban/observability';
 import type {ExecutionContext, Output} from '@laoban/observability';
 import {isValue} from '@laoban/errors';
-import {reportOutcome} from './diagnostics';
+import {reportOutcome} from '@laoban/command-support';
+import type {ListingPresentationOptions} from '@laoban/command-support';
 import type {ErrorsOr} from '@laoban/errors';
 
 export type ListingDetail = 'modules' | 'components';
-export interface ListingOptions extends SelectionOptions {readonly directory?: string; readonly json?: boolean}
+export interface ListingOptions extends SelectionOptions,ListingPresentationOptions {}
 export type LoadProject = (directory: string) => Promise<ErrorsOr<ProjectFragment>>;
 
 const slash = (path: string) => path.replace(/\\/g, '/');

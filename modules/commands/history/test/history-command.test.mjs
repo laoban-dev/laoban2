@@ -1,15 +1,11 @@
+import {runHistory} from '../test-support/history-fixture.mjs';
 import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,appendFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
-const {runCommander}=require('@laoban/cli-commander');
-const {ErrorsException}=require('@laoban/errors');
-const {nativeCommandServices,registerCommands}=require('../src/commands');
 const {formatHistoryDuration,historyTable,renderProfile}=require('../src/history-command');
 const {profileHistory,legacyInstanceLogPath,instanceLogPath}=require('@laoban/session');
 const {localObservationStore}=require('@laoban/session/local');
@@ -38,17 +34,7 @@ async function setup(t){
     const config=join(root,'.laoban'),nested=join(root,'nested');
     await mkdir(config);await mkdir(nested);
     await writeFile(join(config,'laoban.yaml'),'broken YAML: [');
-    const run=async(...args)=>{
-        let stdout='',stderr='';
-        const output={writeOut:s=>{stdout+=s},writeErr:s=>{stderr+=s}};
-        const forbidden=async()=>{throw Error('Must not load current configuration')};
-        const services={...nativeCommandServices(output.writeOut,output.writeErr),cwd:()=>nested,loadProject:forbidden,loadWorkspace:forbidden};
-        let code;
-        try{code=await runCommander({name:'laoban',description:'Test'},(cli,command)=>registerCommands(cli,command,services),
-            ['admin',...args,'--directory',nested],output);}
-        catch(e){code=1;stderr+=(e instanceof ErrorsException?e.errors.join('\n'):String(e))+'\n';}
-        return {code,stdout,stderr};
-    };
+    const run=(...args)=>runHistory(nested,[...args,'--directory',nested]);
     const success=async(...args)=>{const r=await run(...args);assert.equal(r.code,0,r.stderr);return r.stdout;};
     const json=async(...args)=>JSON.parse(await success(...args,'--json'));
     const statusFile=join(config,'status','mixed.jsonl'),profileFile=join(config,'profile','mixed.jsonl');
@@ -148,7 +134,7 @@ test('invalid options are rejected before reporting history',async t=>{
         const r=await run(...args);assert.notEqual(r.code,0,args.join(' '));assert.equal(r.stdout,'');assert.ok(r.stderr);
     }
 });
-test('default profile limit is ten sessions per series; real module observations accessible through source CLI',async t=>{
+test('default profile limit is ten sessions per series; real module observations accessible through history command',async t=>{
     const {config,nested,root,json}=await setup(t);
     const store=localObservationStore(config);
     for(let i=0;i<12;i++){
@@ -156,11 +142,8 @@ test('default profile limit is ten sessions per series; real module observations
         await store.appendStatus(status);await store.appendProfile(profile);
     }
     const {rows}=await json('profile');assert.equal(rows[0].samples,10);assert.equal(rows[0].minNs,2);assert.equal(rows[0].lastNs,11);
-    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
-    const result=spawnSync(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),cli,
-        'admin','status','--json','--directory',nested],{cwd:fileURLToPath(new URL('../../../',import.meta.url)),encoding:'utf8'});
-    assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).root,root.replaceAll('\\','/'));
-    assert.equal(JSON.parse(result.stdout).rows[0].cells[0].session,'20261224-session-11');
+    const result=await json('status');assert.equal(result.root,root.replaceAll('\\','/'));
+    assert.equal(result.rows[0].cells[0].session,'20261224-session-11');
 });
 test('presentation preserves exact large cumulative counts and sanitises terminal controls',()=>{
     const one={...aTest2[1],durationNs:Number.MAX_SAFE_INTEGER};

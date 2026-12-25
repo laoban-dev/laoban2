@@ -1,0 +1,15 @@
+name: '@laoban/command-history'
+description: Historical status, profile, metrics and session CLI commands
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/cli-transport'
+- '@laoban/command-support'
+- '@laoban/config-discovery'
+- '@laoban/module-discovery'
+- '@laoban/errors'
+- '@laoban/filesystem'
+- '@laoban/observability'
+- '@laoban/session'
+publish: true

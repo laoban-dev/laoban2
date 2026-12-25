@@ -1,0 +1,43 @@
+{
+  "name": "@laoban/command-history",
+  "description": "Historical status, profile, metrics and session CLI commands",
+  "dependencies": {
+    "@laoban/cli-transport": "workspace:*",
+    "@laoban/command-support": "workspace:*",
+    "@laoban/config-discovery": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/observability": "workspace:*",
+    "@laoban/session": "workspace:*"
+  },
+  "devDependencies": {},
+  "peerDependencies": {},
+  "version": "0.0.0",
+  "private": false,
+  "type": "commonjs",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "next",
+    "registry": "https://registry.npmjs.org/",
+    "directory": "dist",
+    "linkDirectory": false
+  }
+}

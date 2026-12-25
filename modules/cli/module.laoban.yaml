@@ -26,6 +26,8 @@ links:
 - '@laoban/cli-transport'
 - '@laoban/cli-commander'
 - '@laoban/generation'
+- '@laoban/command-support'
+- '@laoban/command-history'
 
 publish: true
 

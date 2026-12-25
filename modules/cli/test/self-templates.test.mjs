@@ -18,7 +18,7 @@ test('self-hosted templates regenerate every manifest and compiler config, prese
     for(const name of ['laoban.yaml','components.yaml','version.yaml','bundles','templates'])
         await cp(join(workspace,'.laoban',name),join(root,'.laoban',name),{recursive:true});
     const folders=['modules/cli'];
-    for(const group of ['capabilities','config','utils']){
+    for(const group of ['capabilities','config','utils','commands']){
         for(const item of await readdir(join(workspace,'modules',group),{withFileTypes:true}))
             if(item.isDirectory())folders.push('modules/'+group+'/'+item.name);
     }

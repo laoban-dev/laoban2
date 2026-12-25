@@ -1,0 +1,67 @@
+import {registerCommand} from '@laoban/cli-transport';
+import type {CliTypeclass} from '@laoban/cli-transport';
+import type {Output} from '@laoban/observability';
+import type {LocalFileAccess} from '@laoban/config-discovery';
+import type {ObservationSource,InheritedSession} from '@laoban/session';
+import type {ReadDirectoryEntries} from '@laoban/filesystem';
+import {listingOptions,runWithObservability} from '@laoban/command-support';
+import type {GlobalOptions} from '@laoban/command-support';
+import {inspectHistory} from './history-command';
+import type {HistoryOptions} from './history-command';
+import {inspectSessionHistory} from './session-history-command';
+import type {SessionHistoryOptions} from './session-history-command';
+
+export interface HistoryCommandServices {
+    readonly configFiles: LocalFileAccess;
+    readonly list: ReadDirectoryEntries;
+    readonly observationSource: (root:string)=>ObservationSource;
+    readonly cwd: ()=>string;
+    readonly output: Output;
+    readonly error: Output;
+    readonly currentSession?: ()=>string|undefined;
+    readonly inheritedSession?: ()=>InheritedSession|undefined;
+}
+
+/** Register only the historical inspection commands, without the application or native services. */
+export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:HistoryCommandServices):void{
+    for (const name of ['status','profile','metrics'] as const) registerCommand(cli,admin,{
+        name,description:name==='status'?'Inspect latest recorded execution status':name==='profile'?'Inspect historical execution durations':'Summarise recorded numeric metrics and timings',
+        options:[...listingOptions.map(option=>option.flags.startsWith('--folder')?
+            {...option,description:'Select by recorded working directory (case-sensitive regex)'}:option),
+            {flags:'--script <name>',description:'Exact leaf script name'},
+            {flags:'--invocation <name>',description:'Exact root invocation name'},
+            {flags:'--session <id>',description:'Select one recorded session (or current inside an execution)'},
+            ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
+            ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
+                {flags:'--last <count>',description:'Recent sessions per directory and script (default: 10)'},
+                {flags:'--successful',description:'Use only successful sessions'},
+                {flags:'--sort <order>',description:'directory (default), last, mean, min or max'}
+            ]:[])],
+        action:async(_args:[],options:HistoryOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
+                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root))
+    });
+    registerCommand(cli,admin,{
+        name:'sessions',description:'List recorded session history (latest 10 by default)',
+        options:[
+            {flags:'--directory <directory>',description:'Start workspace discovery here'},
+            {flags:'--last <count>',description:'Maximum matching sessions (default: 10)'},
+            {flags:'--all',description:'Show all matching sessions'},
+            {flags:'--command <pattern>',description:'Filter displayed command (case-sensitive regex)'},
+            {flags:'--status <status>',description:'passed, failed or unknown'},
+            {flags:'--failed',description:'Only failed sessions'},
+            {flags:'--successful',description:'Only successful sessions'},
+            {flags:'--dirty',description:'Only sessions with uncommitted changes'},
+            {flags:'--clean',description:'Only sessions known to be clean'},
+            {flags:'--message <text>',description:'Case-insensitive substring of full commit message'},
+            {flags:'--commit <sha>',description:'Commit SHA or hexadecimal prefix'},
+            {flags:'--session <id>',description:'Exact session identifier'},
+            {flags:'--json',description:'Emit full recorded history as JSON'}
+        ],
+        action:async(_args:[],options:SessionHistoryOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectSessionHistory(context,services,options))
+    });
+}
+
+export * from './history-command';
+export * from './session-history-command';

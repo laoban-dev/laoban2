@@ -33,6 +33,12 @@ export async function localGitSnapshot(directory:string):Promise<GitSnapshot>{
     }
 }
 
+export function formatGitSnapshot(git:GitSnapshot):string{
+    if(git.kind==='unavailable')return 'Git: unavailable';
+    const subject=git.commitMessage?.split(/\r?\n/,1)[0]?.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ')??'';
+    return 'Git: '+(git.commitSha?.slice(0,12)??'(no commit)')+(git.dirty?' [dirty]':'')+(subject?' — '+subject:'');
+}
+
 /** Accept only the persisted shape, including the dirty/list invariant. */
 export function isGitSnapshot(input:unknown):input is GitSnapshot{
     if(typeof input!=='object'||input===null)return false;

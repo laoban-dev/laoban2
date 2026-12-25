@@ -1,0 +1,11 @@
+name: '@laoban/command-support'
+description: Shared command options, observability and diagnostics
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/errors'
+- '@laoban/observability'
+devLinks:
+- '@laoban/cli-commander'
+publish: true

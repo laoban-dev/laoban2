@@ -1,4 +1,5 @@
 // Shared fixtures for the cli integration test files.
+import {runCommandFixture} from '../../commands/support/test-support/command-fixture.mjs';
 import {createRequire} from 'node:module';
 import {spawnSync} from 'node:child_process';
 import { fileURLToPath } from "node:url";
@@ -9,23 +10,11 @@ const sourcePreload=['--conditions=development',createRequire(import.meta.url).r
 // launcher in a separate Node process for every assertion. Each invocation owns
 // its services, output and working directory; never change process.cwd/env.
 async function runCli(cwd,args,overrides={}){
-    const require=createRequire(import.meta.url);
-    const {runCommander}=require('@laoban/cli-commander');
-    const {nativeCommandServices,registerCommands}=require('../src/commands');
-    const {ErrorsException}=require('@laoban/errors');
-    const stdout=[],stderr=[];
-    const output={writeOut:text=>stdout.push(Buffer.from(text)),writeErr:text=>stderr.push(text)};
-    const services={...nativeCommandServices(output.writeOut,output.writeErr,async bytes=>{stdout.push(Buffer.from(bytes));}),cwd:()=>cwd,...overrides};
-    let status;
-    try{
-        status=await runCommander({name:'laoban',description:'Manage multi-module projects (Laoban 2)'},
-            (cli,root)=>registerCommands(cli,root,services),args,output);
-    }catch(error){
-        status=1;
-        if(error instanceof ErrorsException)for(const problem of error.errors)output.writeErr('Error: '+problem+'\n');
-        else output.writeErr((error instanceof Error?error.message:String(error))+'\n');
-    }
-    return {status,code:status,stdout:Buffer.concat(stdout).toString('utf8'),stderr:stderr.join('')};
+    const {nativeCommandServices,registerCommands}=createRequire(import.meta.url)('../src/commands');
+    return runCommandFixture(args,(cli,root,output,scriptOutput)=>{
+        const services={...nativeCommandServices(output.writeOut,output.writeErr,scriptOutput),cwd:()=>cwd,...overrides};
+        registerCommands(cli,root,services);
+    });
 }
 
 // Use this for assertions about the real process boundary (e.g. OS-relative cwd).

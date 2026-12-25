@@ -1,3 +1,4 @@
+import {runHistory} from '../test-support/history-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -5,8 +6,6 @@ import {mkdtemp,mkdir,writeFile,rm,readFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
-const {runCommander}=require('@laoban/cli-commander');
-const {registerCommands,nativeCommandServices}=require('../src/commands');
 const {compileSessionQuery,sessionHistoryRow}=require('../src/session-history-command');
 const {decodeSessionHistory}=require('@laoban/session');
 const sha='a'.repeat(40),id=n=>'2026-12-24-'+String(n).padStart(3,'0')+'-check',at=n=>'2026-12-24T00:00:'+String(n).padStart(2,'0')+'.000Z';
@@ -24,15 +23,7 @@ test('session history uses regex command, status, dirty, commit and full-message
         if(n!==14)await writeFile(join(directory,'session.json'),JSON.stringify({schema:1,session:id(n),started:at(n),invocation}));
         if(n!==12)await writeFile(join(directory,'result.json'),JSON.stringify({schema:1,session:id(n),completed:at(n),succeeded:n%3!==0,commandsSucceeded:n%3!==0,evidenceSucceeded:true}));
     }
-    const run=async(...args)=>{
-        let stdout='',stderr='';
-        const out={writeOut:s=>{stdout+=s},writeErr:s=>{stderr+=s}};
-        const services={...nativeCommandServices(out.writeOut,out.writeErr),cwd:()=>root,loadWorkspace:()=>{throw Error('no workspace load')},gitSnapshot:()=>{throw Error('no Git read')}};
-        let code;
-        try{code=await runCommander({name:'laoban',description:'test'},(cli,command)=>registerCommands(cli,command,services),['admin','sessions',...args],out);}
-        catch(e){code=1;stderr+=(e.errors??[String(e)]).join('\n');}
-        return {code,stdout,stderr};
-    };
+    const run=(...args)=>runHistory(root,['sessions',...args]);
     const json=async(...args)=>{const r=await run(...args,'--json');assert.equal(r.code,0,r.stderr);return JSON.parse(r.stdout).rows;};
     const defaultRows=await json();assert.deepEqual(defaultRows.map(r=>r.session),Array.from({length:10},(_,i)=>id(14-i)));
     assert.equal(defaultRows[0].command,null);assert.equal(defaultRows[0].status,'passed');

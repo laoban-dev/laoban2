@@ -1,6 +1,7 @@
 packages:
   - modules/capabilities/*
   - modules/config/*
+  - modules/commands/*
   - modules/utils/*
   - modules/cli
 tag: next

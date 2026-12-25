@@ -8,7 +8,7 @@ test('publication manifests retain development exports but package only producti
     const master=await read(join(root,'package.json'));assert.equal(master.private,true);
     assert.equal(master.version,parse(await readFile(join(root,'.laoban','version.yaml'),'utf8')).version);
     const folders=[join(root,'modules','cli')];
-    for(const group of ['capabilities','config','utils']){
+    for(const group of ['capabilities','config','utils','commands']){
         const base=join(root,'modules',group);
         for(const entry of await readdir(base,{withFileTypes:true}))if(entry.isDirectory())folders.push(join(base,entry.name));
     }

@@ -4,6 +4,8 @@
   "dependencies": {
     "@laoban/cli-commander": "workspace:*",
     "@laoban/cli-transport": "workspace:*",
+    "@laoban/command-history": "workspace:*",
+    "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",
     "@laoban/directory-walker": "workspace:*",
     "@laoban/errors": "workspace:*",

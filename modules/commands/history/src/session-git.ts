@@ -15,8 +15,3 @@ export function invocationGit(invocation:unknown):GitSnapshot|undefined{
 export async function readSessionGit(files:LocalFileAccess,root:string,session:string):Promise<GitSnapshot|undefined>{
     return invocationGit(await readSessionInvocation({inspect:files.inspectEntry??files.inspect,readBytes:files.readBytes},root,session));
 }
-export function formatGitSnapshot(git:GitSnapshot):string{
-    if(git.kind==='unavailable')return 'Git: unavailable';
-    const subject=git.commitMessage?.split(/\r?\n/,1)[0]?.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ')??'';
-    return 'Git: '+(git.commitSha?.slice(0,12)??'(no commit)')+(git.dirty?' [dirty]':'')+(subject?' — '+subject:'');
-}

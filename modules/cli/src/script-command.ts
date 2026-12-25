@@ -18,8 +18,8 @@ import type {ListingOptions} from './module-listing';
 import type {CommandServices} from './commands';
 import {prepareReports,collectReports} from './script-results';
 import type {ReportTarget} from './script-results';
-import {reportOutcome} from './diagnostics';
-import {formatGitSnapshot} from './session-git';
+import {reportOutcome} from '@laoban/command-support';
+import {formatGitSnapshot} from '@laoban/module-discovery/local';
 import type {GitSnapshot} from '@laoban/module-discovery/local';
 
 export interface ScriptOptions extends ListingOptions {
