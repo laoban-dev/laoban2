@@ -90,3 +90,5 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
 export * from './history-command';
 export * from './session-history-command';
 export * from './log-command';
+
+export {historyTable} from './history-format';

@@ -78,14 +78,21 @@ export interface PatchAccess {
     threadDelta(root:string,thread:string):Promise<{revision:string;head:string;commits:string;files:string}>;
     commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;threads(root:string):Promise<readonly string[]>;
 }
+export interface DeliveryResult {
+    filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;
+}
+export type DeliveryAction='receive'|'verify'|'commit';
+export interface DeliverySession {readonly id:string;readonly rootCommand:string}
 export interface PatchServices {
     readonly patchAccess:PatchAccess;readonly hasDeliveryManifest:(file:string)=>Promise<boolean>;readonly decodeDelivery:(bytes:Uint8Array)=>readonly Member[];
     readonly configFiles:LocalFileAccess;readonly formats:StructuredFileFormats;readonly defaultWorkers:number;
     readonly cwd:()=>string;readonly output:Output;readonly error:Output;
-    readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void)=>Promise<void>;
+    readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession)=>Promise<void>;
+    readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
+    readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean})=>Promise<string>;
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }
-type Options={directory?:string;file?:string;json?:boolean;all?:boolean;full?:boolean};
+type Options={directory?:string;file?:string;json?:boolean;all?:boolean;full?:boolean;last?:string;failed?:boolean};
 type Candidate={readonly path:string;readonly state:'new'|'conflict'|'committed'|'applied'|'wrong-project'|'blocked'|'present'|'invalid'|'superseded'|'closed-thread'|'already-applied'|'likely-applied';readonly subject?:string;readonly matchedCommit?:{readonly revision:string;readonly subject:string;readonly evidence:'delivery-id'|'patch-id'|'subject'};readonly threadState?:'active'|'unknown'|'closed';readonly manifest?:ChangeManifest;readonly reason?:string;readonly pkg?:Package};
 interface Scope {root:string;project:string;incoming:string;depth:number;scanLimit:number;head:string}
 async function scope(s:PatchServices,o:Options):Promise<Scope>{
@@ -105,7 +112,7 @@ function parseReceipt(raw:unknown):Receipt|undefined{
     return {version:1,manifest:parseManifest(raw.manifest),path:raw.path,message:message(raw.message),head:raw.head,tree:raw.tree,phase:raw.phase as Receipt['phase']};
 }
 type CheckState='pending'|'passed'|'failed'|'inconclusive';
-interface ThreadRecord {readonly id:string;readonly title:string;readonly state:'active'|'closed';readonly check?:{readonly revision:string;readonly state:CheckState}}
+interface ThreadRecord {readonly id:string;readonly title:string;readonly state:'active'|'closed';readonly deliveryFile?:string;readonly check?:{readonly revision:string;readonly state:CheckState}}
 interface ThreadRegistry {readonly version:1;readonly threads:readonly ThreadRecord[]}
 interface ThreadView extends ThreadRecord {readonly revision?:string}
 function parseThreads(raw:unknown):ThreadRegistry {
@@ -113,10 +120,10 @@ function parseThreads(raw:unknown):ThreadRegistry {
     if(!exact(raw,['version','threads'])||raw.version!==1||!Array.isArray(raw.threads))throw Error('Invalid local development-thread registry');
     const entries:ThreadRecord[]=[],seen=new Set<string>();
     for(const t of raw.threads){
-        if(!exact(t,['id','title','state','check'])||!id(t.id)||!nonblank(t.title)||(t.state!=='active'&&t.state!=='closed')||seen.has(t.id))throw Error('Invalid local development-thread record');
+        if(!exact(t,['id','title','state','check','deliveryFile'])||!id(t.id)||!nonblank(t.title)||(t.deliveryFile!==undefined&&!nonblank(t.deliveryFile))||(t.state!=='active'&&t.state!=='closed')||seen.has(t.id))throw Error('Invalid local development-thread record');
         const check=t.check;
         if(check!==undefined&&(!exact(check,['revision','state'])||!sha(check.revision)||!['pending','passed','failed','inconclusive'].includes(check.state as string)))throw Error('Invalid thread verification record');
-        seen.add(t.id);entries.push({id:t.id,title:t.title,state:t.state,...(check?{check:check as NonNullable<ThreadRecord['check']>}:{})});
+        seen.add(t.id);entries.push({id:t.id,title:t.title,state:t.state,...(typeof t.deliveryFile==='string'?{deliveryFile:t.deliveryFile}:{}),...(check?{check:check as NonNullable<ThreadRecord['check']>}:{})});
     }
     return {version:1,threads:entries};
 }
@@ -139,7 +146,7 @@ async function changeThread(s:PatchServices,q:Scope,thread:string,action:'start'
     const a=s.patchAccess,existing=(await threadViews(a,q.root)).find(t=>t.id===thread);
     if(action==='start'&&existing)throw Error('Thread already exists; use patch thread reopen if closed');
     if(action!=='start'&&!existing)throw Error('Unknown development thread: '+thread);
-    const next:ThreadRecord={id:thread,title:title??existing?.title??thread,state:action==='close'?'closed':'active',...(existing?.check?{check:existing.check}:{})};
+    const next:ThreadRecord={id:thread,title:title??existing?.title??thread,state:action==='close'?'closed':'active',...(existing?.check?{check:existing.check}:{}),...(existing?.deliveryFile?{deliveryFile:existing.deliveryFile}:{})};
     await saveThread(a,q.root,next);s.output('Thread '+thread+': '+next.state+'\n');
 }
 const subject=(text:string)=>text.trim().split(/\r?\n/)[0]??'';
@@ -233,48 +240,64 @@ async function assertPending(s:PatchServices,q:Scope,r:Receipt){
     if(r.manifest.project!==q.project||r.head!==await a.head(q.root)||r.tree!==await a.tree(q.root)||
         !changedOnlyInIndex(await a.status(q.root)))throw Error('Pending delivery no longer matches HEAD, staged tree, or working tree; commit refused');
 }
-type VerificationJob={readonly kind:'verify';readonly revision:string};
+type VerificationJob={readonly kind:'verify';readonly revision:string;readonly filename?:string};
 type RebaseJob={readonly kind:'rebase';readonly revision:string;readonly pkg:Package;readonly problem?:string};
 type AfterTransaction=VerificationJob|RebaseJob|undefined;
 const handoverMember=(name:string,text:string):Member=>({path:'.laoban/handover/'+name,bytes:new TextEncoder().encode(text)});
 const errorDetails=(e:unknown)=>Array.isArray((e as {errors?:unknown}|null)?.errors)?(e as {errors:string[]}).errors.join('\n'):reason(e);
-async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,revision:string){
-    const a=s.patchAccess;
-    let sessionId:string|undefined;
+// Legacy receipts predate the stored filename. Recover it only from a
+// uniquely matching delivery (including the commit's change/attempt trailers).
+async function verificationFilename(s:PatchServices,q:Scope,commit:string,filename?:string){
+    if(filename)return filename;
+    try{
+        const matches=(await discover(s,q,{})).filter(d=>d.pkg&&d.pkg.manifest.project===q.project&&commitMessage(d.pkg).trim()===commit.trim());
+        if(matches.length===1)return s.patchAccess.fileName(matches[0]!.path);
+    }catch{/* An unavailable inbox cannot prevent an ordinary check. */}
+    return 'Unknown (original delivery not available)';
+}
+const deliveryFooter=(s:PatchServices,filename:string,commit:string)=>s.output('Patch: '+filename+'\nCommit: '+subject(commit)+'\n');
+async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:VerificationJob,result:DeliveryResult,session:DeliverySession){
+    const a=s.patchAccess,{revision}=job;
+    const commit=await a.commitInfo(q.root,revision);
+    const filename=await verificationFilename(s,q,commit.message,job.filename);
+    let sessionId=session.id;
+    result.filename=filename;result.revision=revision;
     await a.recordCheck(q.root,revision,'pending');
     const start=await a.head(q.root);
-    s.output('Running laoban check\n');
+    s.output('Running laoban check — '+filename+'\n');
     let failure:unknown;
     let failed=false;
     try{
         // Exactly the existing foreground check, on the original working tree.
         // No lock, no dependency setup, no alternate checkout or execution mode.
-        await s.verifyPatch(c,q.root,id=>{sessionId=id;});
+        await s.verifyPatch(c,q.root,id=>{sessionId=id;},session);
     }catch(e){failed=true;failure=e;}
+    result.check=!failed;
     const end=await a.head(q.root);
     const moved=start!==revision||end!==revision;
+    result.headMoved=moved;
     await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed');
     if(moved)s.output('HEAD changed before/during check; result is not proof for a single revision.\n');
-    if(!failed){s.output('Delivery integrated; check PASSED.\n');return;}
+    if(!failed){s.output('Delivery integrated; check PASSED.\n');deliveryFooter(s,filename,commit.message);return;}
     s.output('Delivery integrated; check FAILED. Commit '+revision+' retained. Fix forward.\n');
     try{
-        const commit=await a.commitInfo(q.root,revision);
         const note='Verification failed after integration. Investigate the evidence; this failure is not necessarily caused by the delivery. Fix forward with a new change ID.\n'
-            +'Project: '+q.project+'\nIntegrated revision: '+revision+'\nHEAD at check start: '+start+'\nHEAD at check end: '+end
+            +'Project: '+q.project+'\nPatch: '+filename+'\nIntegrated revision: '+revision+'\nHEAD at check start: '+start+'\nHEAD at check end: '+end
             +'\nArchive contains the current working tree, not a historical checkout.\nCommit message:\n'+commit.message+'\nVerification error:\n'+errorDetails(failure)+'\n';
         const handover:Handover={members:[handoverMember('FOR_AI.md',note)],...(sessionId?{sessionId}:{})};
         const path=await s.rebaseArchive(c,q.root,handover);
         s.output('AI handover ZIP: '+path+'\nUpload this ZIP to the development conversation.\n');
     }catch(e){s.error('Could not create handover ZIP: '+reason(e)+'\n');}
+    deliveryFooter(s,filename,commit.message);
     throw failure;
 }
-async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:AfterTransaction,full=false){
+async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:AfterTransaction,result:DeliveryResult,session:DeliverySession,full=false){
     if(!job)return;
-    if(job.kind==='verify')return checkCommitted(s,c,q,job.revision);
+    if(job.kind==='verify')return checkCommitted(s,c,q,job,result,session);
     const {pkg:p,revision,problem}=job;
     // Package the live tree after releasing the transaction lock.
     const handover:Handover={members:[
-        handoverMember('FOR_AI.md','Patch does not apply. Rebase against the source in this review archive. Keep project, thread and change IDs, increment attempt.\nRevision at applicability failure: '+revision+'\nApplicability errors:\n'+problem+'\n'),
+        handoverMember('FOR_AI.md','Patch does not apply. Rebase against the source in this review archive. Keep project, thread and change IDs, increment attempt.\nPatch: '+s.patchAccess.fileName(p.path)+'\nSession: '+session.id+'\nRevision at applicability failure: '+revision+'\nApplicability errors:\n'+problem+'\n'),
         handoverMember('change.yaml',JSON.stringify(p.manifest,null,2)+'\n'),handoverMember('commit.txt',p.message),
         {path:'.laoban/handover/change.patch',bytes:p.patch}
     ]};
@@ -282,10 +305,12 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
     s.output('REBASE REQUIRED — patch does not apply.\nReview archive: '+path+'\n'+
         'Request rebase: '+p.manifest.thread.id+'/'+p.manifest.change.id+'; increment attempt to '+(p.manifest.change.attempt+1)+'.\n');
     if(full)s.output('Current Git SHA: '+revision+'\nPrevious base: '+(p.manifest.baseRevision??p.manifest.baseSnapshot)+'\nApplicability errors:\n'+problem+'\n');
+    deliveryFooter(s,s.patchAccess.fileName(p.path),p.message);
     throw Error('Patch does not apply; working tree unchanged');
 }
-async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,full=false){
+async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,result:DeliveryResult,full=false){
     const a=s.patchAccess;
+    result.filename=a.fileName(r.path);
     const thread=(await threadViews(a,q.root)).find(t=>t.id===r.manifest.thread.id);
     if(thread?.state==='closed')throw Error('Thread is closed; reopen it before recovering the delivery');
     let committed=await a.head(q.root);
@@ -297,18 +322,19 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,fu
     const info=await a.commitInfo(q.root,committed);
     if(info.parents.length!==1||info.parents[0]!==r.head||info.message.trim()!==commitMessage(r).trim())throw Error('HEAD is not the exact pending delivery commit; inspect before advancing thread');
     if(await a.commitTree(q.root,committed)!==r.tree||await a.tree(q.root)!==r.tree||await a.status(q.root))throw Error('Commit completed at '+committed+' but workspace/index changed; inspect before advancing thread');
+    result.revision=committed;
     await a.tag(q.root,r.manifest.thread.id,committed);
-    const record:ThreadRecord={id:r.manifest.thread.id,title:thread?.title===thread?.id?r.manifest.thread.title:thread?.title??r.manifest.thread.title,state:'active',check:{revision:committed,state:'pending'}};
+    const record:ThreadRecord={id:r.manifest.thread.id,title:thread?.title===thread?.id?r.manifest.thread.title:thread?.title??r.manifest.thread.title,state:'active',deliveryFile:a.fileName(r.path),check:{revision:committed,state:'pending'}};
     await saveThread(a,q.root,record);
     await a.clearReceipt(q.root);
     s.output('Committed '+committed+'\n');if(full)s.output('Thread: laoban/thread/'+r.manifest.thread.id+'\n');
-    return {kind:'verify',revision:committed} as const;
+    return {kind:'verify',revision:committed,filename:a.fileName(r.path)} as const;
 }
-async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,found:readonly Discovered[]):Promise<AfterTransaction>{
+async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,found:readonly Discovered[],result:DeliveryResult):Promise<AfterTransaction>{
     const a=s.patchAccess;
     await a.idle(q.root);
     const interrupted=parseReceipt(await a.readReceipt(q.root));
-    if(interrupted){if(o.file)throw Error('Interrupted delivery pending; run patch receive without --file to recover');s.output('Recovering interrupted delivery\n');return integrate(s,c,q,interrupted,o.full);}
+    if(interrupted){if(o.file)throw Error('Interrupted delivery pending; run patch receive without --file to recover');s.output('Recovering interrupted delivery\n');return integrate(s,c,q,interrupted,result,o.full);}
     if(await a.status(q.root))throw Error('Working tree or index is not clean; no delivery applied');
     const rows=await scan(s,q,o,found),eligible=rows.filter(r=>r.state==='new'||r.state==='conflict');
     const historical=rows.filter(r=>['already-applied','likely-applied'].includes(r.state));
@@ -318,6 +344,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const row=eligible[0]!,p=row.pkg!;
     if(!o.file&&eligible.some(other=>other!==row&&other.manifest&&same(p.manifest,other.manifest)&&other.manifest.change.attempt===p.manifest.change.attempt&&
         (other.pkg!.message!==p.message||other.pkg!.patch.length!==p.patch.length||other.pkg!.patch.some((byte,i)=>byte!==p.patch[i]))))throw Error('Different packages claim the same change and attempt; select one with --file');
+    result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';
     s.output('Receiving '+a.fileName(p.path)+'\nCommit: '+subject(p.message)+'\n');
     if(o.full){s.output('File: '+p.path+'\nProject: '+p.manifest.project+'\nThread: '+p.manifest.thread.id+' ('+p.manifest.thread.title+')\nChange: '+p.manifest.change.id+' #'+p.manifest.change.attempt+'\nPackage valid\n');s.output(row.threadState==='unknown'?'New development thread; will register on successful commit\n':'Known active thread\n');}
     if(q.head!==await a.head(q.root)||await a.status(q.root))throw Error('Repository changed during delivery inspection');
@@ -329,18 +356,18 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const r:Receipt={version:1,manifest:p.manifest,path:p.path,message:p.message,head:q.head,tree,phase:'applied'};
     await a.writeReceipt(q.root,r);
     if(o.full)s.output('Applied '+p.manifest.thread.id+'/'+p.manifest.change.id+'\n');
-    return integrate(s,c,q,r,o.full);
+    return integrate(s,c,q,r,result,o.full);
 }
-async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify'|'commit'|'discard'):Promise<AfterTransaction>{
+async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify'|'commit'|'discard',result:DeliveryResult):Promise<AfterTransaction>{
     const a=s.patchAccess,r=parseReceipt(await a.readReceipt(q.root));
     if(action==='verify'){
         if(r)throw Error('Interrupted delivery pending; recover with patch receive before checking');
         const matches=(await threadViews(a,q.root)).filter(t=>t.revision===q.head&&t.check?.revision===q.head);
         if(matches.length!==1)throw Error('HEAD is not a uniquely identified delivery revision; run laoban check');
-        return {kind:'verify',revision:q.head};
+        return {kind:'verify',revision:q.head,...(matches[0]!.deliveryFile?{filename:matches[0]!.deliveryFile}:{})};
     }
     if(!r)throw Error('No pending delivery');
-    if(action==='commit')return integrate(s,c,q,r);
+    if(action==='commit')return integrate(s,c,q,r,result);
     await assertPending(s,q,r);
     await a.discard(q.root);
     await a.clearReceipt(q.root);
@@ -362,14 +389,15 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                 const q=await scope(s,o);await s.patchAccess.lock(q.root,()=>changeThread(s,q,thread,action,o.title));
             })});
     }
-    for(const name of ['status','receive','verify','commit','discard','threads'] as const){
-        registerCommand(cli,parent,{name,description:{status:'Inspect incoming and pending deliveries',receive:'Integrate newest delivery, then check its commit, or make a rebase archive',verify:'Recheck the last delivered revision at HEAD',commit:'Recover an interrupted delivery',discard:'Discard the unmodified pending delivery',threads:'List integrated development threads'}[name],
+    for(const name of ['status','inbox','receive','verify','commit','discard','threads'] as const){
+        registerCommand(cli,parent,{name,description:{status:'Show recent delivery sessions',inbox:'Inspect incoming and pending deliveries',receive:'Integrate newest delivery, then check its commit, or make a rebase archive',verify:'Recheck the last delivered revision at HEAD',commit:'Recover an interrupted delivery',discard:'Discard the unmodified pending delivery',threads:'List integrated development threads'}[name],
             options:[{flags:'--directory <path>',description:'Directory within the target Git project'},
-                ...(['status','receive'].includes(name)?[{flags:'--file <path>',description:'Explicit delivery ZIP'},{flags:'--full',description:'Show manifest, revision and applicability details'}]:[]),
-                ...(['status','threads'].includes(name)?[{flags:'--json',description:'Emit structured states'}]:[]),...(name==='status'?[{flags:'--all',description:'Include integrated, superseded and other-project deliveries in the scan window'}]:[])],
+                ...(['inbox','receive'].includes(name)?[{flags:'--file <path>',description:'Explicit delivery ZIP'},{flags:'--full',description:'Show manifest, revision and applicability details'}]:[]),
+                ...(['status','inbox','threads'].includes(name)?[{flags:'--json',description:'Emit structured states'}]:[]),...(name==='inbox'?[{flags:'--all',description:'Include integrated, superseded and other-project deliveries in the scan window'}]:[]),...(name==='status'?[{flags:'--all',description:'Show all recorded delivery sessions'},{flags:'--last <count>',description:'Number of deliveries (default: 10)'},{flags:'--failed',description:'Show only failed delivery sessions'}]:[])],
             action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
                 const q=await scope(s,o);
-                if(name==='status'){
+                if(name==='status'){s.output(await s.deliveryHistory(q.root,o));}
+                else if(name==='inbox'){
                     const rows=relevant(await scan(s,q,o),o),r=parseReceipt(await s.patchAccess.readReceipt(q.root));
                     const checks=(await threadViews(s.patchAccess,q.root)).filter(t=>t.check?.revision===q.head).map(t=>({thread:t.id,...t.check!}));
                     if(o.json)s.output(JSON.stringify({project:q.project,revision:q.head,pending:r?{manifest:r.manifest,path:r.path,phase:r.phase}:null,checks,deliveries:rows.map(({pkg,...row})=>row)},null,2)+'\n');
@@ -378,12 +406,19 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                 else {
                     // File enumeration and ZIP decoding are not Git transactions.
                     const found=name==='receive'?await discover(s,q,o):[];
-                    const job=await s.patchAccess.lock(q.root,async()=>{
+                    const result:DeliveryResult={};
+                    const transaction=()=>s.patchAccess.lock(q.root,async()=>{
                         const current={...q,head:await s.patchAccess.head(q.root)};
-                        return name==='receive'?receive(s,c,current,o,found):pending(s,c,current,name);
+                        return name==='receive'?receive(s,c,current,o,found,result):pending(s,c,current,name,result);
                     });
-                    await afterTransaction(s,c,q,job,o.full);
+                    if(name==='discard'){await transaction();return;}
+                    await s.recordDelivery(q.root,name,result,async session=>{
+                        const job=await transaction();
+                        await afterTransaction(s,c,q,job,result,session,o.full);
+                    });
                 }
             })});
     }
 }
+
+export {patchSessions} from './patch-sessions';

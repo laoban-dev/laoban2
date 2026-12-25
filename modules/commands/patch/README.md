@@ -34,7 +34,12 @@ identity is the explicit `name` in the root `.laoban/laoban.yaml`.
 laoban patch status
 laoban patch status --json
 laoban patch status --all
-laoban patch status --full
+laoban patch inbox
+laoban patch inbox --full
+laoban patch inbox --all
+laoban patch inbox --json
+laoban patch status --failed
+laoban patch status --last 20
 laoban patch receive
 laoban patch receive --full
 laoban patch receive --file C:/Users/you/Downloads/my-change-patch.zip
@@ -46,7 +51,9 @@ laoban patch thread close my-thread
 laoban patch thread reopen my-thread
 ```
 
-`status` is read-only with respect to the working tree and index. It distinguishes
+`status` is a read-only view of the existing session history: patch filename, integrated Git commit, patch applicability, project check result and session ID. It shows the latest ten recorded deliveries by default, or `--last N`, `--all`, `--failed` or `--json`. A dash means that the stage did not run or has no recorded result; a check whose HEAD moved is explicitly marked. The check is a nested invocation of the receive session: use the same session ID with `laoban log --session ID` and `laoban admin profile --script test --timeline --session ID`. Ordinary `admin sessions` now shows `patch receive`, rather than a separate `check`. Historical sessions without delivery metadata are not guessed or backfilled.
+
+`inbox` is read-only with respect to the working tree and index. It distinguishes
 applicable, conflicting, integrated, apparently present, pending, superseded,
 closed-thread, wrong-project and invalid packages. It searches recent Git history
 first, then older reachable commits by change ID. For a conflicting delivery
@@ -55,7 +62,7 @@ patch ID or matching commit subject. A matching patch ID is shown as already
 applied; a matching subject alone is shown as likely already applied, not proof.
 Neither is automatically rebased. A clean applicable patch is never suppressed
 solely by a subject match. The default text displays filename and commit subject
-first; `--full` adds manifest, path and applicability details. An ordinary review ZIP is not
+first; `--full` adds manifest, path and applicability details. Completed receives repeat the delivery filename and commit subject after the check or rebase report. The latest delivered filename is recorded in the local thread registry, so `patch verify` repeats it even after the downloaded ZIP is removed. Older receipts fall back to a unique exact commit-message match in the configured scan window; if unavailable, the filename is explicitly unknown. An ordinary review ZIP is not
 a delivery. `receive` chooses the newest eligible delivery, ignoring superseded
 attempts; `--file` selects a specific one. Different payloads claiming the same
 change and attempt require explicit selection.

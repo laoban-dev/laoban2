@@ -32,7 +32,7 @@ import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive,archiveContainsMember} from '@laoban/zip-io';
 import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput} from '@laoban/node-session';
-import {registerPatchCommands} from '@laoban/command-patch';
+import {registerPatchCommands,patchSessions} from '@laoban/command-patch';
 import type {PatchServices} from '@laoban/command-patch';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
@@ -47,7 +47,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     cli.option(root,'--clip','Also copy stdout to the system clipboard');
     registerZipCommands(cli,root,services);
     registerInitCommands(cli,root,services);
-    registerPatchCommands(cli,root,{...services,verifyPatch:(context,directory,onSession)=>invokeScript(context,services,{name:'check'},[],{directory,all:true},onSession)});
+    registerPatchCommands(cli,root,{...services,...patchSessions(services)});
     registerCleanCommands(cli,root,services);
     registerInspectCommands(cli,root,services);
     const admin=cli.command(root,'admin');

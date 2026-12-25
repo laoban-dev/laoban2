@@ -3,17 +3,20 @@
   "description": "Incoming change delivery and development threads",
   "dependencies": {
     "@laoban/cli-transport": "workspace:*",
+    "@laoban/command-history": "workspace:*",
+    "@laoban/command-script": "workspace:*",
     "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",
+    "@laoban/errors": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",
-    "@laoban/runtime-config": "workspace:*"
+    "@laoban/runtime-config": "workspace:*",
+    "@laoban/session": "workspace:*"
   },
   "devDependencies": {
-    "@laoban/command-script": "workspace:*",
     "@laoban/command-zip": "workspace:*",
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
-    "@laoban/module-discovery": "workspace:*",
     "@laoban/node-execution": "workspace:*",
     "@laoban/node-git": "workspace:*",
     "@laoban/node-session": "workspace:*",

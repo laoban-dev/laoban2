@@ -14,7 +14,7 @@ test('failed check retains commit and thread marker and accepts a fail-forward d
     const f=await fixture(t,{fail:true}),before=f.sha();await f.make();
     await mkdir(join(f.root,'.laoban','sessions','unrelated-old-session'),{recursive:true});
     await writeFile(join(f.root,'.laoban','sessions','unrelated-old-session','private.txt'),'not this run');
-    const failed=await f.bad('receive'),committed=f.sha();assert.match(failed.stdout,/check FAILED/);assert.match(failed.stdout,/AI handover ZIP:/);
+    const failed=await f.bad('receive'),committed=f.sha();assert.match(failed.stdout,/check FAILED/);assert.match(failed.stdout,/AI handover ZIP:/);assert.match(failed.stdout,/Patch: one-patch\.zip\nCommit: fix: verified change\n$/);
     const archive=(await readdir(f.root)).find(n=>n.startsWith('review-')&&n.endsWith('.zip'));assert.ok(archive);
     const handover=decodeArchive(await readFile(join(f.root,archive)));
     const note=new TextDecoder().decode(handover.find(e=>e.path==='.laoban/handover/FOR_AI.md').bytes);
@@ -23,10 +23,11 @@ test('failed check retains commit and thread marker and accepts a fail-forward d
     assert.ok(!handover.some(e=>e.path.includes('unrelated-old-session')));
     assert.equal(JSON.parse(new TextDecoder().decode(handover.find(e=>e.path==='.laoban/review.json').bytes)).commitSha,committed);
     assert.notEqual(committed,before);assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
-    assert.equal(f.git('status','--porcelain'),'');assert.equal(JSON.parse(await f.ok('status','--json')).pending,null);
+    assert.equal(f.git('status','--porcelain'),'');assert.equal(JSON.parse(await f.ok('inbox','--json')).pending,null);
     assert.deepEqual(JSON.parse(await f.ok('threads','--json'))[0].check,{revision:committed,state:'failed'});
-    assert.match(await f.ok('status'),/HEAD check: FAILED/);
-    await f.bad('verify');assert.equal(f.sha(),committed);
+    assert.match(await f.ok('inbox'),/HEAD check: FAILED/);
+    await rm(join(f.incoming,'one-patch.zip'));
+    const retry=await f.bad('verify');assert.match(retry.stdout,/Patch: one-patch\.zip\nCommit: fix: verified change\n$/);assert.equal(f.sha(),committed);
     await f.make('fix.zip',{change:{id:'follow-up',attempt:1}},'source.txt','fixed\n');
     await f.ok('receive');assert.notEqual(f.sha(),committed);assert.equal(f.git('rev-parse','laoban/thread/review'),f.sha());
     assert.deepEqual(JSON.parse(await f.ok('threads','--json'))[0].check,{revision:f.sha(),state:'passed'});
@@ -35,13 +36,13 @@ test('failed check retains commit and thread marker and accepts a fail-forward d
 test('conflict leaves tree alone, creates revision-identified archive; wrong project and dirty tree refused',async t=>{
     const f=await fixture(t);const file=await f.make();
     await f.make('wrong-patch.zip',{project:'@wrong/project',change:{id:'wrong',attempt:1}});
-    assert.doesNotMatch(await f.ok('status'),/WRONG-PROJECT/);assert.match(await f.ok('status','--all'),/WRONG-PROJECT/);
+    assert.doesNotMatch(await f.ok('inbox'),/WRONG-PROJECT/);assert.match(await f.ok('inbox','--all'),/WRONG-PROJECT/);
     assert.match((await f.bad('receive','--file',join(f.incoming,'wrong-patch.zip'))).stdout,/WRONG-PROJECT/);
     await f.put('other.txt','human\n');assert.match((await f.bad('receive','--file',file)).stderr,/not clean/);
     f.git('restore','--','other.txt');
     await f.put('source.txt','intervening\n');f.git('add','source.txt');f.git('commit','-qm','other change');
     const sha=f.sha(),r=await f.bad('receive','--file',file,'--full');
-    assert.match(r.stdout,/Request rebase: review\/first/);assert.match(r.stdout,new RegExp(sha));assert.equal(f.git('status','--porcelain'),'');
+    assert.match(r.stdout,/Request rebase: review\/first/);assert.match(r.stdout,/Patch: one-patch\.zip\nCommit: fix: verified change\n$/);assert.match(r.stdout,new RegExp(sha));assert.equal(f.git('status','--porcelain'),'');
     const archive=(await readdir(f.root)).find(n=>n.startsWith('review-')&&n.endsWith('.zip'));assert.ok(archive);
     const entries=decodeArchive(await readFile(join(f.root,archive))),meta=JSON.parse(new TextDecoder().decode(entries.find(e=>e.path==='.laoban/review.json').bytes));
     assert.equal(meta.commitSha,sha);assert.equal(meta.dirty,false);assert.ok(entries.some(e=>e.path==='.laoban/handover/change.patch'));assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'intervening\n');
@@ -108,4 +109,46 @@ test('normal check can change a tracked file without a hidden checkout or rollba
     assert.equal(await readFile(join(f.root,'other.txt'),'utf8'),'normal check modification');
     assert.match(f.git('status','--porcelain'),/other.txt/);
     assert.match(f.git('log','-1','--format=%B'),/Change-Id: first/);
+});
+
+
+test('delivery status is a view of the existing sessions; inbox remains separate',async t=>{
+    const f=await fixture(t);
+    assert.match(await f.ok('status'),/No recorded deliveries/);
+    const a=await f.make('accepted.zip');
+    await f.ok('receive','--file',a);
+    const committed=f.sha();
+    const conflict=await f.make('conflict.zip',{change:{id:'second',attempt:1}},'source.txt','another change\n');
+    await f.put('source.txt','different base\n');f.git('add','source.txt');f.git('commit','-qm','intervening human change');
+    await f.bad('receive','--file',conflict);
+    const head=f.sha();
+    assert.match(await f.ok('inbox'),/CONFLICT/);
+    // Delivery history does not depend on the ZIP inbox or current HEAD.
+    await rm(f.incoming,{recursive:true,force:true});
+    const rows=JSON.parse(await f.ok('status','--json')).rows;
+    assert.equal(rows.length,2);
+    assert.deepEqual({...rows[0],session:undefined},{session:undefined,filename:'conflict.zip',revision:null,patchCheck:false,check:null,headMoved:false});
+    assert.deepEqual({...rows[1],session:undefined},{session:undefined,filename:'accepted.zip',revision:committed,patchCheck:true,check:true,headMoved:false});
+    assert.notEqual(rows[1].revision,head);
+    assert.equal(JSON.parse(await f.ok('status','--last','1','--json')).rows[0].session,rows[0].session);
+    assert.equal(JSON.parse(await f.ok('status','--failed','--json')).rows.length,1);
+    const table=await f.ok('status');
+    assert.match(table,/PATCH FILE +GIT COMMIT +PATCH CHECK +LAOBAN CHECK +SESSION/);
+    assert.match(table,/conflict.zip +— +no +—/);
+    assert.match(table,/accepted.zip +[a-f0-9]+ +yes +yes/);
+    const sessions=JSON.parse((await runCli(f.root,['admin','sessions','--json'])).stdout).rows;
+    assert.equal(sessions.length,2);
+    assert.equal(sessions[0].commandLine,'patch receive');assert.equal(sessions[0].status,'failed');
+    assert.equal(sessions[1].commandLine,'patch receive');assert.equal(sessions[1].status,'passed');
+    assert.equal(sessions[1].session,rows[1].session);
+    assert.equal(sessions[1].gitAtEnd.commitSha,committed);
+    const directory=join(f.root,'.laoban','sessions',rows[1].session);
+    const invocations=await readdir(join(directory,'invocations'));assert.equal(invocations.length,1);
+    const nested=join(directory,'invocations',invocations[0]);
+    const invocation=JSON.parse(await readFile(join(nested,'invocation.json'),'utf8'));
+    assert.equal(invocation.invocation.request.name,'check');
+    assert.equal(JSON.parse(await readFile(join(nested,'result.json'),'utf8')).succeeded,true);
+    assert.equal(JSON.parse(await readFile(join(directory,'result.json'),'utf8')).completionMetadata.delivery.revision,committed);
+    const log=await runCli(f.root,['log','--session',rows[1].session]);assert.equal(log.status,0,log.stderr);assert.match(log.stdout,/DELIVERY-CHECK/);
+    assert.equal(f.git('status','--porcelain'),'');
 });

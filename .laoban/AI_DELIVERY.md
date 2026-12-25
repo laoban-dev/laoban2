@@ -83,8 +83,9 @@ Deliver the ZIP and a concise account of the work and verification. The
 developer can inspect and receive it using:
 
 ```powershell
-laoban patch status
+laoban patch inbox
 laoban patch receive
+laoban patch status
 ```
 
 Receive checks patch applicability before changing the working tree. If the

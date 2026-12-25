@@ -5,16 +5,19 @@ template: typescript
 component: cli
 links:
 - '@laoban/cli-transport'
+- '@laoban/command-history'
+- '@laoban/command-script'
 - '@laoban/command-support'
 - '@laoban/config-discovery'
+- '@laoban/errors'
+- '@laoban/module-discovery'
 - '@laoban/observability'
 - '@laoban/runtime-config'
+- '@laoban/session'
 devLinks:
-- '@laoban/command-script'
 - '@laoban/command-zip'
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
-- '@laoban/module-discovery'
 - '@laoban/node-execution'
 - '@laoban/node-git'
 - '@laoban/node-session'

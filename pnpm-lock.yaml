@@ -815,22 +815,34 @@ importers:
       '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../../utils/cli-transport
+      '@laoban/command-history':
+        specifier: workspace:*
+        version: link:../history
+      '@laoban/command-script':
+        specifier: workspace:*
+        version: link:../script
       '@laoban/command-support':
         specifier: workspace:*
         version: link:../support
       '@laoban/config-discovery':
         specifier: workspace:*
         version: link:../../config/contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
       '@laoban/observability':
         specifier: workspace:*
         version: link:../../utils/observability
       '@laoban/runtime-config':
         specifier: workspace:*
         version: link:../../config/runtime
-    devDependencies:
-      '@laoban/command-script':
+      '@laoban/session':
         specifier: workspace:*
-        version: link:../script
+        version: link:../../capabilities/session
+    devDependencies:
       '@laoban/command-zip':
         specifier: workspace:*
         version: link:../zip
@@ -840,9 +852,6 @@ importers:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
-      '@laoban/module-discovery':
-        specifier: workspace:*
-        version: link:../../config/modules
       '@laoban/node-execution':
         specifier: workspace:*
         version: link:../../capabilities/node-execution
