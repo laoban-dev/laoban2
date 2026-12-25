@@ -1,4 +1,5 @@
 import {migrationStatus} from './migration-command';
+import {bundledLegacyResources} from './legacy-common';
 import type {MigrationStatusOptions} from './migration-command';
 import type {MigrationPaths} from './migration-inventory';
 import {architectureCommand} from './architecture-command';
@@ -28,6 +29,7 @@ export interface InspectCommandServices {
     readonly error:Output;
     readonly configFiles:LocalFileAccess;
     readonly migrationPaths:MigrationPaths;
+    readonly legacyResources:ReadonlyMap<string,string>;
     readonly copyToClipboard?:(text:string)=>Promise<void>;
     readonly formats:StructuredFileFormats;
     readonly architectureSources?:ArchitectureSources;
@@ -114,7 +116,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     });
 }
 
-export const nativeInspectServices=(configFiles:LocalFileAccess,loadProject:LoadProject,loadWorkspace:LoadWorkspace,formats:StructuredFileFormats,migrationPaths:MigrationPaths,syntax:ExecutorSyntax=standardExecutorSyntax)=>({configFiles,loadProject,loadWorkspace,formats,migrationPaths,executors:{syntax}});
+export const nativeInspectServices=(configFiles:LocalFileAccess,loadProject:LoadProject,loadWorkspace:LoadWorkspace,formats:StructuredFileFormats,migrationPaths:MigrationPaths,syntax:ExecutorSyntax=standardExecutorSyntax)=>({configFiles,loadProject,loadWorkspace,formats,migrationPaths,legacyResources:bundledLegacyResources,executors:{syntax}});
 export * from './config-command';
 export * from './module-listing';
 export * from './module-graph';

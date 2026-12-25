@@ -42,9 +42,18 @@ The scan includes ignored descriptor files deliberately, excludes dependency
 and common build trees, registered template folders and nested Git/Laoban
 projects, and does not follow directory symlinks. It checks local legacy
 configuration parents and template sources without reading template contents.
-External references (including `@laoban@`) and paths outside the project are
-reported as unresolved; no network fetch occurs. Legacy post-processors and
-templating needing review are reported. A legacy template with a missing
+The original Laoban 1 common configuration, init and template resources are
+embedded as a UTF-8 snapshot (including the original MIT licence) in
+`src/legacy-common.ts`. The resources are included automatically in compiled
+packages, and `@laoban@/` references resolve offline against this snapshot.
+Full and JSON output identify bundled configuration parents, template parents,
+file sources and post-processor inputs. Relative references may remain within
+the project or the bundle; a bundle reference can never read the host filesystem.
+URLs and unsupported external paths are unresolved; no network fetch occurs.
+Both legacy array and target-keyed map descriptors are inspected, including
+parent references and default source prefixes. No inheritance, scripts,
+post-processors or templating are executed. Constructs needing conversion
+review remain diagnostics. A legacy template with a missing
 source is invalid. V2 verification uses the existing workspace loader and
 checks declared source presence; if that load fails, directly declared
 templates are still reported as known/unresolved, with an explicit incomplete

@@ -46,10 +46,11 @@ test('legacy-only discovery from a module, summary/full/json and no filesystem m
     assert.deepEqual(s.summary.modules,{legacy:2,current:0,both:0,legacyOnly:2,newOnly:0,invalid:0,conflict:0});
     assert.deepEqual(s.templates.legacy,[{name:'node',path:'templates/node/.template.json',state:'valid',sources:['package.json']}]);
     assert.deepEqual(s.legacyScripts,[{name:'pwd',from:'laoban.json'}]);
-    assert.ok(codes(s).includes('unresolved-post-processor-input'));
+    assert.ok(s.legacyTemplateReferences.some(r=>r.kind==='post-processor'&&r.state==='bundled'));
+    assert.ok(!codes(s).includes('unresolved-post-processor-input'));
     const summary=await f.run();assert.match(summary.stdout,/Migration status: Not started/);assert.match(summary.stdout,/Module descriptors\s+2\s+0/);
     assert.doesNotMatch(summary.stdout,/modules\/a\/package.details.json/);
-    const full=await f.run('--full');assert.match(full.stdout,/modules\/a\/package.details.json/);assert.match(full.stdout,/unresolved-post-processor-input/);
+    const full=await f.run('--full');assert.match(full.stdout,/modules\/a\/package.details.json/);assert.match(full.stdout,/post-processor, bundled/);
     assert.deepEqual(await snapshot(f.root),before);
 });
 
@@ -238,4 +239,69 @@ test('clipboard failure, missing clipboard service and discovery failure do not 
     assert.notEqual(failing.status,0);assert.match(failing.stderr,/Copy migration status to clipboard.*simulated clipboard failure/);assert.equal(failing.stdout,'');assert.equal(calls,1);
     const missing=await runCli(f.root,[...args,'-d',join(f.root,'missing')],{copyToClipboard:async()=>{calls++;}});
     assert.notEqual(missing.status,0);assert.equal(missing.stdout,'');assert.equal(calls,1);
+});
+
+test('the actual legacy common snapshot resolves all five configuration parents and shared packageJson inputs',async t=>{
+    const f=await fixture(t);
+    const parents=['core','javascript','typescript','typescript.publish','react'].map(name=>'@laoban@/laoban.json/'+name+'.laoban.json');
+    await f.write('laoban.json',{parents,templates:{node:'templates/node',react:'templates/react',typescript:'templates/typescript'},scripts:{custom:{}}});
+    for(const name of ['node','react','typescript']){
+        await f.write('templates/'+name+'/.template.json',{files:[{file:'package.json',postProcess:'packageJson(@laoban@/templates/javascript/package.json)'}]});
+        await f.write('templates/'+name+'/package.json','{}');
+    }
+    await f.legacy('a','a','react');await f.legacy('b','b','typescript');await f.legacy('c','c','typescript_react');
+    const s=await f.json();
+    assert.equal(s.summary.errors,0,JSON.stringify(s.diagnostics));
+    assert.deepEqual(s.legacyParents.map(p=>[p.reference,p.state]),parents.map(p=>[p,'bundled']));
+    assert.deepEqual(s.templates.legacy.map(t=>[t.name,t.state]),[['javascript','valid'],['node','valid'],['react','valid'],['typescript','valid'],['typescript_react','valid']]);
+    assert.equal(s.templates.legacy.find(t=>t.name==='typescript').path,'templates/typescript/.template.json');
+    assert.equal(s.templates.legacy.find(t=>t.name==='javascript').path,'@laoban@/templates/javascript/.template.json');
+    assert.ok(s.legacyScripts.some(x=>x.name==='clean'&&x.from==='@laoban@/laoban.json/core.laoban.json'));
+    assert.ok(s.legacyScripts.some(x=>x.name==='custom'&&x.from==='laoban.json'));
+    for(const name of ['node','react','typescript'])assert.ok(s.legacyTemplateReferences.some(r=>r.from==='templates/'+name+'/.template.json'&&r.kind==='post-processor'&&r.state==='bundled'));
+    assert.ok(s.legacyTemplateReferences.some(r=>r.kind==='parent'&&r.reference==='@laoban@/templates/typescript_405'&&r.state==='bundled'));
+    assert.ok(s.legacyTemplateReferences.some(r=>r.kind==='source'&&r.reference==='@laoban@/templates/typescript/.npmrc'&&r.state==='bundled'));
+    assert.ok(!codes(s).includes('unresolved-legacy-parent'));assert.ok(!codes(s).includes('unresolved-post-processor-input'));
+    assert.ok(s.diagnostics.some(d=>d.code==='unsupported-post-processor'&&d.message.includes('checkEnv')),'checkEnv remains a conversion-review warning');
+    const full=await f.run('--full');assert.match(full.stdout,/typescript\.publish\.laoban\.json \[bundled\]/);assert.doesNotMatch(full.stdout,/_authToken/);
+});
+
+test('injected bundle resolves relative parents and prefixes, rejects missing, invalid and escaping aliases without filesystem fallback',async t=>{
+    const f=await fixture(t);await f.write('laoban.json',{parents:['@laoban@/configs/main.json','@laoban@/missing.json','@laoban@/../local.json','@laoban@/broken.json'],templates:{custom:'@laoban@/templates/child'}});
+    await f.write('local.json',{scripts:{mustNotRead:{}}});await f.write('missing.json',{scripts:{mustNotRead:{}}});await f.legacy('a','a','custom');
+    const resources=new Map(Object.entries({
+        'configs/main.json':JSON.stringify({parents:['../base.json','../../local.json'],scripts:{main:{}}}),
+        'base.json':JSON.stringify({scripts:{base:{}}}),
+        'broken.json':'{broken',
+        'templates/child/.template.json':JSON.stringify({parent:'../base',defaultSrcPrefix:'../shared',files:{'file.txt':{},'package.json':{postProcess:'packageJson(@laoban@/absent.json)'}}}),
+        'templates/base/.template.json':JSON.stringify({files:{'directory':{directory:{}}}}),
+        'templates/shared/file.txt':'content',
+        'templates/shared/package.json':'{}'
+    }));
+    const result=await runCli(f.root,['admin','migration','status','--json'],{legacyResources:resources});
+    assert.equal(result.status,0,result.stderr);const s=JSON.parse(result.stdout);
+    const refs=Object.fromEntries(s.legacyParents.map(p=>[p.reference,p.state]));
+    assert.equal(refs['@laoban@/configs/main.json'],'bundled');assert.equal(refs['../base.json'],'bundled');
+    assert.equal(refs['@laoban@/missing.json'],'missing');assert.equal(refs['@laoban@/broken.json'],'invalid');
+    assert.equal(refs['@laoban@/../local.json'],'unresolved');assert.equal(refs['../../local.json'],'unresolved');
+    assert.ok(!s.legacyScripts.some(x=>x.name==='mustNotRead'));
+    assert.ok(s.legacyTemplateReferences.some(r=>r.kind==='source'&&r.reference==='../shared/file.txt'&&r.state==='bundled'));
+    assert.ok(s.legacyTemplateReferences.some(r=>r.kind==='post-processor'&&r.state==='missing'));
+    assert.ok(codes(s).includes('unresolved-post-processor-input'));
+});
+
+test('bundled template parent cycles and absent sources are diagnosed without preventing other templates',async t=>{
+    const f=await fixture(t);await f.write('laoban.json',{templates:{cycle:'@laoban@/templates/a',good:'@laoban@/templates/good',bad:'@laoban@/templates/bad'}});
+    const resources=new Map(Object.entries({
+        'templates/a/.template.json':JSON.stringify({parent:'../b',files:{}}),
+        'templates/b/.template.json':JSON.stringify({parent:'../a',files:{}}),
+        'templates/good/.template.json':JSON.stringify({files:{'package.json':{postProcess:'packageJson()'}}}),
+        'templates/good/package.json':'{}',
+        'templates/bad/.template.json':JSON.stringify({files:{'missing.txt':{}}})
+    }));
+    const result=await runCli(f.root,['admin','migration','status','--json'],{legacyResources:resources});
+    assert.equal(result.status,0,result.stderr);const s=JSON.parse(result.stdout);
+    assert.deepEqual(s.templates.legacy.map(t=>[t.name,t.state]),[['bad','invalid'],['cycle','invalid'],['good','valid']]);
+    assert.ok(codes(s).includes('legacy-template-parent-cycle'));assert.ok(codes(s).includes('missing-template-source'));
+    assert.ok(!codes(s).includes('unsupported-post-processor'));
 });

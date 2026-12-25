@@ -45,8 +45,9 @@ export interface MigrationTemplate {
 export interface MigrationReference {
     readonly from:string;
     readonly reference:string;
-    readonly state:'local'|'unresolved'|'missing'|'invalid';
+    readonly state:'local'|'bundled'|'unresolved'|'missing'|'invalid';
 }
+export interface MigrationTemplateReference extends MigrationReference {readonly kind:'parent'|'post-processor'|'source'}
 export interface MigrationCounts {
     readonly legacy:number;
     readonly current:number;
@@ -64,6 +65,7 @@ export interface MigrationInventory {
     readonly modules:readonly MigrationModule[];
     readonly templates:{readonly legacy:readonly MigrationTemplate[];readonly current:readonly MigrationTemplate[];readonly currentComplete:boolean};
     readonly legacyParents:readonly MigrationReference[];
+    readonly legacyTemplateReferences:readonly MigrationTemplateReference[];
     readonly legacyScripts:readonly {readonly name:string;readonly from:string}[];
     readonly diagnostics:readonly MigrationDiagnostic[];
     readonly summary:{readonly project:MigrationCounts;readonly version:MigrationCounts;readonly modules:MigrationCounts;
@@ -85,7 +87,25 @@ export function migrationCounts(pairs:readonly MigrationPair[]):MigrationCounts 
         newOnly:pairs.filter(p=>p.state==='new-only').length,invalid:pairs.filter(p=>p.state==='invalid').length,
         conflict:pairs.filter(p=>p.state==='conflict').length};
 }
+const bundlePrefix='@laoban@/';
+const bundled=(path:string)=>path.startsWith(bundlePrefix);
 const external=(ref:string)=>ref.startsWith('@laoban@')||/^[a-z][a-z0-9+.-]*:\/\//i.test(ref);
+/** A virtual resource identity is never a native file path. Absolute aliases
+ * must be canonical; relative references may ascend only inside the bundle. */
+function bundledTarget(base:string,ref:string):string|undefined{
+    const explicit=ref.startsWith('@laoban@');
+    const tail=explicit?ref.slice(bundlePrefix.length):ref;
+    if(explicit&&!bundled(ref)||!tail||/[\\:\x00-\x1f\x7f]/.test(tail)||tail.startsWith('/'))return undefined;
+    const parts=explicit?[]:base.slice(bundlePrefix.length).split('/').filter(Boolean);
+    for(const part of tail.split('/')){
+        if(part==='.'||part==='..'){
+            if(explicit)return undefined;
+            if(part==='..'&&!parts.pop())return undefined;
+        }else if(!part)return undefined;
+        else parts.push(part);
+    }
+    return parts.length?bundlePrefix+parts.join('/'):undefined;
+}
 
 /** This discovery must work before a V2 workspace exists, and must not follow
  * nested projects or links. The nearest legacy or V2 marker owns the inventory. */
@@ -107,14 +127,23 @@ export async function findMigrationRoot(files:LocalFileAccess,paths:MigrationPat
  * aborting discovery of the rest of the workspace. No document contents are
  * included in output (in particular template .env/.npmrc contents). */
 export async function discoverMigration(files:LocalFileAccess,paths:MigrationPaths,formats:StructuredFileFormats,root:string,
-                                        loadWorkspace:LoadWorkspace,syntax?:ExecutorSyntax):Promise<MigrationInventory>{
+                                        loadWorkspace:LoadWorkspace,syntax?:ExecutorSyntax,legacyResources:ReadonlyMap<string,string>=new Map()):Promise<MigrationInventory>{
     const {dirname,join,relative,resolve,isAbsolute,sep}=paths;
     const within=(base:string,path:string)=>{const r=relative(base,path);return !isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep);};
     const inspect=files.inspectEntry??files.inspect;
     const list=files.readDirectoryEntries;
     if(!list)throw Error('Migration discovery requires directory listing support');
     const diagnostics:MigrationDiagnostic[]=[];
-    const label=(path:string)=>slash(relative(root,path)||'.');
+    const label=(path:string)=>bundled(path)?path:slash(relative(root,path)||'.');
+    const parentDirectory=(path:string)=>bundled(path)?path.lastIndexOf('/')===bundlePrefix.length-1?bundlePrefix:path.slice(0,path.lastIndexOf('/')):dirname(path);
+    const childPath=(base:string,name:string)=>bundled(base)?base.replace(/\/$/,'')+'/'+name:join(base,name);
+    function legacyTarget(base:string,ref:string):string|undefined{
+        if(ref.startsWith('@laoban@')||bundled(base))return bundledTarget(base,ref);
+        if(external(ref))return undefined;
+        const target=resolve(base,ref);
+        return within(root,target)?target:undefined;
+    }
+    const resolvedState=(path:string):MigrationReference['state']=>bundled(path)?'bundled':'local';
     const add=(severity:MigrationDiagnostic['severity'],code:string,path:string,message:string)=>diagnostics.push({severity,code,path:label(path),message});
     const err=(code:string,path:string,message:string)=>add('error',code,path,message);
     const warn=(code:string,path:string,message:string)=>add('warning',code,path,message);
@@ -125,6 +154,12 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     };
     // Refuse linked ancestors, including a linked .laoban directory.
     async function ordinary(path:string):Promise<Awaited<ReturnType<typeof inspect>>>{
+        if(bundled(path)){
+            const key=path.slice(bundlePrefix.length);
+            if(legacyResources.has(key))return 'file';
+            if([...legacyResources.keys()].some(name=>name.startsWith(key.replace(/\/$/,'')+'/')))return 'directory';
+            return undefined;
+        }
         if(!within(root,path))throw Error('Path outside project: '+label(path));
         const parts=relative(root,path).split(sep).filter(Boolean);
         let current=root;
@@ -143,12 +178,13 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
             const kind=await ordinary(path);
             if(kind===undefined)return result('missing');
             if(kind!=='file'){err('not-ordinary-file',path,'Expected an ordinary file');return result('invalid');}
-            const decoded=await readLocalDocument(files.readBytes,path,formats);
+            const decoded=await readLocalDocument(bundled(path)?async()=>new TextEncoder().encode(legacyResources.get(path.slice(bundlePrefix.length))!):files.readBytes,path,formats);
             if(isErrors(decoded)){report('invalid-document',path,decoded);return result('invalid');}
             if(!isDocumentObject(decoded.value)){err('invalid-document',path,'Expected an object');return result('invalid');}
             return result(validate&&!validate(decoded.value)?'invalid':'valid',decoded.value);
         }catch(e){err('read-failed',path,String(e));return result('invalid');}
     }
+    const legacyTemplateReferences:MigrationTemplateReference[]=[];
     const legacyParents:MigrationReference[]=[],legacyScripts:{name:string;from:string}[]=[];
     const legacyRegistrations=new Map<string,{base:string;reference:string}>();
     const currentTemplates:MigrationTemplate[]=[];
@@ -167,18 +203,18 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
         const doc=acquired.document;
         if(doc){
             for(const ref of Array.isArray(doc.parents)?doc.parents.filter(nonBlank):[]){
-                const target=resolve(dirname(path),ref);
+                const target=legacyTarget(parentDirectory(path),ref);
                 let state:MigrationReference['state'];
-                if(external(ref)||!within(root,target)){
+                if(target===undefined){
                     state='unresolved';legacyParentsUnresolved=true;
                     warn('unresolved-legacy-parent',path,'Not resolved by offline migration inventory: '+ref);
                 }else if(active.has(target)){
                     state='invalid';legacyParentsUnresolved=true;err('legacy-parent-cycle',path,'Configuration parent cycle: '+ref);
                 }else{
                     const parent=await document(target,d=>legacyConfigValid(target,d));
-                    state=parent.file.state==='valid'?'local':parent.file.state==='missing'?'missing':'invalid';
+                    state=parent.file.state==='valid'?resolvedState(target):parent.file.state==='missing'?'missing':'invalid';
                     if(state==='missing')err('missing-legacy-parent',path,'Missing configuration parent: '+ref);
-                    if(state!=='local')legacyParentsUnresolved=true;
+                    if(state!=='local'&&state!=='bundled')legacyParentsUnresolved=true;
                     await visitLegacy(target,parent);
                 }
                 legacyParents.push({from:label(path),reference:ref,state});
@@ -186,7 +222,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
             if(isDocumentObject(doc.scripts))for(const name of Object.keys(doc.scripts).sort(compare))legacyScripts.push({name,from:label(path)});
             if(isDocumentObject(doc.templates))for(const [name,ref] of Object.entries(doc.templates)){
                 if(!nonBlank(ref)){err('invalid-template-reference',path,'Expected template path for '+name);continue;}
-                legacyRegistrations.set(name,{base:dirname(path),reference:ref});
+                legacyRegistrations.set(name,{base:parentDirectory(path),reference:ref});
             }
         }
         active.delete(path);
@@ -218,45 +254,115 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
             }
         }catch(e){err('scan-failed',folder,String(e));}
     }
-    // Local references are inspected, never fetched. Only the descriptor's
-    // listed sources are checked, and secret-bearing files are never read.
-    for(const [name,{base,reference}] of [...legacyRegistrations].sort(([a],[b])=>compare(a,b))){
-        const path=resolve(base,reference),sources:string[]=[];
-        if(external(reference)||!within(root,path)){
-            warn('unresolved-legacy-template',base,'Not resolved by offline migration inventory: '+reference);
-            legacyTemplates.push({name,path:reference,state:'unresolved',sources});continue;
+    // Inventory template declarations recursively, including ancestors. Deletion
+    // and merge rules are not executed: this checks resource availability only.
+    const checkedTemplates=new Map<string,Omit<MigrationTemplate,'name'>>();
+    const activeTemplates=new Set<string>();
+    async function checkReference(from:string,base:string,reference:string,kind:MigrationTemplateReference['kind'],
+                                  expected:'file'|'directory'='file'):Promise<{path?:string;state:MigrationReference['state']}>{
+        const path=legacyTarget(base,reference);
+        let state:MigrationReference['state']='unresolved';
+        if(path!==undefined){
+            try{
+                const actual=await ordinary(path);
+                state=actual===expected?resolvedState(path):actual===undefined?'missing':'invalid';
+            }catch(e){state='invalid';err('invalid-legacy-reference',from,String(e));}
         }
-        if(path!==root)excluded.add(path);
-        const descriptor=join(path,'.template.json');
+        legacyTemplateReferences.push({from:label(from),reference,kind,state});
+        return {state,...(path===undefined?{}:{path})};
+    }
+    const resolvedReference=(state:MigrationReference['state'])=>state==='local'||state==='bundled';
+    async function checkTemplate(path:string):Promise<Omit<MigrationTemplate,'name'>>{
+        const descriptor=childPath(path,'.template.json');
+        const cached=checkedTemplates.get(path);
+        if(cached)return cached;
+        if(activeTemplates.has(path)){
+            err('legacy-template-parent-cycle',descriptor,'Template inheritance cycle');
+            return {path:label(descriptor),state:'invalid',sources:[]};
+        }
+        activeTemplates.add(path);
+        if(!bundled(path)&&path!==root)excluded.add(path);
         const entry=await document(descriptor);
         let valid=entry.file.state==='valid';
         if(entry.file.state==='missing')err('missing-legacy-template',descriptor,'Missing legacy template descriptor');
-        const entries=entry.document?.files;
-        if(entry.document&&!Array.isArray(entries)){err('invalid-legacy-template',descriptor,'files must be an array');valid=false;}
-        for(const item of Array.isArray(entries)?entries:[]){
-            if(!isDocumentObject(item)||!nonBlank(item.file)){err('invalid-legacy-template',descriptor,'Expected file object with non-empty file');valid=false;continue;}
-            sources.push(item.file);
-            if(item.target!==undefined&&!nonBlank(item.target)){err('invalid-legacy-template',descriptor,'Expected non-empty target for '+item.file);valid=false;}
-            if(item.templated!==undefined&&item.templated!=='${}')warn('unsupported-templating',descriptor,'Legacy templating needs review for '+item.file);
-            if(item.postProcess!==undefined){
-                const post=typeof item.postProcess==='string'?/^packageJson\(([^()]+)\)$/.exec(item.postProcess):null;
-                if(!post)warn('unsupported-post-processor',descriptor,'Legacy post-processor needs review for '+item.file);
-                else if(external(post[1]!))warn('unresolved-post-processor-input',descriptor,'Offline input: '+post[1]);
-                else{
-                    const input=resolve(path,post[1]!);
-                    try{if(!within(root,input)||await ordinary(input)!=='file')warn('unresolved-post-processor-input',descriptor,'Missing or external input: '+post[1]);}
-                    catch(e){warn('unresolved-post-processor-input',descriptor,String(e));}
+        const doc=entry.document,sources:string[]=[];
+        if(doc){
+            const parents=doc.parent===undefined?[]:Array.isArray(doc.parent)?doc.parent:[doc.parent];
+            for(const item of parents){
+                const ref=typeof item==='string'?item:isDocumentObject(item)?item.src:undefined;
+                if(!nonBlank(ref)){err('invalid-legacy-template',descriptor,'Invalid template parent');valid=false;continue;}
+                if(isDocumentObject(item)&&item.delete!==undefined&&(!Array.isArray(item.delete)||!item.delete.every(nonBlank))){
+                    err('invalid-legacy-template',descriptor,'Template parent delete must be an array of filenames');valid=false;
+                }
+                const checked=await checkReference(descriptor,path,ref,'parent','directory');
+                if(!resolvedReference(checked.state)||checked.path===undefined){
+                    err('unresolved-legacy-template-parent',descriptor,'Cannot resolve template parent: '+ref);valid=false;
+                }else if((await checkTemplate(checked.path)).state!=='valid')valid=false;
+            }
+            const fileEntries=doc.files;
+            // V1 has both the old array of file objects and a target-keyed map.
+            const entries=Array.isArray(fileEntries)?fileEntries.map(item=>({item,target:undefined})):
+                isDocumentObject(fileEntries)?Object.entries(fileEntries).map(([target,item])=>({target,item})):[];
+            if(!Array.isArray(fileEntries)&&!isDocumentObject(fileEntries)){err('invalid-legacy-template',descriptor,'files must be an array or object');valid=false;}
+            if(doc.defaultSrcPrefix!==undefined&&!nonBlank(doc.defaultSrcPrefix)){
+                err('invalid-legacy-template',descriptor,'defaultSrcPrefix must be a non-empty path');valid=false;
+            }
+            for(const {item,target} of entries){
+                if(!isDocumentObject(item)||(target===undefined&&!nonBlank(item.file))){
+                    err('invalid-legacy-template',descriptor,'Expected file object with non-empty file');valid=false;continue;
+                }
+                if(item.target!==undefined&&!nonBlank(item.target)){err('invalid-legacy-template',descriptor,'Expected non-empty target');valid=false;}
+                if(item.directory!==undefined){
+                    // A directory declaration creates a directory, not a source file.
+                    if(!isDocumentObject(item.directory)){err('invalid-legacy-template',descriptor,'Invalid directory declaration');valid=false;}
+                    else if(Object.keys(item.directory).length)warn('unsupported-template-directory',descriptor,'Nested directory declaration needs review: '+(target??item.file));
+                    continue;
+                }
+                const syntaxValue=item.templated??item.template;
+                const templateSyntax=isDocumentObject(syntaxValue)?syntaxValue.as:syntaxValue;
+                if(templateSyntax!==undefined&&templateSyntax!=='${}')warn('unsupported-templating',descriptor,'Legacy templating needs review for '+(target??item.file));
+                if(item.postProcess!==undefined){
+                    const post=typeof item.postProcess==='string'?/^packageJson\(([^()]*)\)$/.exec(item.postProcess):null;
+                    if(!post){
+                        const processor=typeof item.postProcess==='string'?/^[A-Za-z][A-Za-z0-9_-]*(?=\()/.exec(item.postProcess)?.[0]:undefined;
+                        warn('unsupported-post-processor',descriptor,'Legacy post-processor'+(processor?' '+processor:'')+' needs review for '+(target??item.file));
+                    }
+                    else if(post[1]){
+                        const input=await checkReference(descriptor,path,post[1],'post-processor');
+                        if(!resolvedReference(input.state))warn('unresolved-post-processor-input',descriptor,'Missing, invalid or external input: '+post[1]);
+                    }
+                }
+                const explicit=item.file??item.source;
+                const defaultSource=nonBlank(doc.defaultSrcPrefix)&&target!==undefined?doc.defaultSrcPrefix.replace(/\/$/,'')+'/'+target:target;
+                const requested=explicit??defaultSource;
+                for(const source of Array.isArray(requested)?requested:[requested]){
+                    if(!nonBlank(source)){err('invalid-legacy-template',descriptor,'Expected non-empty source');valid=false;continue;}
+                    sources.push(source);
+                    // Ordinary declarations may not escape the template folder.
+                    // Explicit V1 aliases and a declared default prefix may refer
+                    // to other bundled resources; local templates remain bounded.
+                    const candidate=legacyTarget(path,source);
+                    if(candidate===undefined||(!bundled(candidate)&&!within(path,candidate)&&explicit!==undefined)){
+                        legacyTemplateReferences.push({from:label(descriptor),reference:source,kind:'source',state:'unresolved'});
+                        warn('unresolved-template-source',descriptor,'External or unsafe source: '+source);valid=false;continue;
+                    }
+                    const checked=await checkReference(descriptor,path,source,'source');
+                    if(!resolvedReference(checked.state)){err('missing-template-source',checked.path??descriptor,'Expected template source: '+source);valid=false;}
                 }
             }
-            const source=resolve(path,item.file);
-            if(external(item.file)||!within(path,source)){
-                warn('unresolved-template-source',descriptor,'External or unsafe source: '+item.file);valid=false;continue;
-            }
-            try{
-                if(await ordinary(source)!=='file'){err('missing-template-source',source,'Expected template source for '+name);valid=false;}
-            }catch(e){err('missing-template-source',source,String(e));valid=false;}
         }
-        legacyTemplates.push({name,path:label(descriptor),state:valid?'valid':'invalid',sources});
+        activeTemplates.delete(path);
+        const result:Omit<MigrationTemplate,'name'>={path:label(descriptor),state:valid?'valid':'invalid',sources};
+        checkedTemplates.set(path,result);
+        return result;
+    }
+    for(const [name,{base,reference}] of [...legacyRegistrations].sort(([a],[b])=>compare(a,b))){
+        const path=legacyTarget(base,reference);
+        if(path===undefined){
+            warn('unresolved-legacy-template',base,'Not resolved by offline migration inventory: '+reference);
+            legacyTemplates.push({name,path:reference,state:'unresolved',sources:[]});continue;
+        }
+        legacyTemplates.push({name,...await checkTemplate(path)});
     }
     const oldVersion=join(root,'version.txt'),newVersion=join(root,'.laoban','version.yaml');
     async function legacyVersion():Promise<MigrationFile>{
@@ -392,6 +498,6 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     if(!present(current.file)&&anyNew)err('missing-current-root',currentPath,'Current artifacts exist without a current project configuration');
     const status=!present(legacy.file)&&anyOld||!present(current.file)&&anyNew?'partial':anyOld&&anyNew?'in-progress':anyOld?'not-started':anyNew?'new-only':'partial';
     return {root:slash(root),status,project,version,modules,templates:{legacy:legacyTemplates,current:currentTemplates,currentComplete},
-        legacyParents,legacyScripts,diagnostics,summary:{project:migrationCounts([project]),version:migrationCounts([version]),modules:migrationCounts(modules),
+        legacyParents,legacyTemplateReferences,legacyScripts,diagnostics,summary:{project:migrationCounts([project]),version:migrationCounts([version]),modules:migrationCounts(modules),
             templates:{legacy:legacyTemplates.length,current:currentTemplates.length},errors:diagnostics.filter(d=>d.severity==='error').length,warnings:diagnostics.filter(d=>d.severity==='warning').length}};
 }

@@ -19,6 +19,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
         line('Project configuration',s.project),line('Module descriptors',s.modules),line('Templates (known)',s.templates),line('Version configuration',s.version),'',
         'Module pairs: '+s.modules.both+' both, '+s.modules.legacyOnly+' legacy only, '+s.modules.newOnly+' new only, '+s.modules.invalid+' invalid, '+s.modules.conflict+' conflict',
         'Legacy configuration references: '+inventory.legacyParents.length,
+        'Legacy template references: '+inventory.legacyTemplateReferences.length,
         'Legacy script declarations: '+inventory.legacyScripts.length,
         'Diagnostics: '+s.errors+' error(s), '+s.warnings+' warning(s)'
     ];
@@ -41,6 +42,8 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
         }
         lines.push('','Legacy configuration references:');
         for(const ref of inventory.legacyParents)lines.push('  '+ref.from+' -> '+ref.reference+' ['+ref.state+']');
+        lines.push('','Legacy template references:');
+        for(const ref of inventory.legacyTemplateReferences)lines.push('  '+ref.from+' -> '+ref.reference+' ['+ref.kind+', '+ref.state+']');
         lines.push('','Legacy script declarations:');
         for(const script of inventory.legacyScripts)lines.push('  '+script.name+' ['+script.from+']');
         lines.push('','Diagnostics:');
@@ -52,7 +55,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
 export async function migrationStatus(context:ExecutionContext,services:InspectCommandServices,options:MigrationStatusOptions):Promise<void>{
     if(options.clip&&!services.copyToClipboard)reportOutcome(errors('Clipboard output is unavailable in this environment'),services.error);
     const root=reportOutcome(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()),services.error);
-    const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax);
+    const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources);
     const text=options.json?JSON.stringify(inventory)+'\n':renderMigrationStatus(inventory,!!options.full);
     if(options.clip){
         try{await services.copyToClipboard!(text);}
