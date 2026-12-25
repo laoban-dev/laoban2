@@ -1,6 +1,6 @@
 import {isDocumentObject,readLocalDocument,resolveProjectDirectory,configurationReferences,canonicaliseContribution} from '@laoban/config-discovery';
 import type {DocumentObject,LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {duplicateModuleNameErrors,nonBlank,parseModule,parseModuleDependencies,parseProject,readVersionSnapshot} from '@laoban/module-discovery';
+import {duplicateModuleNameErrors,nonBlank,parseModule,parseModuleDependencies,parseProject,readVersionSnapshot,rootTemplateContext} from '@laoban/module-discovery';
 import {releaseVersion} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
@@ -64,6 +64,7 @@ export interface MigrationCounts {
     readonly invalid:number;
     readonly conflict:number;
 }
+type RootFileManagement='managed'|'unmanaged'|'unknown';
 export interface MigrationInventory {
     readonly root:string;
     readonly status:'not-started'|'in-progress'|'new-only'|'partial';
@@ -76,6 +77,8 @@ export interface MigrationInventory {
         readonly manifest:MigrationFile['state'];
         readonly workspace:MigrationFile['state'];
         readonly lockfiles:readonly string[];
+        readonly rootTemplate?:string;
+        readonly rootFiles:{readonly manifest:RootFileManagement;readonly workspace:RootFileManagement};
     };
     readonly legacyParents:readonly MigrationReference[];
     readonly legacyTemplateReferences:readonly MigrationTemplateReference[];
@@ -520,8 +523,18 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     const manager=manifest.document?.packageManager;
     // The manifest may contain private settings. Expose only a bounded package-manager identifier.
     const declared=typeof manager==='string'&&/^[a-zA-Z0-9@.+-]{1,150}$/.test(manager)?manager:undefined;
-    const packageManager=manifest.file.state==='missing'&&pnpmWorkspace.file.state==='missing'&&!lockfiles.length?undefined:{
-        ...(declared===undefined?{}:{declared}),manifest:manifest.file.state,workspace:pnpmWorkspace.file.state,lockfiles
+    const rootTemplate=current.document?.template;
+    const rootContext=loadedWorkspace&&rootTemplateContext(loadedWorkspace.projects[0]);
+    if(rootContext&&isErrors(rootContext))report('invalid-root-template',currentPath,rootContext);
+    const rootFile=(target:string):RootFileManagement=>{
+        if(current.file.state==='invalid'||current.file.state==='valid'&&!loadedWorkspace||rootContext&&isErrors(rootContext))return 'unknown';
+        const effective=rootContext?.value?.module.effectiveTemplate;
+        if(effective?.files.some(f=>f.target===target&&f.ownership==='managed'))return 'managed';
+        return effective?.files.some(f=>f.target.includes('${')&&f.ownership==='managed')?'unknown':'unmanaged';
+    };
+    const packageManager=manifest.file.state==='missing'&&pnpmWorkspace.file.state==='missing'&&!lockfiles.length&&rootTemplate===undefined?undefined:{
+        ...(declared===undefined?{}:{declared}),manifest:manifest.file.state,workspace:pnpmWorkspace.file.state,lockfiles,
+        ...(typeof rootTemplate==='string'?{rootTemplate}:{}),rootFiles:{manifest:rootFile('package.json'),workspace:rootFile('pnpm-workspace.yaml')}
     };
     if(packageCompatibility){
         diagnostics.push(...await inspectPackageCompatibility(files,formats,loadedWorkspace,packageDescriptors,{

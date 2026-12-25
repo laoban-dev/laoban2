@@ -50,6 +50,7 @@ function diagnosticAction(d:MigrationDiagnostic):string{
             return 'Review the project conversion; run admin migration project if the V2 configuration has not been created.';
         case 'missing-legacy-root':
             return 'Check whether the legacy root configuration was removed intentionally or needs restoring.';
+        case 'invalid-root-template':
         case 'current-workspace-validation':
             return 'Correct the reported V2 configuration or template validation issues and rerun status.';
         default:
@@ -82,6 +83,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
     if(inventory.packageManager){
         const pm=inventory.packageManager;
         lines.push('Package manager: '+(pm.declared??'not declared')+'; pnpm workspace: '+pm.workspace+'; lockfiles: '+(pm.lockfiles.join(', ')||'none'));
+        lines.push('Root files: package.json '+pm.rootFiles.manifest+'; pnpm-workspace.yaml '+pm.rootFiles.workspace+(pm.rootTemplate?' (template '+pm.rootTemplate+')':''));
     }
     lines.push(renderPackageCompatibility(inventory.diagnostics,false).trimEnd()+
         (!inventory.templates.currentComplete?' (literal declarations only; convert project for generated preview)':''));

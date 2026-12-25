@@ -1,5 +1,5 @@
 import {canonicaliseContribution,configurationReferences,decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
-import type {DocumentObject,DocumentValue,LocalFileAccess} from '@laoban/config-discovery';
+import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
 import {parseProject,nonBlank,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
 import {valueOrThrow,errors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
@@ -14,7 +14,7 @@ import {sameDocument,sameObservation} from './migration-convert';
 import type {MigrationConvertOptions,MigrationObservation} from './migration-convert';
 import {migrateTemplateText} from './migration-templates';
 import type {InspectCommandServices} from './index';
-import type {MigrationPaths} from './migration-inventory';
+import {proposedProjectFiles} from './migration-proposed-files';
 
 export interface MigrationProjectOptions extends MigrationConvertOptions {
     readonly scripts?:string;
@@ -33,30 +33,6 @@ const keys=(d:DocumentObject)=>Object.keys(d).sort();
 const safe=(v:DocumentValue):boolean=>Array.isArray(v)?v.every(safe):!isDocumentObject(v)||Object.entries(v).every(([k,x])=>!['__proto__','constructor','prototype'].includes(k)&&safe(x));
 const parentOf=(path:string)=>path.includes('/')?path.slice(0,path.lastIndexOf('/')):'.';
 interface ProjectFile {readonly path:string;readonly bytes:Uint8Array;readonly before:MigrationObservation}
-
-/** Present the proposed metadata to the actual V2 loader without creating
- * even a directory. All modules/templates and other files remain native. */
-function proposedProjectFiles(files:LocalFileAccess,paths:MigrationPaths,root:string,plan:readonly ProjectFile[]):LocalFileAccess{
-    const key=(path:string)=>paths.relative(root,path).split(paths.sep).join('/');
-    const proposed=new Map(plan.map(p=>[p.path,p.before.kind==='file'?p.before.bytes:p.bytes]));
-    const directories=new Set<string>();
-    for(const file of proposed.keys())for(let parent=parentOf(file);parent!=='.';parent=parentOf(parent))directories.add(parent);
-    const virtualKind=(path:string)=>proposed.has(key(path))?'file' as const:directories.has(key(path))?'directory' as const:undefined;
-    return {
-        canonicalPath:async path=>virtualKind(path)?paths.resolve(path):files.canonicalPath(path),
-        readBytes:async path=>proposed.get(key(path))??files.readBytes(path),
-        inspect:async path=>virtualKind(path)??files.inspect(path),
-        inspectEntry:async path=>virtualKind(path)??(files.inspectEntry??files.inspect)(path),
-        readDirectoryEntries:async path=>{
-            const existing=await files.inspect(path)==='directory'?await files.readDirectoryEntries!(path):[];
-            const entries=new Map(existing.map(e=>[e.name,e]));
-            const dir=key(path)||'.';
-            for(const child of directories)if(parentOf(child)===dir)entries.set(child.split('/').at(-1)!,{name:child.split('/').at(-1)!,kind:'directory'});
-            for(const child of proposed.keys())if(parentOf(child)===dir)entries.set(child.split('/').at(-1)!,{name:child.split('/').at(-1)!,kind:'file'});
-            return [...entries.values()];
-        }
-    };
-}
 
 /** Only selected scripts are translated. A script reference in the old
  * dictionary uses module (not generation's moduleDetails) in V2. */
@@ -246,7 +222,7 @@ export async function migrationProject(context:ExecutionContext,services:Inspect
     const bytes=valueOrThrow(encodeDocument(target,doc,formats));
     if(!sameDocument(doc,valueOrThrow(decodeDocument(target,bytes,formats))))throw Error('Serialisation changed project configuration');
     await prepare(target,bytes,doc); // root marker is created last, after its dependencies
-    const workspace=report(await services.loadProposedMigrationWorkspace(root,proposedProjectFiles(files,paths,root,plan)));
+    const workspace=report(await services.loadProposedMigrationWorkspace(root,proposedProjectFiles(files,paths,root,plan.map(p=>({path:p.path,bytes:p.before.kind==='file'?p.before.bytes:p.bytes})))));
     const owned=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
     valueOrThrow(buildModuleGraph(owned));
     const discovered=new Set(owned.map(m=>m.module.name));

@@ -1,6 +1,6 @@
 import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
-import {errors,valueOrThrow} from '@laoban/errors';
+import {valueOrThrow} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
@@ -8,10 +8,15 @@ import {packageCompatibilityDiagnostics,renderPackageCompatibility} from './migr
 import {discoverMigration,findMigrationRoot} from './migration-inventory';
 import {sameDocument,sameObservation} from './migration-convert';
 import type {MigrationConvertOptions,MigrationObservation} from './migration-convert';
+import {rootTemplateContext} from '@laoban/module-discovery';
+import {releaseTag} from '@laoban/script-config';
+import {portablePath} from '@laoban/template-config';
+import {acquireGenerationSources,generateModule} from '@laoban/generation';
+import {proposedProjectFiles} from './migration-proposed-files';
 import type {InspectCommandServices} from './index';
 
-const manifestPath='package.json',workspacePath='pnpm-workspace.yaml';
-export type PackageManagerMigrationFile=typeof manifestPath|typeof workspacePath;
+const manifestPath='package.json',workspacePath='pnpm-workspace.yaml',projectPath='.laoban/laoban.yaml';
+export type PackageManagerMigrationFile=typeof manifestPath|typeof workspacePath|typeof projectPath|`.laoban/${string}/workspace/${'template.yaml'|typeof manifestPath|typeof workspacePath}`;
 export interface PackageManagerMigrationAccess {
     observe(path:PackageManagerMigrationFile):Promise<MigrationObservation>;
     write(path:PackageManagerMigrationFile,bytes:Uint8Array,expected:MigrationObservation):Promise<void>;
@@ -59,7 +64,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
-    if(!services.packageManagerMigrationAccess)throw Error('Package manager migration services are unavailable');
+    if(!services.packageManagerMigrationAccess||!services.loadProposedMigrationWorkspace)throw Error('Package manager migration services are unavailable');
     const access=services.packageManagerMigrationAccess(root);
     const inventory=await discoverMigration(files,paths,formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true);
     if(inventory.project.current.state!=='valid'||inventory.project.state==='conflict'||inventory.project.state==='invalid')
@@ -69,7 +74,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         throw Error('Convert all valid module descriptors before package manager migration');
     if(inventory.diagnostics.some(d=>d.severity==='error'&&d.code==='current-workspace-validation'))
         throw Error('Invalid V2 workspace; see migration status --full');
-    const manifestBefore=await access.observe(manifestPath),workspaceBefore=await access.observe(workspacePath);
+    const manifestBefore=await access.observe(manifestPath),workspaceBefore=await access.observe(workspacePath),projectBefore=await access.observe(projectPath);
     const read=(path:string,before:MigrationObservation)=>{
         if(before.kind!=='file')throw Error('Expected ordinary file: '+path);
         const doc=object(valueOrThrow(decodeDocument(path,before.bytes,formats)),path);
@@ -78,6 +83,17 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     };
     const manifest=read(manifestPath,manifestBefore);
     const workspace=workspaceBefore.kind==='missing'?{}:read(workspacePath,workspaceBefore);
+    const project=read(projectPath,projectBefore);
+    if(project.template!==undefined)throw Error('Root template already registered; edit its source files instead of repeating package manager migration');
+    if(inventory.modules.some(m=>m.directory==='.'))throw Error('Root template conflicts with a module at the project root');
+    if(inventory.modules.some(m=>m.current.template==='workspace'))throw Error('Template name workspace is already used by a module; choose a different root template manually');
+    if(project.templates!==undefined&&typeof project.templates!=='string')throw Error('Package manager migration requires a folder template catalogue; register the root template manually');
+    if(project.templates===undefined&&inventory.templates.current.length)throw Error('Existing inherited or unregistered template catalogue requires manual root template registration');
+    const catalogue=valueOrThrow(portablePath(typeof project.templates==='string'?project.templates:'templates2'));
+    const templateDir='.laoban/'+catalogue+'/workspace';
+    const templatePath=`.laoban/${catalogue}/workspace/template.yaml` as const;
+    const templateManifest=`.laoban/${catalogue}/workspace/package.json` as const;
+    const templateWorkspace=`.laoban/${catalogue}/workspace/pnpm-workspace.yaml` as const;
     const {packageManager,workspaces,resolutions,...otherFields}=manifest;
     const rest:Record<string,DocumentValue>={...otherFields};
     if(packageManager!==undefined&&typeof packageManager!=='string')throw Error('Invalid packageManager in package.json');
@@ -105,8 +121,23 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         if(Object.keys(other).length)rest.pnpm=other;else delete rest.pnpm;
     }
     if(rest.pnpm!==undefined)warnings.push('Other package.json pnpm settings retained; review compatibility with the selected pnpm version.');
-    const nextManifest:DocumentObject={...rest,packageManager:manager};
-    const nextWorkspace:DocumentObject={...workspace,packages:patterns,...(Object.keys(overrides).length?{overrides}:{})};
+    const version=inventory.version.current.version;
+    const nextManifest:DocumentObject={...rest,packageManager:manager,...(version===undefined?{}:{version})};
+    const nextWorkspace:DocumentObject={...workspace,packages:patterns,...(Object.keys(overrides).length?{overrides}:{}),
+        ...(version===undefined?{}:{tag:releaseTag(version)})};
+    // Root files are not TypeScript modules. Use a neutral language so generation
+    // cannot inject module identity or dependency defaults. Only the version/tag
+    // fields are dynamic; existing shell scripts with literal dollar expressions
+    // must never be interpreted as Laoban templates.
+    const rootTemplate:DocumentObject={language:'workspace',files:version===undefined?[manifestPath,workspacePath]:[
+        {file:manifestPath,parse:'json',inject:[{from:'version',to:'version'}]},
+        {file:workspacePath,parse:'yaml',inject:[{from:'releaseTag',to:'tag'}]}
+    ]};
+    const sourceManifest={...nextManifest},sourceWorkspace={...nextWorkspace};
+    if(version!==undefined){delete sourceManifest.version;delete sourceWorkspace.tag;}
+    else warnings.push('No V2 version configuration; root version and tag are retained as literal values. Add version/releaseTag injections if versioning is introduced.');
+    if(version!==undefined&&manifest.version!==undefined&&manifest.version!==version)warnings.push('Root manifest version now follows V2 version.yaml.');
+    if(version!==undefined&&workspace.tag!==undefined&&workspace.tag!==releaseTag(version))warnings.push('Workspace publication tag now follows V2 releaseTag.');
     const scriptNames=Object.entries(dictionary(rest.scripts,'scripts')).filter(([name,v])=>name==='laoban'||typeof v==='string'&&/\byarn(?:\b|\.cmd)|\blaoban\b/.test(v)).map(([name])=>name).sort();
     if(scriptNames.length)warnings.push('Root scripts retained unchanged; review Yarn and legacy Laoban invocations: '+scriptNames.join(', '));
     const names=new Set(inventory.modules.map(m=>m.current.name));
@@ -121,21 +152,53 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         else warnings.push(path+' retained unchanged; review registry, authentication and package manager settings.');
     }
     warnings.push('Module package manifests are not edited here; run Laoban 2 update to generate workspace:* links before pnpm install.');
-    const plan=[{path:workspacePath,before:workspaceBefore,doc:nextWorkspace},{path:manifestPath,before:manifestBefore,doc:nextManifest}].map(p=>{
+    const templatePlans=await Promise.all([
+        {path:templateManifest,doc:sourceManifest},{path:templateWorkspace,doc:sourceWorkspace},{path:templatePath,doc:rootTemplate}
+    ].map(async p=>{
+        const before=await access.observe(p.path);
+        if(before.kind==='directory'||before.kind==='file'&&!sameDocument(read(p.path,before),p.doc))
+            throw Error('Existing workspace template differs; leaving untouched: '+p.path);
+        return {...p,before};
+    }));
+    // An existing implicit or inherited registration named workspace is not ours.
+    if(inventory.templates.current.some(t=>t.name==='workspace'&&t.path!==templatePath))
+        throw Error('Existing workspace template registration; choose a different root template manually');
+    const plan:{path:PackageManagerMigrationFile,before:MigrationObservation,doc:DocumentObject}[]=[
+        {path:workspacePath,before:workspaceBefore,doc:nextWorkspace},{path:manifestPath,before:manifestBefore,doc:nextManifest},
+        ...templatePlans,{path:projectPath,before:projectBefore,doc:{...project,templates:catalogue,template:'workspace'}}
+    ];
+    const prepared=plan.map(p=>{
         const unchanged=p.before.kind==='file'&&sameDocument(p.doc,read(p.path,p.before));
         const bytes=unchanged&&p.before.kind==='file'?p.before.bytes:valueOrThrow(encodeDocument(p.path,p.doc,formats));
         if(!sameDocument(p.doc,valueOrThrow(decodeDocument(p.path,bytes,formats))))throw Error('Serialisation changed '+p.path);
-        return {...p,path:p.path as PackageManagerMigrationFile,bytes,action:unchanged?'unchanged':p.before.kind==='missing'?'create':'update'};
+        return {...p,bytes,action:unchanged?'unchanged':p.before.kind==='missing'?'create':'update'};
     });
+    // Use the actual loader and generator against the proposed filesystem before
+    // making any changes, including on a dry run.
+    const proposed=proposedProjectFiles(files,paths,root,prepared);
+    const loaded=report(await services.loadProposedMigrationWorkspace(root,proposed));
+    const rootContext=report(rootTemplateContext(loaded.projects[0]));
+    if(!rootContext?.module.effectiveTemplate)throw Error('Proposed workspace root template cannot be resolved');
+    const sources=report(await acquireGenerationSources(proposed,rootContext.module.effectiveTemplate));
+    const generated=report(generateModule(rootContext,rootContext.module.effectiveTemplate,sources,{formats}));
+    for(const p of prepared.slice(0,2)){
+        const output=generated.files.find(f=>f.target===p.path&&f.ownership==='managed');
+        if(!output||!sameDocument(p.doc,valueOrThrow(decodeDocument(p.path,output.bytes,formats))))
+            throw Error('Root template does not reproduce migrated '+p.path+'; review metadata manually');
+        // Store exactly the bytes which the normal update command will generate.
+        if(p.before.kind!=='file'||!sameObservation(p.before,{kind:'file',bytes:output.bytes})){
+            p.bytes=output.bytes;p.action=p.before.kind==='missing'?'create':'update';
+        }else{p.bytes=p.before.bytes;p.action='unchanged';}
+    }
     if(!options.dryRun){
-        for(const p of plan)if(!sameObservation(p.before,await access.observe(p.path)))throw Error('Package manager migration target changed: '+p.path);
-        for(const p of plan)if(p.action!=='unchanged')await access.write(p.path,p.bytes,p.before);
+        for(const p of prepared)if(!sameObservation(p.before,await access.observe(p.path)))throw Error('Package manager migration target changed: '+p.path);
+        for(const p of prepared)if(p.action!=='unchanged')await access.write(p.path,p.bytes,p.before);
     }
     const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,diagnostics:packageCompatibilityDiagnostics(inventory.diagnostics),
-        files:plan.map(p=>({target:p.path,action:p.action}))};
+        rootTemplate:templateDir,files:prepared.map(p=>({target:p.path,action:p.action}))};
     const count=(action:string)=>result.files.filter(p=>p.action===action).length;
     const text=options.json?JSON.stringify(result)+'\n':'Package manager migration'+(options.dryRun?' (dry run)':'')+': '+result.root+'\n'+
-        'Package manager: '+manager+'\nFiles: '+count('create')+(options.dryRun?' to create':' created')+', '+count('update')+(options.dryRun?' to update':' updated')+', '+count('unchanged')+' unchanged\n'+
+        'Package manager: '+manager+'\nRoot template: '+templateDir+'\nFiles: '+count('create')+(options.dryRun?' to create':' created')+', '+count('update')+(options.dryRun?' to update':' updated')+', '+count('unchanged')+' unchanged\n'+
         'Workspace patterns: '+patterns.length+'; module descriptors: '+result.moduleCount+'; overrides: '+result.overrides.length+'\n'+
         (options.full?result.files.map(f=>'  '+f.action+' '+f.target+'\n').join('')+patterns.map(p=>'  package '+p+'\n').join('')+result.overrides.map(k=>'  override '+k+'\n').join(''):'')+
         renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');

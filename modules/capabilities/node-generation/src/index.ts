@@ -32,15 +32,21 @@ export function localMigrationAccess(root:string,inspect:InspectPath,read:ReadBi
 }
 
 /** Package manager migration is the only migration operation that may replace
- * these two root metadata files. Reuse guarded observations and atomic writes. */
+ * root metadata and register a workspace template. Template sources are create-only. */
 export function localPackageManagerMigrationAccess(root:string,inspect:InspectPath,read:ReadBinaryFile,list:ReadDirectoryEntries){
     const access=localAccess(root,inspect,read,list,true);
     const allowed=(path:string)=>{
-        if(path!=='package.json'&&path!=='pnpm-workspace.yaml')throw Error('Not a package manager metadata path: '+path);
+        if(['package.json','pnpm-workspace.yaml','.laoban/laoban.yaml'].includes(path))return path;
+        if(!/^\.laoban\/.+\/workspace\/(template\.yaml|package\.json|pnpm-workspace\.yaml)$/.test(path))throw Error('Not a package manager metadata path: '+path);
+        valueOrThrow(portablePath(path));
         return path;
     };
     return {observe:(path:string)=>access.observe('.',allowed(path)),
-        write:(path:string,bytes:Uint8Array,expected:Observation)=>access.write('.',allowed(path),bytes,expected)};
+        write:(path:string,bytes:Uint8Array,expected:Observation)=>{
+            allowed(path);
+            if(path.startsWith('.laoban/')&&path!=='.laoban/laoban.yaml'&&expected.kind!=='missing')throw Error('Workspace template sources are create-only: '+path);
+            return access.write('.',path,bytes,expected);
+        }};
 }
 
 function localAccess(workspaceRoot:string,inspectLocalPath:InspectPath,readLocalBinaryFile:ReadBinaryFile,readLocalDirectoryEntries:ReadDirectoryEntries,migration:boolean):UpdateAccess{
