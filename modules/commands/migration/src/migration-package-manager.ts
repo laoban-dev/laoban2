@@ -13,7 +13,7 @@ import {releaseTag} from '@laoban/script-config';
 import {portablePath} from '@laoban/template-config';
 import {acquireGenerationSources,generateModule} from '@laoban/generation';
 import {proposedProjectFiles} from './migration-proposed-files';
-import type {InspectCommandServices} from './index';
+import type {MigrationCommandServices} from './index';
 import {selectPnpmVersion,pnpmVersionSourceLabel} from './migration-pnpm-version';
 import {defaultMigrationCatalogue} from './migration-catalogue';
 import {migrationBuildPermissions,renderMigrationBuildPermissions} from './migration-build-permissions';
@@ -61,7 +61,7 @@ function mergeOverrides(...sources:DocumentObject[]):DocumentObject {
     }
     return result;
 }
-export async function migrationPackageManager(context:ExecutionContext,services:InspectCommandServices,options:PackageManagerMigrationOptions,includeFollowUp=true){
+export async function migrationPackageManager(context:ExecutionContext,services:MigrationCommandServices,options:PackageManagerMigrationOptions,includeFollowUp=true){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));

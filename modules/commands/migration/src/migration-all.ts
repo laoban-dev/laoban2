@@ -12,13 +12,13 @@ import type {PackageManagerMigrationOptions} from './migration-package-manager';
 import {discoverMigration,findMigrationRoot} from './migration-inventory';
 import {renderMigrationStatus,renderMigrationDiagnostics} from './migration-command';
 import {createMigrationAllPlan} from './migration-all-plan';
-import type {InspectCommandServices} from './index';
+import type {MigrationCommandServices} from './index';
 import {pnpmVersionSourceLabel} from './migration-pnpm-version';
 import {renderMigrationBuildPermissions} from './migration-build-permissions';
 
 export interface MigrationAllOptions extends MigrationProjectOptions,PackageManagerMigrationOptions {}
 
-export async function migrationAll(context:ExecutionContext,services:InspectCommandServices,options:MigrationAllOptions):Promise<void>{
+export async function migrationAll(context:ExecutionContext,services:MigrationCommandServices,options:MigrationAllOptions):Promise<void>{
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles,migrationPaths:paths,formats,loadProposedMigrationWorkspace:load}=services;
     const root=report(await findMigrationRoot(configFiles,paths,options.directory??services.cwd()));
@@ -26,7 +26,7 @@ export async function migrationAll(context:ExecutionContext,services:InspectComm
         throw Error('Migration all services are unavailable');
     const plan=createMigrationAllPlan(root,paths,configFiles,services.migrationAccess(root),
         services.packageManagerMigrationAccess(root),services.updateAccess(root));
-    const proposedServices=():InspectCommandServices=>{
+    const proposedServices=():MigrationCommandServices=>{
         const files=plan.virtualFiles();
         return {...services,configFiles:files,loadWorkspace:directory=>load(directory,files),
             migrationAccess:()=>plan.migrationAccess,packageManagerMigrationAccess:()=>plan.packageManagerMigrationAccess,

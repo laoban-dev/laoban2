@@ -8,7 +8,7 @@ import {runCli} from '../test-support/cli-fixture.mjs';
 const workspace=async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-architecture-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const write=async(file,text)=>{const path=join(root,...file.split('/'));await mkdir(dirname(path),{recursive:true});await writeFile(path,text);};
-    const common=await readFile(new URL('../../../.laoban/bundles/common.yaml',import.meta.url),'utf8');
+    const common=await readFile(new URL('../../../../.laoban/bundles/common.yaml',import.meta.url),'utf8');
     await write('.laoban/bundles/common.yaml',common);
     const settings=architecture=>write('.laoban/laoban.yaml','name: demo\nparents: [bundles/common]\nscripts:\n  compile:\n    script: global:echo compile\n  test:\n    script: global:echo test\n'+architecture);
     await settings('');
@@ -25,29 +25,9 @@ const workspace=async t=>{
     return {root,write,settings};
 };
 const command=(root,...args)=>runCli(root,['admin','architecture',...args]);
-test('disabled is successful without source acquisition; enabled report fails with all findings, and exact exceptions work',async t=>{
-    const {root,write,settings}=await workspace(t);
-    const disabled=await runCli(root,['admin','architecture','--json'],{architectureSources:{
-        list:async()=>assert.fail('disabled must not list'),read:async()=>assert.fail('disabled must not read')
-    }});
-    assert.equal(disabled.status,0,disabled.stderr);
-    assert.deepEqual(JSON.parse(disabled.stdout),{policies:[],moduleCount:2,violations:[],exceptions:[]});
-    await settings('architecture: {policies: [components, hexagonal, no-classes, no-implementation-inheritance]}\n');
-    const failed=await command(join(root,'a'),'--json');
-    assert.equal(failed.status,1);
-    const r=JSON.parse(failed.stdout);
-    assert.equal(r.moduleCount,2);
-    assert.deepEqual(r.violations.map(v=>v.code),['external-import','class','implementation-inheritance']);
-    assert.ok(r.violations.every(v=>v.file==='b/src/index.ts'));
-    assert.match(failed.stderr,/Architecture check failed: 3 violation/);
-    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: core\nroles: [adapter]\n');
-    await settings('architecture:\n  policies: [components, hexagonal, no-classes, no-implementation-inheritance]\n  classWhitelist: [{file: b/src/index.ts, name: Bad, why: external API}]\n  inheritanceWhitelist: [{file: b/src/index.ts, name: Bad, why: external API}]\n');
-    const passed=await command(root,'--json');
-    assert.equal(passed.status,0,passed.stderr);
-    const green=JSON.parse(passed.stdout);assert.deepEqual(green.violations,[]);assert.equal(green.exceptions.length,2);
-    await settings('architecture: {policies: [typo]}\n');
-    const invalid=await command(root,'--json');assert.equal(invalid.status,1);assert.match(invalid.stderr,/known policies/);
-});
+const policy=(mode,values)=>JSON.stringify({architecture:{hexagonal:{enforcement:mode,...(values?{values}:{})}}});
+const quality=(root,...args)=>runCli(root,['admin','metrics','check',...args]);
+const ratchet=(root,...args)=>runCli(root,['admin','metrics','ratchet',...args]);
 
 test('ordinary check plans opt in once even when make selects no impacted modules or only one selected module',async t=>{
     const {root,settings}=await workspace(t);
@@ -65,54 +45,6 @@ test('ordinary check plans opt in once even when make selects no impacted module
     await settings('architecture: false\n');
     assert.equal((await plan()).nodes.some(n=>n.action.command.includes('admin metrics check')),false);
 });
-
-test('architecture text views group the same complete findings and retain the failing exit code',async t=>{
-    const {root,settings}=await workspace(t);
-    await settings('architecture: {policies: [components, hexagonal, no-classes, no-implementation-inheritance]}\n');
-    const defaultReport=await command(root);
-    assert.equal(defaultReport.status,1);
-    assert.match(defaultReport.stdout,/Component: core \(3 violations\)\n  Module: b \[b\] \(3 violations\)/);
-    assert.match(defaultReport.stdout,/src\/index.ts:1: \[hexagonal\/external-import\]/);
-    const byModule=await command(root,'--by','module');
-    assert.equal(byModule.status,1);
-    assert.match(byModule.stdout,/Module: b \[core \| b\] \(3 violations\)/);
-    assert.doesNotMatch(byModule.stdout,/Component: core/);
-    const byDefect=await command(root,'--by','defect');
-    assert.equal(byDefect.status,1);
-    for(const defect of ['hexagonal/external-import','no-classes/class','no-implementation-inheritance/implementation-inheritance'])
-        assert.ok(byDefect.stdout.includes('Defect: '+defect+' (1 violation)'));
-    const matrix=await command(root,'--summary');
-    assert.equal(matrix.status,1);
-    assert.deepEqual(matrix.stdout.trim().split('\n').slice(1).map(line=>line.trim().split(/\s{2,}/)),[
-        ['COMPONENT','external-import','class','implementation-inheritance','TOTAL'],
-        ['core','1','1','1','3'],
-        ['TOTAL','1','1','1','3']
-    ]);
-    const moduleMatrix=await command(root,'--by','module','--summary');
-    assert.equal(moduleMatrix.status,1);
-    assert.deepEqual(moduleMatrix.stdout.trim().split('\n').slice(1).map(line=>line.trim().split(/\s{2,}/)),[
-        ['MODULE','external-import','class','implementation-inheritance','TOTAL'],
-        ['b','1','1','1','3'],
-        ['TOTAL','1','1','1','3']
-    ]);
-    const summary=await command(root,'--by','defect','--summary');
-    assert.equal(summary.status,1);
-    assert.doesNotMatch(summary.stdout,/Module: b|src\/index\.ts/);
-    assert.equal(summary.stdout.split('\n').filter(line=>line.startsWith('Defect: ')).length,3);
-    const json=await command(root,'--json');
-    assert.equal(json.status,1);
-    assert.deepEqual(JSON.parse(json.stdout).violations.map(v=>v.code),['external-import','class','implementation-inheritance']);
-    for(const args of [['--by','invalid'],['--json','--summary'],['--json','--by','module']]){
-        const invalid=await command(root,...args);
-        assert.equal(invalid.status,1);
-        assert.equal(invalid.stdout,'');
-        assert.match(invalid.stderr,/Unknown architecture grouping|text report options/);
-    }
-});
-
-const policy=(mode,values)=>JSON.stringify({architecture:{hexagonal:{enforcement:mode,...(values?{values}:{})}}});
-const quality=(root,...args)=>runCli(root,['admin','metrics','check',...args]);
-const ratchet=(root,...args)=>runCli(root,['admin','metrics','ratchet',...args]);
 
 test('ambient Node technology is visible as its own defect column and participates in ratchet enforcement',async t=>{
     const {root,write}=await workspace(t);
@@ -221,10 +153,10 @@ test('new config plans the singleton without make impact, and check/publication 
     const {root,write,settings}=await workspace(t);
     const {sourcePreload}=await import('../test-support/cli-fixture.mjs');
     const {fileURLToPath}=await import('node:url');
-    const cli=fileURLToPath(new URL('../src/index.ts',import.meta.url));
+    const cli=fileURLToPath(new URL('../test-support/entry.cjs',import.meta.url));
     const releaseCli=[process.execPath,...sourcePreload,cli].map(s=>'"'+s+'"').join(' ');
     await settings('variables:\n  releaseCli: '+JSON.stringify(releaseCli)+'\n');
-    const common=await readFile(new URL('../../../.laoban/bundles/common.yaml',import.meta.url),'utf8');
+    const common=await readFile(new URL('../../../../.laoban/bundles/common.yaml',import.meta.url),'utf8');
     await write('.laoban/bundles/common.yaml',common.replace('global:pnpm laoban admin metrics --script test --session current','global:echo test summary'));
     await write('.laoban/version.yaml','version: "2.0.0"\nalpha: 0\nbeta: 0\nrc: 0\n');
     await write('.laoban/metrics.yaml',policy('ratchet',{core:1}));

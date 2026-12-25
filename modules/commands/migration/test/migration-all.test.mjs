@@ -6,7 +6,7 @@ import {join,dirname} from 'node:path';
 import {createRequire} from 'node:module';
 import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
-const {nativeCommandServices}=require('../src/commands');
+const {nativeCommandServices}=require('../test-support/commands.cjs');
 const {decodeDocument,standardFileFormats}=require('@laoban/config-discovery');
 const {valueOrThrow}=require('@laoban/errors');
 const pin=['--pnpm-version','11.25.0'];

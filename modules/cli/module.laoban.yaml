@@ -13,6 +13,7 @@ links:
 - '@laoban/command-history'
 - '@laoban/command-init'
 - '@laoban/command-inspect'
+- '@laoban/command-migration'
 - '@laoban/command-patch'
 - '@laoban/command-script'
 - '@laoban/command-support'
@@ -31,8 +32,8 @@ links:
 - '@laoban/node-session'
 - '@laoban/observability'
 - '@laoban/session'
-- '@laoban/zip-io'
 - '@laoban/yaml-format'
+- '@laoban/zip-io'
 publish: true
 
 contributions:

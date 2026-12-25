@@ -1,13 +1,13 @@
 import {decodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import {valueOrThrow} from '@laoban/errors';
-import type {InspectCommandServices} from './index';
+import type {MigrationCommandServices} from './index';
 
 export const defaultMigrationCatalogue='templates';
 const previousMigrationCatalogue='templates2';
 
 /** V1 templates are outside .laoban. Keep an already migrated catalogue
  * usable, but never silently split a partial migration across two folders. */
-export async function migrationCatalogue(root:string,services:InspectCommandServices):Promise<string>{
+export async function migrationCatalogue(root:string,services:MigrationCommandServices):Promise<string>{
     const {configFiles:files,migrationPaths:paths,formats}=services;
     const inspect=files.inspectEntry??files.inspect;
     const folder=paths.join(root,'.laoban');

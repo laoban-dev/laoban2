@@ -5,9 +5,9 @@ function walkerBindings(require){
     const walker=require('@laoban/directory-walker-local').createLocalWalker(fs.readLocalDirectoryEntries,fs.readLocalTextFile);
     return {...fs,...walker};
 }
-function projectBindings(require){
+function projectBindings(require,formats){
     const bindings=walkerBindings(require);
-    const testFormats=require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
+    const testFormats=formats??require('@laoban/config-discovery').standardFileFormats(require('@laoban/yaml-format').yamlFileFormat);
     return {...bindings,testFormats,...require('@laoban/module-discovery/local').createLocalModuleServices(bindings.localFileAccess,bindings.walkProjectFilesWith,testFormats)};
 }
 function fileBindings(require){
@@ -17,8 +17,8 @@ function fileBindings(require){
     const cleanup={...files,readText:fs.readLocalTextFile,readBytes:fs.readLocalBinaryFile,replaceText:fs.replaceLocalTextFile};
     return {...fs,files,cleanup};
 }
-function scriptBindings(require,script){
-    const {localFileAccess,loadLocalWorkspace,discoverLocalProject,testFormats}=projectBindings(require);
+function scriptBindings(require,script,formats){
+    const {localFileAccess,loadLocalWorkspace,discoverLocalProject,testFormats}=projectBindings(require,formats);
     const {files,cleanup,inspectLocalTarget,renameLocalFile}=fileBindings(require);
     const execution=require('@laoban/node-execution');
     const exec=execution.nativeExecutors(files,inspectLocalTarget);
@@ -34,14 +34,14 @@ function initBindings(require,init){
     const local=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
     return {init:nativeInitServices(local)};
 }
-function updateBindings(require,update){
-    const {localFileAccess,loadLocalWorkspace,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries,testFormats}=projectBindings(require);
+function updateBindings(require,update,formats){
+    const {localFileAccess,loadLocalWorkspace,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries,testFormats}=projectBindings(require,formats);
     const {localUpdateAccess}=require('@laoban/node-generation');
     return update.nativeUpdateServices(localFileAccess,loadLocalWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),testFormats);
 }
-function inspectBindings(require,inspect){
-    const {nativePathOperations,localFileAccess,discoverLocalProject,loadLocalWorkspace,testFormats}=projectBindings(require);
-    return inspect.nativeInspectServices(localFileAccess,discoverLocalProject,loadLocalWorkspace,testFormats,nativePathOperations);
+function inspectBindings(require,inspect,formats){
+    const {nativePathOperations,localFileAccess,discoverLocalProject,loadLocalWorkspace,testFormats}=projectBindings(require,formats);
+    return inspect.nativeInspectServices(localFileAccess,discoverLocalProject,loadLocalWorkspace,testFormats);
 }
 function cleanBindings(require,clean){
     const {localFileAccess,cleanup}=fileBindings(require);

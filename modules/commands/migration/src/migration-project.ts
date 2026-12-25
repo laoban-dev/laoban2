@@ -13,7 +13,7 @@ import {bundledTarget,discoverMigration,findMigrationRoot} from './migration-inv
 import {sameDocument,sameObservation} from './migration-convert';
 import type {MigrationConvertOptions,MigrationObservation} from './migration-convert';
 import {migrateTemplateText} from './migration-templates';
-import type {InspectCommandServices} from './index';
+import type {MigrationCommandServices} from './index';
 import {proposedProjectFiles} from './migration-proposed-files';
 import {migrationCatalogue} from './migration-catalogue';
 
@@ -91,7 +91,7 @@ function translateScript(name:string,input:DocumentValue,legacyManager:string,wa
     return {description:d.description,...(d.osGuard===undefined?{}:{osGuard:d.osGuard}),script:steps};
 }
 
-export async function migrationProject(context:ExecutionContext,services:InspectCommandServices,options:MigrationProjectOptions,includeFollowUp=true){
+export async function migrationProject(context:ExecutionContext,services:MigrationCommandServices,options:MigrationProjectOptions,includeFollowUp=true){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services,syntax=services.executors?.syntax??standardExecutorSyntax;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));

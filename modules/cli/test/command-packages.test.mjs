@@ -16,7 +16,7 @@ test('composition registers each historical command exactly once through the CLI
     const root=memoryCommand('laoban');
     registerCommands(memoryCli,root,{formats:testFormats,});
     const admin=root.children.find(c=>c.name==='admin');
-    for(const name of ['status','profile','metrics','sessions']){
+    for(const name of ['status','profile','metrics','sessions','migration']){
         assert.equal(admin.children.filter(c=>c.name===name).length,1,name);
     }
 });
@@ -70,6 +70,9 @@ test('make filters history changes to history and its application consumer; unre
     assert.ok(inspect.impact.affected.includes('@laoban/command-inspect'));
     assert.ok(inspect.impact.affected.includes('@laoban/cli'));
     assert.ok(!inspect.impact.affected.includes('@laoban/command-script'));
+    const migration=await plan('modules/commands/migration/src/migration-project.ts');
+    assert.deepEqual(migration.impact.affected,['@laoban/cli','@laoban/command-migration']);
+    assert.ok(!migration.impact.affected.includes('@laoban/command-inspect'));
     const session=await plan('modules/capabilities/session/src/session.ts');
     assert.ok(session.impact.affected.includes('@laoban/command-history'));
     assert.ok(session.impact.affected.includes('@laoban/cli'));
@@ -80,7 +83,7 @@ test('shared command support runtime and test dependencies stay at the CLI found
     const pkg=require('../../commands/support/package.json');
     assert.deepEqual(Object.keys(pkg.dependencies).sort(),['@laoban/errors','@laoban/observability']);
     assert.deepEqual(Object.keys(pkg.devDependencies),['@laoban/cli-commander']);
-    const commandNames=['clean','history','init','inspect','patch','script','update','zip'];
+    const commandNames=['clean','history','init','inspect','migration','patch','script','update','zip'];
     const cli=require('../package.json');
     assert.deepEqual(Object.keys(cli.dependencies).filter(n=>n.startsWith('@laoban/command-')).sort(),
         [...commandNames,'support'].map(n=>'@laoban/command-'+n).sort());

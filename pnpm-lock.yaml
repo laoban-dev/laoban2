@@ -463,6 +463,9 @@ importers:
       '@laoban/command-inspect':
         specifier: workspace:*
         version: link:../commands/inspect
+      '@laoban/command-migration':
+        specifier: workspace:*
+        version: link:../commands/migration
       '@laoban/command-patch':
         specifier: workspace:*
         version: link:../commands/patch
@@ -690,9 +693,6 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
-      '@laoban/generation':
-        specifier: workspace:*
-        version: link:../../capabilities/generation
       '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
@@ -705,6 +705,54 @@ importers:
       '@laoban/quality-metrics':
         specifier: workspace:*
         version: link:../../config/quality-metrics
+      '@laoban/script-config':
+        specifier: workspace:*
+        version: link:../../config/scripts
+      '@laoban/topological-sort':
+        specifier: workspace:*
+        version: link:../../utils/topological-sort
+    devDependencies:
+      '@laoban/architecture-local':
+        specifier: workspace:*
+        version: link:../../config/architecture-local
+      '@laoban/architecture-typescript':
+        specifier: workspace:*
+        version: link:../../config/architecture-typescript
+      '@laoban/directory-walker-local':
+        specifier: workspace:*
+        version: link:../../capabilities/directory-walker-local
+      '@laoban/filesystem-local':
+        specifier: workspace:*
+        version: link:../../utils/filesystem-local
+      '@laoban/yaml-format':
+        specifier: workspace:*
+        version: link:../../config/yaml-format
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/migration:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/generation':
+        specifier: workspace:*
+        version: link:../../capabilities/generation
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
       '@laoban/records':
         specifier: workspace:*
         version: link:../../utils/records
@@ -717,19 +765,40 @@ importers:
       '@laoban/template-config':
         specifier: workspace:*
         version: link:../../config/templates
-      '@laoban/topological-sort':
-        specifier: workspace:*
-        version: link:../../utils/topological-sort
     devDependencies:
+      '@laoban/command-script':
+        specifier: workspace:*
+        version: link:../script
+      '@laoban/command-update':
+        specifier: workspace:*
+        version: link:../update
       '@laoban/directory-walker-local':
         specifier: workspace:*
         version: link:../../capabilities/directory-walker-local
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
+      '@laoban/node-execution':
+        specifier: workspace:*
+        version: link:../../capabilities/node-execution
+      '@laoban/node-generation':
+        specifier: workspace:*
+        version: link:../../capabilities/node-generation
+      '@laoban/node-git':
+        specifier: workspace:*
+        version: link:../../config/node-git
+      '@laoban/node-init':
+        specifier: workspace:*
+        version: link:../../capabilities/node-init
+      '@laoban/node-session':
+        specifier: workspace:*
+        version: link:../../capabilities/node-session
       '@laoban/yaml-format':
         specifier: workspace:*
         version: link:../../config/yaml-format
+      '@laoban/zip-io':
+        specifier: workspace:*
+        version: link:../../capabilities/zip-io
     linkDirectory: false
     publishDirectory: dist
 
@@ -758,6 +827,37 @@ importers:
       '@laoban/runtime-config':
         specifier: workspace:*
         version: link:../../config/runtime
+    devDependencies:
+      '@laoban/command-script':
+        specifier: workspace:*
+        version: link:../script
+      '@laoban/command-zip':
+        specifier: workspace:*
+        version: link:../zip
+      '@laoban/directory-walker-local':
+        specifier: workspace:*
+        version: link:../../capabilities/directory-walker-local
+      '@laoban/filesystem-local':
+        specifier: workspace:*
+        version: link:../../utils/filesystem-local
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/node-execution':
+        specifier: workspace:*
+        version: link:../../capabilities/node-execution
+      '@laoban/node-git':
+        specifier: workspace:*
+        version: link:../../config/node-git
+      '@laoban/node-session':
+        specifier: workspace:*
+        version: link:../../capabilities/node-session
+      '@laoban/yaml-format':
+        specifier: workspace:*
+        version: link:../../config/yaml-format
+      '@laoban/zip-io':
+        specifier: workspace:*
+        version: link:../../capabilities/zip-io
     linkDirectory: false
     publishDirectory: dist
 
@@ -901,6 +1001,12 @@ importers:
 
   modules/commands/workflows:
     devDependencies:
+      '@laoban/architecture-local':
+        specifier: workspace:*
+        version: link:../../config/architecture-local
+      '@laoban/architecture-typescript':
+        specifier: workspace:*
+        version: link:../../config/architecture-typescript
       '@laoban/cli-commander':
         specifier: workspace:*
         version: link:../../utils/cli-commander
@@ -910,6 +1016,9 @@ importers:
       '@laoban/command-history':
         specifier: workspace:*
         version: link:../history
+      '@laoban/command-inspect':
+        specifier: workspace:*
+        version: link:../inspect
       '@laoban/command-script':
         specifier: workspace:*
         version: link:../script
@@ -1208,6 +1317,9 @@ importers:
       '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../cli-transport
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../errors
       commander:
         specifier: 14.0.3
         version: 14.0.3

@@ -7,18 +7,16 @@
     "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",
     "@laoban/errors": "workspace:*",
-    "@laoban/generation": "workspace:*",
     "@laoban/graph": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",
     "@laoban/quality-metrics": "workspace:*",
-    "@laoban/records": "workspace:*",
     "@laoban/script-config": "workspace:*",
-    "@laoban/template": "workspace:*",
-    "@laoban/template-config": "workspace:*",
     "@laoban/topological-sort": "workspace:*"
   },
   "devDependencies": {
+    "@laoban/architecture-local": "workspace:*",
+    "@laoban/architecture-typescript": "workspace:*",
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
     "@laoban/yaml-format": "workspace:*"

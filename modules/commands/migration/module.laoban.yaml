@@ -1,0 +1,30 @@
+name: '@laoban/command-migration'
+description: Laoban 1 to Laoban 2 project migration commands
+language: typescript
+template: typescript
+component: cli
+links:
+- '@laoban/cli-transport'
+- '@laoban/command-support'
+- '@laoban/config-discovery'
+- '@laoban/errors'
+- '@laoban/generation'
+- '@laoban/module-discovery'
+- '@laoban/observability'
+- '@laoban/records'
+- '@laoban/script-config'
+- '@laoban/template'
+- '@laoban/template-config'
+devLinks:
+- '@laoban/command-script'
+- '@laoban/command-update'
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
+- '@laoban/node-execution'
+- '@laoban/node-generation'
+- '@laoban/node-git'
+- '@laoban/node-init'
+- '@laoban/node-session'
+- '@laoban/yaml-format'
+- '@laoban/zip-io'
+publish: true

@@ -8,7 +8,18 @@
     "@laoban/observability": "workspace:*",
     "@laoban/runtime-config": "workspace:*"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@laoban/command-script": "workspace:*",
+    "@laoban/command-zip": "workspace:*",
+    "@laoban/directory-walker-local": "workspace:*",
+    "@laoban/filesystem-local": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
+    "@laoban/node-execution": "workspace:*",
+    "@laoban/node-git": "workspace:*",
+    "@laoban/node-session": "workspace:*",
+    "@laoban/yaml-format": "workspace:*",
+    "@laoban/zip-io": "workspace:*"
+  },
   "peerDependencies": {},
   "version": "0.0.0",
   "private": false,

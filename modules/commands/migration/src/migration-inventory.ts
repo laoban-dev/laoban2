@@ -8,7 +8,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {inspectPackageCompatibility} from './migration-package-compatibility';
 import {isRetiredLegacyPostProcessor} from './migration-post-processors';
-import type {LoadWorkspace} from './module-knowledge';
+import type {LoadWorkspace} from './index';
 import {assessMigrationReadiness} from './migration-readiness';
 import type {MigrationReadiness} from './migration-readiness';
 import type {UpdateAccess} from '@laoban/generation';

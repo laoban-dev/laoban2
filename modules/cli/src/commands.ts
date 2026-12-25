@@ -14,6 +14,8 @@ import {registerCleanCommands,registerCleanAdminCommands,nativeCleanServices} fr
 import type {CleanCommandServices} from '@laoban/command-clean';
 import {registerInspectCommands,registerInspectAdminCommands,registerQualityMetricsCommands,nativeInspectServices} from '@laoban/command-inspect';
 import type {InspectCommandServices} from '@laoban/command-inspect';
+import {registerMigrationCommands,nativeMigrationServices} from '@laoban/command-migration';
+import type {MigrationCommandServices} from '@laoban/command-migration';
 import {registerUpdateCommands,nativeUpdateServices} from '@laoban/command-update';
 import type {UpdateCommandServices} from '@laoban/command-update';
 import {registerScriptCommands,nativeScriptServices,invokeScript} from '@laoban/command-script';
@@ -38,7 +40,7 @@ import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=ZipCommandServices & InitCommandServices & CleanCommandServices &
-    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'> & InspectCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
+    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'> & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
@@ -52,6 +54,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     cli.description(admin,'Inspect and maintain Laoban projects');
     registerCleanAdminCommands(cli,root,admin,services);
     registerUpdateCommands(cli,root,services);
+    registerMigrationCommands(cli,root,admin,services);
     registerInspectAdminCommands(cli,root,admin,services);
     const metrics=registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
         observationSource:services.observationSource,logPaths:services.logPaths,cwd:services.cwd,output:services.output,error:services.error,
@@ -77,7 +80,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const files=nativeFileAccess(nativePathOperations,inspectLocalPath,readLocalDirectoryEntries);
     const executors=nativeExecutors(files,inspectLocalTarget);
     const loadWorkspace=(directory:string)=>loadLocalWorkspace(directory,executors.syntax);
-    const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,nativePathOperations,executors.syntax);
+    const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
     return {patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
@@ -108,6 +111,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
             },localGitSnapshot);
         },
         ...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),init:nativeInitServices(init),...inspect,
+        ...nativeMigrationServices(localFileAccess,loadWorkspace,formats,nativePathOperations,executors.syntax),
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
         loadProposedMigrationWorkspace:(root,files)=>{
             if(!files.readDirectoryEntries)throw Error('Proposed workspace requires directory listings');

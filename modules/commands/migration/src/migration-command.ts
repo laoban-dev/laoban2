@@ -1,7 +1,7 @@
 import {packageCompatibilityCode,packageCompatibilityUnavailable,renderPackageCompatibility} from './migration-package-compatibility';
 import {findMigrationRoot,discoverMigration} from './migration-inventory';
 import type {MigrationInventory,MigrationCounts,MigrationPair,MigrationDiagnostic} from './migration-inventory';
-import type {InspectCommandServices} from './index';
+import type {MigrationCommandServices} from './index';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 
@@ -125,7 +125,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false,sh
     return lines.join('\n')+'\n';
 }
 
-export async function migrationStatus(context:ExecutionContext,services:InspectCommandServices,options:MigrationStatusOptions):Promise<void>{
+export async function migrationStatus(context:ExecutionContext,services:MigrationCommandServices,options:MigrationStatusOptions):Promise<void>{
     const root=reportOutcome(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()),services.error);
     const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true,services.updateAccess?.(root));
     const text=options.json?JSON.stringify(inventory)+'\n':

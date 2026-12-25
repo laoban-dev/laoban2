@@ -8,7 +8,7 @@ import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
 const {decodeDocument,standardFileFormats}=require('@laoban/config-discovery');
 const {valueOrThrow}=require('@laoban/errors');
-const {nativeCommandServices}=require('../src/commands');
+const {nativeCommandServices}=require('../test-support/commands.cjs');
 const formats=standardFileFormats(require('@laoban/yaml-format').yamlFileFormat),version='11.25.0';
 const pin=['--pnpm-version',version];
 const defaultBuildPermissions={'@parcel/watcher':true,esbuild:true};

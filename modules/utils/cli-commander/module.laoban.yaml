@@ -6,6 +6,7 @@ component: cli
 roles: [adapter]
 links:
 - '@laoban/cli-transport'
+- '@laoban/errors'
 
 publish: true
 

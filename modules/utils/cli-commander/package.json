@@ -3,6 +3,7 @@
   "description": "Commander adapter for portable CLI commands",
   "dependencies": {
     "@laoban/cli-transport": "workspace:*",
+    "@laoban/errors": "workspace:*",
     "commander": "14.0.3"
   },
   "devDependencies": {},

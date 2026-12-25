@@ -7,7 +7,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import {discoverMigration,findMigrationRoot} from './migration-inventory';
-import type {InspectCommandServices} from './index';
+import type {MigrationCommandServices} from './index';
 
 export type MigrationObservation = {readonly kind:'missing'|'directory'}|{readonly kind:'file';readonly bytes:Uint8Array};
 /** Create-only port. The native composition uses the existing guarded update adapter. */
@@ -58,7 +58,7 @@ const fileBytes=(observation:MigrationObservation,path:string)=>{
     return observation.bytes;
 };
 
-export async function migrationConvert(context:ExecutionContext,services:InspectCommandServices,options:MigrationConvertOptions){
+export async function migrationConvert(context:ExecutionContext,services:MigrationCommandServices,options:MigrationConvertOptions){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const root=report(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()));
     const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources);

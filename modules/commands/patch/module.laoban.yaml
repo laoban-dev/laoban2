@@ -9,4 +9,15 @@ links:
 - '@laoban/config-discovery'
 - '@laoban/observability'
 - '@laoban/runtime-config'
+devLinks:
+- '@laoban/command-script'
+- '@laoban/command-zip'
+- '@laoban/directory-walker-local'
+- '@laoban/filesystem-local'
+- '@laoban/module-discovery'
+- '@laoban/node-execution'
+- '@laoban/node-git'
+- '@laoban/node-session'
+- '@laoban/yaml-format'
+- '@laoban/zip-io'
 publish: true

@@ -1,4 +1,4 @@
-const {inspectBindings}=require('../../support/test-support/native-bindings.cjs');
+const {inspectBindings,projectBindings}=require('../../support/test-support/native-bindings.cjs');
 const {observationOptions}=require('@laoban/command-support');
 const inspect=require('../src');
 function registerCommands(cli,root,services){
@@ -7,5 +7,12 @@ function registerCommands(cli,root,services){
     const admin=cli.command(root,'admin');
     inspect.registerInspectAdminCommands(cli,root,admin,services);
 }
-function nativeCommandServices(output,error,scriptOutput){return {...inspectBindings(require,inspect),cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};}
+function nativeCommandServices(output,error,scriptOutput,formats){
+    const {localFileAccess,walkProjectFilesWith,replaceLocalTextFile,createLocalTextFile,testFormats}=projectBindings(require,formats);
+    return {...inspectBindings(require,inspect,testFormats),
+        architectureSources:require('@laoban/architecture-local').nativeArchitectureSources(localFileAccess,walkProjectFilesWith),
+        architectureLanguages:()=>new Map([['typescript',require('@laoban/architecture-typescript').typescriptArchitecture]]),
+        replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,
+        cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};
+}
 module.exports={registerCommands,nativeCommandServices};

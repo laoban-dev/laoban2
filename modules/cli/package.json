@@ -10,6 +10,7 @@
     "@laoban/command-history": "workspace:*",
     "@laoban/command-init": "workspace:*",
     "@laoban/command-inspect": "workspace:*",
+    "@laoban/command-migration": "workspace:*",
     "@laoban/command-patch": "workspace:*",
     "@laoban/command-script": "workspace:*",
     "@laoban/command-support": "workspace:*",

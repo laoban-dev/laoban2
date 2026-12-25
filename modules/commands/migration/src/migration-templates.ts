@@ -6,7 +6,7 @@ import type {TemplateDefinition} from '@laoban/template-config';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import {discoverMigration,findMigrationRoot,bundledTarget} from './migration-inventory';
-import type {InspectCommandServices} from './index';
+import type {MigrationCommandServices} from './index';
 import type {MigrationConvertOptions} from './migration-convert';
 import {migrationCatalogue} from './migration-catalogue';
 import {isRetiredLegacyPostProcessor} from './migration-post-processors';
@@ -33,7 +33,7 @@ export function migrateTemplateText(text:string,json:boolean):string{
     return result;
 }
 
-export async function migrationTemplates(context:ExecutionContext,services:InspectCommandServices,options:MigrationConvertOptions){
+export async function migrationTemplates(context:ExecutionContext,services:MigrationCommandServices,options:MigrationConvertOptions){
     const report=<T>(r:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(r,services.error);
     const paths=services.migrationPaths,files=services.configFiles,formats=services.formats;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));

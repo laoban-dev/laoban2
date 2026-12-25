@@ -3,9 +3,12 @@
   "description": "Cross-command workflow integration tests",
   "dependencies": {},
   "devDependencies": {
+    "@laoban/architecture-local": "workspace:*",
+    "@laoban/architecture-typescript": "workspace:*",
     "@laoban/cli-commander": "workspace:*",
     "@laoban/command-clean": "workspace:*",
     "@laoban/command-history": "workspace:*",
+    "@laoban/command-inspect": "workspace:*",
     "@laoban/command-script": "workspace:*",
     "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",
