@@ -28,6 +28,7 @@ export interface InspectCommandServices {
     readonly error:Output;
     readonly configFiles:LocalFileAccess;
     readonly migrationPaths:MigrationPaths;
+    readonly copyToClipboard?:(text:string)=>Promise<void>;
     readonly formats:StructuredFileFormats;
     readonly architectureSources?:ArchitectureSources;
     readonly architectureLanguages?:()=>ReadonlyMap<string,LanguageAcquirer>;
@@ -63,7 +64,8 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
         name:'status',description:'Report migration progress from the filesystem (read-only)',
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
             {flags:'--full',description:'Show individual files, references and diagnostics'},
-            {flags:'--json',description:'Emit the full structured inventory'}],
+            {flags:'--json',description:'Emit the full structured inventory'},
+            {flags:'--clip',description:'Copy the report to the system clipboard instead of printing it'}],
         action:async(_args:[],options:MigrationStatusOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationStatus(context,services,options))
     });

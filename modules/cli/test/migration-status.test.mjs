@@ -212,3 +212,30 @@ test('orphaned conventional templates are visible when project configuration is 
     assert.ok(codes(s).includes('missing-legacy-root'));assert.ok(codes(s).includes('missing-current-root'));
     assert.equal(s.templates.currentComplete,false);
 });
+
+test('clipboard copies the exact selected migration report once, including JSON and full diagnostics',async t=>{
+    const f=await fixture(t);await f.start();await f.legacy('modules/a','a');
+    const calls=[],copyToClipboard=async text=>{calls.push(text);};
+    for(const options of [[],['--full'],['--json'],['--full','--json']]){
+        const plain=await f.run(...options);
+        assert.equal(plain.status,0,plain.stderr);
+        const count=calls.length;
+        const clipped=await runCli(f.root,['admin','migration','status',...options,'--clip'],{copyToClipboard});
+        assert.equal(clipped.status,0,clipped.stderr);assert.equal(clipped.stdout,'Copied migration status to clipboard.\n');
+        assert.equal(calls.length,count+1);assert.equal(calls.at(-1),plain.stdout);
+    }
+    await runCli(f.root,['admin','migration','status'],{copyToClipboard});
+    assert.equal(calls.length,4);
+});
+
+test('clipboard failure, missing clipboard service and discovery failure do not claim a successful copy',async t=>{
+    const f=await fixture(t);await f.start();
+    const args=['admin','migration','status','--full','--clip'];
+    const unavailable=await runCli(f.root,args,{copyToClipboard:undefined});
+    assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/Clipboard output is unavailable/);assert.equal(unavailable.stdout,'');
+    let calls=0;
+    const failing=await runCli(f.root,args,{copyToClipboard:async()=>{calls++;throw Error('simulated clipboard failure');}});
+    assert.notEqual(failing.status,0);assert.match(failing.stderr,/Copy migration status to clipboard.*simulated clipboard failure/);assert.equal(failing.stdout,'');assert.equal(calls,1);
+    const missing=await runCli(f.root,[...args,'-d',join(f.root,'missing')],{copyToClipboard:async()=>{calls++;}});
+    assert.notEqual(missing.status,0);assert.equal(missing.stdout,'');assert.equal(calls,1);
+});

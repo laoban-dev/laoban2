@@ -18,6 +18,8 @@ laoban admin migration status --full
 laoban admin migration status --json
 laoban admin migration status --directory path/to/project
 laoban admin migration status -d path/to/project
+laoban admin migration status --full --clip
+laoban admin migration status --json --clip
 ```
 
 This command is read-only and works before a `.laoban/laoban.yaml` exists. It
@@ -30,7 +32,9 @@ that a historical migration ever occurred. `partial` indicates artifacts
 without their corresponding root configuration.
 
 The default report shows counts; `--full` shows files and findings; `--json`
-emits the full inventory, including diagnostic severity, code and path. A
+emits the full inventory, including diagnostic severity, code and path. Add
+`--clip` to copy the selected report to the system clipboard instead of
+printing it (a successful copy prints a confirmation). A
 report containing findings is a successful inspection (exit zero); inability
 to locate a project fails. Discovery is recalculated on every invocation.
 
