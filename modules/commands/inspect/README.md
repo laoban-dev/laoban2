@@ -246,6 +246,15 @@ workspaces/resolutions are removed once transferred. Root scripts mentioning
 Yarn or Laoban and root dependencies on converted modules are flagged for
 manual review. No arbitrary shell text is rewritten.
 
+For pnpm 10.26 or later, migration adds a small default `allowBuilds` policy
+for `@parcel/watcher` and `esbuild` in the managed workspace source and
+generated YAML. Explicit existing decisions, including version-specific
+selectors, take precedence; no other dependencies are approved. Alternate
+or older build-policy settings are retained and reported for manual review,
+not combined with potentially conflicting defaults. Older pnpm pins are
+retained without adding unsupported settings. The text report and JSON
+`buildPermissionsAdded` list identify only the newly added defaults.
+
 This migration intentionally updates existing root package metadata and the
 V2 root configuration; use Git for rollback. All planned files are observed
 and validated before writes. The normal V2 loader and generator preflight

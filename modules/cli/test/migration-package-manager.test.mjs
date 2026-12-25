@@ -11,6 +11,7 @@ const {valueOrThrow}=require('@laoban/errors');
 const {nativeCommandServices}=require('../src/commands');
 const formats=standardFileFormats(require('@laoban/yaml-format').yamlFileFormat),version='11.25.0';
 const pin=['--pnpm-version',version];
+const defaultBuildPermissions={'@parcel/watcher':true,esbuild:true};
 async function fixture(t,manifest={name:'example',private:true,packageManager:'yarn@4.19.0'}){
     const root=await mkdtemp(join(tmpdir(),'laoban-pm-migration-'));
     t.after(()=>rm(root,{recursive:true,force:true}));
@@ -55,18 +56,21 @@ test('migrate COBOL-like manifest, preserve unrelated metadata and legacy files,
     assert.equal(plan.packageManager,'pnpm@'+version);assert.deepEqual(plan.packages,manifest.workspaces);assert.equal(plan.moduleCount,1);
     assert.deepEqual(plan.reviewScripts,['architecture','laoban']);
     assert.equal(plan.rootTemplate,'.laoban/templates/workspace');
+    assert.deepEqual(plan.buildPermissionsAdded,Object.keys(defaultBuildPermissions));
     assert.deepEqual(plan.files,[{target:'pnpm-workspace.yaml',action:'create'},{target:'package.json',action:'update'},
         ...['package.json','pnpm-workspace.yaml','template.yaml'].map(name=>({target:plan.rootTemplate+'/'+name,action:'create'})),
         {target:'.laoban/laoban.yaml',action:'update'}]);
     const full=await success(f.run([...pin,'--dryRun','--full','--clip'],{copyToClipboard:async s=>{copied=s;}}));
     assert.equal(copied,full.stdout);assert.match(full.stdout,/package modules\/\*\*/);assert.match(full.stdout,/override @types\/node@\*/);
     assert.match(full.stdout,/Root template: \.laoban\/templates\/workspace/);
+    assert.match(full.stdout,/allow @parcel\/watcher \(migration default\)/);
+    assert.match(full.stdout,/allow esbuild \(migration default\)/);
     assert.ok(plan.warnings.some(w=>w.includes('yarn.lock')));assert.ok(plan.warnings.some(w=>w.includes('.yarnrc.yml')));
     const applied=JSON.parse((await success(f.run([...pin,'--json']))).stdout);
     assert.deepEqual(applied,{...plan,dryRun:false});
     const {workspaces,resolutions,packageManager,...other}=manifest;
     assert.deepEqual(await f.doc('package.json'),{...other,packageManager:'pnpm@'+version});
-    assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:workspaces,overrides:{'@types/node@*':'22.20.7','cross-spawn@^7.0.0':'7.1.1','cross-spawn@^7.0.3':'7.1.1','@scope/pkg':'^2.0.0'}});
+    assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:workspaces,allowBuilds:defaultBuildPermissions,overrides:{'@types/node@*':'22.20.7','cross-spawn@^7.0.0':'7.1.1','cross-spawn@^7.0.3':'7.1.1','@scope/pkg':'^2.0.0'}});
     const after=await snapshot(f.root);
     for(const p of Object.keys(before).filter(p=>!['package.json','.laoban/laoban.yaml'].includes(p)))assert.equal(after[p],before[p],p);
     assert.deepEqual(await f.doc('.laoban/laoban.yaml'),{name:'example',templates:'templates',template:'workspace'});
@@ -83,7 +87,7 @@ test('fallback to exact module dirs, excluding nested projects; preserve existin
     await f.put('modules/b/module.laoban.yaml','name: b\nlanguage: typescript\n');
     await f.put('nested/.laoban/laoban.yaml','name: nested\n');
     await f.put('nested/a/module.laoban.yaml','name: nested-a\n');
-    await success(f.run());assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:['modules/b','modules/deep/a']});
+    await success(f.run());assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:['modules/b','modules/deep/a'],allowBuilds:defaultBuildPermissions});
 });
 test('Yarn object workspace and existing pnpm configuration merge without losing unrelated settings',async t=>{
     const f=await fixture(t,{name:'demo',packageManager:'yarn',workspaces:{packages:['modules/*']},resolutions:{'foo@npm:^1':'2'},pnpm:{overrides:{bar:'3'},onlyBuiltDependencies:['abc']}});
@@ -196,7 +200,7 @@ test('versioned workspace uses the configured catalogue and release variables, p
     assert.equal((await f.doc(base+'/package.json')).version,undefined);
     assert.equal((await f.doc(base+'/pnpm-workspace.yaml')).tag,undefined);
     assert.deepEqual(await f.doc('package.json'),{...manifest,packageManager:'pnpm@'+version,version:'2.3.4'});
-    assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:['modules/*'],tag:'latest',overrides:{foo:'2'}});
+    assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:['modules/*'],tag:'latest',overrides:{foo:'2'},allowBuilds:defaultBuildPermissions});
     assert.deepEqual(await f.doc('.laoban/laoban.yaml'),{name:'different-project-name',templates:'custom/catalogue',properties:{keep:true},template:'workspace'});
     const pkg=await f.read('package.json'),ws=await f.read('pnpm-workspace.yaml');
     await rm(join(f.root,'package.json'));await rm(join(f.root,'pnpm-workspace.yaml'));
@@ -442,6 +446,77 @@ test('preserved workspace files use actual settings; failed root previews never 
     // If the workspace cannot be loaded, a stale permissive root does not count.
     await f.put('.laoban/laoban.yaml',{name:'example',templates:'missing',template:'workspace'});
     assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['xlsx']);
+});
+
+
+test('build permissions merge conservatively and report only new defaults in preview and apply',async t=>{
+    for(const [name,existing,expected,added] of [
+        ['unrelated decisions',{other:true,denied:false},{other:true,denied:false,...defaultBuildPermissions},['@parcel/watcher','esbuild']],
+        ['explicit denial',{esbuild:false},{esbuild:false,'@parcel/watcher':true},['@parcel/watcher']],
+        ['all decided',{'@parcel/watcher':false,esbuild:true,other:false},{'@parcel/watcher':false,esbuild:true,other:false},[]],
+        ['version and source selectors',{'esbuild@0.25.12':false,'@parcel/watcher@2.6.0':true},{'esbuild@0.25.12':false,'@parcel/watcher@2.6.0':true},[]],
+        ['awaiting review',{esbuild:'set this to true or false'},{esbuild:'set this to true or false','@parcel/watcher':true},['@parcel/watcher']]
+    ])await t.test(name,async t=>{
+        const f=await fixture(t);
+        await f.put('pnpm-workspace.yaml',{packages:[],allowBuilds:existing,custom:true});
+        const before=await snapshot(f.root);
+        const preview=JSON.parse((await success(f.run([...pin,'--dry-run','--json']))).stdout);
+        assert.deepEqual(preview.buildPermissionsAdded,added);
+        const report=await success(f.run([...pin,'--dry-run']));
+        for(const dep of ['@parcel/watcher','esbuild'])
+            assert.equal(report.stdout.includes('allow '+dep+' (migration default)'),added.includes(dep));
+        assert.deepEqual(await snapshot(f.root),before);
+        const real=JSON.parse((await success(f.run([...pin,'--json']))).stdout);
+        assert.deepEqual(real,{...preview,dryRun:false});
+        for(const file of ['pnpm-workspace.yaml',real.rootTemplate+'/pnpm-workspace.yaml'])
+            assert.deepEqual(await f.doc(file),{packages:[],allowBuilds:expected,custom:true});
+        const bytes=await f.read('pnpm-workspace.yaml');
+        await rm(join(f.root,'pnpm-workspace.yaml'));
+        await success(runCli(f.root,['update']));
+        assert.deepEqual(await f.read('pnpm-workspace.yaml'),bytes);
+    });
+});
+
+test('alternate build policies are retained for review without granting default permissions',async t=>{
+    for(const [name,manifest,workspace] of [
+        ['modern permissions',{},{permissions:{esbuild:{build:false,skills:false}}}],
+        ['old pnpm deny',{},{neverBuiltDependencies:['esbuild']}],
+        ['old pnpm ignored',{},{ignoredBuiltDependencies:['@parcel/watcher']}],
+        ['old pnpm allow',{},{onlyBuiltDependencies:['custom']}],
+        ['pnpm manifest policy',{pnpm:{allowBuilds:{esbuild:false}}},{}],
+        ['Yarn decision',{dependenciesMeta:{esbuild:{built:false,optional:true}}},{}],
+        ['explicit ignore scripts',{},{ignoreScripts:true}]
+    ])await t.test(name,async t=>{
+        const f=await fixture(t,{name:'example',packageManager:'yarn',...manifest});
+        await f.put('pnpm-workspace.yaml',{packages:[],...workspace});
+        const before=await snapshot(f.root);
+        const preview=JSON.parse((await success(f.run([...pin,'--dry-run','--json']))).stdout);
+        assert.deepEqual(preview.buildPermissionsAdded,[]);
+        assert.ok(preview.warnings.some(w=>w.includes('Existing dependency build policy retained')));
+        assert.deepEqual(await snapshot(f.root),before);
+        const applied=JSON.parse((await success(f.run([...pin,'--json']))).stdout);
+        assert.deepEqual(applied,{...preview,dryRun:false});
+        assert.deepEqual(await f.doc('pnpm-workspace.yaml'),{packages:[],...workspace});
+        assert.deepEqual(await f.doc(applied.rootTemplate+'/pnpm-workspace.yaml'),{packages:[],...workspace});
+        assert.deepEqual(await f.doc('package.json'),{name:'example',packageManager:'pnpm@'+version,...manifest});
+    });
+});
+
+test('allowBuilds is only added on supported pnpm versions; malformed policies fail before writes',async t=>{
+    for(const [selected,expected] of [['10.25.0',[]],['10.26.0',['@parcel/watcher','esbuild']],['12.30.1',['@parcel/watcher','esbuild']]])await t.test(selected,async t=>{
+        const f=await fixture(t);
+        const r=JSON.parse((await success(f.run(['--pnpm-version',selected,'--json']))).stdout);
+        assert.deepEqual(r.buildPermissionsAdded,expected);
+        assert.equal(r.warnings.some(w=>w.includes('allowBuilds requires pnpm 10.26')),expected.length===0);
+        assert.deepEqual((await f.doc('pnpm-workspace.yaml')).allowBuilds,expected.length?defaultBuildPermissions:undefined);
+    });
+    const f=await fixture(t);
+    await f.put('pnpm-workspace.yaml',{packages:[],allowBuilds:['esbuild']});
+    const before=await snapshot(f.root);
+    for(const args of [pin,[...pin,'--dry-run']]){
+        await failure(f.run(args),/allowBuilds: expected an object/);
+        assert.deepEqual(await snapshot(f.root),before);
+    }
 });
 
 test('version discovery is lazy, exact, reports its source and preserves existing pins',async t=>{

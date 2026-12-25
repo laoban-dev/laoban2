@@ -16,6 +16,7 @@ import {proposedProjectFiles} from './migration-proposed-files';
 import type {InspectCommandServices} from './index';
 import {selectPnpmVersion,pnpmVersionSourceLabel} from './migration-pnpm-version';
 import {defaultMigrationCatalogue} from './migration-catalogue';
+import {migrationBuildPermissions,renderMigrationBuildPermissions} from './migration-build-permissions';
 
 const manifestPath='package.json',workspacePath='pnpm-workspace.yaml',projectPath='.laoban/laoban.yaml';
 export type PackageManagerMigrationFile=typeof manifestPath|typeof workspacePath|typeof projectPath|`.laoban/${string}/workspace/${'template.yaml'|typeof manifestPath|typeof workspacePath}`;
@@ -115,9 +116,11 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         if(Object.keys(other).length)rest.pnpm=other;else delete rest.pnpm;
     }
     if(rest.pnpm!==undefined)warnings.push('Other package.json pnpm settings retained; review compatibility with the selected pnpm version.');
+    const buildPermissions=migrationBuildPermissions(manager,workspace,pnpm,manifest);
+    warnings.push(...buildPermissions.warnings);
     const version=inventory.version.current.version;
     const nextManifest:DocumentObject={...rest,packageManager:manager,...(version===undefined?{}:{version})};
-    const nextWorkspace:DocumentObject={...workspace,packages:patterns,...(Object.keys(overrides).length?{overrides}:{}),
+    const nextWorkspace:DocumentObject={...buildPermissions.workspace,packages:patterns,...(Object.keys(overrides).length?{overrides}:{}),
         ...(version===undefined?{}:{tag:releaseTag(version)})};
     // Root files are not TypeScript modules. Use a neutral language so generation
     // cannot inject module identity or dependency defaults. Only the version/tag
@@ -189,13 +192,13 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         for(const p of prepared)if(p.action!=='unchanged')await access.write(p.path,p.bytes,p.before);
     }
     const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,versionSource,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,diagnostics:packageCompatibilityDiagnostics(inventory.diagnostics),
-        rootTemplate:templateDir,files:prepared.map(p=>({target:p.path,action:p.action}))};
+        buildPermissionsAdded:buildPermissions.added,rootTemplate:templateDir,files:prepared.map(p=>({target:p.path,action:p.action}))};
     const count=(action:string)=>result.files.filter(p=>p.action===action).length;
     const text=options.json?JSON.stringify(result)+'\n':'Package manager migration'+(options.dryRun?' (dry run)':'')+': '+result.root+'\n'+
         'Package manager: '+manager+'\nVersion source: '+pnpmVersionSourceLabel(versionSource)+'\nRoot template: '+templateDir+'\nFiles: '+count('create')+(options.dryRun?' to create':' created')+', '+count('update')+(options.dryRun?' to update':' updated')+', '+count('unchanged')+' unchanged\n'+
         'Workspace patterns: '+patterns.length+'; module descriptors: '+result.moduleCount+'; overrides: '+result.overrides.length+'\n'+
         (options.full?result.files.map(f=>'  '+f.action+' '+f.target+'\n').join('')+patterns.map(p=>'  package '+p+'\n').join('')+result.overrides.map(k=>'  override '+k+'\n').join(''):'')+
-        renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');
+        renderMigrationBuildPermissions(result.buildPermissionsAdded).join('\n')+'\n'+renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
     return result;
 }

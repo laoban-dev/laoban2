@@ -14,6 +14,7 @@ import {renderMigrationStatus,renderMigrationDiagnostics} from './migration-comm
 import {createMigrationAllPlan} from './migration-all-plan';
 import type {InspectCommandServices} from './index';
 import {pnpmVersionSourceLabel} from './migration-pnpm-version';
+import {renderMigrationBuildPermissions} from './migration-build-permissions';
 
 export interface MigrationAllOptions extends MigrationProjectOptions,PackageManagerMigrationOptions {}
 
@@ -93,7 +94,10 @@ export async function migrationAll(context:ExecutionContext,services:InspectComm
                 for(const name of project.omittedScripts)lines.push('    omit script '+name);
             }
         }
-        if(s.name==='Migrate package manager and root template')lines.push('  Package manager: '+packageManager.packageManager,'  Version source: '+pnpmVersionSourceLabel(packageManager.versionSource));
+        if(s.name==='Migrate package manager and root template'){
+            lines.push('  Package manager: '+packageManager.packageManager,'  Version source: '+pnpmVersionSourceLabel(packageManager.versionSource));
+            lines.push(...renderMigrationBuildPermissions(packageManager.buildPermissionsAdded).map(line=>'  '+line));
+        }
         for(const w of s.warnings)lines.push('  Warning: '+w);
     }
     lines.push((dryRun?'Planned writes: ':'Writes applied: ')+plan.writeCount+(dryRun?' (no files written)':''),'',

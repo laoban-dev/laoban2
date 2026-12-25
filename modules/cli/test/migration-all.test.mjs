@@ -56,6 +56,7 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.equal(plan.stages.project.testRunner,'jest');
     assert.equal(plan.stages.packageManager.packageManager,'pnpm@11.25.0');
     assert.equal(plan.stages.packageManager.rootTemplate,'.laoban/templates/workspace');
+    assert.deepEqual(plan.stages.packageManager.buildPermissionsAdded,['@parcel/watcher','esbuild']);
     assert.ok(plan.stages.templates.files.every(f=>f.target.startsWith('.laoban/templates/')));
     assert.equal(plan.stages.generate.modules.length,3);
     assert.equal(plan.stages.status.summary.errors,0);
@@ -71,6 +72,8 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.match(full.stdout,/Legacy scripts: 1 migrated, 1 omitted/);assert.match(full.stdout,/omit script other/);
     assert.match(full.stdout,/Migration status: Ready for verification/);assert.match(full.stdout,/Legacy cleanup: Pending/);
     assert.match(full.stdout,/Version source: --pnpm-version/);
+    assert.match(full.stdout,/allow @parcel\/watcher \(migration default\)/);
+    assert.match(full.stdout,/allow esbuild \(migration default\)/);
     assert.doesNotMatch(full.stdout,/Run admin migration package-manager|run Laoban 2 update|Run with --diagnostics/);
     assert.deepEqual(await snapshot(f.root),before);
     const applied=JSON.parse((await success(f.run([...options,'--json']))).stdout);
@@ -81,6 +84,9 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.equal((await f.doc('modules/b/package.json')).dependencies.a,'workspace:*');
     assert.equal((await f.doc('modules/b/package.json')).dependencies.xlsx,'https://example.org/xlsx.tgz');
     assert.equal((await f.doc('package.json')).packageManager,'pnpm@11.25.0');
+    const expectedBuildPermissions={'@parcel/watcher':true,esbuild:true};
+    assert.deepEqual((await f.doc('pnpm-workspace.yaml')).allowBuilds,expectedBuildPermissions);
+    assert.deepEqual((await f.doc('.laoban/templates/workspace/pnpm-workspace.yaml')).allowBuilds,expectedBuildPermissions);
     const after=await snapshot(f.root);
     assert.equal((await f.doc('.laoban/laoban.yaml')).templates,'templates');
     assert.ok(after['.laoban/templates/node/template.yaml']);
