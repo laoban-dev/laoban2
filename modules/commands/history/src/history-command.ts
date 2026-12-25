@@ -16,6 +16,7 @@ import {readSessionGit} from './session-git';
 import {formatGitSnapshot} from '@laoban/module-discovery/local';
 import type {ProjectFragment} from '@laoban/module-discovery';
 import {inspectCriticalPath} from './critical-path';
+import {inspectTimeline} from './timeline';
 import {historyTable,formatHistoryDuration} from './history-format';
 export {historyTable,formatHistoryDuration} from './history-format';
 
@@ -25,6 +26,7 @@ export interface HistoryOptions extends SelectionOptions,ListingPresentationOpti
     readonly session?:string;
     readonly full?:boolean;
     readonly criticalPath?:boolean;
+    readonly timeline?:boolean;
     readonly failed?:boolean;
     readonly last?:string;
     readonly successful?:boolean;
@@ -33,6 +35,9 @@ export interface HistoryOptions extends SelectionOptions,ListingPresentationOpti
 export type HistoryDetail='status'|'profile'|'metrics';
 export interface HistoryQuery {readonly selection:ModuleSelection;readonly count:number;readonly order:ProfileSort}
 export function compileHistoryQuery(detail:HistoryDetail,options:HistoryOptions):ErrorsOr<HistoryQuery>{
+    if(options.timeline&&(detail!=='profile'||options.criticalPath||options.last!==undefined||options.sort!==undefined||
+        options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined))
+        return errors('--timeline requires complete workspace intervals; use --script, --session, --invocation, --successful or --full (not --critical-path, --last, --sort or module selectors)');
     if(options.criticalPath&&(detail!=='profile'||options.full||options.last!==undefined||options.sort!==undefined||
         options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined))
         return errors('--critical-path requires an unfiltered module graph; use --script, --session, --invocation or --successful (not --full, --last, --sort or module selectors)');
@@ -150,7 +155,9 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
     }
     const source=sourceFor(join(root,'.laoban'));
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
-    if(options.criticalPath){
+    if(options.timeline){
+        context.output(report(inspectTimeline(normalPath(root),options,selected(await source.readProfile()),selected(await source.readStatus()))));
+    }else if(options.criticalPath){
         if(!loadProject)throw Error('Critical path requires a project graph source');
         const profiles=selected(await source.readProfile()),statuses=selected(await source.readStatus());
         context.output(report(await inspectCriticalPath(normalPath(root),options,profiles,statuses,()=>loadProject(root))));

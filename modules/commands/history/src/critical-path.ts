@@ -1,8 +1,8 @@
 import {workspaceModuleGraph,normalPath} from '@laoban/module-discovery';
 import type {ProjectFragment} from '@laoban/module-discovery';
 import {weightedCriticalPath} from '@laoban/topological-sort';
-import {sameIdentity,elapsedProfiles,workspaceStepKey} from '@laoban/session';
-import type {ElapsedProfile,ProfileRecord,StatusRecord} from '@laoban/session';
+import {sameIdentity,workspaceExecutions} from '@laoban/session';
+import type {ProfileRecord,StatusRecord} from '@laoban/session';
 import {errors,value,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {formatHistoryDuration,historyTable} from './history-format';
@@ -23,21 +23,13 @@ export async function inspectCriticalPath(root:string,options:HistoryOptions,pro
         const status=statusById.get(id(r));
         return status&&sameIdentity(status,r)?status.succeeded:null;
     };
-    const workspaceStatus=(timing:ElapsedProfile):boolean|null=>{
-        const batch=workspaceStepKey(timing.records[0]);
-        const matched=timing.records.map(statusFor);
-        const related=batch===undefined?[]:statuses.filter(r=>workspaceStepKey(r)===batch);
-        if(matched.includes(false)||related.some(r=>!r.succeeded))return false;
-        if(matched.includes(null)||batch!==undefined&&related.length!==timing.records.length)return null;
-        return true;
-    };
-    const timing=elapsedProfiles(profiles.filter(r=>r.script===script&&r.directory==='.'&&r.attribution?.module===null&&!r.reportSource&&
-        (options.session===undefined||r.session===options.session)&&(options.invocation===undefined||r.invocation===options.invocation)))
-        .filter(t=>!options.successful||workspaceStatus(t)===true).at(-1);
-    if(!timing)return errors('No recorded workspace execution timing for '+JSON.stringify(script)+(options.session?' in session '+options.session:''));
+    const execution=workspaceExecutions(profiles.filter(r=>r.script===script&&r.directory==='.'&&
+        (options.session===undefined||r.session===options.session)&&(options.invocation===undefined||r.invocation===options.invocation)),statuses)
+        .filter(e=>!options.successful||e.succeeded===true).at(-1);
+    if(!execution)return errors('No recorded workspace execution timing for '+JSON.stringify(script)+(options.session?' in session '+options.session:''));
+    const {timing,succeeded}=execution;
     const workspace=timing.records.at(-1)!;
     const producers=new Set(timing.records.map(r=>r.instance));
-    const succeeded=workspaceStatus(timing);
     const project=await loadProject();
     if(isErrors(project))return project;
     if(project.value.definition.identity.name!==workspace.attribution!.project)
@@ -80,7 +72,7 @@ export async function inspectCriticalPath(root:string,options:HistoryOptions,pro
     const workspaceNs=timing.durationNs;
     const document={root,script,session:workspace.session,instance:workspace.instance,model:'current authored module dependency graph',
         complete,workspaceSucceeded:succeeded,...(producers.size>1?{instances:[...producers]}:{}),workspaceDurationNs:serial(workspaceNs),knownCriticalPathNs:serial(path.value.duration),
-        knownModuleTimeNs:serial(total),measuredModules:measured,totalModules:graph.value.nodes.size,path:rows,missingModules:missing,
+        knownModuleTimeNs:serial(total),chainExceedsElapsed:path.value.duration>workspaceNs,measuredModules:measured,totalModules:graph.value.nodes.size,path:rows,missingModules:missing,
         unmatchedModules:[...unmatched].sort(compare)};
     if(options.json)return value(JSON.stringify(document)+'\n');
     const clean=(s:string)=>s.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ');
@@ -88,7 +80,8 @@ export async function inspectCriticalPath(root:string,options:HistoryOptions,pro
     const header='Model: current authored module dependencies; estimate, not actual scheduler trace\n'+
         'Workspace execution: '+formatHistoryDuration(workspaceNs)+(succeeded!==true?' (failed or unverified)':'')+'\n'+
         'Measured module time: '+formatHistoryDuration(total)+' ('+measured+'/'+graph.value.nodes.size+' modules)\n'+
-        (complete?'Estimated critical path: ':'Known critical path lower bound (incomplete): ')+formatHistoryDuration(path.value.duration)+'\n';
+        (complete?'Estimated critical path: ':'Known critical path lower bound (incomplete): ')+formatHistoryDuration(path.value.duration)+'\n'+
+        (path.value.duration>workspaceNs?'Dependency-chain estimate exceeds measured elapsed time; the dependency model is not the actual execution ordering. Use --timeline to inspect overlap.\n':'');
     const details=historyTable([['MODULE','DIRECTORY','TIME'],...rows.map(r=>[r.module,r.directory,r.durationNs===null?'unknown':formatHistoryDuration(weights.get(r.module)!)])],i=>i===2);
     const omitted=missing.length?'\nMissing usable timings:\n'+historyTable([['MODULE','DIRECTORY','REASON'],...missing.map(r=>[r.module,r.directory,r.reason])]):'';
     const extra=unmatched.size?'\nHistorical reports not matching current modules/directories: '+[...unmatched].sort(compare).map(clean).join(', ')+'\n':'';

@@ -41,13 +41,41 @@ The weighted longest dependency chain uses the current authored module graph,
 not a historical snapshot or the actual pnpm scheduling trace.
 
 Workspace elapsed time and cumulative measured module time are reported
-separately. The estimated critical path is a dependency-only bound using the
-recorded durations; it excludes unmeasured startup, scheduling and other
-overheads. A partial make, failed/duplicate report or changed module identity
+separately. The estimated critical path is conditional on the dependency graph being
+enforced by execution. Independent workspace groups can overlap across its
+edges; an estimate exceeding elapsed time is explicitly diagnosed. It is not
+a lower bound on such actual execution. A partial make, failed/duplicate report or changed module identity
 leaves an explicit incomplete lower bound, unknown durations and missing
 module reasons. No module selectors, `--full`, `--last` or `--sort` are supported
 in this mode because they would change or mix the model. Other profile modes
 remain historical-only and do not need current configuration.
+
+## Workspace execution timeline
+
+```sh
+pnpm laoban admin profile --script test --timeline
+pnpm laoban admin profile --script test --timeline --successful
+pnpm laoban admin profile --script test --timeline --session 2026-12-25-005-test --full
+pnpm laoban admin profile --script test --timeline --json
+```
+
+Each row is one observed workspace command (e.g. one pnpm producer, not one
+module). Start and finish are relative to the earliest producer start of the
+latest matching logical step, using the recorded monotonic timestamps. The
+timeline reports actual overlap, elapsed time including gaps, status, and
+peak concurrent workspace commands. It does not claim to measure internal
+pnpm/runner concurrency. `--full` lists observed module owners and instance IDs;
+JSON always includes exact offsets and observed module names. Module membership
+comes from correlated status/profile reports, not a reconstruction of today's
+plan. Missing reports may therefore understate membership. Missing producer
+timings are flagged if status evidence exists. Old records without monotonic
+starts cannot supply a timeline. No new recording configuration is needed.
+
+Select one exact session or invocation, optionally `--successful`. Without
+`--script`, select the latest matching workspace step of any script. The
+timeline does not need the current module graph or read current YAML.
+Module selectors, `--last`, `--sort` and `--critical-path` cannot be combined
+with this mode.
 
 ## Failure diagnostics and logs
 

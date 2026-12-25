@@ -120,3 +120,13 @@ test('critical path successful filtering cannot select only the successful produ
     assert.equal(j.complete,false);
     assert.equal((await f.json('--successful')).session,f.session);
 });
+
+test('dependency model exceeding measured wall clock is explicitly diagnosed',async t=>{
+    const f=await fixture(t);
+    const a=f.sample('one'),b=f.sample('two');
+    await f.add({...a,workspaceStep:'parallel',startedNs:1e9},3);
+    await f.add({...b,workspaceStep:'parallel',startedNs:1e9},3);
+    await f.report(a,'a',2);await f.report(b,'b',3);
+    const j=await f.json();assert.equal(j.chainExceedsElapsed,true);
+    assert.match((await f.run()).stdout,/Dependency-chain estimate exceeds measured elapsed time/);
+});

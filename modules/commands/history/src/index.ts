@@ -51,6 +51,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             {flags:'--session <id>',description:'Select one recorded session (or current inside an execution)'},
             ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
             ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
+                {flags:'--timeline',description:'Show actual workspace command intervals and overlapping groups (latest matching step)'},
                 {flags:'--critical-path',description:'Estimate the longest dependency chain from one workspace execution (default script: compile)'},
                 {flags:'--last <count>',description:'Recent sessions per directory, script and step (default: 10)'},
                 {flags:'--successful',description:'Use only successful sessions'},

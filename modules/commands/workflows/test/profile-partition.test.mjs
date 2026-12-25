@@ -101,6 +101,18 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     const detail=await run('admin','profile','--session',session,'--full','--json');
     assert.equal(detail.code,0,detail.stderr);
     assert.equal(JSON.parse(detail.stdout).records.filter(r=>r.directory==='.'&&r.step===2).length,3);
+    const actual=await run('admin','profile','--session',session,'--script','test','--timeline','--json');
+    assert.equal(actual.code,0,actual.stderr);
+    const timeline=JSON.parse(actual.stdout);
+    assert.equal(timeline.durationNs,elapsed);
+    assert.equal(timeline.peakConcurrency,3,'actual three-way rendezvous');
+    assert.equal(timeline.succeeded,true);
+    assert.deepEqual(timeline.groups.map(g=>g.modules.join(',')).sort(),['a,b,c,d','e','f']);
+    for(const g of timeline.groups){
+        const producer=producers.find(p=>p.instance===g.instance);
+        assert.equal(g.startNs,producer.startedNs-start);
+        assert.equal(g.finishNs,producer.startedNs+producer.durationNs-start);
+    }
 });
 
 test('mixed runners remain separate even with profile history; failing selection never expands downstream',async t=>{

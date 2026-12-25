@@ -93,6 +93,17 @@ Partial runs show explicitly incomplete timing coverage instead of reusing
 older samples. The model is the current authored dependency graph, not actual
 scheduler timing. See [history commands](modules/commands/history/README.md#critical-path).
 
+## Workspace execution timeline
+
+```sh
+pnpm laoban admin profile --script test --timeline
+pnpm laoban admin profile --script test --timeline --full
+```
+
+The timeline reports recorded workspace command start/finish offsets, elapsed
+time, observed module membership and peak concurrent groups. Unlike the
+dependency-chain estimate, it measures overlap directly. See [history commands](modules/commands/history/README.md#workspace-execution-timeline).
+
 ## Profile-guided test parallelism
 
 Run `pnpm install` once after changing workspace dependencies, then use
