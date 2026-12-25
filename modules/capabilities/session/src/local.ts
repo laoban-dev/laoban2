@@ -1,6 +1,6 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {createReadStream,createWriteStream} from 'node:fs';
-import {mkdir,readdir,writeFile,appendFile,open,realpath,lstat,rename,rm,copyFile} from 'node:fs/promises';
+import {mkdir,readdir,writeFile,appendFile,open,realpath,lstat,rename,rm,readFile} from 'node:fs/promises';
 import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
@@ -16,6 +16,19 @@ function child(root:string,path:string):string{
 function sessionDirectory(root:string,id:string):string{
     if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('Invalid session ID: '+id);
     return child(root,id);
+}
+async function ordinaryDirectory(path:string){
+    if(!(await lstat(path)).isDirectory())throw Error('Not an ordinary directory: '+path);
+}
+const missing=(e:unknown)=>(e as NodeJS.ErrnoException).code==='ENOENT';
+const commandLabel=(command:string)=>command.replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^[-_]+|[-_]+$/g,'').slice(0,40)||'run';
+async function reserve(directory:string,label:string){
+    await mkdir(directory,{recursive:true});await ordinaryDirectory(directory);
+    for(;;){
+        const id=nextSequenceNumber('',await readdir(directory),/^-[A-Za-z0-9_-]+$/)+'-'+label;
+        try{await mkdir(join(directory,id));return id;}
+        catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
+    }
 }
 async function ordinaryFile(file:string){
     if(!(await lstat(file)).isFile())throw Error('Not an ordinary file: '+file);
@@ -44,6 +57,25 @@ export function localSessionStore(root:string,clock=()=>new Date()):SessionStore
                 catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
             }
         },
+        activate:async id=>{
+            await writeFile(join(sessionDirectory(root,id),'.active'),'active\n',{flag:'wx'});
+        },
+        deactivate:id=>rm(join(sessionDirectory(root,id),'.active'),{force:true}),
+        join:async(parent,command)=>{
+            await ordinaryDirectory(root);
+            const session=sessionDirectory(root,parent.session);
+            await ordinaryDirectory(session);
+            await ordinaryFile(join(session,'.active'));
+            try{await lstat(join(session,'result.json'));throw Error('Session already completed: '+parent.session);}
+            catch(e){if(!missing(e))throw e;}
+            const directory=join(session,'invocations');
+            const id=await reserve(directory,commandLabel(command)),dir=join(directory,id);
+            const queue=new Serial();
+            return {id,document:async(name,data)=>{
+                if(!['session.json','plan.json','result.json'].includes(name))throw Error('Invalid invocation document');
+                await writeFile(join(dir,name==='session.json'?'invocation.json':name),JSON.stringify(data,null,2)+'\n',{flag:'wx'});
+            },appendEvent:event=>queue.run(()=>appendFile(join(dir,'events.jsonl'),JSON.stringify(event)+'\n'))};
+        },
         document:async(id:string,name:DocumentName,data:unknown)=>{
             if(!['session.json','plan.json','result.json'].includes(name))throw Error('Invalid session document');
             await writeFile(child(sessionDirectory(root,id),name),JSON.stringify(data,null,2)+'\n',{flag:'wx'});
@@ -52,7 +84,7 @@ export function localSessionStore(root:string,clock=()=>new Date()):SessionStore
     };
 }
 export function localInstanceLogStore(root:string):InstanceLogStore{
-    const published=new Map<string,Set<string>>(),locks=new Map<string,Serial>();
+    const locks=new Map<string,Serial>();
     const source=(session:string,path:string)=>child(sessionDirectory(root,session),path);
     return {
         acquire:async(session,path)=>{
@@ -67,16 +99,36 @@ export function localInstanceLogStore(root:string):InstanceLogStore{
             const canonical=await realpath(directory),key=process.platform==='win32'?canonical.toLowerCase():canonical;
             const lock=locks.get(key)??new Serial();locks.set(key,lock);
             await lock.run(async()=>{
-                const dest=join(canonical,'.log'),seen=published.get(session)??new Set<string>();published.set(session,seen);
-                if(!seen.has(key)){
-                    // Copy to same-directory temporary file; rename replaces the
-                    // convenience projection only after a complete successful copy.
-                    const temp=join(canonical,'.log-'+randomUUID()+'.tmp');
-                    try{await copyFile(file,temp);await rename(temp,dest);seen.add(key);}
-                    finally{await rm(temp,{force:true});}
-                }else{
-                    await ordinaryFile(dest);
-                    await pipeline(createReadStream(file),createWriteStream(dest,{flags:'a'}));
+                const dest=join(canonical,'.log');
+                // Completed log references are immutable. Separate processes reserve
+                // entries atomically; no locks or concurrent appends to .log.
+                const journal=join(sessionDirectory(root,session),'logs','.projection',createHash('sha256').update(key).digest('hex'));
+                const entry=await reserve(journal,'log');
+                const pending=join(journal,entry,'pending'),ready=join(journal,entry,'path.json');
+                await writeFile(pending,JSON.stringify(path),{flag:'wx'});await rename(pending,ready);
+                const snapshot=async()=>{
+                    const entries=(await readdir(journal)).filter(n=>/^\d+-log$/.test(n))
+                        .sort((a,b)=>BigInt(a.split('-')[0]!)<BigInt(b.split('-')[0]!)?-1:1);
+                    const complete:{id:string;path:string}[]=[];
+                    for(const id of entries){
+                        try{complete.push({id,path:JSON.parse(await readFile(join(journal,id,'path.json'),'utf8'))});}
+                        catch(e){if(!missing(e))throw e;}
+                    }
+                    return complete;
+                };
+                // A slower writer must not replace a newer projection permanently.
+                // Recheck after publication and retry if another log became ready.
+                for(;;){
+                    const entries=await snapshot(),temp=join(canonical,'.log-'+randomUUID()+'.tmp');
+                    try{
+                        await writeFile(temp,'',{flag:'wx'});
+                        for(const item of entries){
+                            const input=source(session,item.path);await ordinaryFile(input);
+                            await pipeline(createReadStream(input),createWriteStream(temp,{flags:'a'}));
+                        }
+                        await rename(temp,dest);
+                    }finally{await rm(temp,{force:true});}
+                    if((await snapshot()).length===entries.length)break;
                 }
             });
         }

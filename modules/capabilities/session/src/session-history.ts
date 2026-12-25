@@ -19,6 +19,7 @@ export interface SessionHistoryRecord {
     readonly commandsSucceeded:boolean|null;
     readonly evidenceSucceeded:boolean|null;
     readonly invocation:unknown;
+    readonly completionMetadata?:unknown;
 }
 const object=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
 const utc=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,19)===x.slice(0,19);
@@ -41,7 +42,7 @@ export function decodeSessionHistory(session:string,metadata:unknown,result:unkn
     return {...value({session,started,completed,succeeded:r&&completed?boolean(r.succeeded):null,
         commandsSucceeded:r&&completed?boolean(r.commandsSucceeded):null,
         evidenceSucceeded:r&&completed?boolean(r.evidenceSucceeded):null,
-        invocation:m&&object(m.invocation)?m.invocation:null}),...(warnings.length?{warnings}:{})};
+        invocation:m&&object(m.invocation)?m.invocation:null,...(r?.completionMetadata===undefined?{}:{completionMetadata:r.completionMetadata})}),...(warnings.length?{warnings}:{})};
 }
 async function sessionsDirectory(access:Reader,root:string):Promise<string|undefined>{
     let directory=root;

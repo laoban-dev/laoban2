@@ -41,6 +41,8 @@ test('record Git facts before execution; history uses saved facts after Git disa
     const clean={kind:'repository',commitSha:sha,commitMessage:message,dirty:false,changedFiles:[]};
     const read=async id=>JSON.parse(await readFile(join(sessions,id,'session.json'),'utf8')).invocation.metadata.git;
     assert.deepEqual(await read(first),clean);
+    const completed=JSON.parse(await readFile(join(sessions,first,'result.json'),'utf8')).completionMetadata.git;
+    assert.deepEqual(completed.changedFiles,['alpha/tracked.txt']);assert.equal(completed.dirty,true);
     const firstInvocation=JSON.parse(await readFile(join(sessions,first,'session.json'),'utf8')).invocation;
     assert.equal(firstInvocation.metadata.command,'task');
     assert.deepEqual(firstInvocation.metadata.selection,{module:'^alpha$'});
@@ -53,7 +55,7 @@ test('record Git facts before execution; history uses saved facts after Git disa
     await run('task','--make');
     const second=(await readdir(sessions)).find(id=>id!==first);
     const dirty={...clean,dirty:true,changedFiles:['alpha/dirty.txt']};
-    assert.deepEqual(await read(second),dirty);assert.equal(captures,2);
+    assert.deepEqual(await read(second),dirty);assert.equal(captures,4);
     await rename(join(root,'.git'),join(root,'git-backup'));
     assert.equal((await localGitSnapshot(root)).kind,'unavailable');
     const json=JSON.parse(await run('admin','metrics','--session',second,'--json'));
@@ -62,17 +64,17 @@ test('record Git facts before execution; history uses saved facts after Git disa
     assert.equal(display.split('Git: '+sha.slice(0,12)+' [dirty] — Saved subject').length,3);
     assert.ok(display.trimEnd().endsWith('Git: '+sha.slice(0,12)+' [dirty] — Saved subject'));
     assert.doesNotMatch(display,/dirty\.txt|Saved body/);
-    assert.equal(captures,2);
+    assert.equal(captures,4);
     assert.deepEqual(await read(first),clean);
     // Failure-only mode does not need Git to select modules or execute.
     const observations=localObservationStore(local);
     const latest=(await observations.readStatus()).value.find(r=>r.session===second&&r.attribution.module==='alpha');
     await observations.appendStatus({...latest,instance:'forced-failure',finishedAt:'2099-01-01T00:00:00Z',succeeded:false,exitCode:1,errors:['fixture failure']},'alpha');
-    await run('task','--failing');assert.equal(captures,3);
+    await run('task','--failing');assert.equal(captures,6);
     const third=(await readdir(sessions)).find(id=>id!==first&&id!==second);
     assert.deepEqual(await read(third),{kind:'unavailable',reason:'Git snapshot unavailable'});
     await writeFile(join(local,'config.yaml'),'session:\n  metadata: false\n');
-    await run('task','--build');assert.equal(captures,3);
+    await run('task','--build');assert.equal(captures,6);
     const fourth=(await readdir(sessions)).find(id=>id!==first&&id!==second&&id!==third);
     await assert.rejects(stat(join(sessions,fourth,'session.json')),{code:'ENOENT'});
 });

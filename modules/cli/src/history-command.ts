@@ -139,14 +139,20 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
 
 /** Read-only boundary: nearest .laoban marker, no YAML/current module loading. */
 export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,
-                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string):Promise<void>{
-    if(options.session==='current'){
+                                     sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string):Promise<void>{
+    const current=options.session==='current';
+    if(current){
         if(!currentSession)reportOutcome(errors('--session current requires an enclosing Laoban execution'),errorOutput);
         options={...options,session:currentSession!};
     }
     const report=<T>(result:ErrorsOr<T>)=>reportOutcome(result,errorOutput);
     const {selection,count,order}=report(compileHistoryQuery(detail,options));
     const root=report(await findWorkspaceRoot(files,options.directory??cwd()));
+    if(current&&currentSessionRoot){
+        const canonical=await files.canonicalPath(root);
+        if((process.platform==='win32'?canonical.toLowerCase():canonical)!==(process.platform==='win32'?currentSessionRoot.toLowerCase():currentSessionRoot))
+            report(errors('--session current belongs to another workspace'));
+    }
     const source=sourceFor(join(root,'.laoban'));
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
     if(detail==='status'){

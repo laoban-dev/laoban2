@@ -175,7 +175,7 @@ Without configuration the default is the number of logical CPUs available to Nod
 
 ### Session output
 
-Real scripts allocate one session in `.laoban/sessions/` and capture one log per concrete instance. Runtime-exclusive tasks stream live, other tasks replay their closed logs on completion. Each working directory receives a convenience `.log` for its latest invocation. See [session recording](modules/capabilities/session/README.md) for machine-local configuration and guarantees.
+Each top-level script allocates one session in `.laoban/sessions/` and captures one log per concrete instance. Nested Laoban subprocesses in the same workspace inherit that session (including publication's prepare/check/upload/cleanup calls). Each retains its own plan, optional events and result under `invocations/`, and only the enclosing command finalises the session. Other workspaces, standalone commands and dry runs retain their original semantics. Status, profile and metrics use the shared session ID and root invocation name; invocation IDs distinguish repeated child calls. The session history shows one row for the top-level command and retains its starting Git snapshot, with the ending Git snapshot in the result when recording is enabled. When the commit changes, the history table shows the ending commit and message separately. Runtime-exclusive tasks stream live, other tasks replay their closed logs on completion. Each working directory receives a convenience `.log` containing completed logs from the current session. See [session recording](modules/capabilities/session/README.md) for machine-local configuration and guarantees.
 
 
 ### Initialise a project

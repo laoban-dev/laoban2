@@ -92,7 +92,7 @@ export function statusRows<T>(columns:readonly string[],series:HistorySeries<T>)
 }
 
 export function sameIdentity(a:ObservationIdentity,b:ObservationIdentity):boolean{
-    return a.session===b.session&&a.instance===b.instance&&a.invocation===b.invocation&&
+    return a.session===b.session&&a.instance===b.instance&&a.invocation===b.invocation&&a.invocationId===b.invocationId&&
         a.script===b.script&&a.step===b.step&&a.directory===b.directory&&
         a.attribution?.project===b.attribution?.project&&a.attribution?.module===b.attribution?.module&&
         a.attribution?.component===b.attribution?.component;

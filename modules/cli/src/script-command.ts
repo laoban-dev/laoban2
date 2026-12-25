@@ -10,7 +10,8 @@ import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironmentVariable,failingModuleScripts} from '@laoban/session';
+import {InstanceRecorder,runSession,instanceLogPath,observeExecution,sessionEnvironment,sessionInstanceId,sessionLogPath,failingModuleScripts} from '@laoban/session';
+import type {Session} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {ListingOptions} from './module-listing';
@@ -113,10 +114,11 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(expanded,options.reduction!==false)));
     const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
-    const logPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name,
+    const baseLogPath=(n:Candidate)=>instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name,
         {script:n.path.at(-1)?.script??n.rootScript,step:n.step,group:n.group});
-    const planDocument={options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:logPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
-        skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))};
+    const planForSession=(session?:Session)=>({options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:session?sessionLogPath(session,baseLogPath(n)):baseLogPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
+        skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))});
+    const planDocument=planForSession();
     if(options.dryRun||options.plan||options.generationalPlan){
         if(options.json){
             context.output(JSON.stringify(planDocument)+'\n');
@@ -133,12 +135,18 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     if(intent.mode==='failing'&&!expanded.candidates.length){context.output('No failing modules to retry\n');return;}
     // Before allocating the session or dispatching any command, regardless of
     // make/build/failing. Do not use the make baseline (which may be HEAD^).
-    let git:GitSnapshot|undefined;
-    if(runtime.session.metadata){
-        try{git=await services.gitSnapshot?.(workspace.root)??{kind:'unavailable',reason:'No Git snapshot source'};}
-        catch{git={kind:'unavailable',reason:'Git snapshot unavailable'};}
-        debugMessage(context,'scripts',()=>formatGitSnapshot(git!));
-    }
+    const snapshot=async():Promise<GitSnapshot>=>{
+        try{return await services.gitSnapshot?.(workspace.root)??{kind:'unavailable',reason:'No Git snapshot source'};}
+        catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
+    };
+    const inherited=services.inheritedSession?.();
+    const sameRoot=(a:string,b:string)=>services.platform()==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
+    const canonicalRoot=await services.configFiles.canonicalPath(workspace.root);
+    // A nested process targeting a different workspace (e.g. an integration
+    // test fixture) is a separate user session, even if it inherited the env.
+    const parent=inherited&&sameRoot(inherited.root,canonicalRoot)?inherited:undefined;
+    const git=runtime.session.metadata?await snapshot():undefined;
+    if(git)debugMessage(context,'scripts',()=>formatGitSnapshot(git));
     const root=join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const history=services.observationStore(join(workspace.root,'.laoban'));
@@ -147,6 +155,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,...(git?{git}:{})}},planDocument,async session=>{
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
+            const logPath=(n:Candidate)=>sessionLogPath(session,baseLogPath(n));
             const decoder=new StringDecoder('utf8');
             const recorder=new InstanceRecorder(store.logs,services.scriptOutput??(bytes=>context.output(decoder.write(Buffer.from(bytes)))));
             const evidence=new Map<string,readonly string[]>();
@@ -156,24 +165,25 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                 const project=owner?.project??members.find(m=>candidate.members.includes(m.module.name))?.project??workspace.projects[0].identity;
                 const offset=relative(workspace.root,candidate.action.directory);
                 const outside=isAbsolute(offset)||offset==='..'||offset.startsWith('..'+sep);
-                const identity={session:session.id,instance:candidate.id,invocation:candidate.rootScript,logPath:logPath(candidate),
+                const identity={session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
+                    ...(session.invocationId?{invocationId:session.invocationId}:{}),
                     script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(outside?candidate.action.directory:offset||'.'),
                     attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
                 const reports:ReportTarget[]=(candidate.action.reports??[]).map(({definition,index,module,directory})=>{
                     const m=members.find(m=>m.module.name===module);
                     return {definition,directory,ownerDirectory:displayDirectory(m?moduleDirectoryAbsolute(m.project,m.module):project.directory),archiveRoot:workspace.root,identity:{...identity,
-                        instance:JSON.stringify([candidate.id,'report',index,module]),
+                        instance:JSON.stringify([identity.instance,'report',index,module]),
                         directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
                         reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file,
                             ...(definition.archive?{archive:definition.archive}:{})}}};
                 });
-                const result=await recorder.run(session,{id:candidate.id,path:logPath(candidate),directory:candidate.action.directory,
+                const result=await recorder.run(session,{id:identity.instance,path:logPath(candidate),directory:candidate.action.directory,
                     exclusive:task.exclusive,...(options.showCommand?{header:show(candidate)+'\n'}:{})},
                     async sink=>{
                         const prepared=await prepareReports(services.cleanup,reports);
                         if(isErrors(prepared))return prepared;
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),identity,
-                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:{[sessionEnvironmentVariable]:session.id}},sink),
+                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance)},sink),
                             displayDirectory(owner?moduleDirectoryAbsolute(owner.project,owner.module):project.directory));
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink));
                         return observed.command;
@@ -183,7 +193,7 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
             },workers);
             if(!services.scriptOutput)context.output(decoder.end());
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
-        },undefined,'name' in request?request.name:'run'),outcome=>isValue(outcome)&&outcome.value.succeeded));
+        },undefined,'name' in request?request.name:'run',{...(parent?{parent}:{}),planForSession,completionMetadata:async()=>({git:await snapshot()})}),outcome=>isValue(outcome)&&outcome.value.succeeded));
     const result=report(recorded.commands);
     const recordingErrors=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     if(!result.succeeded){

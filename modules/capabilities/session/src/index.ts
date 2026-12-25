@@ -6,13 +6,27 @@ import type {ExecutionResult,OutputSink} from '@laoban/execution';
 export interface SessionRecording {readonly metadata:boolean;readonly plan:boolean;readonly events:boolean;readonly result:boolean}
 export const defaultSessionRecording:SessionRecording=Object.freeze({metadata:true,plan:false,events:false,result:true});
 export type DocumentName='session.json'|'plan.json'|'result.json';
+export interface InvocationParent {
+    readonly session:string;readonly rootCommand:string;readonly parentInstance:string
+}
+export interface InvocationStore {
+    readonly id:string;
+    document(name:DocumentName,data:unknown):Promise<void>;
+    appendEvent(event:unknown):Promise<void>;
+}
 export interface SessionStore {
     allocate(command?:string,started?:Date):Promise<string>;
     document(id:string,name:DocumentName,data:unknown):Promise<void>;
     appendEvent(id:string,event:unknown):Promise<void>;
+    // Optional for existing in-memory and third-party adapters.
+    activate?(id:string):Promise<void>;
+    deactivate?(id:string):Promise<void>;
+    join?(parent:InvocationParent,command:string):Promise<InvocationStore>;
 }
 export interface Session {
     readonly id:string;
+    readonly invocationId?:string;
+    readonly rootCommand?:string;
     event(event:unknown):Promise<void>;
 }
 export interface CommandSummary {readonly succeeded:boolean}
@@ -20,30 +34,64 @@ export interface SessionWork<T extends CommandSummary> {readonly commands:Errors
 export interface SessionRun<T extends CommandSummary> extends SessionWork<T> {
     readonly session:string;readonly finalisation:ErrorsOr<void>;readonly succeeded:boolean;
 }
+export interface SessionRunOptions {
+    readonly parent?:InvocationParent;
+    readonly completionMetadata?:()=>Promise<unknown>;
+    readonly planForSession?:(session:Session)=>unknown;
+}
 export const problem=(label:string,e:unknown)=>makeErrorFromException(label,e).errors;
 export async function runSession<T extends CommandSummary>(
     store:SessionStore,recording:SessionRecording,invocation:unknown,plan:unknown,
-    work:(session:Session)=>Promise<SessionWork<T>>,now=()=>new Date(),command="run"
+    work:(session:Session)=>Promise<SessionWork<T>>,now=()=>new Date(),command="run",options:SessionRunOptions={}
 ):Promise<ErrorsOr<SessionRun<T>>>{
-    let id:string;
+    let id:string|undefined,active=false;
+    let child:InvocationStore|undefined;
     try{
-        const started=now();
-        id=await store.allocate(command,started);
-        if(recording.metadata)await store.document(id,'session.json',{schema:1,session:id,started:started.toISOString(),invocation});
-        if(recording.plan)await store.document(id,'plan.json',plan);
-    }catch(e){return errors(...problem('Initialise session',e));}
-    // Unexpected exceptions deliberately escape: an incomplete session is not success.
-    const outcome=await work({id,event:async event=>{if(recording.events)await store.appendEvent(id,event);}});
-    const commandsSucceeded=!isErrors(outcome.commands)&&outcome.commands.value.succeeded;
-    const evidenceSucceeded=outcome.evidence.length===0;
-    let finalisation:ErrorsOr<void>=value(undefined);
-    try{
-        if(recording.result)await store.document(id,'result.json',{schema:1,session:id,completed:now().toISOString(),
-            commandsSucceeded,evidenceSucceeded,succeeded:commandsSucceeded&&evidenceSucceeded,...outcome});
-    }catch(e){finalisation=errors(...problem('Finalise session '+id,e));}
-    return value({...outcome,session:id,finalisation,succeeded:commandsSucceeded&&evidenceSucceeded&&!isErrors(finalisation)});
+        let started:Date;
+        try{
+            started=now();
+            if(options.parent){
+                if(!store.join)throw Error('Session adapter cannot join an invocation');
+                id=options.parent.session;
+                child=await store.join(options.parent,command);
+            }else{
+                id=await store.allocate(command,started);
+                if(store.activate){await store.activate(id);active=true;}
+            }
+        }catch(e){return errors(...problem('Initialise session',e));}
+        const session:Session={id,rootCommand:options.parent?.rootCommand??command,
+            ...(child?{invocationId:child.id}:{}),
+            event:async event=>{if(recording.events){if(child)await child.appendEvent(event);else await store.appendEvent(id!,event);}}};
+        const document=(name:DocumentName,data:unknown)=>child?child.document(name,data):store.document(session.id,name,data);
+        const call=child?{invocationId:child.id,parentInstance:options.parent!.parentInstance,rootCommand:session.rootCommand}:{};
+        try{
+            if(recording.metadata)await document('session.json',{schema:1,session:id,started:started.toISOString(),invocation,...call});
+            if(recording.plan)await document('plan.json',options.planForSession?options.planForSession(session):plan);
+        }catch(e){return errors(...problem('Initialise session',e));}
+        // Unexpected exceptions deliberately escape: an incomplete session is not success.
+        let outcome=await work(session);
+        // Close membership before writing the final result. A marker removal
+        // failure is evidence failure, not a successful recorded session.
+        if(active){
+            try{await store.deactivate?.(id);active=false;}
+            catch(e){outcome={...outcome,evidence:[...outcome.evidence,...problem('Close session '+id,e)]};}
+        }
+        const commandsSucceeded=!isErrors(outcome.commands)&&outcome.commands.value.succeeded;
+        const evidenceSucceeded=outcome.evidence.length===0;
+        let finalisation:ErrorsOr<void>=value(undefined);
+        try{
+            if(recording.result){
+                const completionMetadata=!child&&recording.metadata&&options.completionMetadata?await options.completionMetadata():undefined;
+                await document('result.json',{schema:1,session:id,completed:now().toISOString(),
+                    commandsSucceeded,evidenceSucceeded,succeeded:commandsSucceeded&&evidenceSucceeded,...outcome,...call,
+                    ...(completionMetadata===undefined?{}:{completionMetadata})});
+            }
+        }catch(e){finalisation=errors(...problem('Finalise session '+id,e));}
+        return value({...outcome,session:id,finalisation,succeeded:commandsSucceeded&&evidenceSucceeded&&!isErrors(finalisation)});
+    }finally{
+        if(active&&id!==undefined)await store.deactivate?.(id).catch(()=>undefined);
+    }
 }
-
 /** FIFO promise serialization; a failed operation does not poison later jobs. */
 export class Serial {
     private tail:Promise<void>=Promise.resolve();
@@ -158,5 +206,24 @@ export * from './metrics';
 
 /** Passed only to child commands, never written to process.env by Laoban. */
 export const sessionEnvironmentVariable='LAOBAN_SESSION';
+export const sessionRootEnvironmentVariable='LAOBAN_SESSION_ROOT';
+export const sessionCommandEnvironmentVariable='LAOBAN_SESSION_COMMAND';
+export const sessionParentEnvironmentVariable='LAOBAN_PARENT_INSTANCE';
+export interface InheritedSession extends InvocationParent {readonly root:string}
+export function inheritedSession(env:Readonly<Record<string,string|undefined>>):InheritedSession|undefined{
+    const session=env[sessionEnvironmentVariable],root=env[sessionRootEnvironmentVariable],
+        rootCommand=env[sessionCommandEnvironmentVariable],parentInstance=env[sessionParentEnvironmentVariable];
+    return session&&root&&rootCommand&&parentInstance?{session,root,rootCommand,parentInstance}:undefined;
+}
+export function sessionEnvironment(session:Session,root:string,parentInstance:string):Record<string,string>{
+    return {[sessionEnvironmentVariable]:session.id,[sessionRootEnvironmentVariable]:root,
+        [sessionCommandEnvironmentVariable]:session.rootCommand??'run',[sessionParentEnvironmentVariable]:parentInstance};
+}
+export const sessionInstanceId=(session:Session,id:string)=>session.invocationId?JSON.stringify([session.invocationId,id]):id;
+export function sessionLogPath(session:Session,path:string):string{
+    if(!session.invocationId)return path;
+    const slash=path.lastIndexOf('/');
+    return path.slice(0,slash+1)+'~v-'+readableLogComponent(session.invocationId)+'-'+path.slice(slash+1);
+}
 
 export * from "./session-history";

@@ -9,6 +9,7 @@ import type {CommandServices} from './commands';
 import {reportOutcome} from './diagnostics';
 import {historyTable} from './history-command';
 import {invocationGit} from './session-git';
+import {isGitSnapshot} from '@laoban/module-discovery/local';
 
 export interface SessionHistoryOptions {
     directory?:string;json?:boolean;last?:string;all?:boolean;command?:string;status?:string;
@@ -16,7 +17,7 @@ export interface SessionHistoryOptions {
 }
 type Status='passed'|'failed'|'unknown';
 export interface SessionHistoryRow extends SessionHistoryRecord {
-    readonly command:string|null;readonly commandLine:string|null;readonly status:Status;readonly git:GitSnapshot|null;
+    readonly command:string|null;readonly commandLine:string|null;readonly status:Status;readonly git:GitSnapshot|null;readonly gitAtEnd?:GitSnapshot;
 }
 export function sessionHistoryRow(record:SessionHistoryRecord):SessionHistoryRow{
     const inv=isDocumentObject(record.invocation)?record.invocation:undefined;
@@ -34,7 +35,8 @@ export function sessionHistoryRow(record:SessionHistoryRecord):SessionHistoryRow
     });
     if(selection?.all===true)flags.push('--all');
     const commandLine=command===null?null:[quote(command),...(command==='run'&&typeof request?.command==='string'?[quote(request.command)]:[]),...args.map(quote)].join(' ')+mode+(flags.length?' '+flags.join(' '):'');
-    return {...record,command,commandLine,status:record.succeeded===null?'unknown':record.succeeded?'passed':'failed',git:invocationGit(inv)??null};
+    const completion=isDocumentObject(record.completionMetadata)?record.completionMetadata.git:undefined;
+    return {...record,...(isGitSnapshot(completion)?{gitAtEnd:completion}:{}),command,commandLine,status:record.succeeded===null?'unknown':record.succeeded?'passed':'failed',git:invocationGit(inv)??null};
 }
 export function compileSessionQuery(options:SessionHistoryOptions):ErrorsOr<{count:number|null;matches:(row:SessionHistoryRow)=>boolean}>{
     const count=options.all?null:options.last===undefined?10:Number(options.last);
@@ -62,10 +64,12 @@ export function compileSessionQuery(options:SessionHistoryOptions):ErrorsOr<{cou
 }
 export function renderSessionHistory(root:string,rows:readonly SessionHistoryRow[],json:boolean):string{
     if(json)return JSON.stringify({root,rows})+'\n';
-    return historyTable([['SESSION','COMMAND','STATUS','COMMIT','DIRTY','MESSAGE'],...rows.map(row=>{
+    const changed=(row:SessionHistoryRow)=>row.git?.kind==='repository'&&row.gitAtEnd?.kind==='repository'&&row.gitAtEnd.commitSha!==row.git.commitSha;
+    const hasChanges=rows.some(changed);
+    return historyTable([['SESSION','COMMAND','STATUS','COMMIT','DIRTY','MESSAGE',...(hasChanges?['END COMMIT','END MESSAGE']:[])],...rows.map(row=>{
         const git=row.git?.kind==='repository'?row.git:undefined;
         return [row.session,row.commandLine??'',row.status,git?.commitSha?.slice(0,12)??'',git===undefined?'?':git.dirty?'yes':'',
-            git?.commitMessage?.split(/\r?\n/,1)[0]??''];
+            git?.commitMessage?.split(/\r?\n/,1)[0]??'',...(hasChanges?changed(row)&&row.gitAtEnd?.kind==='repository'?[row.gitAtEnd.commitSha?.slice(0,12)??'',row.gitAtEnd.commitMessage?.split(/\r?\n/,1)[0]??'']:['','']:[])];
     })]);
 }
 export async function inspectSessionHistory(context:ExecutionContext,services:CommandServices,options:SessionHistoryOptions):Promise<void>{

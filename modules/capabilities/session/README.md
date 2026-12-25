@@ -1,6 +1,6 @@
 # @laoban/session
 
-One validated script invocation owns one session, regardless of worker count or recursive script composition. The storage port is independent of scheduling and execution. The local adapter is constructed with the absolute observation directory (normally `.laoban/sessions`).
+One validated top-level script invocation owns one session, regardless of worker count, recursive script composition or nested subprocess invocations in the same workspace. The storage port is independent of scheduling and execution. The local adapter is constructed with the absolute observation directory (normally `.laoban/sessions`).
 
 ## Lifecycle
 
@@ -18,7 +18,31 @@ session:
   result: true
 ```
 
-Defaults are shown. Every real invocation allocates a session named `YYYY-MM-DD-NNN-command` (UTC date, next sequence after the highest existing number that day); logs are mandatory regardless of options. Disabled publishers are no-ops. Optional `events.jsonl` contains start/completion evidence per executed instance (not durable status/profile history). Session metadata, plan and result are UTF-8 JSON, created exclusively. Concurrent native event appends are serialised in each store. Normalised JSON plans include expected relative `logPath` fields; skipped and blocked instances have no logs. Dry runs and inspection never allocate sessions.
+Defaults are shown. Every real top-level invocation allocates a session named `YYYY-MM-DD-NNN-command` (UTC date, next sequence after the highest existing number that day); logs are mandatory regardless of options. Disabled publishers are no-ops. Optional `events.jsonl` contains start/completion evidence per executed instance (not durable status/profile history). Session metadata, plan and result are UTF-8 JSON, created exclusively. Concurrent native event appends are serialised in each store. Normalised JSON plans include expected relative `logPath` fields; skipped and blocked instances have no logs. Dry runs and inspection never allocate sessions.
+
+## Inherited sessions
+
+A root session is active only while its owner is running. The child command
+environment carries the session ID, canonical workspace root, root command
+and calling instance (`LAOBAN_SESSION`, `LAOBAN_SESSION_ROOT`,
+`LAOBAN_SESSION_COMMAND`, `LAOBAN_PARENT_INSTANCE`). The CLI joins only in
+the same workspace. A stale or missing matching parent fails before dispatch;
+a different workspace allocates independently. A matching read-only
+`admin metrics --session current` resolves the outer session; dry runs never
+join or allocate. The temporary `.active` lifecycle marker is not a lock.
+Abrupt process termination can leave it behind; ordinary exits remove it.
+
+Each child reserves a readable unique invocation directory atomically under
+the root session's `invocations/` directory. Its enabled metadata
+(`invocation.json`), plan, events and result are written there; only the root
+writes the root documents. The child process exit code still controls
+prerequisite readiness. A child has a distinct invocation ID and parent
+instance, and its status/profile instance IDs and log filenames are scoped
+to that invocation. Observations retain the root command in `invocation`,
+the actual leaf in `script`, and the optional child `invocationId`.
+Existing observations and root plan/log paths remain valid. The root CLI
+records its starting Git metadata and, when metadata and result recording
+are enabled, its ending Git snapshot under `completionMetadata.git`.
 
 ## Output and projection
 
@@ -37,7 +61,7 @@ The portable log path separates authored module/project owner from concrete inst
 
 `InstanceRecorder` acquires the write-once authoritative log before dispatch. The output sink receives raw bytes, including both stdout and stderr, in observed arrival order. The executor awaits writes, and closes/drains before completion. A runtime-exclusive task streams the combined bytes to stdout while it runs, without replay; other tasks replay the closed log under a session console queue. The console queue also protects optional command headers. Logs are streamed, not buffered as whole files. No guarantee of original ordering across separate child stdout/stderr pipes.
 
-On completion (including non-zero exit), the local adapter projects the closed log into the actual working directory's `.log`. The first publication per canonical directory replaces the previous session's projection via same-directory temporary copy and rename; subsequent publications append. In-process concurrent writes to the same canonical directory are serialised, distinct directories are independent. Missing sources cannot truncate earlier logs. Independent CLI processes can contend on the convenience file; authoritative session logs remain unambiguous. Publication is in completion/publication order, not step number order. Unexpected interruption preserves partial authoritative logs and does not project them as completed work.
+On completion (including non-zero exit), the local adapter projects the closed log into the actual working directory's `.log`. Each completed log contributes an immutable reference to a per-session, per-canonical-directory projection journal beneath `logs/.projection`. Atomic directory allocation and ready-file publication let independent adapters contribute without resetting each other's history. The adapter streams all ready logs into a same-directory temporary file and replaces `.log` atomically; it rechecks the journal after publication to converge if another writer completed concurrently. This favours correctness over append-only performance for directories with many logs. Wrapper output can also contain its children's output; the authoritative logs retain both views. Separate top-level sessions may still contend for the convenience file. Missing sources cannot truncate earlier logs; unexpected interruption preserves partial authoritative logs and does not project them as completed work.
 
 Log acquisition failure prevents dispatch. Later log write/close, event, console/replay and projection failures are accumulated separately from the real executor result. They fail the invocation without blocking descendants of commands which actually succeeded. Durable status/profile observation is separate from log recording (see below). Native cancellation is deferred. Session evidence can contain resolved commands, arguments and secret output; keep it local.
 

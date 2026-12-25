@@ -25,7 +25,7 @@ import type {CleanupAccess,CleanOptions,CleanEmptyOptions} from './cleanup-comma
 import type {ExecutorRegistry} from '@laoban/execution';
 import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource} from '@laoban/session';
 import {localSessionStore,localInstanceLogStore,localObservationStore} from '@laoban/session/local';
-import {sessionEnvironmentVariable} from '@laoban/session';
+import {sessionEnvironmentVariable,inheritedSession} from '@laoban/session';
 import {inspectHistory} from './history-command';
 import {inspectSessionHistory} from './session-history-command';
 import type {SessionHistoryOptions} from './session-history-command';
@@ -50,6 +50,7 @@ export interface CommandServices {
     readonly observationSource:(root:string)=>ObservationSource;
     readonly platform: () => string;
     readonly currentSession?:()=>string|undefined;
+    readonly inheritedSession?:()=>import('@laoban/session').InheritedSession|undefined;
     readonly cwd: () => string;
     readonly output: Output;
     readonly error: Output;
@@ -198,7 +199,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
             ]:[])],
         action:async(_args:[],options:HistoryOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.()))
+                inspectHistory(context,services.error,services.configFiles,services.observationSource,services.cwd,name,options,services.currentSession?.(),services.inheritedSession?.()?.root))
     });
     registerCommand(cli,admin,{
         name:'sessions',description:'List recorded session history (latest 10 by default)',
@@ -256,6 +257,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable], executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env), executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };
