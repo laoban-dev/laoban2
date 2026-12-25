@@ -53,6 +53,7 @@ laoban log
 laoban log -p @laoban/session
 laoban log -p @laoban/session --session 002-test
 laoban log 2026-12-25-002-test
+laoban log -p @laoban/session --session 002-test --clip
 ```
 
 Without a session selector, replay the latest recorded session. An exact ID
@@ -66,3 +67,14 @@ log names. Direct module logs work even without status recording. When a
 module's status was extracted from a workspace-wide command (e.g. pnpm),
 the entire shared producer log is replayed once, not line-filtered. No Git
 or current YAML is required.
+
+Add `--clip` to any log selection to copy the same complete text (including
+session and file headers) to the system clipboard instead of printing it.
+The clipboard is updated once, after all selected files have been read.
+Successful copies print a short confirmation. Selection, read or clipboard
+errors are still reported with a nonzero exit code.
+
+The native adapter uses Windows PowerShell, macOS `pbcopy`, or the Linux
+desktop's `wl-copy` (Wayland) or `xclip` (X11). No additional npm dependency
+is required; the Linux clipboard utility must be installed on the machine.
+Headless or unsupported environments get an explicit error.

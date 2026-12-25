@@ -8,7 +8,8 @@ import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import type {HistoryCommandServices} from './index';
 
-export interface LogOptions {directory?:string;package?:string;session?:string}
+export type ClipboardWriter=(text:string)=>Promise<void>;
+export interface LogOptions {directory?:string;package?:string;session?:string;clip?:boolean}
 
 /** Exact IDs win; otherwise use the same chronological order as admin sessions. */
 export function resolveLogSession(records:readonly SessionHistoryRecord[],partial?:string):ErrorsOr<string>{
@@ -33,6 +34,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
     const report=<T>(x:ErrorsOr<T>)=>reportOutcome(x,services.error);
     if(positional!==undefined&&options.session!==undefined)report(errors('Choose a positional session or --session'));
     if(options.package!==undefined&&!options.package.trim())report(errors('Package name must not be empty'));
+    if(options.clip&&!services.copyToClipboard)report(errors('Clipboard output is unavailable in this environment'));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
     const inspect=services.configFiles.inspectEntry??services.configFiles.inspect;
     const records=report(await readSessionHistory({inspect,readBytes:services.configFiles.readBytes,list:services.list},root));
@@ -46,6 +48,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
         return true;
     };
     const warn=(message:string)=>services.error('Warning: '+message+'\n');
+    const clipboard:string[]|undefined=options.clip?[]:undefined;
     // Validate every directory before descending, including when using an
     // explicit observation path rather than enumerating the session.
     try{
@@ -88,10 +91,18 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
             if(await ordinary(join(directory,'logs',owner),'directory')&&await ordinary(join(directory,'logs',owner,file),'file'))available.push(path);
         }
         if(!available.length)throw Error('No recorded logs in session '+session+(options.package===undefined?'':' for package '+options.package));
-        context.output('Session: '+session+'\n');
+        // Clipboard is a single publication, after every selected file has
+        // been read. A missing or unreadable log leaves the clipboard alone.
+        const emit=(text:string)=>clipboard?clipboard.push(text):context.output(text);
+        emit('Session: '+session+'\n');
         for(const path of available){
             const data=new TextDecoder().decode(await services.configFiles.readBytes(join(directory,...path.split('/'))));
-            context.output('--- '+path+' ---\n'+data+(data.endsWith('\n')?'':'\n'));
+            emit('--- '+path+' ---\n'+data+(data.endsWith('\n')?'':'\n'));
         }
     }catch(e){report(makeErrorFromException('Read logs',e));}
+    if(clipboard){
+        try{await services.copyToClipboard!(clipboard.join(''));}
+        catch(e){report(makeErrorFromException('Copy logs to clipboard',e));}
+        context.output('Copied logs from session '+session+' to clipboard.\n');
+    }
 }

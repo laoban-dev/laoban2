@@ -9,7 +9,7 @@ import type {ReadDirectoryEntries} from '@laoban/filesystem';
 import {listingOptions,runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions} from '@laoban/command-support';
 import {inspectLogs} from './log-command';
-import type {LogOptions} from './log-command';
+import type {LogOptions,ClipboardWriter} from './log-command';
 import {inspectHistory} from './history-command';
 import type {HistoryOptions} from './history-command';
 import {inspectSessionHistory} from './session-history-command';
@@ -20,6 +20,7 @@ export interface HistoryCommandServices {
     readonly loadProject?: (root:string)=>Promise<ErrorsOr<ProjectFragment>>;
     readonly list: ReadDirectoryEntries;
     readonly observationSource: (root:string)=>ObservationSource;
+    readonly copyToClipboard?: ClipboardWriter;
     readonly cwd: ()=>string;
     readonly output: Output;
     readonly error: Output;
@@ -35,7 +36,8 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
         options:[
             {flags:'-p, --package <name>',description:'Exact package name (including shared producer logs)'},
             {flags:'--session <id>',description:'Exact session ID or substring; newest match wins'},
-            {flags:'--directory <directory>',description:'Start workspace discovery here'}
+            {flags:'--directory <directory>',description:'Start workspace discovery here'},
+            {flags:'--clip',description:'Copy the selected logs to the system clipboard instead of printing them'}
         ],
         action:async([session]:[string?],options:LogOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>inspectLogs(context,services,options,session))
@@ -83,3 +85,4 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
 export * from './history-command';
 export * from './session-history-command';
 export * from './log-command';
+export * from './clipboard-local';

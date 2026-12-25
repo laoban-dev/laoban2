@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
+import {mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
@@ -53,4 +56,14 @@ test('shared command support runtime and test dependencies stay at the CLI found
     const history=require('../../commands/history/package.json');
     assert.ok(!Object.hasOwn(history.dependencies,'@laoban/cli'));
     assert.ok(!Object.hasOwn(history.devDependencies,'@laoban/cli'));
+});
+
+test('root CLI passes the clipboard service to the history command',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-cli-clip-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const id='2026-12-25-001-check',owner=join(root,'.laoban','sessions',id,'logs','module-test');
+    await mkdir(owner,{recursive:true});await writeFile(join(owner,'test.log'),'test output 日本語');
+    const copied=[];
+    const r=await runCli(root,['log','-p','test','--clip'],{copyToClipboard:async text=>{copied.push(text);}});
+    assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,'Copied logs from session '+id+' to clipboard.\n');
+    assert.equal(copied.length,1);assert.match(copied[0],/test output 日本語/);
 });

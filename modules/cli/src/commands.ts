@@ -6,7 +6,8 @@ import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import type {Output, ExecutionContext} from '@laoban/observability';
 import {observationSystems, runWithObservability, listingOptions} from '@laoban/command-support';
-import {registerHistoryCommands} from '@laoban/command-history';
+import {registerHistoryCommands,copyLocalClipboard} from '@laoban/command-history';
+import type {ClipboardWriter} from '@laoban/command-history';
 import type {GlobalOptions} from '@laoban/command-support';
 import {discoverLocalProject, loadLocalWorkspace, localGitChanges, localGitSnapshot} from '@laoban/module-discovery/local';
 import {inspectModuleGraph} from './module-graph';
@@ -48,6 +49,7 @@ export interface CommandServices {
     readonly platform: () => string;
     readonly currentSession?:()=>string|undefined;
     readonly inheritedSession?:()=>import('@laoban/session').InheritedSession|undefined;
+    readonly copyToClipboard?: ClipboardWriter;
     readonly cwd: () => string;
     readonly output: Output;
     readonly error: Output;
@@ -175,6 +177,7 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
     });
     registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
         observationSource:services.observationSource,cwd:services.cwd,output:services.output,error:services.error,
+        ...(services.copyToClipboard?{copyToClipboard:services.copyToClipboard}:{}),
         ...(services.currentSession?{currentSession:services.currentSession}:{}),
         ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});
     registerCommand(cli, admin, {
@@ -214,6 +217,6 @@ export function registerCommands<C>(cli: CliTypeclass<C>, root: C, services: Com
 }
 export const nativeCommandServices = (output: Output, error: Output, scriptOutput?:ByteOutput): CommandServices => {
     const executors=nativeExecutors();
-    return {updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env), executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
+    return {copyToClipboard:copyLocalClipboard,updateAccess:localUpdateAccess,cleanup:{...nativeFileAccess,readText:readLocalTextFile},changes:localGitChanges,gitSnapshot:localGitSnapshot,cwd: () => process.cwd(), platform:()=>process.platform,currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env), executors, output, error, init:{source:root=>root===undefined?defaultDemoSource():directoryDemoSource(root),install:installLocal,nuke:(directory,plan,root)=>nukeLocal(directory,plan,[defaultDemoRoot,...(root===undefined?[]:[root])])}, sessionStores:root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root)}), observationStore:localObservationStore, observationSource:localObservationStore, ...(scriptOutput?{scriptOutput}:{}), zip: zipCommand,
         loadProject: discoverLocalProject, configFiles: localFileAccess, loadWorkspace: directory=>loadLocalWorkspace(directory,executors.syntax)};
 };
