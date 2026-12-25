@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-const {releaseVersion,releaseTag,bumpVersion,releaseStages,setVersionState,parseVersionState,changeVersionState,encodeVersionState}=createRequire(import.meta.url)('../src/version');
+const {releaseVersion,releaseTag,bumpVersion,releaseStages,setVersionState,parseVersionState,changeVersionState}=createRequire(import.meta.url)('../src/version');
 test('release versions accept SemVer, reject malformed or ambiguous numeric identifiers',()=>{
     for(const v of ['0.0.0','2.0.0-alpha.1','1.2.3+001','1.0.0-0.abc-01','99999999999999999999.0.0'])assert.equal(releaseVersion(v).value,v);
     for(const v of ['','1','1.2','01.1.1','1.2.3-01','v1.2.3','1.2.3-','1.2.3+','1.2.3\n','1.2.3-foo..bar',' 1.2.3'])assert.ok(releaseVersion(v).errors,v);
@@ -84,7 +84,6 @@ test('algebraic laws: independent stage increments commute on counters, incremen
 test('persisted state validation is strict and rejects overflow and impossible counters',()=>{
     const state={version:'1.0.0-beta.2',alpha:3,beta:2,rc:0};
     assert.deepEqual(get(parseVersionState(state)),state);
-    assert.equal(new TextDecoder().decode(encodeVersionState(state)),'version: "1.0.0-beta.2"\nalpha: 3\nbeta: 2\nrc: 0\n');
     for(const input of [null,[],{}, {...state,alpha:-1},{...state,beta:1},{...state,rc:1.1},
         {...state,alpha:'3'},{...state,alpha:Number.MAX_SAFE_INTEGER+1},{...state,version:'01.1.1'},{...state,unknown:1}])
         assert.ok(parseVersionState(input).errors,JSON.stringify(input));

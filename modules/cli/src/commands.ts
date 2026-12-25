@@ -20,7 +20,7 @@ import {registerHistoryCommands,copyLocalClipboard} from '@laoban/command-histor
 import type {HistoryCommandServices} from '@laoban/command-history';
 import {nativeExecutors,nativeFileAccess} from '@laoban/execution/local';
 import {createLocalWalker} from '@laoban/directory-walker-local';
-import {localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
+import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit} from '@laoban/init/local';
 import {localUpdateAccess} from '@laoban/generation/local';
@@ -63,18 +63,18 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
 
 export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats()):CommandServices=>{
     const {walkProjectFilesWith,listProjectFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
-    const {discoverLocalProject,loadLocalWorkspace}=createLocalModuleServices(localFileAccess,walkProjectFilesWith);
+    const {discoverLocalProject,loadLocalWorkspace}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,formats);
     const files=nativeFileAccess(inspectLocalPath,readLocalDirectoryEntries);
     const executors=nativeExecutors(files,inspectLocalTarget);
-    const loadWorkspace=(directory:string)=>loadLocalWorkspace(directory,executors.syntax,formats);
-    const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,executors.syntax);
+    const loadWorkspace=(directory:string)=>loadLocalWorkspace(directory,executors.syntax);
+    const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,nativePathOperations,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,listProjectFiles);
     return {...nativeZipServices(walkProjectFilesWith),...nativeInitServices(init),...inspect,
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
         architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
-        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>localInstanceLogStore(root,renameLocalFile),root=>localObservationStore(root,cleanup)),
+        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>localInstanceLogStore(root,renameLocalFile),root=>localObservationStore(root,cleanup),formats),
         ...nativeCleanServices(localFileAccess,cleanup),
         cwd:()=>process.cwd(),output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

@@ -1,7 +1,7 @@
 import {join} from 'node:path';
 import {flatMapErrorsOrK,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker, standardFileFormats} from '@laoban/config-discovery';
+import {canonicaliseConfiguration, discoverConfiguration, orderedContributions, findWorkspaceRoot, workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {loadTemplateCatalog,loadFolderTemplateCatalog} from '@laoban/template-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
@@ -19,14 +19,14 @@ export * from './version-file';
 /** Strict acquisition for interpretation. The root is decoded once: its authored
  * value supplies project identity; the same acquired graph supplies canonical
  * contributions. No module guard or script resolution occurs at this boundary. */
-export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSource, start: string,
+export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSource, start: string, formats:StructuredFileFormats,
                                     syntax: ExecutorSyntax = standardExecutorSyntax,
-                                    functions: ReadonlyMap<string, TemplateFunction> = defaultFunctions, formats:StructuredFileFormats=standardFileFormats()): Promise<ErrorsOr<LoadedWorkspace>> {
+                                    functions: ReadonlyMap<string, TemplateFunction> = defaultFunctions): Promise<ErrorsOr<LoadedWorkspace>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, start), async root =>
-        flatMapErrorsOrK(await discoverConfiguration(files, join(workspaceMarker(root), 'laoban.yaml')), async graph =>
+        flatMapErrorsOrK(await discoverConfiguration(files, join(workspaceMarker(root), 'laoban.yaml'),formats), async graph =>
             flatMapErrorsOrK(canonicaliseConfiguration(graph, syntax, functions), async canonical =>
                 flatMapErrorsOrK(parseProject(root, graph.fragments.get(graph.root)!.value), async definition =>
-                    flatMapErrorsOrK(await acquireProjectFragment(files, modules, definition), async project =>
+                    flatMapErrorsOrK(await acquireProjectFragment(files, modules, definition,formats), async project =>
                         flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical),formats), async templates => {
                             const overrides=new Map<string,TemplateCatalog>();
                             for(const module of project.modules){
@@ -36,7 +36,7 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
                                 if(isErrors(result))return result;
                                 overrides.set(folder,result.value);
                             }
-                            const snapshot=await readVersionSnapshot(files,root);
+                            const snapshot=await readVersionSnapshot(files,root,formats);
                             return flatMapErrorsOrK(snapshot,async snapshot=>prepareWorkspace({...project,definition:{...definition,identity:{...definition.identity,...(snapshot?{version:snapshot.state.version}:{})}}}, canonical, syntax, templates,overrides,snapshot));
                         }))))));
 }

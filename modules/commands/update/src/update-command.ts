@@ -1,12 +1,12 @@
 import {relative,join} from 'node:path';
-import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleContextsMatching,moduleDirectoryAbsolute,rootTemplateContext,versionFileName,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
+import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleContextsMatching,moduleDirectoryAbsolute,rootTemplateContext,versionFileName,encodeVersionState,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {prepareUpdates,applyUpdates,captureModuleUpdate,sameObservation} from '@laoban/generation';
 import type {UpdateAccess,UpdatePlan,Observation} from '@laoban/generation';
 import type {ExecutionContext} from '@laoban/observability';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import {isValue,errors} from '@laoban/errors';
-import {changeVersionState,releaseVersion,releaseStages,setVersionState,encodeVersionState} from '@laoban/script-config';
+import {changeVersionState,releaseVersion,releaseStages,setVersionState} from '@laoban/script-config';
 import type {ErrorsOr} from '@laoban/errors';
 import type {UpdateCommandServices} from './index';
 import type {SelectionOptions} from '@laoban/module-discovery';
@@ -57,7 +57,7 @@ export async function updateCommand(context:ExecutionContext,services:UpdateComm
     let plan=generated;
     if(versionChange){
         const update=report(await captureModuleUpdate(versionAccess!,project.identity.name,'.','version',{
-            files:[{target:versionFileName,ownership:'managed',sources:[],bytes:encodeVersionState(state!)}],initialise:[]
+            files:[{target:versionFileName,ownership:'managed',sources:[],bytes:report(encodeVersionState(state!,services.formats))}],initialise:[]
         }));
         const observations=update.observations;
         const expected:Observation=snapshot?{kind:'file',bytes:snapshot.bytes}:{kind:'missing'};

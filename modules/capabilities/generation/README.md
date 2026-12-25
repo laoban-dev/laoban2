@@ -144,6 +144,5 @@ Each named codec implements `parse(source, bytes)` and `serialise(document)`
 returning ErrorsOr values. The engine retains the existing object validation,
 ordered merge and injection semantics; the codec is only responsible for
 conversion between bytes and document values. The same registry is supplied to
-template validation from the CLI composition root. Standalone callers can use
-the default JSON/YAML registry or provide their own. A supplied registry is
+template validation from the CLI composition root. Standalone callers must explicitly supply their registry. A supplied registry is
 authoritative; unregistered formats are rejected, not treated as YAML.

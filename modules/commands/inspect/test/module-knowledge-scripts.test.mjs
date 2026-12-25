@@ -1,3 +1,5 @@
+import {createRequire as requireFormats} from 'node:module';
+const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats();
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, rm, realpath, access} from 'node:fs/promises';
@@ -46,9 +48,9 @@ test('declarative variables and scripts command uses memory CLI and injected pre
     const files={inspect:async p=>p===config?'file':[directory,join(directory,'.laoban')].includes(p)?'directory':undefined,
         canonicalPath:async p=>p,readBytes:async()=>new TextEncoder().encode(JSON.stringify({scripts:{x:{description:'X',script:'echo x'}}}))};
     const modules={findModuleFiles:async()=>({value:['a/module.laoban.yaml']}),readModuleDocument:async()=>({value:{name:'a'}})};
-    const workspace=ok(await loadWorkspace(files,modules,directory)), root=memoryCommand('laoban'), output=newMemoryOutput(), error=newMemoryOutput();
+    const workspace=ok(await loadWorkspace(files,modules,directory,testFormats)), root=memoryCommand('laoban'), output=newMemoryOutput(), error=newMemoryOutput();
     const {registerCommands}=require('../test-support/commands.cjs');
-    registerCommands(memoryCli,root,{cwd:()=>directory,output:output.write,error:error.write,loadProject:async()=>{throw Error('not metadata')},
+    registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>directory,output:output.write,error:error.write,loadProject:async()=>{throw Error('not metadata')},
         configFiles:files,zip:async()=>{throw Error('not zip')},loadWorkspace:async dir=>{calls.push(dir);return {value:workspace}}});
     const admin=root.children.find(c=>c.name==='admin');
     const variables=admin.children.find(c=>c.name==='variables'),scripts=admin.children.find(c=>c.name==='scripts');

@@ -24,10 +24,11 @@ Unlike Haskell's regex-tdfa engine, the TypeScript implementation uses JavaScrip
 
 ```typescript
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
+import {standardFileFormats} from '@laoban/config-discovery';
 import {createLocalWalker} from '@laoban/directory-walker-local';
 import {localFileAccess,readLocalDirectoryEntries,readLocalTextFile} from '@laoban/filesystem-local';
 const {walkProjectFilesWith}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
-const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith);
+const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,standardFileFormats());
 import {compileSelection, projectView} from '@laoban/module-discovery';
 import {valueOrThrow} from '@laoban/errors';
 
@@ -51,7 +52,7 @@ The domain graph constructor can accept already-acquired owned modules from diff
 
 ## Module knowledge
 
-`loadWorkspace(files, modules, start, syntax?, functions?)` strictly acquires the nearest workspace's configuration graph, canonicalises it, then loads the owning project's modules and component definitions through the already established ports. Unlike metadata-only inspection, a missing root configuration is an error. The root authored document is read once: project identity and canonical contributions come from the same acquisition. Duplicate module names and invalid configuration fragments (even excluded ones) fail before selection. Child composition is still intentionally deferred with a warning.
+`loadWorkspace(files, modules, start, formats, syntax?, functions?)` strictly acquires the nearest workspace's configuration graph, canonicalises it, then loads the owning project's modules and component definitions through the already established ports. Unlike metadata-only inspection, a missing root configuration is an error. The root authored document is read once: project identity and canonical contributions come from the same acquisition. Duplicate module names and invalid configuration fragments (even excluded ones) fail before selection. Child composition is still intentionally deferred with a warning.
 
 `prepareWorkspace` constructs a prepared, read-only project context containing the ordered contributions, complete local module set and component membership. It does not evaluate inheritance or resolve scripts. `moduleContexts(selection, workspace)` interprets selected modules only; `moduleContextsMatching(predicate, workspace)` accepts a consumer-supplied predicate. `projectModuleContexts` is the corresponding per-project operation. Independent module guard errors and warnings accumulate. `currentModuleDirectory(absoluteDirectory, workspace)` chooses the innermost containing module without evaluating any module dictionary.
 

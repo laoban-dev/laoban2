@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
+const testFormats=require('../src/structured-formats').standardFileFormats();
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtemp,mkdir,writeFile,rm,symlink,realpath} from 'node:fs/promises'
@@ -16,7 +17,7 @@ const fixture=async(t,files)=>{
     for(const [name,v] of Object.entries(files)){const path=join(root,name);await mkdir(dirname(path),{recursive:true});await writeFile(path,JSON.stringify(v))}
     const reads=[]
     const port={...localFileAccess,readBytes:async name=>{reads.push(name);return localFileAccess.readBytes(name)}}
-    return {root,reads,port,load:()=>discoverConfiguration(port,join(root,'root.yaml'))}
+    return {root,reads,port,load:()=>discoverConfiguration(port,join(root,'root.yaml'),testFormats)}
 }
 test('Haskell canonical fragments preserve partial fields and never evaluate guards',()=>{
     const authored={parents:['a'],inheritedBy:{value:marker('language'),equals:'haskell'},properties:{version:'1.0'},scripts:{check:{status:false,guard:null,script:{command:'stack test',dependsOn:[]}}}}

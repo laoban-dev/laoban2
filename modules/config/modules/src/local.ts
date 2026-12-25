@@ -5,13 +5,13 @@ import {join} from 'node:path';
 import {matchingFileName} from '@laoban/directory-walker';
 import type {WalkProjectFilesWith} from '@laoban/directory-walker';
 import {makeErrorFromException, value} from '@laoban/errors';
-import {readLocalDocument, workspaceMarker, standardFileFormats} from '@laoban/config-discovery';
+import {readLocalDocument, workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {moduleDetailsName} from './discovery';
 import type {ModuleSource} from './discovery';
 import {discoverProject} from './project';
 
-export function localModuleSource(files: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith): ModuleSource {
+export function localModuleSource(files: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith,formats:StructuredFileFormats): ModuleSource {
     return {
         async findModuleFiles(root) {
             try {
@@ -23,15 +23,15 @@ export function localModuleSource(files: LocalFileAccess, walkProjectFilesWith: 
                 }, matchingFileName(moduleDetailsName), root));
             } catch (error) { return makeErrorFromException('Discover modules in ' + root, error); }
         },
-        readModuleDocument: file => readLocalDocument(files.readBytes,file)
+        readModuleDocument: file => readLocalDocument(files.readBytes,file,formats)
     };
 }
-export function createLocalModuleServices(localFileAccess: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith) {
-    const source=localModuleSource(localFileAccess,walkProjectFilesWith);
+export function createLocalModuleServices(localFileAccess: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith,formats:StructuredFileFormats) {
+    const source=localModuleSource(localFileAccess,walkProjectFilesWith,formats);
     return {
-        discoverLocalProject: (directory: string) => discoverProject(localFileAccess, source, directory),
-        loadLocalWorkspace: (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax, formats:StructuredFileFormats=standardFileFormats()) =>
-            loadWorkspace(localFileAccess, source, directory, syntax,undefined,formats)
+        discoverLocalProject: (directory: string) => discoverProject(localFileAccess, source, directory,formats),
+        loadLocalWorkspace: (directory: string, syntax: ExecutorSyntax = standardExecutorSyntax) =>
+            loadWorkspace(localFileAccess, source, directory,formats,syntax)
     };
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {resolve,join} from 'node:path';
 const require=createRequire(import.meta.url);
+const testFormats=require('@laoban/config-discovery').standardFileFormats();
 const {valueOrThrow:ok,value,errors}=require('@laoban/errors');
 const {parseTemplate,resolveTemplates}=require('@laoban/template-config');
 const {decodeDocument}=require('@laoban/config-discovery');
@@ -10,7 +11,7 @@ const {generateModule,combineLayers,acquireGenerationSources}=require('../src/in
 const fail=(r,p)=>assert.match(r.errors?.join('\n')??'',p);
 const mark=s=>'$'+'{'+s+'}';
 const base=resolve('generation');
-const def=(name,details)=>ok(parseTemplate(name,join(base,name,'template.yaml'),details));
+const def=(name,details)=>ok(parseTemplate(name,join(base,name,'template.yaml'),details,testFormats));
 const effective=(...ds)=>ok(resolveTemplates(new Map(ds.map(d=>[d.name,d])))).effective.get(ds.at(-1).name);
 const context=(authored={},variables={})=>({module:{name:'@scope/demo',language:'typescript',description:'a "quote" \\ slash',authored,dependencies:{links:new Set(['@scope/a','@scope/b']),devLinks:new Set(['@scope/dev']),peerLinks:new Set(['@scope/peer'])}},variables:{moduleName:'@scope/demo',text:'hello',...variables}});
 const bytes=v=>typeof v==='string'?Buffer.from(v):v;
@@ -30,11 +31,11 @@ test('byte copy, text, JSON, YAML, dependencies, generic injection, ordered laye
         ['child','more.json','{"scripts":{"test":"child"},"arr":[2]}'],['base','settings.yaml','nested: {a: 2}'],
         ['base','greeting',mark('text')],['base','starter','export const name = '+mark('moduleName|json')]]);
     const before=JSON.stringify(c);
-    const plan=ok(generateModule(c,template,src));
+    const plan=ok(generateModule(c,template,src,{formats:testFormats}));
     assert.deepEqual(plan.files.map(f=>f.target),['binary.dat','package.json','settings.yaml','src/demo.txt']);
     assert.deepEqual([...plan.files[0].bytes],[254,1,0]);
     assert.deepEqual(json(plan.files[1]),{name:'@scope/demo',description:'override',dependencies:{'@scope/a':'workspace:*','@scope/b':'workspace:*',external:'^1'},devDependencies:{'@scope/dev':'workspace:*'},peerDependencies:{'@scope/peer':'workspace:*'},scripts:{compile:'tsc',test:'local'},arr:[1,2,3],config:{feature:{enabled:true}}});
-    assert.deepEqual(ok(decodeDocument('x.yaml',plan.files[2].bytes)),{nested:{a:2,more:[false,0]}});
+    assert.deepEqual(ok(decodeDocument('x.yaml',plan.files[2].bytes,testFormats)),{nested:{a:2,more:[false,0]}});
     assert.equal(Buffer.from(plan.files[3].bytes).toString(),'hello');
     assert.equal(plan.initialise[0].whenMissing,'src/index.ts');
     assert.equal(plan.initialise[0].files[0].ownership,'create-if-missing');
@@ -42,7 +43,7 @@ test('byte copy, text, JSON, YAML, dependencies, generic injection, ordered laye
     assert.equal(JSON.stringify(c),before);
     plan.files[0].bytes[0]=0;
     assert.equal(src.get(join(base,'child','binary.dat'))[0],254);
-    assert.equal(ok(generateModule(c,template,src)).files[0].bytes[0],254);
+    assert.equal(ok(generateModule(c,template,src,{formats:testFormats})).files[0].bytes[0],254);
 });
 test('merge identities, ordered fold composition over shape-compatible records, explicit non-associativity on type changes',()=>{
     const cases=[{}, {x:{a:1},arr:[1]}, {x:{b:false},arr:[2]}, {x:{a:0},arr:[]}, {other:'x'}];
@@ -57,7 +58,7 @@ test('merge identities, ordered fold composition over shape-compatible records, 
     assert.notDeepEqual(combineLayers([a,b,c]),combineLayers([a,combineLayers([b,c])]));
 });
 test('all failure paths are atomic and target collisions are portable',()=>{
-    const run=(files,src,ctx=context(),initialise)=>generateModule(ctx,effective(def('a',{language:'typescript',files,...(initialise?{initialise}:{})})),sources(src));
+    const run=(files,src,ctx=context(),initialise)=>generateModule(ctx,effective(def('a',{language:'typescript',files,...(initialise?{initialise}:{})})),sources(src),{formats:testFormats});
     fail(run(['missing'],[]),/Missing source/);
     fail(run([{file:'x',template:'dollarsBrace'}],[['a','x',Buffer.from([255])]]),/Decode template/);
     fail(run([{file:'x',parse:'json'}],[['a','x','broken']]),/decode document/);
@@ -78,10 +79,10 @@ test('language contributor is open for extension and warnings survive success an
     const template=effective(def('a',{language:'other',files:[{file:'x',parse:'json',inject:[{from:'languageContributions.data',to:'injected'}]}]}));
     const ctx=context();ctx.module.language='other';
     const languages=new Map([['other',()=>({...value({variables:{data:false},files:new Map([['x',{base:1}]])}),warnings:['custom warning']})]]);
-    const r=generateModule(ctx,template,sources([['a','x','{"other":2}']]),{languages});
+    const r=generateModule(ctx,template,sources([['a','x','{"other":2}']]),{formats:testFormats,languages});
     assert.deepEqual(json(ok(r).files[0]),{base:1,other:2,injected:false});
     assert.deepEqual(r.warnings,['custom warning']);
-    assert.deepEqual(generateModule(ctx,template,new Map(),{languages}).warnings,['custom warning']);
+    assert.deepEqual(generateModule(ctx,template,new Map(),{formats:testFormats,languages}).warnings,['custom warning']);
 });
 test('source acquisition deduplicates, never writes, refuses a linked segment',async()=>{
     const template=effective(def('a',{files:[{file:'dir/x',target:'a'},{file:'dir/x',target:'b'}]}));
@@ -95,7 +96,7 @@ test('non-associative shape changes use the exact language/file/injection/module
     const template=effective(def('a',{language:'custom',files:[{file:'x',parse:'json',inject:[{from:'feature',to:'entry'}]}]}));
     const ctx=context({}, {feature:{b:1}});ctx.module.language='custom';
     const languages=new Map([['custom',()=>value({variables:{},files:new Map([['x',{entry:{a:1}}]])})]]);
-    const result=ok(generateModule(ctx,template,sources([['a','x','{"entry":2}']]),{languages}));
+    const result=ok(generateModule(ctx,template,sources([['a','x','{"entry":2}']]),{formats:testFormats,languages}));
     assert.deepEqual(json(result.files[0]),{entry:{b:1}});
 });
 
@@ -116,10 +117,10 @@ test('registered third codec participates in template layers, injections and ini
     assert.equal(Buffer.from(plan.files[0].bytes).toString(),'!{"items":[1,2,3],"injected":"hello"}');
     assert.equal(Buffer.from(plan.initialise[0].files[0].bytes).toString(),'!{"start":true}');
     assert.deepEqual(calls,[join(base,'a','a'),join(base,'b','b'),join(base,'b','start')]);
-    fail(generateModule(ctx,effective(a,b),src),/Unknown structured file format: custom/);
+    fail(generateModule(ctx,effective(a,b),src,{formats:testFormats}),/Unknown structured file format: custom/);
     fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,parse:()=>errors('parse failed')} ]])}),/parse failed/);
     fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,serialise:()=>errors('serialise failed')} ]])}),/serialise failed/);
     fail(generateModule(ctx,effective(a,b),src,{formats:new Map([['custom',{...codec,parse:()=>value([])} ]])}),/structured object/);
-    fail(parseTemplate('a','a.yaml',{files:[{file:'a',parse:'custom'}]}),/Invalid/);
+    fail(parseTemplate('a','a.yaml',{files:[{file:'a',parse:'custom'}]},testFormats),/Invalid/);
     fail(parseTemplate('a','a.yaml',{files:[{file:'a',parse:'json'}]},new Map([['custom',codec]])),/Invalid/);
 });

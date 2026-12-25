@@ -1,3 +1,5 @@
+import {createRequire as requireFormats} from 'node:module';
+const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats();
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {memoryCli, memoryCommand, invokeMemoryAction, newMemoryOutput, registerCommands, parseModule, valueOrThrow, run, json, fixture} from '../test-support/module-listing-fixture.mjs';
@@ -14,7 +16,7 @@ test('same declaration and actual handler tested using the memory CLI and inject
     const root=memoryCommand('laoban'),output=newMemoryOutput(),error=newMemoryOutput(),calls=[];
     const project={definition:{identity:{name:'demo',description:null,directory:'root'},references:[]},componentDefinitions:new Map(),
         modules:[valueOrThrow(parseModule('a/module.laoban.yaml',{name:'a',component:'example'}))]};
-    registerCommands(memoryCli,root,{cwd:()=>'/cwd',output:output.write,error:error.write,loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},zip:async()=>{throw Error('not zip')},
+    registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>'/cwd',output:output.write,error:error.write,loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},zip:async()=>{throw Error('not zip')},
         loadProject:async directory=>{calls.push(directory);return {value:project,warnings:['sample warning']}}});
     const admin=root.children.find(c=>c.name==='admin'),modules=admin.children.find(c=>c.name==='modules');
     assert.equal(modules.rejectExcess,true);assert.ok(modules.options.some(o=>o.flags==='-m, --module <pattern>'));

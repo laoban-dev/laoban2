@@ -11,6 +11,7 @@ import type {Guard,CompiledGuard,ScriptFragments,ExecutorSyntax,Scripts} from '@
 import {isDocumentObject,readLocalDocument} from './documents'
 import type {DocumentValue,DocumentObject} from './documents'
 import type {LocalFileAccess} from './workspace'
+import type {StructuredFileFormats} from './structured-formats'
 
 export function configurationReferences(v:DocumentValue):ErrorsOr<readonly string[]>{
     if(!isDocumentObject(v))return errors('expected configuration object')
@@ -27,9 +28,9 @@ export async function identifyLocalName(files:LocalFileAccess,path:string):Promi
         return value(process.platform==='win32'?canonical.toLowerCase():canonical)
     }catch(e){return makeErrorFromException('Identify configuration '+path,e)}
 }
-export function configurationFileSource(files:LocalFileAccess):FragmentSource<DocumentValue>{
+export function configurationFileSource(files:LocalFileAccess,formats:StructuredFileFormats):FragmentSource<DocumentValue>{
     return {
-        references:configurationReferences,fetch:name=>readLocalDocument(files.readBytes,name),
+        references:configurationReferences,fetch:name=>readLocalDocument(files.readBytes,name,formats),
         resolve:(declaring,reference)=>{
             if(/^[a-z][a-z0-9+.-]*:\/\//i.test(reference))return Promise.resolve(errors('URL acquisition is unsupported: '+reference))
             const path=resolve(dirname(declaring),reference)
@@ -37,8 +38,8 @@ export function configurationFileSource(files:LocalFileAccess):FragmentSource<Do
         }
     }
 }
-export async function discoverConfiguration(files:LocalFileAccess,root:string):Promise<ErrorsOr<DiscoveredGraph<DocumentValue>>>{
-    return flatMapErrorsOrK(await identifyLocalName(files,root),canonical=>discoverAll(configurationFileSource(files),canonical))
+export async function discoverConfiguration(files:LocalFileAccess,root:string,formats:StructuredFileFormats):Promise<ErrorsOr<DiscoveredGraph<DocumentValue>>>{
+    return flatMapErrorsOrK(await identifyLocalName(files,root),canonical=>discoverAll(configurationFileSource(files,formats),canonical))
 }
 
 export interface CanonicalContribution {

@@ -2,7 +2,7 @@ import {basename, join} from 'node:path';
 import {errors, value, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr, makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {findWorkspaceRoot, workspaceMarker, readLocalDocument, isDocumentObject} from '@laoban/config-discovery';
-import type {LocalFileAccess, DocumentValue} from '@laoban/config-discovery';
+import type {LocalFileAccess, DocumentValue, StructuredFileFormats} from '@laoban/config-discovery';
 import {nonBlank} from './dependencies';
 import {parseComponentDefinitions} from './components';
 import type {ComponentDefinitions} from './components';
@@ -31,23 +31,23 @@ export function parseProject(directory: string, document: DocumentValue): Errors
         description: typeof description === 'string' ? description : null, directory},
         references: Array.isArray(projects) ? projects.filter(nonBlank) : [], ...(typeof template==="string"?{template}:{}), ...(architecture!==undefined?{architecture}:{})});
 }
-async function optionalDocument(files: LocalFileAccess, file: string, warnIfMissing: boolean): Promise<ErrorsOr<DocumentValue>> {
+async function optionalDocument(files: LocalFileAccess, file: string, warnIfMissing: boolean, formats:StructuredFileFormats): Promise<ErrorsOr<DocumentValue>> {
     try {
         const kind = await files.inspect(file);
         if (kind === undefined) return warnIfMissing ? {value: {}, warnings: ['Missing workspace configuration: ' + file]} : value({});
         if (kind !== 'file') return errors(file + ': expected a regular file');
-        return readLocalDocument(files.readBytes, file);
+        return readLocalDocument(files.readBytes, file,formats);
     } catch (error) { return makeErrorFromException('Check configuration ' + file, error); }
 }
 /** Shared acquisition of a project's own components and modules. The caller
  * supplies the already decoded project definition (metadata-only or strict). */
-export async function acquireProjectFragment(files: LocalFileAccess, modules: ModuleSource, definition: ProjectDefinition): Promise<ErrorsOr<ProjectFragment>> {
+export async function acquireProjectFragment(files: LocalFileAccess, modules: ModuleSource, definition: ProjectDefinition, formats:StructuredFileFormats): Promise<ErrorsOr<ProjectFragment>> {
     const root = definition.identity.directory;
     const declared = definition.references.length
         ? {value: definition, warnings: ['Child projects are declared but recursive project composition is not yet supported; using only ' + root]}
         : value(definition);
     return flatMapErrorsOrK(declared, async definition => {
-        const components = flatMapErrorsOr(await optionalDocument(files, join(workspaceMarker(root), 'components.yaml'), false),
+        const components = flatMapErrorsOr(await optionalDocument(files, join(workspaceMarker(root), 'components.yaml'), false,formats),
             doc => parseComponentDefinitions(join(workspaceMarker(root), 'components.yaml'), doc));
         return flatMapErrorsOrK(components, async componentDefinitions =>
             mapErrorsOr(flatMapErrorsOr(await discoverModules(modules, root), members => validateModuleNames(root, members)),
@@ -55,10 +55,10 @@ export async function acquireProjectFragment(files: LocalFileAccess, modules: Mo
     });
 }
 /** Acquire only the nearest workspace's own modules. Recursive composition is deliberately deferred. */
-export async function discoverProject(files: LocalFileAccess, modules: ModuleSource, start: string): Promise<ErrorsOr<ProjectFragment>> {
+export async function discoverProject(files: LocalFileAccess, modules: ModuleSource, start: string, formats:StructuredFileFormats): Promise<ErrorsOr<ProjectFragment>> {
     return flatMapErrorsOrK(await findWorkspaceRoot(files, start), async root => {
-        const definition = flatMapErrorsOr(await optionalDocument(files, join(workspaceMarker(root), 'laoban.yaml'), true),
+        const definition = flatMapErrorsOr(await optionalDocument(files, join(workspaceMarker(root), 'laoban.yaml'), true,formats),
             doc => parseProject(root, doc));
-        return flatMapErrorsOrK(definition, def => acquireProjectFragment(files, modules, def));
+        return flatMapErrorsOrK(definition, def => acquireProjectFragment(files, modules, def,formats));
     });
 }

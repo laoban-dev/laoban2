@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
+const testFormats=require('../src/structured-formats').standardFileFormats();
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
@@ -13,7 +14,7 @@ const {valueOrThrow}=require('@laoban/errors');
 
 
 const bytes = text => new TextEncoder().encode(text);
-const decode = (file,text) => decodeDocument(file,bytes(text));
+const decode = (file,text) => decodeDocument(file,bytes(text),testFormats);
 const failed = (result, pattern) => assert.match(result.errors?.join('\n') ?? '',pattern);
 
 test('strict JSON by case-insensitive extension and YAML otherwise; raw types preserved',()=>{
@@ -28,14 +29,14 @@ test('strict JSON by case-insensitive extension and YAML otherwise; raw types pr
 test('decoder rejects malformed YAML, duplicate keys, extra documents, custom tags and non-JSON structures',()=>{
     for(const text of ['name: [','name: a\nname: b','name: a\n---\nname: b','name: !unknown value','x: .inf','x: &a [*a]', '? [x,y]\n: z'])
         failed(decode('broken.yaml',text),/broken.yaml/);
-    failed(decodeDocument('bad.yaml',new Uint8Array([0xff])),/bad.yaml/);
+    failed(decodeDocument('bad.yaml',new Uint8Array([0xff]),testFormats),/bad.yaml/);
     failed(decode('bad.json','1e999'),/bad.json/);
     const recursive=decode('good.yaml','x: &a {enabled: true}\ny: *a');
     assert.deepEqual(valueOrThrow(recursive),{x:{enabled:true},y:{enabled:true}});
 });
 
 test('read failures stay ErrorsOr and identify the file',async()=>{
-    failed(await readLocalDocument(async()=>{throw Error('denied')},'root.yaml'),/root.yaml.*denied/);
+    failed(await readLocalDocument(async()=>{throw Error('denied')},'root.yaml',testFormats),/root.yaml.*denied/);
 });
 
 test('workspace lookup is an injected acquisition policy, does not read configuration',async()=>{
@@ -73,10 +74,20 @@ test('standard format codecs retain exact legacy bytes, strict decoding and fres
     for(const [name,codec] of registry){
         const oldBytes=bytes(name==='json'?JSON.stringify(document,null,2)+'\n':stringify(document));
         assert.deepEqual(valueOrThrow(codec.serialise(document)),oldBytes);
-        assert.deepEqual(codec.parse('wrong.extension',oldBytes),decodeDocument('wrong.extension.'+name,oldBytes));
+        assert.deepEqual(codec.parse('wrong.extension.'+name,oldBytes),decodeDocument('wrong.extension.'+name,oldBytes,testFormats));
         for(const bad of [bytes('name: ['),bytes('name: a\nname: b'),new Uint8Array([255])])
-            assert.deepEqual(codec.parse('wrong.extension',bad),decodeDocument('wrong.extension.'+name,bad));
+            assert.deepEqual(codec.parse('wrong.extension.'+name,bad),decodeDocument('wrong.extension.'+name,bad,testFormats));
     }
     registry.delete('json');
     assert.ok(standardFileFormats().has('json'));
+});
+
+test('extension selection uses the injected codecs and preserves the YAML fallback',()=>{
+    const calls=[];
+    const codec=name=>({parse:(file,input)=>{calls.push([name,file]);return {value:new TextDecoder().decode(input)};}});
+    const formats=new Map([['json',codec('json')],['yaml',codec('yaml')],['third',codec('third')]]);
+    for(const file of ['a.JSON','a.YML','a','a.unknown','a.THIRD'])
+        assert.equal(valueOrThrow(decodeDocument(file,bytes('sentinel'),formats)),'sentinel');
+    assert.deepEqual(calls,[['json','a.JSON'],['yaml','a.YML'],['yaml','a'],['yaml','a.unknown'],['third','a.THIRD']]);
+    failed(decodeDocument('a.unknown',bytes('sentinel'),new Map()),/no structured file format/);
 });

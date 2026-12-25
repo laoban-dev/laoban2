@@ -6,7 +6,7 @@ import type {Output} from '@laoban/observability';
 import {invokeScript} from './script-command';
 import type {ScriptOptions} from './script-command';
 import type {ReportAccess} from './script-results';
-import type {LocalFileAccess} from '@laoban/config-discovery';
+import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {localGitChanges,localGitSnapshot} from '@laoban/module-discovery/local';
 import type {ErrorsOr} from '@laoban/errors';
@@ -30,6 +30,7 @@ export interface ScriptCommandServices {
     readonly platform:()=>string;
     readonly inheritedSession?:()=>InheritedSession|undefined;
     readonly configFiles:LocalFileAccess;
+    readonly formats:StructuredFileFormats;
     readonly loadWorkspace:(directory:string)=>Promise<ErrorsOr<LoadedWorkspace>>;
 }
 
@@ -59,8 +60,8 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
     });
     cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');}
 
-export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:ScriptCommandServices['loadWorkspace'],executors:ExecutorRegistry,cleanup:ReportAccess,logs:(root:string)=>InstanceLogStore,observationStore:(root:string)=>ObservationStore&ObservationSource)=>({
-    executors,configFiles,cleanup,
+export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:ScriptCommandServices['loadWorkspace'],executors:ExecutorRegistry,cleanup:ReportAccess,logs:(root:string)=>InstanceLogStore,observationStore:(root:string)=>ObservationStore&ObservationSource,formats:StructuredFileFormats)=>({
+    executors,configFiles,cleanup,formats,
     changes:localGitChanges,gitSnapshot:localGitSnapshot,platform:()=>process.platform,
     currentSession:()=>process.env[sessionEnvironmentVariable],inheritedSession:()=>inheritedSession(process.env),
     sessionStores:(root:string)=>({sessions:localSessionStore(root),logs:logs(root)}),

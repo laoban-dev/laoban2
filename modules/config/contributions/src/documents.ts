@@ -1,8 +1,8 @@
 import {extname} from 'node:path';
-import {parseDocument} from 'yaml';
-import {errors, value, makeErrorFromException} from '@laoban/errors';
+import {errors, value, makeErrorFromException, flatMapErrorsOr} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ReadBinaryFile} from '@laoban/filesystem';
+import type {StructuredFileFormats,StructuredFileFormat,StructuredFileSerialisationOptions} from './structured-formats';
 
 export type DocumentValue = null | boolean | number | string | DocumentValue[] | DocumentObject;
 export interface DocumentObject {readonly [key: string]: DocumentValue}
@@ -21,27 +21,37 @@ function isDocumentValue(input: unknown, ancestors = new Set<object>()): input i
     return valid;
 }
 
-/** Decode JSON strictly by extension; YAML otherwise. Return only JSON-compatible values. */
-export function decodeDocument(file: string, bytes: Uint8Array): ErrorsOr<DocumentValue> {
-    try {
-        const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
-        let decoded: unknown;
-        if (extname(file).toLowerCase() === '.json') decoded = JSON.parse(text);
-        else {
-            const document = parseDocument(text, {schema: 'core', strict: true, uniqueKeys: true, stringKeys: true});
-            if (document.errors.length || document.warnings.length)
-                return errors(...[...document.errors, ...document.warnings].map(issue => file + ': ' + issue.message));
-            decoded = document.toJS({maxAliasCount: 100});
-        }
-        return isDocumentValue(decoded) ? value(decoded) : errors(file + ': expected a finite, acyclic JSON-compatible document');
-    } catch (error) {
-        return makeErrorFromException(file + ': decode document', error);
-    }
+/** Shared invariant for every built-in decoder, independent of format selection. */
+export function parseStructuredDocument(file:string,bytes:Uint8Array,parse:(text:string)=>ErrorsOr<unknown>):ErrorsOr<DocumentValue>{
+    try{
+        return flatMapErrorsOr(parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),decoded=>
+            isDocumentValue(decoded)?value(decoded):errors(file+': expected a finite, acyclic JSON-compatible document'));
+    }catch(error){return makeErrorFromException(file+': decode document',error);}
 }
 
-export async function readLocalDocument(read: ReadBinaryFile, file: string): Promise<ErrorsOr<DocumentValue>> {
-    let bytes: Uint8Array;
-    try { bytes = await read(file); }
-    catch (error) { return makeErrorFromException('Read configuration ' + file, error); }
-    return decodeDocument(file, bytes);
+export const serialiseStructuredDocument=(name:string,render:(doc:DocumentObject,options?:StructuredFileSerialisationOptions)=>string)=>(doc:DocumentObject,options?:StructuredFileSerialisationOptions):ErrorsOr<Uint8Array>=>{
+    try{return value(new TextEncoder().encode(render(doc,options)));}
+    catch(error){return makeErrorFromException('Serialise '+name,error);}
+};
+
+/** Select by registered extension (case-insensitive); retain legacy YAML fallback. */
+function formatForFile(file:string,formats:StructuredFileFormats):ErrorsOr<StructuredFileFormat>{
+    const name=extname(file).slice(1).toLowerCase();
+    const codec=formats.get(name)||formats.get('yaml');
+    return codec?value(codec):errors(file+': no structured file format registered for '+(name||'extensionless document'));
+}
+
+export function decodeDocument(file:string,bytes:Uint8Array,formats:StructuredFileFormats):ErrorsOr<DocumentValue>{
+    return flatMapErrorsOr(formatForFile(file,formats),codec=>codec.parse(file,bytes));
+}
+
+export function encodeDocument(file:string,doc:DocumentObject,formats:StructuredFileFormats,options?:StructuredFileSerialisationOptions):ErrorsOr<Uint8Array>{
+    return flatMapErrorsOr(formatForFile(file,formats),codec=>codec.serialise(doc,options));
+}
+
+export async function readLocalDocument(read:ReadBinaryFile,file:string,formats:StructuredFileFormats):Promise<ErrorsOr<DocumentValue>>{
+    let bytes:Uint8Array;
+    try{bytes=await read(file);}
+    catch(error){return makeErrorFromException('Read configuration '+file,error);}
+    return decodeDocument(file,bytes,formats);
 }

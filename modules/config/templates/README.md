@@ -111,6 +111,6 @@ without generating or writing any files.
 The `parse` field selects a named structured file codec. The CLI composition
 root shares its registry with generation; the standard named codecs are
 `json` and `yaml`. Standalone catalogue loaders and `parseTemplate` accept an
-optional `StructuredFileFormats` registry from `@laoban/config-discovery`.
+required `StructuredFileFormats` registry from `@laoban/config-discovery`.
 Unregistered names fail validation, including in initialisation groups and
-module-specific catalogues. Descriptor decoding itself remains JSON/YAML.
+module-specific catalogues. Descriptor decoding uses the same registry, selecting by file extension with legacy YAML fallback.

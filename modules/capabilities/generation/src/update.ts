@@ -107,7 +107,7 @@ export async function captureModuleUpdate(access:UpdateAccess,name:string,direct
 }
 /** All selected modules are generated and preflighted before any write.
  * A legacy module with no effective template is explicitly skipped. */
-export async function prepareUpdates(files:LocalFileAccess,access:UpdateAccess,contexts:readonly ModuleContext[],options:GenerationOptions={}):Promise<ErrorsOr<UpdatePlan>>{
+export async function prepareUpdates(files:LocalFileAccess,access:UpdateAccess,contexts:readonly ModuleContext[],options:GenerationOptions):Promise<ErrorsOr<UpdatePlan>>{
     const results:ErrorsOr<ModuleUpdate>[]=[];
     // One source snapshot per invocation, including shared ancestor files.
     const reads=new Map<string,Promise<Uint8Array>>();

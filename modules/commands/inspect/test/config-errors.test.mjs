@@ -1,3 +1,5 @@
+import {createRequire as requireFormats} from 'node:module';
+const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats();
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join,dirname,resolve} from 'node:path'
@@ -20,7 +22,7 @@ test('declarative config port runs through memory adapter; no Commander or nativ
     const dirs=new Set([cwd,join(cwd,'.laoban')])
     const files={canonicalPath:async p=>p,inspect:async p=>dirs.has(p)?'directory':p===config?'file':undefined,
         readBytes:async p=>{reads.push(p);return new TextEncoder().encode('{}')}}
-    registerCommands(memoryCli,root,{cwd:()=>cwd,output:output.write,error:error.write,loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:files,loadProject:async()=>{throw Error('not modules')},zip:async()=>{throw Error('not zip')}})
+    registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>cwd,output:output.write,error:error.write,loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:files,loadProject:async()=>{throw Error('not modules')},zip:async()=>{throw Error('not zip')}})
     const cmd=root.children.find(c=>c.name==='config').children.find(c=>c.name==='view')
     assert.ok(cmd.options.some(o=>o.flags==='--stage <stage>'));assert.deepEqual(reads,[])
     await invokeMemoryAction(cmd,[],{json:true});assert.deepEqual(reads,[process.platform==='win32'?config.toLowerCase():config])

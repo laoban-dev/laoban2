@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
+const testFormats=require('@laoban/config-discovery').standardFileFormats();
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
@@ -15,8 +16,8 @@ const {
 const {localModuleSource:createModuleSource,createLocalModuleServices}=require('../src/local');
 const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
 const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
-const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith);
-const localModuleSource=()=>createModuleSource(localFileAccess,walkProjectFilesWith);
+const {discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,testFormats);
+const localModuleSource=()=>createModuleSource(localFileAccess,walkProjectFilesWith,testFormats);
 
 const ok=valueOrThrow;
 const failed=(result,pattern)=>assert.match(result.errors?.join('\n')??'',pattern);

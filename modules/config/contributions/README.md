@@ -8,15 +8,17 @@ Workspace-root identification and authored document acquisition. Ports the Haske
 
 `findConfigFile` additionally requires `.laoban/laoban.yaml` in that nearest workspace. It does not fall back to an ancestor with complete configuration.
 
-`readLocalDocument` uses the injected binary reader and `decodeDocument`. JSON is parsed strictly for a case-insensitive `.json` extension, YAML otherwise. YAML is limited to one strict document with string keys, no duplicate keys, finite JSON-compatible values and no cyclic aliases. Unknown YAML tags and parser warnings are treated as errors, and alias expansion is bounded. Invalid UTF-8, read errors and malformed documents produce contextual `ErrorsOr` results. Raw authored values (including null, false and unknown fields) are retained.
+`readLocalDocument` uses the injected binary reader and `decodeDocument`. The required `StructuredFileFormats` registry selects a codec by case-insensitive filename extension. Unregistered extensions (including extensionless files and `.yml`) retain the legacy YAML fallback. Explicit template parse names must be registered. JSON is parsed strictly. YAML is limited to one strict document with string keys, no duplicate keys, finite JSON-compatible values and no cyclic aliases. Unknown YAML tags and parser warnings are treated as errors, and alias expansion is bounded. Invalid UTF-8, read errors and malformed documents produce contextual `ErrorsOr` results. Raw authored values (including null, false and unknown fields) are retained.
 
 ```typescript
-import {findWorkspaceRoot, findConfigFile, readLocalDocument} from '@laoban/config-discovery';
+import {findWorkspaceRoot, findConfigFile, readLocalDocument, standardFileFormats} from '@laoban/config-discovery';
 import {localFileAccess} from '@laoban/filesystem-local';
 
 const root = await findWorkspaceRoot(localFileAccess, process.cwd());
 const config = await findConfigFile(localFileAccess, process.cwd());
 // Both results use ErrorsOr, not thrown expected errors.
+const formats = standardFileFormats(); // composition root only
+if ("value" in config) await readLocalDocument(localFileAccess.readBytes, config.value, formats);
 ```
 
 Run source tests:
@@ -63,3 +65,7 @@ pnpm run laoban config view --stage effective --context context.yaml --json
 Explicit context is an object, not the automatically constructed module dictionary. Merged and effective views expose ordered decisions and the scripts map. Canonical/raw views expose reference topology, authored/canonical values, and (canonical only) precedence order. Tree reduction is a projection, never a modification of the acquired graph. The separate [module knowledge](../modules/README.md#module-knowledge) pipeline consumes ordered contributions with actual module dictionaries; metadata-only discovery stays independent.
 
 See [script configuration](../scripts/README.md) for authoring, merge laws, and resolution; see [CLI](../../cli/README.md) for flags.
+
+## Adding a structured format
+
+Implement `StructuredFileFormat` (parse bytes into a JSON-compatible document; serialise a document into bytes, both returning ErrorsOr). Register it once in `standardFileFormats` in `src/structured-formats.ts`. The CLI supplies one registry to configuration acquisition, template validation, generation, runtime settings, and version-file reads and writes. A registered name is also its case-insensitive file extension for configuration acquisition. Callers can replace any codec at composition time. Fixed report/protocol encodings are not template formats.

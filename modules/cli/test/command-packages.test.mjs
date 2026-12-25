@@ -7,13 +7,14 @@ import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
+const testFormats=require('@laoban/config-discovery').standardFileFormats();
 const {memoryCli,memoryCommand}=require('@laoban/cli-transport');
 const {registerCommands}=require('../src/commands');
 const workspace=fileURLToPath(new URL('../../../',import.meta.url));
 
 test('composition registers each historical command exactly once through the CLI port',()=>{
     const root=memoryCommand('laoban');
-    registerCommands(memoryCli,root,{});
+    registerCommands(memoryCli,root,{formats:testFormats,});
     const admin=root.children.find(c=>c.name==='admin');
     for(const name of ['status','profile','metrics','sessions']){
         assert.equal(admin.children.filter(c=>c.name===name).length,1,name);

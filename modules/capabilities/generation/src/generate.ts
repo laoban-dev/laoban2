@@ -1,7 +1,7 @@
 import {errors, value, isErrors, flatMapErrorsOr, mapErrorsOr, flattenArrayOfErrorsOr, makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {DocumentObject, DocumentValue, LocalFileAccess, StructuredFileFormat, StructuredFileFormats} from '@laoban/config-discovery';
-import {standardFileFormats, isDocumentObject} from '@laoban/config-discovery';
+import {isDocumentObject} from '@laoban/config-discovery';
 import type {ModuleContext} from '@laoban/module-discovery';
 import {injectionKeys, portablePath, readTemplateBytes} from '@laoban/template-config';
 import type {EffectiveTemplate, TemplateFile, Ownership} from '@laoban/template-config';
@@ -37,7 +37,7 @@ export const typescriptContributions:LanguageContributor = context=>{
 };
 export const standardLanguages:ReadonlyMap<string,LanguageContributor>=new Map([['typescript',typescriptContributions]]);
 export interface GenerationOptions {
-    readonly formats?:StructuredFileFormats;
+    readonly formats:StructuredFileFormats;
     readonly languages?:ReadonlyMap<string,LanguageContributor>;
     readonly functions?:ReadonlyMap<string,TemplateFunction>;
 }
@@ -124,13 +124,13 @@ function validateTargets(plan:GeneratedFiles):ErrorsOr<GeneratedFiles>{
 }
 /** Pure: reads only supplied knowledge/bytes, never writes or checks target state.
  * Language defaults, template layers, then module contributions. */
-export function generateModule(context:ModuleContext,template:EffectiveTemplate,sources:SourceFiles,options:GenerationOptions={}):ErrorsOr<GeneratedFiles>{
+export function generateModule(context:ModuleContext,template:EffectiveTemplate,sources:SourceFiles,options:GenerationOptions):ErrorsOr<GeneratedFiles>{
     const language=template.language??context.module.language;
     if(language===null)return errors('No effective language for '+context.module.name);
     if(context.module.language!==null&&context.module.language!==language)return errors('Effective language mismatch');
     const contributor=(options.languages??standardLanguages).get(language);
     const functions=options.functions??defaultFunctions;
-    const formats=options.formats??standardFileFormats();
+    const formats=options.formats;
     const raw=context.module.authored.contributions;
     const local=raw===undefined?value({}):object(raw);
     return flatMapErrorsOr(local,contributions=>flatMapErrorsOr(contributor?contributor(context):value({variables:{},files:new Map<string,DocumentObject>()}),languageData=>{

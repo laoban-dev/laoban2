@@ -61,7 +61,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
             : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected');
     }
-    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root)));
+    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root,services.formats)));
     const {count:workers,source}=selectWorkers(runtime,override);
     const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
     debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');

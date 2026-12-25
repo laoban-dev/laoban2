@@ -1,3 +1,5 @@
+import {createRequire as requireFormats} from 'node:module';
+const testFormats=requireFormats(import.meta.url)('@laoban/config-discovery').standardFileFormats();
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises'
@@ -19,7 +21,7 @@ test('memory CLI executes actual declaration without Commander or filesystem; re
     const root=memoryCommand('laoban'),output=newMemoryOutput(),error=newMemoryOutput(),calls=[]
     const members=[{name:'a',links:['b','c']},{name:'b',links:['c']},{name:'c'}].map(module=>valueOrThrow(parseModule(module.name+'/module.laoban.yaml',module)))
     const project={definition:{identity:{name:'demo',description:null,directory:'root'},references:[]},componentDefinitions:new Map(),modules:members}
-    registerCommands(memoryCli,root,{cwd:()=>'/cwd',output:output.write,error:error.write,zip:async()=>{throw Error('not zip')},
+    registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>'/cwd',output:output.write,error:error.write,zip:async()=>{throw Error('not zip')},
         loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async directory=>{calls.push(directory);return {value:project}}})
     const command=root.children.find(c=>c.name==='admin').children.find(c=>c.name==='module-graph')
     assert.ok(command.options.some(o=>o.flags==='--no-reduction'));assert.deepEqual(calls,[])

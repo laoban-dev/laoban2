@@ -5,6 +5,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm,symlink,access,stat} from 'node:fs/p
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
+const testFormats=require('@laoban/config-discovery').standardFileFormats();
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {decideFileUpdate,planModuleUpdate,captureModuleUpdate,applyUpdates,validateUpdateTargets,sameObservation,prepareUpdates}=require('../src/index');
 const {localUpdateAccess}=require('../src/local');
@@ -125,18 +126,18 @@ test('local adapter protects nested ownership, links, occupied parents and case 
 
 test('workspace planning reuses one source snapshot, propagates warnings and blocks late failures',async()=>{
     const {parseTemplate,resolveTemplates}=require('@laoban/template-config');
-    const template=ok(parseTemplate('base',join(tmpdir(),'template.yaml'),{language:'custom',files:['shared.txt']}));
+    const template=ok(parseTemplate('base',join(tmpdir(),'template.yaml'),{language:'custom',files:['shared.txt']},testFormats));
     const effective=ok(resolveTemplates(new Map([['base',template]]))).effective.get('base');
     const context=(name,directory)=>({module:{name,directory,language:'custom',description:null,authored:{},effectiveTemplate:effective,dependencies:{links:new Set(),devLinks:new Set(),peerLinks:new Set()}},variables:{}});
     let reads=0;
     const files={inspect:async()=> 'file',readBytes:async()=>{reads++;return Buffer.from('shared '+reads);}};
     const m=memory();
     const languages=new Map([['custom',()=>({value:{variables:{},files:new Map()},warnings:['language warning']})]]);
-    const result=await prepareUpdates(files,m.access,[context('b','b'),context('a','a')],{languages});
+    const result=await prepareUpdates(files,m.access,[context('b','b'),context('a','a')],{formats:testFormats,languages});
     assert.equal(reads,1);assert.deepEqual(result.warnings,['language warning','language warning']);
     assert.deepEqual(ok(result).modules.map(m=>[m.name,Buffer.from(m.files[0].bytes).toString()]),[['a','shared 1'],['b','shared 1']]);
     assert.deepEqual(m.writes,[]);
     m.store.set('b/shared.txt',{kind:'directory'});
-    const bad=await prepareUpdates(files,m.access,[context('a','a'),context('b','b')],{languages});
+    const bad=await prepareUpdates(files,m.access,[context('a','a'),context('b','b')],{formats:testFormats,languages});
     fail(bad,/ordinary file/);assert.deepEqual(bad.warnings,['language warning','language warning']);assert.deepEqual(m.writes,[]);
 });

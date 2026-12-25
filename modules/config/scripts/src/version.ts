@@ -80,7 +80,3 @@ export function changeVersionState(current:VersionState,change:VersionChange):Er
     if(!Number.isSafeInteger(count))return errors('Prerelease counter exhausted: '+change.stage);
     return value({...next,[change.stage]:count,version:base(next.version)+'-'+change.stage+'.'+count});
 }
-/** Canonical YAML is intentionally tiny; only SemVer and integer values are
- * emitted, so there is no user-authored YAML syntax to escape. */
-export const encodeVersionState=(state:VersionState):Uint8Array=>new TextEncoder().encode(
-    'version: '+JSON.stringify(state.version)+'\n'+releaseStages.map(stage=>stage+': '+state[stage]+'\n').join(''));

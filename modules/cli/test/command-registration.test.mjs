@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
+const testFormats=require('@laoban/config-discovery').standardFileFormats();
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const {memoryCli,memoryCommand,invokeMemoryAction}=require('@laoban/cli-transport');
@@ -12,7 +13,7 @@ const {increment,newMemoryOutput}=require('@laoban/observability');
 
 test('actual application command description and handler tested without Commander or filesystem',async()=>{
     const root=memoryCommand('laoban',{metrics:true,focus:'zip'}), calls=[], output=newMemoryOutput();
-    registerCommands(memoryCli,root,{cwd:()=>'/cwd',output:output.write,error:()=>{},loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async()=>{throw Error('must not load')},zip:async(ctx,directory)=>{
+    registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>'/cwd',output:output.write,error:()=>{},loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async()=>{throw Error('must not load')},zip:async(ctx,directory)=>{
         calls.push(directory);assert.equal(ctx.metrics('files').enabled,false);increment(ctx.metrics('zip'),'demo');
     }});
     assert.deepEqual(root.children.map(c=>c.name),['zip','init','clean','config','admin','update','log','script','run','*']);

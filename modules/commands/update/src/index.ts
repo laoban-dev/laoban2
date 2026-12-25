@@ -6,7 +6,6 @@ import type {Output} from '@laoban/observability';
 import {updateCommand} from './update-command';
 import type {UpdateOptions} from './update-command';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {standardFileFormats} from '@laoban/config-discovery';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import type {ErrorsOr} from '@laoban/errors';
 import type {UpdateAccess} from '@laoban/generation';
@@ -39,5 +38,5 @@ export function registerUpdateCommands<C>(cli:CliTypeclass<C>,root:C,services:Up
     });
 }
 
-export const nativeUpdateServices=(configFiles:LocalFileAccess,loadWorkspace:UpdateCommandServices['loadWorkspace'],updateAccess:UpdateCommandServices['updateAccess'],formats:StructuredFileFormats=standardFileFormats())=>({configFiles,loadWorkspace,formats,updateAccess});
+export const nativeUpdateServices=(configFiles:LocalFileAccess,loadWorkspace:UpdateCommandServices['loadWorkspace'],updateAccess:UpdateCommandServices['updateAccess'],formats:StructuredFileFormats)=>({configFiles,loadWorkspace,formats,updateAccess});
 export * from './update-command';

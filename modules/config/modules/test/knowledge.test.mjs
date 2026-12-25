@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
+const testFormats=require('@laoban/config-discovery').standardFileFormats();
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, rm, realpath} from 'node:fs/promises';
@@ -19,7 +20,7 @@ const {
 const {createLocalModuleServices}=require('../src/local');
 const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
 const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
-const {loadLocalWorkspace,discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith);
+const {loadLocalWorkspace,discoverLocalProject}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,testFormats);
 
 const all = ok(compileSelection({}));
 const select = options => ok(compileSelection(options));
@@ -147,7 +148,7 @@ test('mocked acquisition reads root and shared parents once; guard compilation a
     let compiled=0;
     functions.set('observe',()=>{compiled++;return {value:(_dict,module)=>{evaluated.push(module.name);return {value:true,warnings:['observed '+module.name]}}}});
     const syntax=ok(executorSyntax(['http']));
-    const result=await loadWorkspace(files,modules,root,syntax,functions),workspace=ok(result);
+    const result=await loadWorkspace(files,modules,root,testFormats,syntax,functions),workspace=ok(result);
     assert.equal(compiled,1); assert.deepEqual(evaluated,[]);
     assert.deepEqual(reads,[key(rootFile),key(shared),key(join(laoban,'guarded.yaml'))]);
     assert.equal(result.warnings.length,3);
@@ -167,7 +168,7 @@ test('independent guard failures and warnings accumulate only for selected modul
     functions.set('fail',()=>({value:(_d,m)=>({errors:['boom '+m.name],warnings:['warning '+m.name]})}));
     const {localFileAccess}=require('@laoban/filesystem-local');
     const {localModuleSource}=require('../src/local');
-    const workspace=ok(await loadWorkspace(localFileAccess,localModuleSource(localFileAccess,walkProjectFilesWith),root,undefined,functions));
+    const workspace=ok(await loadWorkspace(localFileAccess,localModuleSource(localFileAccess,walkProjectFilesWith,testFormats),root,testFormats,undefined,functions));
     const result=moduleContexts(select({module:'^(hs-module|ts-module)$'}),workspace);
     assert.equal(result.errors.length,2);failed(result,/hs.*boom hs-module/);failed(result,/ts.*boom ts-module/);
     assert.deepEqual(result.warnings,['warning hs-module','warning ts-module']);

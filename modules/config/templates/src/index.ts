@@ -3,7 +3,7 @@ import {errors, value, isErrors, flatMapErrorsOr, flatMapErrorsOrK, mapErrorsOr,
 import type {ErrorsOr} from '@laoban/errors';
 import {dependencyOrder} from '@laoban/graph';
 import type {DiscoveredGraph, Fragment} from '@laoban/graph';
-import {isDocumentObject, decodeDocument, standardFileFormats} from '@laoban/config-discovery';
+import {isDocumentObject, decodeDocument} from '@laoban/config-discovery';
 import type {DocumentValue, LocalFileAccess, OrderedContribution, StructuredFileFormats} from '@laoban/config-discovery';
 import {compileTextTemplate, compileValueTemplate} from '@laoban/template';
 
@@ -104,7 +104,7 @@ function parseInitialisation(declaration:string,input:DocumentValue|undefined,fo
         return flatMapErrorsOr(targetSyntax(whenMissing),()=>mapErrorsOr(parseFiles(declaration,group.files,formats,true),files=>({whenMissing,files})));
     }));
 }
-export function parseTemplate(name:string,declaration:string,document:DocumentValue,formats:StructuredFileFormats=standardFileFormats()):ErrorsOr<TemplateDefinition>{
+export function parseTemplate(name:string,declaration:string,document:DocumentValue,formats:StructuredFileFormats):ErrorsOr<TemplateDefinition>{
     if(!isDocumentObject(document))return errors(declaration+': expected template object');
     const {parent,language,files,initialise}=document;
     if((parent!==undefined&&!nonBlank(parent))||(language!==undefined&&!nonBlank(language)))
@@ -170,7 +170,7 @@ async function folderTemplate(files:LocalFileAccess,name:string,base:string,form
         const kind=await inspect(declaration);
         if(kind!==undefined&&kind!=='file')return errors('Expected ordinary template descriptor: '+declaration);
         const document=kind===undefined?value({} as DocumentValue):
-            flatMapErrorsOr(await readTemplateBytes(files,base,'template.yaml'),bytes=>decodeDocument(declaration,bytes));
+            flatMapErrorsOr(await readTemplateBytes(files,base,'template.yaml'),bytes=>decodeDocument(declaration,bytes,formats));
         const parsed=flatMapErrorsOr(document,d=>parseTemplate(name,declaration,d,formats));
         if(isErrors(parsed))return parsed;
         const explicit=new Set([...parsed.value.files,...parsed.value.initialise.flatMap(g=>g.files)].map(f=>f.sourcePath));
@@ -224,18 +224,18 @@ async function resolveRegistrations(files:LocalFileAccess,registrations:Readonly
         if(folder){results.push(await folderTemplate(files,name,file,formats));continue;}
         let document=cache.get(file);
         if(!document){
-            document=flatMapErrorsOr(await readTemplateBytes(files,base,path),bytes=>decodeDocument(file,bytes));
+            document=flatMapErrorsOr(await readTemplateBytes(files,base,path),bytes=>decodeDocument(file,bytes,formats));
             cache.set(file,document);
         }
         results.push(flatMapErrorsOr(document,d=>parseTemplate(name,file,d,formats)));
     }
     return flatMapErrorsOr(flattenArrayOfErrorsOr(results),defs=>resolveTemplates(new Map(defs.map(d=>[d.name,d]))));
 }
-export async function loadFolderTemplateCatalog(files:LocalFileAccess,base:string,path:string,formats:StructuredFileFormats=standardFileFormats()):Promise<ErrorsOr<TemplateCatalog>>{
+export async function loadFolderTemplateCatalog(files:LocalFileAccess,base:string,path:string,formats:StructuredFileFormats):Promise<ErrorsOr<TemplateCatalog>>{
     return flatMapErrorsOrK(await folderRegistrations(files,base,path),registrations=>resolveRegistrations(files,registrations,formats));
 }
 /** Undefined means legacy configuration with no template registry at all. */
-export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly OrderedContribution[],formats:StructuredFileFormats=standardFileFormats()):Promise<ErrorsOr<TemplateCatalog|undefined>>{
+export async function loadTemplateCatalog(files:LocalFileAccess,ordered:readonly OrderedContribution[],formats:StructuredFileFormats):Promise<ErrorsOr<TemplateCatalog|undefined>>{
     const registrations=new Map<string,Registration>();
     let declared=false;
     for(const [source,c] of ordered){

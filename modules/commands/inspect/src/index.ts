@@ -1,3 +1,6 @@
+import {migrationStatus} from './migration-command';
+import type {MigrationStatusOptions} from './migration-command';
+import type {MigrationPaths} from './migration-inventory';
 import {architectureCommand} from './architecture-command';
 import type {ArchitectureOptions} from './architecture-report';
 import type {ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
@@ -15,7 +18,7 @@ import {listModules} from './module-listing';
 import type {ListingOptions,LoadProject} from './module-listing';
 import {inspectModuleKnowledge,inspectTemplates} from './module-knowledge';
 import type {LoadWorkspace,VariablesOptions} from './module-knowledge';
-import type {LocalFileAccess} from '@laoban/config-discovery';
+import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import type {ExecutorSyntax} from '@laoban/script-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
 
@@ -24,6 +27,8 @@ export interface InspectCommandServices {
     readonly output:Output;
     readonly error:Output;
     readonly configFiles:LocalFileAccess;
+    readonly migrationPaths:MigrationPaths;
+    readonly formats:StructuredFileFormats;
     readonly architectureSources?:ArchitectureSources;
     readonly architectureLanguages?:()=>ReadonlyMap<string,LanguageAcquirer>;
     readonly loadProject:LoadProject;
@@ -48,10 +53,20 @@ export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:I
             {flags:'--context <file>',description:'YAML or JSON dictionary for merged or effective views'}
         ])],
         action:async (_args:[],options:ConfigOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
-            context=>inspectConfig(context,services.error,services.configFiles,services.cwd,name,options,services.executors?.syntax))
+            context=>inspectConfig(context,services.error,services.configFiles,services.cwd,name,options,services.formats,services.executors?.syntax))
     });
 }
 export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:InspectCommandServices):void{
+    const migration=cli.command(admin,'migration');
+    cli.description(migration,'Inspect Laoban 1 to Laoban 2 migration');
+    registerCommand(cli,migration,{
+        name:'status',description:'Report migration progress from the filesystem (read-only)',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--full',description:'Show individual files, references and diagnostics'},
+            {flags:'--json',description:'Emit the full structured inventory'}],
+        action:async(_args:[],options:MigrationStatusOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationStatus(context,services,options))
+    });
     registerCommand(cli, admin, {
         name:'architecture', description:'Check enabled workspace architecture policies',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
@@ -97,7 +112,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     });
 }
 
-export const nativeInspectServices=(configFiles:LocalFileAccess,loadProject:LoadProject,loadWorkspace:LoadWorkspace,syntax:ExecutorSyntax=standardExecutorSyntax)=>({configFiles,loadProject,loadWorkspace,executors:{syntax}});
+export const nativeInspectServices=(configFiles:LocalFileAccess,loadProject:LoadProject,loadWorkspace:LoadWorkspace,formats:StructuredFileFormats,migrationPaths:MigrationPaths,syntax:ExecutorSyntax=standardExecutorSyntax)=>({configFiles,loadProject,loadWorkspace,formats,migrationPaths,executors:{syntax}});
 export * from './config-command';
 export * from './module-listing';
 export * from './module-graph';

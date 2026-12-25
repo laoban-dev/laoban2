@@ -5,12 +5,13 @@ import {join,resolve,dirname} from 'node:path';
 import {mkdtemp,mkdir,writeFile,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 const require=createRequire(import.meta.url);
+const testFormats=require('@laoban/config-discovery').standardFileFormats();
 const {valueOrThrow:ok}=require('@laoban/errors');
 const {parseTemplate,resolveTemplates,extendTemplate,portablePath,injectionKeys,loadTemplateCatalog,loadFolderTemplateCatalog}=require('../src/index');
 const fail=(r,p)=>assert.match(r.errors?.join('\n')??'',p);
 const marker=s=>'$'+'{'+s+'}';
 const base=resolve('catalog');
-const def=(name,v={})=>ok(parseTemplate(name,join(base,name,'template.yaml'),v));
+const def=(name,v={})=>ok(parseTemplate(name,join(base,name,'template.yaml'),v,testFormats));
 const catalog=(...ds)=>resolveTemplates(new Map(ds.map(d=>[d.name,d])));
 test('parent-first inheritance resolves every definition, retains declaring source, and overrides language without mutating input',()=>{
     const a=def('a',{language:'typescript',files:['a.txt']});
@@ -49,8 +50,8 @@ test('portable targets, source names, injection paths and file schema are strict
     assert.deepEqual(ok(injectionKeys('')),[]);
     for(const p of ['a..b','a.','__proto__','a.constructor','"prototype"','a[0]'])fail(injectionKeys(p),/Invalid|Unsafe/);
     for(const files of [[{file:'../outside'}],[{file:'a',parse:'xml'}],[{file:'a',inject:[{from:'x',to:''}]}],[{file:'a',parse:'json',inject:[{from:'x',to:'__proto__'}]}],[{file:'a',target:marker('broken')} ,{file:'b',ownership:'unknown'}]])
-        fail(parseTemplate('a','a.yaml',{files}),/Invalid|Unsafe|inject/i);
-    fail(parseTemplate('a','a.yaml',{initialise:{whenMissing:'x',files:[{file:'a',ownership:'managed'}]}}),/Invalid/);
+        fail(parseTemplate('a','a.yaml',{files},testFormats),/Invalid|Unsafe|inject/i);
+    fail(parseTemplate('a','a.yaml',{initialise:{whenMissing:'x',files:[{file:'a',ownership:'managed'}]}},testFormats),/Invalid/);
 });
 test('registration uses declaration-relative references, right bias, reads aliases once, and rejects linked paths',async()=>{
     const root=join(base,'root.yaml'),parent=join(base,'parent','base.yaml');
@@ -58,19 +59,19 @@ test('registration uses declaration-relative references, right bias, reads alias
     const reads=[];
     const files={inspect:async p=>data.has(p)?'file':'directory',readBytes:async p=>{reads.push(p);return Buffer.from(JSON.stringify(data.get(p)));}};
     const c=(templates,inheritedBy)=>({otherFields:{templates},inheritedBy});
-    const result=ok(await loadTemplateCatalog(files,[[parent,c({parent:'t.yaml',child:'t.yaml'})],[root,c({child:'t.yaml',alias:'t.yaml'})]]));
+    const result=ok(await loadTemplateCatalog(files,[[parent,c({parent:'t.yaml',child:'t.yaml'})],[root,c({child:'t.yaml',alias:'t.yaml'})]],testFormats));
     assert.equal(result.effective.get('parent').language,'parent');
     assert.equal(result.effective.get('child').language,'typescript');
     assert.deepEqual(reads,[join(base,'parent','t.yaml'),join(base,'t.yaml')]);
-    assert.equal(ok(await loadTemplateCatalog(files,[])),undefined);
-    assert.equal(ok(await loadTemplateCatalog(files,[[root,c({})]])).effective.size,0);
-    fail(await loadTemplateCatalog(files,[[root,c({x:'t.yaml'},true)]]),/guarded/);
-    fail(await loadTemplateCatalog({...files,inspect:async()=> 'symlink'},[[root,c({x:'t.yaml'})]]),/non-linked/);
+    assert.equal(ok(await loadTemplateCatalog(files,[],testFormats)),undefined);
+    assert.equal(ok(await loadTemplateCatalog(files,[[root,c({})]],testFormats)).effective.size,0);
+    fail(await loadTemplateCatalog(files,[[root,c({x:'t.yaml'},true)]],testFormats),/guarded/);
+    fail(await loadTemplateCatalog({...files,inspect:async()=> 'symlink'},[[root,c({x:'t.yaml'})]],testFormats),/non-linked/);
 });
 test('non-following entry inspection takes precedence over legacy target inspection',async()=>{
     const root=join(base,'root.yaml');
     const files={inspect:async()=> 'file',inspectEntry:async()=> 'symlink',readBytes:async()=>{assert.fail('must not read linked file');}};
-    fail(await loadTemplateCatalog(files,[[root,{otherFields:{templates:{a:'link.yaml'}}}]]),/non-linked/);
+    fail(await loadTemplateCatalog(files,[[root,{otherFields:{templates:{a:'link.yaml'}}}]],testFormats),/non-linked/);
 });
 
 test('folder catalogue: recursive implicit files, explicit source ownership, descriptor-free folders and safety',async t=>{
@@ -81,18 +82,18 @@ test('folder catalogue: recursive implicit files, explicit source ownership, des
     await write('templates/base/renamed','explicit');await write('templates/base/starter','initial');
     await write('templates/base/nested/.config','implicit');await write('templates/base/nested/other','implicit');
     await write('templates/plain/data','literal');await write('templates/README.md','catalogue documentation');
-    const result=ok(await loadFolderTemplateCatalog(localFileAccess,root,'templates'));
+    const result=ok(await loadFolderTemplateCatalog(localFileAccess,root,'templates',testFormats));
     assert.deepEqual([...result.effective.keys()],['base','plain']);
     const base=result.effective.get('base');
     assert.deepEqual(base.files.map(f=>[f.target,f.ownership]),[['renamed.txt','managed'],['nested/.config','managed'],['nested/other','managed']]);
     assert.equal(base.initialise[0].files[0].target,'src/index.ts');
     assert.equal(result.effective.get('plain').files[0].target,'data');
-    fail(await loadFolderTemplateCatalog(localFileAccess,root,'../outside'),/Unsafe/);
-    fail(await loadFolderTemplateCatalog(localFileAccess,root,'missing'),/directory/);
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'../outside',testFormats),/Unsafe/);
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'missing',testFormats),/directory/);
     await write('templates/base/nested/module.laoban.yaml','unsafe');
-    fail(await loadFolderTemplateCatalog(localFileAccess,root,'templates'),/Reserved/);
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'templates',testFormats),/Reserved/);
     await rm(join(root,'templates/base/nested/module.laoban.yaml'));
     try{await symlink(join(root,'templates/plain'),join(root,'templates/base/linked'),'junction');}
     catch(e){if(process.platform==='win32')return;throw e;}
-    fail(await loadFolderTemplateCatalog(localFileAccess,root,'templates'),/ordinary template entry/);
+    fail(await loadFolderTemplateCatalog(localFileAccess,root,'templates',testFormats),/ordinary template entry/);
 });

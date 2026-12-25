@@ -1,0 +1,214 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,dirname} from 'node:path';
+import {runCli} from '../test-support/cli-fixture.mjs';
+
+async function fixture(t){
+    const root=await mkdtemp(join(tmpdir(),'laoban-migration-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const write=async(path,doc)=>{
+        const p=join(root,path);await mkdir(dirname(p),{recursive:true});await writeFile(p,typeof doc==='string'?doc:JSON.stringify(doc));
+    };
+    const legacy=(dir,name=dir,template='node')=>write(dir+'/package.details.json',{name,template,links:[],guards:{publish:true},packageJson:{}});
+    const current=(dir,name=dir)=>write(dir+'/module.laoban.yaml',{name,language:'typescript'});
+    const run=(...args)=>runCli(root,['admin','migration','status',...args]);
+    const json=async(...args)=>{const result=await run('--json',...args);assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);};
+    const start=async()=>{await write('laoban.json',{templates:{node:'templates/node'},scripts:{pwd:{}}});
+        await write('templates/node/.template.json',{files:[{file:'package.json',templated:'${}',postProcess:'packageJson(@laoban@/templates/javascript/package.json)'}]});
+        await write('templates/node/package.json','{}');};
+    const startNew=()=>write('.laoban/laoban.yaml',{name:'example'});
+    return {root,write,legacy,current,run,json,start,startNew};
+}
+const codes=s=>s.diagnostics.map(d=>d.code);
+const states=s=>Object.fromEntries(s.modules.map(m=>[m.directory,m.state]));
+const snapshot=async root=>{
+    const data={};
+    async function walk(path=''){
+        for(const entry of await readdir(join(root,path),{withFileTypes:true})){
+            const key=path?path+'/'+entry.name:entry.name;
+            if(entry.isDirectory()){data[key]='directory';await walk(key);}
+            else if(entry.isFile())data[key]=(await readFile(join(root,key))).toString('base64');
+        }
+    }
+    await walk();return data;
+};
+
+test('legacy-only discovery from a module, summary/full/json and no filesystem mutation',async t=>{
+    const f=await fixture(t);await f.start();await f.legacy('modules/a','a');await f.legacy('modules/b','b');await f.write('version.txt','1.2.3\r\n');
+    const before=await snapshot(f.root);
+    const s=await f.json('--directory',join(f.root,'modules/a'));
+    assert.deepEqual(await f.json('-d',join(f.root,'modules/a')),s);
+    assert.equal(s.status,'not-started');
+    assert.equal(s.project.state,'legacy-only');assert.equal(s.version.legacy.version,'1.2.3');
+    assert.deepEqual(states(s),{'modules/a':'legacy-only','modules/b':'legacy-only'});
+    assert.deepEqual(s.summary.modules,{legacy:2,current:0,both:0,legacyOnly:2,newOnly:0,invalid:0,conflict:0});
+    assert.deepEqual(s.templates.legacy,[{name:'node',path:'templates/node/.template.json',state:'valid',sources:['package.json']}]);
+    assert.deepEqual(s.legacyScripts,[{name:'pwd',from:'laoban.json'}]);
+    assert.ok(codes(s).includes('unresolved-post-processor-input'));
+    const summary=await f.run();assert.match(summary.stdout,/Migration status: Not started/);assert.match(summary.stdout,/Module descriptors\s+2\s+0/);
+    assert.doesNotMatch(summary.stdout,/modules\/a\/package.details.json/);
+    const full=await f.run('--full');assert.match(full.stdout,/modules\/a\/package.details.json/);assert.match(full.stdout,/unresolved-post-processor-input/);
+    assert.deepEqual(await snapshot(f.root),before);
+});
+
+test('all module states can coexist; counts distinguish presence from validity and are recalculated after removal',async t=>{
+    const f=await fixture(t);await f.start();await f.startNew();
+    await f.legacy('a');await f.current('a');
+    await f.legacy('b');await f.current('c');
+    await f.legacy('d');await f.current('d','renamed');
+    await f.legacy('e');await f.write('e/module.laoban.yaml','bad: [');
+    await f.write('f/package.details.json','{broken');await f.current('f');
+    const s=await f.json();
+    assert.equal(s.status,'in-progress');assert.equal(s.project.state,'both');
+    assert.deepEqual(states(s),{a:'both',b:'legacy-only',c:'new-only',d:'conflict',e:'invalid',f:'invalid'});
+    assert.deepEqual(s.summary.modules,{legacy:5,current:5,both:1,legacyOnly:1,newOnly:1,invalid:2,conflict:1});
+    assert.ok(codes(s).includes('module-identity-conflict'));assert.ok(codes(s).includes('invalid-document'));
+    await rm(join(f.root,'a/package.details.json'));await rm(join(f.root,'f/package.details.json'));
+    const revised=await f.json();assert.equal(states(revised).a,'new-only');assert.equal(states(revised).f,'new-only');
+});
+
+test('new-only is not claimed as a completed historical migration; configurable catalogue and version',async t=>{
+    const f=await fixture(t);await f.write('.laoban/laoban.yaml',{name:'example',templates:'templates2'});
+    await f.write('.laoban/templates2/base/template.yaml',{language:'typescript',files:['README.md']});
+    await f.write('.laoban/templates2/base/README.md','base');
+    await f.write('a/module.laoban.yaml',{name:'a',template:'base'});
+    await f.write('.laoban/version.yaml',{version:'2.0.0',alpha:0,beta:0,rc:0});
+    const s=await f.json();
+    assert.equal(s.status,'new-only');assert.equal(s.project.state,'new-only');assert.equal(s.version.state,'new-only');
+    assert.equal(s.templates.currentComplete,true);assert.equal(s.templates.current[0].path,'.laoban/templates2/base/template.yaml');
+    assert.equal(s.templates.current[0].state,'valid');assert.equal(s.summary.errors,0);
+    await rm(join(f.root,'.laoban/templates2/base/README.md'));
+    const missing=await f.json();assert.ok(codes(missing).includes('missing-current-template-source'));assert.equal(missing.templates.current[0].state,'invalid');
+});
+
+test('missing root, invalid roots, invalid versions and version conflicts are visible',async t=>{
+    const f=await fixture(t);await f.start();await f.current('a');
+    let s=await f.json();assert.equal(s.status,'partial');assert.ok(codes(s).includes('missing-current-root'));
+    await f.write('.laoban/laoban.yaml','[1,2]');await f.write('version.txt','garbage');
+    await f.write('.laoban/version.yaml',{version:'1.2.3',alpha:-1,beta:0,rc:0});
+    s=await f.json();assert.equal(s.project.state,'invalid');assert.equal(s.version.state,'invalid');
+    assert.equal(s.summary.errors>=3,true);
+    await f.startNew();await f.write('version.txt','1.0.0');await f.write('.laoban/version.yaml',{version:'2.0.0',alpha:0,beta:0,rc:0});
+    s=await f.json();assert.equal(s.version.state,'conflict');assert.ok(codes(s).includes('version-difference'));
+    await rm(join(f.root,'laoban.json'));await f.legacy('b');
+    s=await f.json();assert.equal(s.status,'partial');assert.ok(codes(s).includes('missing-legacy-root'));
+});
+
+test('parent traversal, local inherited registrations, duplicates, missing sources and unsupported constructs',async t=>{
+    const f=await fixture(t);
+    await f.write('laoban.json',{parents:['parents/base.json','missing.json','@laoban@/core.json','https://example.invalid/old.json'],templates:{bad:'templates/bad'},scripts:{local:{}}});
+    await f.write('parents/base.json',{parents:['../laoban.json'],templates:{node:'../templates/node'},scripts:{inherited:{}}});
+    await f.write('templates/node/.template.json',{files:[{file:'.env'},{file:'.npmrc'},{file:'package.json',templated:'weird',postProcess:'other()'},{file:'../outside'},{file:2}]});
+    await f.write('templates/node/package.json','{}');
+    await f.legacy('a','same');await f.legacy('b','same');await f.legacy('c','c','unregistered');
+    const s=await f.json();
+    for(const code of ['legacy-parent-cycle','missing-legacy-parent','unresolved-legacy-parent','missing-legacy-template','missing-template-source','unsupported-templating','unsupported-post-processor','unresolved-template-source','invalid-legacy-template','duplicate-legacy-module','unresolved-module-template'])assert.ok(codes(s).includes(code),code);
+    assert.equal(s.templates.legacy.find(x=>x.name==='node').state,'invalid');
+    assert.deepEqual(s.legacyScripts.map(x=>x.name),['inherited','local']);
+    assert.deepEqual(s.diagnostics.filter(x=>x.code==='missing-template-source').map(x=>x.path),['templates/node/.env','templates/node/.npmrc']);
+    await f.write('templates/node/.env','SECRET-DO-NOT-PRINT');await f.write('templates/node/.npmrc','SECRET-DO-NOT-PRINT');
+    const after=await f.run('--json');assert.doesNotMatch(after.stdout,/SECRET-DO-NOT-PRINT/);assert.ok(!codes(JSON.parse(after.stdout)).includes('missing-template-source'));
+});
+
+test('scan excludes nested V1/V2 projects, nested Git, registered template trees and generated folders',async t=>{
+    const f=await fixture(t);await f.start();await f.legacy('actual');
+    for(const dir of ['nested-v1','nested-v2','nested-git','node_modules/dependency','dist/generated','templates/node/fixture'])await f.legacy(dir);
+    await f.write('nested-v1/laoban.json',{});await f.write('nested-v2/.laoban/laoban.yaml',{});await f.write('nested-git/.git','gitdir: elsewhere');
+    const s=await f.json();assert.deepEqual(states(s),{actual:'legacy-only'});
+    const nested=await f.json('--directory',join(f.root,'nested-v1'));assert.equal(nested.root.replace(/\\/g,'/'),join(f.root,'nested-v1').replace(/\\/g,'/'));
+    assert.deepEqual(states(nested),{'.':'legacy-only'});
+});
+
+test('legacy and current nonordinary descriptors are reported without following links',async t=>{
+    const f=await fixture(t);await f.start();await f.startNew();await f.legacy('a');
+    await mkdir(join(f.root,'a/module.laoban.yaml'));await mkdir(join(f.root,'b/package.details.json'),{recursive:true});
+    const s=await f.json();assert.deepEqual(states(s),{a:'invalid',b:'invalid'});
+    assert.equal(s.diagnostics.filter(d=>d.code==='not-ordinary-file').length,2);
+    if(process.platform!=='win32'){
+        await f.write('outside.json',{name:'secret',template:'node'});await mkdir(join(f.root,'c'));
+        await symlink(join(f.root,'outside.json'),join(f.root,'c/package.details.json'));
+        const linked=await f.json();assert.equal(states(linked).c,'invalid');assert.equal(linked.modules.find(m=>m.directory==='c').legacy.name,undefined);
+    }
+});
+
+test('no project gives a command error rather than a fabricated success',async t=>{
+    const f=await fixture(t);const result=await f.run('--json');assert.notEqual(result.status,0);assert.match(result.stderr,/No Laoban 1 or Laoban 2 project/);
+});
+
+test('invalid V2 catalogue retains known template registrations and reports validation failure',async t=>{
+    const f=await fixture(t);await f.start();await f.write('.laoban/laoban.yaml',{templates:{one:'templates2/one/template.yaml',two:'templates2/two/template.yaml'}});
+    await f.write('.laoban/templates2/one/template.yaml',{language:'typescript',files:[{file:'a',parse:'not-registered'}]});
+    await f.write('.laoban/templates2/one/a','{}');
+    await f.write('a/module.laoban.yaml',{name:'a',template:'one'});
+    const s=await f.json();
+    assert.equal(s.templates.currentComplete,false);
+    assert.deepEqual(s.templates.current.map(({name,state})=>[name,state]),[['one','unresolved'],['two','invalid']]);
+    assert.deepEqual(s.summary.templates,{legacy:1,current:2});
+    assert.ok(codes(s).includes('missing-current-template'));assert.ok(codes(s).includes('current-workspace-validation'));
+    assert.match((await f.run()).stdout,/inventory is incomplete/);
+});
+
+test('resolved inherited V2 template catalogue and module override are included',async t=>{
+    const f=await fixture(t);await f.write('.laoban/laoban.yaml',{parents:['parent.yaml']});
+    await f.write('.laoban/parent.yaml',{templates:'templates2'});
+    await f.write('.laoban/templates2/base/template.yaml',{language:'typescript'});
+    await f.write('alternative/other/template.yaml',{language:'typescript'});
+    await f.write('a/module.laoban.yaml',{name:'a',template:'base'});
+    await f.write('b/module.laoban.yaml',{name:'b',template:'other',templates:'alternative'});
+    const s=await f.json();
+    assert.equal(s.templates.currentComplete,true);
+    assert.deepEqual(s.templates.current.map(x=>x.name),['alternative/other','base']);
+    assert.equal(s.summary.errors,0);
+});
+
+test('a genuinely unknown local template and invalid module link shapes are diagnosed independently',async t=>{
+    const f=await fixture(t);await f.start();
+    await f.legacy('a','a','unknown');
+    await f.write('b/package.details.json',{name:'b',template:'node',links:'not-an-array',packageJson:[]});
+    await f.write('c/package.details.json',{name:'c',template:'node',guards:false});
+    const s=await f.json();assert.deepEqual(states(s),{a:'legacy-only',b:'invalid',c:'invalid'});
+    assert.ok(codes(s).includes('unknown-legacy-template'));
+    assert.equal(s.diagnostics.filter(d=>d.code==='invalid-legacy-module').length,3);
+});
+
+test('injected file access reports a read failure and continues scanning other modules',async t=>{
+    const f=await fixture(t);await f.start();await f.legacy('a');await f.legacy('b');
+    const {createRequire}=await import('node:module');const require=createRequire(import.meta.url);
+    const {localFileAccess}=require('@laoban/filesystem-local');
+    const configFiles={...localFileAccess,readBytes:async path=>{
+        if(path===join(f.root,'a/package.details.json'))throw Error('simulated read failure');
+        return localFileAccess.readBytes(path);
+    }};
+    const result=await runCli(f.root,['admin','migration','status','--json'],{configFiles});
+    assert.equal(result.status,0,result.stderr);const s=JSON.parse(result.stdout);
+    assert.deepEqual(states(s),{a:'invalid',b:'legacy-only'});
+    assert.ok(s.diagnostics.some(d=>d.path==='a/package.details.json'&&d.message.includes('simulated read failure')));
+});
+
+test('migration uses the composition root structured format registry for legacy and current documents',async t=>{
+    const f=await fixture(t);await f.write('laoban.json','OLD:{}');await f.write('a/package.details.json','OLD:{"name":"a","template":"node"}');
+    await f.write('.laoban/laoban.yaml','NEW:{}');await f.write('a/module.laoban.yaml','NEW:{"name":"a","language":"typescript"}');
+    const {createRequire}=await import('node:module');const require=createRequire(import.meta.url);
+    const {standardFileFormats}=require('@laoban/config-discovery');const {value,errors}=require('@laoban/errors');
+    const calls=[];
+    const formats=new Map([...standardFileFormats()].map(([name,format])=>[name,{...format,parse:(path,bytes)=>{
+        calls.push([name,path]);const prefix=name==='json'?'OLD:':'NEW:',text=Buffer.from(bytes).toString();
+        return text.startsWith(prefix)?value(JSON.parse(text.slice(prefix.length))):errors('wrong prefix');
+    }}]));
+    const result=await runCli(f.root,['admin','migration','status','--json'],{},formats);
+    assert.equal(result.status,0,result.stderr);const s=JSON.parse(result.stdout);assert.equal(states(s).a,'both');
+    for(const [codec,path] of [['json','laoban.json'],['json','a/package.details.json'],['yaml','.laoban/laoban.yaml'],['yaml','a/module.laoban.yaml']])
+        assert.ok(calls.some(([c,p])=>c===codec&&p.endsWith(join(...path.split('/')))),path);
+});
+
+test('orphaned conventional templates are visible when project configuration is absent or corrupt',async t=>{
+    const f=await fixture(t);await f.write('.laoban/templates2/one/template.yaml',{language:'typescript'});
+    await f.write('templates/node/.template.json',{files:[]});
+    const s=await f.json();
+    assert.equal(s.status,'partial');assert.deepEqual(s.summary.templates,{legacy:1,current:1});
+    assert.ok(codes(s).includes('unregistered-legacy-template'));assert.ok(codes(s).includes('unregistered-current-template'));
+    assert.ok(codes(s).includes('missing-legacy-root'));assert.ok(codes(s).includes('missing-current-root'));
+    assert.equal(s.templates.currentComplete,false);
+});
