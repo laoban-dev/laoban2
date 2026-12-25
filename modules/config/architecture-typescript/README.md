@@ -26,6 +26,15 @@ cross-file declarations, or arbitrary dynamic global access. As with imports,
 the existing source exclusions apply. Extending the list changes what the
 ratchet measures; any baseline increase must be an explicit decision.
 
+The optional `language-conformance` policy checks file names independently of
+production syntax analysis. JavaScript variants (.js, .jsx, .mjs, .cjs) in a
+TypeScript module, including tests, test support and scripts, are violations.
+TypeScript variants (.ts, .tsx, .mts, .cts) and non-code assets are allowed.
+Ignored files and directories for dependencies, generated outputs, vendor code
+and explicit test fixtures (test/fixtures, tests/fixtures, __tests__/fixtures,
+test-support/fixtures, __fixtures__) do not contribute. This is a file-level
+measure, not proof that TypeScript files are included in a compiler type check.
+
 This adapter does not determine whether an adapter module has a cohesive
 responsibility, resolve path aliases or computed imports, or reconstruct a
 generated manifest from template contributions. Such checks can be added

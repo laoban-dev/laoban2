@@ -14,3 +14,12 @@ architecture:
     enforcement: gate
   no-implementation-inheritance:
     enforcement: gate
+  language-conformance:
+    enforcement: ratchet
+    values:
+      "@workspace": 0
+      cli: 136
+      configuration: 18
+      execution: 19
+      foundation: 32
+      workspace: 5

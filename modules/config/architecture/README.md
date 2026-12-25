@@ -14,6 +14,12 @@ technology-specific ambient dependencies, without an import. The hexagonal
 policy reports these as `external-global` for behaviour and composition modules
 and permits them in adapters. Unsupported or failed acquisition is a finding,
 not a zero result.
+Language conformance is independent of production source selection. A language
+adapter may supply `nonConformingSourceFile` to classify an owned module-relative
+path without reading its content. When enabled, a missing classifier is incomplete
+acquisition, not a zero count. One finding per non-conforming file participates in
+the existing per-component metric; no role exempts code from the language rule.
+
 Register adapters at the application composition root; do not add language
 branches to the policy evaluator.
 

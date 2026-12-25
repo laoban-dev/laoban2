@@ -4,7 +4,7 @@ import {buildGraph} from '@laoban/graph';
 import type {GraphEdge} from '@laoban/graph';
 import {cyclicComponents} from '@laoban/topological-sort';
 
-export const policies = ['components', 'hexagonal', 'no-classes', 'no-implementation-inheritance'] as const;
+export const policies = ['components', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance'] as const;
 export type Policy = typeof policies[number];
 export type Role = 'behaviour' | 'adapter' | 'composition';
 export type Scope = 'production' | 'peer' | 'development';
@@ -20,7 +20,7 @@ export interface SourceFacts {
     /** Optional for languages which do not acquire ambient dependencies. */
     readonly globals?:readonly GlobalFact[];
 }
-export interface LanguageFacts extends SourceFacts {readonly dependencies:readonly DependencyFact[]}
+export interface LanguageFacts extends SourceFacts {readonly dependencies:readonly DependencyFact[]; readonly nonConformingFiles?:readonly string[]}
 export interface ArchitectureModule {
     readonly name:string;
     readonly file:string;
@@ -34,6 +34,8 @@ export interface ArchitectureModule {
 export interface SourceText {readonly file:string; readonly text:string}
 export interface LanguageAcquirer {
     readonly sourceFile:(file:string)=>boolean;
+    /** Classify authored paths independently of production-only source analysis. */
+    readonly nonConformingSourceFile?:(moduleRelativeFile:string)=>boolean;
     readonly dependencies:(module:ArchitectureModule,read:(workspaceFile:string)=>Promise<ErrorsOr<SourceText>>)=>
         ErrorsOr<readonly DependencyFact[]>|Promise<ErrorsOr<readonly DependencyFact[]>>;
     readonly source:(source:SourceText)=>ErrorsOr<SourceFacts>;
@@ -161,6 +163,10 @@ export function evaluateArchitecture(config:PolicyConfig,modules:readonly Archit
         const checked=checkComponents(modules,definitions);
         violations.push(...checked.violations);exceptions.push(...checked.exceptions);
     }
+    if(enabled.has('language-conformance'))for(const module of modules)
+        for(const file of new Set(facts.get(module.name)?.nonConformingFiles??[]))
+            violations.push({...issue('language-conformance','non-conforming-source',
+                'Source file does not conform to module language '+module.language,module),file});
     const roles=new Map<string,Role>();
     if(enabled.has('hexagonal')){
         for(const module of modules){

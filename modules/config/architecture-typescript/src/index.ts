@@ -33,10 +33,19 @@ export function typescriptSourceFile(file:string):boolean{
         !parts.some(p=>['test','tests','__tests__','test-support','node_modules','dist','coverage','.laoban','.git'].includes(p.toLowerCase()))&&
         !/\.(test|spec)\.[^.]+$/i.test(file);
 }
+/** Language conformance includes test and tooling source, not test data. */
+export function typescriptNonConformingSourceFile(file:string):boolean{
+    if(!/\.(?:js|jsx|mjs|cjs)$/i.test(file))return false;
+    const directories=file.toLowerCase().split('/').slice(0,-1);
+    return !directories.some((part,index)=>
+        ['node_modules','dist','coverage','vendor','vendored','.git','__fixtures__'].includes(part)||
+        (part==='fixtures'&&['test','tests','__tests__','test-support'].includes(directories[index-1]??'')));
+}
 /** Keep the compiler out of ordinary CLI startup and components-only checks. */
 export function typescriptSource(source:SourceText):ErrorsOr<SourceFacts>{
     return (require('./source') as typeof import('./source')).typescriptSource(source);
 }
 export const typescriptArchitecture:LanguageAcquirer={
-    sourceFile:typescriptSourceFile,dependencies:typescriptDependencies,source:typescriptSource
+    sourceFile:typescriptSourceFile,nonConformingSourceFile:typescriptNonConformingSourceFile,
+    dependencies:typescriptDependencies,source:typescriptSource
 };
