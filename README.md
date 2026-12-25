@@ -568,11 +568,13 @@ writing any files:
 
 ```sh
 laoban admin migration status
+laoban admin migration status --diagnostics
 laoban admin migration status --full
 laoban admin migration status --json
 ```
 
-The status is derived from the filesystem. Use `--directory` to start from
+The status is derived from the filesystem. Use `--diagnostics` for errors,
+warnings and suggested actions without the full inventory. Use `--directory` to start from
 another directory. See the [inspection command documentation](modules/commands/inspect/README.md#migration-status-laoban-1-to-laoban-2)
 for discovery scope, state definitions and diagnostics. Migration writes and
 completion are not implemented yet.

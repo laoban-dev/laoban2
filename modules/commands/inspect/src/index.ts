@@ -80,6 +80,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
         name:'status',description:'Report migration progress from the filesystem (read-only)',
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
             {flags:'--full',description:'Show individual files, references and diagnostics'},
+            {flags:'--diagnostics',description:'Show only errors, warnings and suggested actions'},
             {flags:'--json',description:'Emit the full structured inventory'}],
         action:async(_args:[],options:MigrationStatusOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationStatus(context,services,options))

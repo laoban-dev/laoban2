@@ -1,16 +1,71 @@
-import {renderPackageCompatibility} from './migration-package-compatibility';
+import {packageCompatibilityCode,packageCompatibilityUnavailable,renderPackageCompatibility} from './migration-package-compatibility';
 import {findMigrationRoot,discoverMigration} from './migration-inventory';
-import type {MigrationInventory,MigrationCounts,MigrationPair} from './migration-inventory';
+import type {MigrationInventory,MigrationCounts,MigrationPair,MigrationDiagnostic} from './migration-inventory';
 import type {InspectCommandServices} from './index';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
-import {errors} from '@laoban/errors';
 
-export interface MigrationStatusOptions {readonly directory?:string;readonly full?:boolean;readonly json?:boolean}
+export interface MigrationStatusOptions {readonly directory?:string;readonly full?:boolean;readonly diagnostics?:boolean;readonly json?:boolean}
 const title=(status:MigrationInventory['status'])=>({
     'not-started':'Not started','in-progress':'In progress','new-only':'New only','partial':'Partial'
 })[status];
 const pairText=(pair:MigrationPair)=>pair.state+' (V1: '+pair.legacy.state+', V2: '+pair.current.state+')';
+const diagnosticCount=(inventory:MigrationInventory)=>
+    'Diagnostics: '+inventory.summary.errors+' error(s), '+inventory.summary.warnings+' warning(s)';
+
+function diagnosticAction(d:MigrationDiagnostic):string{
+    switch(d.code){
+        case packageCompatibilityCode:
+            return d.sourceKind==='url'||d.sourceKind==='git'
+                ?'Review the dependency source. Prefer a registry version or explicitly configure pnpm to allow the intended source after reviewing the security implications.'
+                :'Review the dependency source and use a supported, portable pnpm specifier.';
+        case packageCompatibilityUnavailable:
+            return 'Resolve template or manifest generation issues, then rerun migration status to check effective dependencies.';
+        case 'unsupported-post-processor':
+        case 'unsupported-templating':
+        case 'unsupported-template-directory':
+            return 'Review the legacy template behaviour and reproduce it in V2 if still needed.';
+        case 'missing-template-source':
+        case 'missing-current-template-source':
+        case 'unresolved-template-source':
+        case 'external-current-template-source':
+        case 'unresolved-post-processor-input':
+            return 'Locate the intended source file and correct its reference; do not invent missing template contents.';
+        case 'missing-legacy-parent':
+        case 'unresolved-legacy-parent':
+        case 'unresolved-legacy-template-parent':
+        case 'unresolved-legacy-template':
+            return 'Make the referenced configuration or template available locally and correct the reference if needed.';
+        case 'unknown-legacy-template':
+        case 'unresolved-module-template':
+        case 'unregistered-legacy-template':
+        case 'unregistered-current-template':
+            return 'Check the template registrations and the module template names.';
+        case 'module-identity-conflict':
+        case 'project-identity-conflict':
+            return 'Compare the V1 and V2 descriptors and reconcile their names before continuing.';
+        case 'version-difference':
+            return 'Decide which version is intended and reconcile the version files.';
+        case 'missing-current-root':
+            return 'Review the project conversion; run admin migration project if the V2 configuration has not been created.';
+        case 'missing-legacy-root':
+            return 'Check whether the legacy root configuration was removed intentionally or needs restoring.';
+        case 'current-workspace-validation':
+            return 'Correct the reported V2 configuration or template validation issues and rerun status.';
+        default:
+            return 'Review the reported issue at the indicated path and rerun migration status.';
+    }
+}
+function diagnosticLines(inventory:MigrationInventory):string[]{
+    if(!inventory.diagnostics.length)return ['  No migration diagnostics.'];
+    return inventory.diagnostics.flatMap(d=>[
+        '  '+d.severity.toUpperCase()+' ['+d.code+'] '+d.path+': '+d.message,
+        '    Action: '+diagnosticAction(d)
+    ]);
+}
+export function renderMigrationDiagnostics(inventory:MigrationInventory):string{
+    return ['Migration diagnostics: '+inventory.root,diagnosticCount(inventory),'',...diagnosticLines(inventory)].join('\n')+'\n';
+}
 export function renderMigrationStatus(inventory:MigrationInventory,full=false):string{
     const {summary:s}=inventory;
     const line=(name:string,count:Pick<MigrationCounts,'legacy'|'current'>)=>name.padEnd(25)+String(count.legacy).padStart(10)+String(count.current).padStart(12);
@@ -22,7 +77,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
         'Legacy configuration references: '+inventory.legacyParents.length,
         'Legacy template references: '+inventory.legacyTemplateReferences.length,
         'Legacy script declarations: '+inventory.legacyScripts.length,
-        'Diagnostics: '+s.errors+' error(s), '+s.warnings+' warning(s)'
+        diagnosticCount(inventory)
     ];
     if(inventory.packageManager){
         const pm=inventory.packageManager;
@@ -54,7 +109,10 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
         lines.push('','Legacy script declarations:');
         for(const script of inventory.legacyScripts)lines.push('  '+script.name+' ['+script.from+']');
         lines.push('','Diagnostics:');
-        for(const d of inventory.diagnostics)lines.push('  '+d.severity.toUpperCase()+' ['+d.code+'] '+d.path+': '+d.message);
+        lines.push(...diagnosticLines(inventory));
+    }else if(inventory.diagnostics.length){
+        lines.push('','Run with --diagnostics to see the issues and suggested actions.',
+            'Run with --full for the complete migration report.');
     }
     return lines.join('\n')+'\n';
 }
@@ -62,6 +120,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false):s
 export async function migrationStatus(context:ExecutionContext,services:InspectCommandServices,options:MigrationStatusOptions):Promise<void>{
     const root=reportOutcome(await findMigrationRoot(services.configFiles,services.migrationPaths,options.directory??services.cwd()),services.error);
     const inventory=await discoverMigration(services.configFiles,services.migrationPaths,services.formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true);
-    const text=options.json?JSON.stringify(inventory)+'\n':renderMigrationStatus(inventory,!!options.full);
+    const text=options.json?JSON.stringify(inventory)+'\n':
+        options.diagnostics&&!options.full?renderMigrationDiagnostics(inventory):renderMigrationStatus(inventory,!!options.full);
     context.output(text);
 }

@@ -54,6 +54,56 @@ test('legacy-only discovery from a module, summary/full/json and no filesystem m
     assert.deepEqual(await snapshot(f.root),before);
 });
 
+test('status directs users to focused diagnostics only when findings exist',async t=>{
+    const f=await fixture(t);await f.start();await f.legacy('modules/healthy');
+    const clean=await f.json();assert.equal(clean.diagnostics.length,0,JSON.stringify(clean.diagnostics));
+    const summary=await f.run();assert.equal(summary.status,0,summary.stderr);
+    assert.match(summary.stdout,/Diagnostics: 0 error\(s\), 0 warning\(s\)/);
+    assert.doesNotMatch(summary.stdout,/Run with --diagnostics|Run with --full/);
+    const empty=await f.run('--diagnostics');assert.equal(empty.status,0,empty.stderr);
+    assert.match(empty.stdout,/No migration diagnostics\./);
+    assert.doesNotMatch(empty.stdout,/Module descriptors|Modules:|Run with --diagnostics|Run with --full/);
+    const help=await f.run('--help');assert.equal(help.status,0,help.stderr);
+    assert.match(help.stdout,/--diagnostics/);
+
+    await f.legacy('modules/broken','broken','unknown');
+    await f.write('templates/node/.template.json',{files:[{file:'package.json',postProcess:'checkEnv()'}]});
+    const before=await snapshot(f.root),report=await f.json();
+    assert.ok(report.summary.errors>0);assert.ok(report.summary.warnings>0);
+    const result=await f.run();assert.equal(result.status,0,result.stderr);
+    assert.match(result.stdout,/Run with --diagnostics to see the issues and suggested actions\./);
+    assert.match(result.stdout,/Run with --full for the complete migration report\./);
+    assert.doesNotMatch(result.stdout,/\[unknown-legacy-template\]|\[unsupported-post-processor\]/);
+    const focused=await f.run('--diagnostics');assert.equal(focused.status,0,focused.stderr);
+    assert.match(focused.stdout,/Migration diagnostics:/);
+    assert.ok(focused.stdout.includes('Diagnostics: '+report.summary.errors+' error(s), '+report.summary.warnings+' warning(s)'));
+    assert.match(focused.stdout,/Action: Check the template registrations and the module template names\./);
+    assert.match(focused.stdout,/Action: Review the legacy template behaviour/);
+    assert.doesNotMatch(focused.stdout,/Module descriptors|Modules:|Legacy templates:|Legacy script declarations:|modules\/healthy|Run with --diagnostics|Run with --full/);
+    const full=await f.run('--full');assert.equal(full.status,0,full.stderr);
+    assert.match(full.stdout,/Modules:/);assert.match(full.stdout,/modules\/healthy/);
+    assert.doesNotMatch(full.stdout,/Run with --diagnostics|Run with --full/);
+    const findings=report.diagnostics.map(d=>'  '+d.severity.toUpperCase()+' ['+d.code+'] '+d.path+': '+d.message);
+    assert.deepEqual(focused.stdout.split('\n').filter(l=>/^  (ERROR|WARNING) \[/.test(l)),findings);
+    assert.deepEqual(full.stdout.split('\n').filter(l=>/^  (ERROR|WARNING) \[/.test(l)),findings);
+    assert.equal(focused.stdout.split('\n').filter(l=>l.startsWith('    Action:')).length,findings.length);
+    assert.equal(full.stdout.split('Diagnostics:\n').at(-1),focused.stdout.split('\n\n').at(-1));
+    assert.equal((await f.run('--diagnostics','--full')).stdout,full.stdout);
+    assert.deepEqual(await f.json('--diagnostics'),report);
+    assert.deepEqual(await f.json('--diagnostics','--full'),report);
+    assert.deepEqual(await snapshot(f.root),before);
+});
+
+test('warnings alone advertise diagnostics and do not change the inspection exit code',async t=>{
+    const f=await fixture(t);await f.start();await f.legacy('a');
+    await f.write('a/package.json',{dependencies:{xlsx:'https://example.org/xlsx.tgz'}});
+    const s=await f.json();assert.equal(s.summary.errors,0);assert.equal(s.summary.warnings,1);
+    const summary=await f.run();assert.equal(summary.status,0,summary.stderr);assert.match(summary.stdout,/Run with --diagnostics/);
+    const focused=await f.run('--diagnostics');assert.equal(focused.status,0,focused.stderr);
+    assert.match(focused.stdout,/WARNING \[package-manager-incompatibility\] a\/package.json: dependencies\.xlsx/);
+    assert.match(focused.stdout,/Action: Review the dependency source\. Prefer a registry version/);
+});
+
 test('all module states can coexist; counts distinguish presence from validity and are recalculated after removal',async t=>{
     const f=await fixture(t);await f.start();await f.startNew();
     await f.legacy('a');await f.current('a');
@@ -215,9 +265,9 @@ test('orphaned conventional templates are visible when project configuration is 
 });
 
 test('clipboard copies the exact selected migration report once, including JSON and full diagnostics',async t=>{
-    const f=await fixture(t);await f.start();await f.legacy('modules/a','a');
+    const f=await fixture(t);await f.start();await f.legacy('modules/a','a','unknown');
     const calls=[],copyToClipboard=async text=>{calls.push(text);};
-    for(const options of [[],['--full'],['--json'],['--full','--json']]){
+    for(const options of [[],['--diagnostics'],['--full'],['--json'],['--full','--json'],['--diagnostics','--json']]){
         const plain=await f.run(...options);
         assert.equal(plain.status,0,plain.stderr);
         const count=calls.length;
@@ -226,7 +276,7 @@ test('clipboard copies the exact selected migration report once, including JSON 
         assert.equal(calls.length,count+1);assert.equal(calls.at(-1),plain.stdout);
     }
     await runCli(f.root,['admin','migration','status'],{copyToClipboard});
-    assert.equal(calls.length,4);
+    assert.equal(calls.length,6);
 });
 
 test('clipboard failure, missing clipboard service and discovery failure do not claim a successful copy',async t=>{

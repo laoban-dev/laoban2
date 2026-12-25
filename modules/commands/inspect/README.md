@@ -14,6 +14,7 @@ pnpm --filter @laoban/command-inspect test
 
 ```sh
 laoban admin migration status
+laoban admin migration status --diagnostics
 laoban admin migration status --full
 laoban admin migration status --json
 laoban admin migration status --directory path/to/project
@@ -31,8 +32,12 @@ agree, not that their generated output is equivalent. `new-only` cannot prove
 that a historical migration ever occurred. `partial` indicates artifacts
 without their corresponding root configuration.
 
-The default report shows counts; `--full` shows files and findings; `--json`
-emits the full inventory, including diagnostic severity, code and path. Add
+The default report shows counts and, when there are findings, how to view them.
+`--diagnostics` shows only errors, warnings and suggested actions, without the
+module and template inventory. `--full` shows files and the same findings;
+`--json` emits the full structured inventory, including diagnostic severity,
+code and path. JSON takes precedence over both text views; full takes precedence
+over diagnostics-only. Add
 `--clip` to also copy the selected report to the system clipboard, unchanged.
 Console output (including JSON) is identical with or without `--clip`.
 Clipboard failures leave the report visible and return a nonzero exit code. A
@@ -232,7 +237,7 @@ directly from the filesystem; it does not infer installation success.
 
 `admin migration status` and `admin migration package-manager` share the same
 read-only pnpm compatibility checks. Summary output counts warnings;
-`status --full` identifies the module, manifest, dependency field, name and
+`status --diagnostics` (or `--full`) identifies the module, manifest, dependency field, name and
 source. Package-manager migration displays warnings even without `--full`.
 `--json` includes structured `package-manager-incompatibility` diagnostics.
 Clipboard output follows the usual tee semantics.
