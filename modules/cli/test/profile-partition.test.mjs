@@ -98,3 +98,18 @@ test('mixed runners remain separate even with profile history; failing selection
     assert.deepEqual(retry.flatMap(n=>n.action.validationMembers).sort(),['a','c','f']);
     assert.ok(retry.find(n=>n.members.includes('f')).action.command.includes('--onlyFailures'));
 });
+
+test('two module histories suffice to split fast and slow pnpm dry-run commands',async t=>{
+    const {store,success}=await fixture(t,{changes:async()=>({kind:'all',reason:'fixture'})});
+    const producers=async()=>JSON.parse(await success('test','--dryRun','--json')).nodes.filter(n=>n.profilePartition);
+    for(const [module,ms] of Object.entries({a:1830,f:65970})){
+        await store.appendProfile({schemaVersion:1,session:'2026-01-01-001-check',instance:module,invocation:'check',script:'test',step:2,
+            directory:'modules/'+module,finishedAt:'2026-01-01T00:00:01.000Z',durationNs:ms*1e6,attribution:{project:'fixture',module,component:null}},'modules/'+module);
+        if(module==='a')assert.equal((await producers()).length,1);
+    }
+    const groups=await producers();
+    assert.deepEqual(groups.map(g=>g.members),[['f'],['a','b','c','d','e']]);
+    assert.match(groups[0].action.command,/--filter "\.\/modules\/f"/);
+    assert.ok(!groups[1].action.command.includes('"./modules/f"'));
+    assert.deepEqual(groups.flatMap(g=>g.action.reports.map(r=>r.module)).sort(),['a','b','c','d','e','f']);
+});

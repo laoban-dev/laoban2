@@ -361,3 +361,17 @@ test('profile partition is only allowed on nonexclusive workspace steps with ind
         assert.match(parseScriptFragments('fixture',{check:def({command:'global:hello',profilePartition:invalid})}).errors.join(' '),/profilePartition/);
     }
 });
+
+test('sparse profile history: isolate a known slow module even with only two known estimates',()=>{
+    const {partitionByProfile}=require('../src/index');
+    const policy={slowFactor:4,minimumMs:5000};
+    const members=['script-runner','cli',...Array.from({length:27},(_,i)=>'unknown-'+i)];
+    const times=new Map([['script-runner',1830],['cli',65970]]);
+    const groups=partitionByProfile(members,n=>times.get(n),policy);
+    assert.deepEqual(groups,[['cli'],members.filter(n=>n!=='cli')]);
+    assert.deepEqual(partitionByProfile(members,n=>n==='cli'?65970:undefined,policy),[members]);
+    assert.deepEqual(partitionByProfile(members,n=>n==='cli'?7320:n==='script-runner'?1830:undefined,policy),[members]);
+    // Two fast and two slow measurements still reference the faster half.
+    const four=['a','b','c','d'],duration=n=>[1000,2000,20000,40000][four.indexOf(n)];
+    assert.deepEqual(partitionByProfile(four,duration,policy),[['d'],['c'],['a','b']]);
+});
