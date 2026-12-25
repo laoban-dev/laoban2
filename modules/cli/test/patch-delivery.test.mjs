@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
-import {mkdtemp,mkdir,writeFile,readFile,rm,readdir,utimes,truncate,access} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,readdir,utimes,truncate,access,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
@@ -334,7 +334,8 @@ test('receive holds lock only through applicability/apply/commit, then uses the 
     assert.equal(result.status,0,result.stderr+'\n'+result.stdout);
     assert.deepEqual(stages,['applicability','apply','commit','check']);
     assert.equal(calls.length,1);assert.match(calls[0].command,/DELIVERY-CHECK/);
-    assert.equal(calls[0].directory,f.root);
+    // The command port normalises separators; Windows may spell the same directory differently.
+    assert.equal(await realpath(calls[0].directory),await realpath(f.root));
     assert.equal(f.git('worktree','list','--porcelain').split('worktree ').length-1,1);
     assert.equal(f.git('status','--porcelain'),'');
 });
