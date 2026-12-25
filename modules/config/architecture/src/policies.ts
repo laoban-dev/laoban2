@@ -12,7 +12,14 @@ export interface DependencyFact {readonly name:string; readonly scope:Scope}
 export interface SourceLocation {readonly file:string; readonly line:number}
 export interface ClassFact extends SourceLocation {readonly name:string|null; readonly extendsImplementation:boolean}
 export interface ImportFact extends SourceLocation {readonly name:string; readonly builtin:boolean}
-export interface SourceFacts {readonly classes:readonly ClassFact[]; readonly imports:readonly ImportFact[]}
+/** A technology-specific ambient dependency, even without an import. */
+export interface GlobalFact extends SourceLocation {readonly name:string}
+export interface SourceFacts {
+    readonly classes:readonly ClassFact[];
+    readonly imports:readonly ImportFact[];
+    /** Optional for languages which do not acquire ambient dependencies. */
+    readonly globals?:readonly GlobalFact[];
+}
 export interface LanguageFacts extends SourceFacts {readonly dependencies:readonly DependencyFact[]}
 export interface ArchitectureModule {
     readonly name:string;
@@ -171,6 +178,8 @@ export function evaluateArchitecture(config:PolicyConfig,modules:readonly Archit
             }
             if(role!=='adapter')for(const dependency of facts.get(module.name)?.dependencies??[])
                 if(dependency.scope!=='development')violations.push(issue('hexagonal','external-dependency',role+' module declares '+dependency.scope+' dependency '+dependency.name,module));
+            if(role!=='adapter')for(const source of facts.get(module.name)?.globals??[])
+                violations.push(issue('hexagonal','external-global',role+' module references external global '+source.name,module,source));
             const declared=new Set(module.links.filter(d=>d.scope!=='development').map(d=>d.name));
             const external=new Set((facts.get(module.name)?.dependencies??[]).filter(d=>d.scope!=='development').map(d=>d.name));
             for(const source of facts.get(module.name)?.imports??[]){

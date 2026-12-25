@@ -115,3 +115,26 @@ test('architecture metrics retain clean scopes and distinguish workspace finding
     assert.deepEqual(architecture.hexagonal.errors,['unreadable']);
     assert.equal(architecture.components.errors,undefined);
 });
+
+test('ambient technology facts use the existing hexagonal role policy and metrics',async()=>{
+    const {architectureMeasurements}=require('../src');
+    const modules=[module('a'),module('adapter',{roles:['adapter']}),module('root',{roles:['composition']})];
+    const globals=file=>[{file,line:2,name:'ambientTechnology'}];
+    const sourceFiles=modules.map(m=>m.directory+'/source.ts');
+    const sources={
+        list:async()=>value(sourceFiles),
+        read:async(_root,file)=>value({file,text:'reference'})
+    };
+    const languages=new Map([['typescript',{
+        sourceFile:()=>true,dependencies:()=>value([]),
+        source:({file})=>value({classes:[],imports:[],globals:globals(file)})
+    }]]);
+    const r=await acquireAndCheckArchitecture(config(['hexagonal']),'.',modules,new Map(),sources,languages);
+    assert.deepEqual(r.violations.map(v=>[v.module,v.code,v.line,v.message]),[
+        ['a','external-global',2,'behaviour module references external global ambientTechnology'],
+        ['root','external-global',2,'composition module references external global ambientTechnology']
+    ]);
+    assert.deepEqual(architectureMeasurements(r,modules,['core']).architecture.hexagonal.values,{'@workspace':0,core:2});
+    const ignored=await acquireAndCheckArchitecture(config(['no-classes']),'.',modules,new Map(),sources,languages);
+    assert.deepEqual(ignored.violations,[]);
+});

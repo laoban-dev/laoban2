@@ -1,7 +1,7 @@
 import {isValue,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {evaluateArchitecture} from './policies';
-import type {ArchitectureModule,ArchitectureReport,PolicyConfig,LanguageAcquirer,LanguageFacts,Policy,Violation,DependencyFact,ClassFact,ImportFact,SourceText} from './policies';
+import type {ArchitectureModule,ArchitectureReport,PolicyConfig,LanguageAcquirer,LanguageFacts,Policy,Violation,DependencyFact,ClassFact,ImportFact,GlobalFact,SourceText} from './policies';
 
 export interface ArchitectureSources {
     readonly list:(root:string)=>Promise<ErrorsOr<readonly string[]>>;
@@ -37,7 +37,7 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
         for(const module of modules){
             const language=module.language===null?undefined:languages.get(module.language);
             if(!language){unavailable(sourcePolicies,['No architecture acquisition for language '+(module.language??'<unknown>')],module);continue;}
-            const dependencies:DependencyFact[]=[],classes:ClassFact[]=[],imports:ImportFact[]=[];
+            const dependencies:DependencyFact[]=[],classes:ClassFact[]=[],imports:ImportFact[]=[],globals:GlobalFact[]=[];
             if(hex){
                 const acquired=await acquire('Acquire dependencies for '+module.name,()=>language.dependencies(module,file=>sources.read(root,file)));
                 if(isValue(acquired))dependencies.push(...acquired.value);
@@ -53,9 +53,9 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
                 if(!isValue(read)){unavailable(sourcePolicies,read.errors,module,file);continue;}
                 const result=await acquire('Analyse '+file,()=>language.source(read.value));
                 if(!isValue(result)){unavailable(sourcePolicies,result.errors,module,file);continue;}
-                classes.push(...result.value.classes);imports.push(...result.value.imports);
+                classes.push(...result.value.classes);imports.push(...result.value.imports);globals.push(...result.value.globals??[]);
             }
-            facts.set(module.name,{dependencies,classes,imports});
+            facts.set(module.name,{dependencies,classes,imports,globals});
         }
     }
     return evaluateArchitecture(config,modules,definitions,facts,violations);

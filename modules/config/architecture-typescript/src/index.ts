@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import {localSymbols,nodeGlobals,nodeGlobalNames} from './node-globals';
 import {isBuiltin} from 'node:module';
 import {object} from '@laoban/architecture';
 import type {ArchitectureModule, ClassFact, DependencyFact, ImportFact, LanguageAcquirer, Scope, SourceFacts, SourceText} from '@laoban/architecture';
@@ -44,10 +45,16 @@ function packageName(specifier:string):string|undefined{
 export function typescriptSource(source:SourceText):ErrorsOr<SourceFacts>{
     const file=ts.createSourceFile(source.file,source.text,ts.ScriptTarget.Latest,true);
     // The parser records syntax diagnostics on the source file. No type checking
-    // or module loading is necessary for syntactic facts.
+    // or module loading is necessary. Ambient references use lexical binding only.
     const diagnostics=(file as ts.SourceFile & {parseDiagnostics:readonly ts.Diagnostic[]}).parseDiagnostics;
     if(diagnostics.length)return errors(...diagnostics.map(d=>source.file+': '+ts.flattenDiagnosticMessageText(d.messageText,' ')));
     const classes:ClassFact[]=[],imports:ImportFact[]=[];
+    // Bind only candidate files, avoiding a compiler program for ordinary sources.
+    function hasAmbientCandidate(node:ts.Node):boolean{
+        return ts.isIdentifier(node)&&(nodeGlobalNames.has(node.text)||node.text==='globalThis')||
+            ts.forEachChild(node,child=>hasAmbientCandidate(child)?true:undefined)===true;
+    }
+    const checker=hasAmbientCandidate(file)?localSymbols(file):undefined;
     const line=(node:ts.Node)=>file.getLineAndCharacterOfPosition(node.getStart(file)).line+1;
     const addImport=(node:ts.Node|undefined)=>{
         if(!node||!ts.isStringLiteralLike(node))return;
@@ -66,7 +73,7 @@ export function typescriptSource(source:SourceText):ErrorsOr<SourceFacts>{
         ts.forEachChild(node,visit);
     };
     visit(file);
-    return value({classes,imports});
+    return value({classes,imports,globals:checker?nodeGlobals(file,checker):[]});
 }
 export const typescriptArchitecture:LanguageAcquirer={
     sourceFile:typescriptSourceFile,dependencies:typescriptDependencies,source:typescriptSource

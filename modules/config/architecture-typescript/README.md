@@ -8,6 +8,24 @@ TypeScript's syntax tree supplies class, implementation inheritance and literal
 package import facts, including type imports, exports, require and dynamic
 imports with a literal argument. Node built-in imports are identified explicitly.
 
+Node-specific ambient dependencies use the same hexagonal policy. The explicit
+`nodeGlobalNames` list covers `process`, `Buffer`, `global`, `__dirname`,
+`__filename`, `require`, `module`, `exports`, `setImmediate`, `clearImmediate`
+and the ambient `NodeJS` type namespace. General ECMAScript and web-standard
+APIs are not included. One fact per name per source file records the first
+reference, including direct literal access through `globalThis` or `global`.
+The Node-specific `global` alias is itself a dependency when referenced.
+A single-file, no-library TypeScript binding pass distinguishes local declarations,
+imports, parameters and bindings from ambient dependencies. Comments, strings,
+ordinary property names and locally shadowed names are not references. Type-only
+references to Node-specific ambient names are included, as are literal object
+destructuring declarations from the global receiver.
+
+The analysis deliberately does not resolve computed property names, aliases,
+cross-file declarations, or arbitrary dynamic global access. As with imports,
+the existing source exclusions apply. Extending the list changes what the
+ratchet measures; any baseline increase must be an explicit decision.
+
 This adapter does not determine whether an adapter module has a cohesive
 responsibility, resolve path aliases or computed imports, or reconstruct a
 generated manifest from template contributions. Such checks can be added

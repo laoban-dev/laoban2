@@ -114,6 +114,29 @@ const policy=(mode,values)=>JSON.stringify({architecture:{hexagonal:{enforcement
 const quality=(root,...args)=>runCli(root,['admin','metrics','check',...args]);
 const ratchet=(root,...args)=>runCli(root,['admin','metrics','ratchet',...args]);
 
+test('ambient Node technology is visible as its own defect column and participates in ratchet enforcement',async t=>{
+    const {root,write}=await workspace(t);
+    await write('b/src/index.ts','import fs from "node:fs";\nconst cwd = process.cwd();\nconst b=Buffer.from(cwd);\nprocess.exitCode = 0;\n');
+    await write('b/test/globals.test.ts','process.exitCode = 0; Buffer.from("test");');
+    await write('.laoban/metrics.yaml',policy('ratchet',{core:1}));
+    const summary=await command(root,'--summary');
+    assert.equal(summary.status,1,summary.stderr);
+    assert.match(summary.stdout,/COMPONENT\s+external-global\s+external-import\s+TOTAL/);
+    assert.match(summary.stdout,/core\s+2\s+1\s+3/);
+    const detail=await command(root,'--json');
+    const result=JSON.parse(detail.stdout);
+    assert.deepEqual(result.violations.filter(v=>v.code==='external-global').map(v=>[v.file,v.line,v.message]),[
+        ['b/src/index.ts',2,'behaviour module references external global process'],
+        ['b/src/index.ts',3,'behaviour module references external global Buffer']
+    ]);
+    assert.deepEqual(result.measurements.architecture.hexagonal.values,{'@workspace':0,core:3});
+    assert.ok(result.decisions.some(d=>d.scope==='core'&&d.status==='error'&&d.limit===1));
+    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: core\nroles: [adapter]\n');
+    const allowed=await command(root,'--json');
+    assert.equal(allowed.status,0,allowed.stderr);
+    assert.deepEqual(JSON.parse(allowed.stdout).violations,[]);
+});
+
 test('new metrics config is opt-in, ignores unused acquisition, checks each component, and preserves detailed architecture output',async t=>{
     const {root,write,settings}=await workspace(t);
     const config=mode=>write('.laoban/metrics.yaml',policy(mode,{core:1}));

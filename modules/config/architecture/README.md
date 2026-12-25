@@ -9,7 +9,11 @@ and justified exceptions.
 The language adapter contract is `LanguageAcquirer`. Its dependency function
 can use authored module metadata or read a workspace-relative manifest through
 the injected reader. The source functions select and analyse language-specific
-source files. Unsupported or failed acquisition is a finding, not a zero result.
+source files. A language may also supply optional `globals` facts for
+technology-specific ambient dependencies, without an import. The hexagonal
+policy reports these as `external-global` for behaviour and composition modules
+and permits them in adapters. Unsupported or failed acquisition is a finding,
+not a zero result.
 Register adapters at the application composition root; do not add language
 branches to the policy evaluator.
 

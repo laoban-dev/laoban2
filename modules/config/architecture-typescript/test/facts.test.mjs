@@ -28,3 +28,77 @@ test('source-file scope excludes development and generated sources',()=>{
     for(const path of ['src/index.ts','src/Component.tsx','lib/source.mjs','src/index.cts'])assert.ok(typescriptSourceFile(path),path);
     for(const path of ['test/test.ts','src/a.spec.ts','src/a.test.mjs','test-support/util.ts','dist/x.js','src/x.d.ts','node_modules/foo/index.ts','package.json'])assert.equal(typescriptSourceFile(path),false,path);
 });
+
+test('Node globals are acquired once per name per source at the first reference',()=>{
+    const text=[
+        '// process and Buffer in comments do not count',
+        'const word = "process Buffer NodeJS";',
+        'const cwd = process.cwd();',
+        'process.exitCode = 1;',
+        'const bytes = Buffer.from("abc");',
+        'const props = {process};',
+        'const f = __filename; const d = __dirname;',
+        'const m = require("node:fs"); module.exports = m; exports.x = m;',
+        'setImmediate(() => {}); clearImmediate(1);',
+        'type Timer = NodeJS.Timeout;',
+        'const alias = global;'
+    ].join('\n');
+    const result=typescriptSource({file:'a/src/index.ts',text}).value;
+    assert.deepEqual(result.globals.map(g=>[g.name,g.line]),[
+        ['process',3],['Buffer',5],['__filename',7],['__dirname',7],
+        ['require',8],['module',8],['exports',8],['setImmediate',9],['clearImmediate',9],
+        ['NodeJS',10],['global',11]
+    ]);
+    assert.ok(result.globals.every(g=>g.file==='a/src/index.ts'));
+    assert.deepEqual(result.imports.map(i=>i.name),['node:fs']);
+});
+test('member names, labels, local declarations and standard APIs are not Node globals',()=>{
+    const text=[
+        'import {Buffer} from "node:buffer";',
+        'const process = {cwd: () => "local"};',
+        'let module = 0; function f(require, exports) {return [require, exports];}',
+        'const x = {process, Buffer, module, global: 1, __dirname: 1, NodeJS: 1};',
+        'const {process: p, Buffer: b} = x;',
+        'const {global} = x;',
+        'const read = () => x.__dirname + x.Buffer;',
+        'function shadow(globalThis, global, Buffer, process){return [globalThis.process,global.Buffer,Buffer,process];}',
+        'function local() { const setImmediate = () => 1; return setImmediate(); }',
+        'interface Terms { Buffer: string; NodeJS: string; process(): string }',
+        'const event = { process() { return 1; } };',
+        'process: for (;;) { break process; }',
+        'const view = <div process="x" Buffer="y"/>;',
+        'console.log(TextEncoder, TextDecoder, URL, fetch, globalThis.Math, setTimeout);'
+    ].join('\n');
+    const result=typescriptSource({file:'a/src/index.tsx',text}).value;
+    assert.deepEqual(result.globals,[]);
+    assert.deepEqual(result.imports.map(i=>i.name),['node:buffer']);
+});
+test('local scope does not mask a later global, and shorthand uses the value rather than the property symbol',()=>{
+    const text='function f(process){ return {process}; }\nconst x={process};\nfunction g(){ let Buffer=1; return Buffer; }\nconst b=Buffer.from("x");';
+    assert.deepEqual(typescriptSource({file:'a.ts',text}).value.globals.map(g=>[g.name,g.line]),[['process',2],['Buffer',4]]);
+});
+test('literal global access and destructuring report the technology; local receiver does not',()=>{
+    const text=[
+        'const p = globalThis.process;',
+        'const b = globalThis["Buffer"];',
+        'const {__dirname: folder, __filename} = globalThis;',
+        'type X = typeof globalThis.setImmediate;',
+        'function shadow(globalThis) { const {require} = globalThis; return globalThis.module; }',
+        'const r = global.require;'
+    ].join('\n');
+    assert.deepEqual(typescriptSource({file:'a.ts',text}).value.globals.map(g=>[g.name,g.line]),[
+        ['process',1],['Buffer',2],['__dirname',3],['__filename',3],['setImmediate',4],['require',6],['global',6]
+    ]);
+});
+test('CommonJS synthetic exports are not mistaken for local declarations in JS',()=>{
+    for(const file of ['a.js','a.cjs','a.mjs']){
+        const text='module.exports = require("fs");\nexports.x = Buffer.from("x");';
+        assert.deepEqual(typescriptSource({file,text}).value.globals.map(g=>g.name),['module','require','exports','Buffer'],file);
+    }
+});
+test('type and escaped references are recognised, local type declarations are not',()=>{
+    const text='type Timer=NodeJS.Timeout;\nlet b: Buffer;\nconst p=pr\\u006fcess.cwd();\nfunction f(){type NodeJS={x:number}; let x: NodeJS; return x;}';
+    assert.deepEqual(typescriptSource({file:'a.ts',text}).value.globals.map(g=>[g.name,g.line]),[
+        ['NodeJS',1],['Buffer',2],['process',3]
+    ]);
+});
