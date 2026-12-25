@@ -1,5 +1,6 @@
 // Shared fixtures for the parallel integration test files.
 import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,stat,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,6 +9,10 @@ import {fileURLToPath} from 'node:url';
 
 const sourcePreload=['--conditions=development',createRequire(import.meta.url).resolve('ts-node/dist/bin.js'),'--transpile-only','--project',fileURLToPath(new URL('../../../../tsconfig.json',import.meta.url))];
 const cli=fileURLToPath(new URL('../test-support/entry.cjs',import.meta.url));
+// These are deadlock watchdogs, not performance assertions. Full workspace
+// checks can start many ts-node processes concurrently on Windows. Leave time
+// for the probe to report a real scheduling failure before killing the CLI.
+const probeTimeoutMs=45000,cliTimeoutMs=90000;
 async function fixture(t,entry=cli){
     const root=await mkdtemp(join(tmpdir(),'laoban-parallel-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));
@@ -29,7 +34,7 @@ async function fixture(t,entry=cli){
 const name=path.basename(process.cwd()),root=path.resolve('../..');
 const marker=n=>path.join(root,n+'.done');
 if(name==='a'){
- const deadline=Date.now()+8000;
+ const deadline=Date.now()+${probeTimeoutMs};
  const timer=setInterval(()=>{
   if(fs.existsSync(marker('c'))){clearInterval(timer);fs.writeFileSync(marker('a'),'done');console.log('a');}
   else if(Date.now()>deadline){clearInterval(timer);console.error('a waited for c');process.exitCode=9;}
@@ -39,7 +44,11 @@ if(name==='a'){
  fs.writeFileSync(marker(name),'done');console.log(name);
 }`);
     const config=join(root,'.laoban','config.yaml');
-    const run=(...args)=>spawnSync(process.execPath,[...sourcePreload,entry,...args],{cwd:root,encoding:'utf8',timeout:20000});
+    const run=(...args)=>{
+        const result=spawnSync(process.execPath,[...sourcePreload,entry,...args],{cwd:root,encoding:'utf8',timeout:cliTimeoutMs});
+        assert.ifError(result.error);
+        return result;
+    };
     return {root,config,run};
 }
 
