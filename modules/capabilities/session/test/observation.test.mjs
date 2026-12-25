@@ -225,3 +225,21 @@ test('new observations preserve the actual readable log path; unsafe paths are r
     for(const path of ['../file.log','logs/module-@laoban_graph/../file.log','C:/foo.log','logs/module-a/../x.log','logs/module-a/x.txt','logs/module-a./x.log'])
         assert.ok('errors' in decodeStatus({...status,logPath:path}),path);
 });
+
+test('workspace producers persist their measured monotonic interval and status identity; reject invalid intervals',async()=>{
+    const id={...identity,attribution:{project:'p',module:null,component:null},workspaceStep:'["check",[],2]'};
+    const h=harness(100.4,802.8);
+    assert.deepEqual(await observeExecution(h.store,h.clock,true,id,h.work(done)),{command:done,evidence:[]});
+    const status=h.trace.at(-2)[1],profile=h.trace.at(-1)[1];
+    assert.equal(status.workspaceStep,id.workspaceStep);
+    assert.equal(profile.startedNs,100);assert.equal(profile.durationNs,703);
+    assert.deepEqual(ok(decodeStatus(status)),status);
+    assert.deepEqual(ok(decodeProfile(profile)),profile);
+    for(const change of [{startedNs:undefined},{startedNs:-1},{startedNs:1.2},{startedNs:Number.MAX_SAFE_INTEGER},
+        {workspaceStep:undefined},{workspaceStep:''},{attribution:identity.attribution},
+        {reportSource:{instance:'other',project:'p',module:null,file:'file'}}])
+        assert.ok(decodeProfile({...profile,...change}).errors,JSON.stringify(change));
+    const bad=harness(100,99);
+    const result=await observeExecution(bad.store,bad.clock,true,id,bad.work(done));
+    assert.equal(result.evidence.length,1);assert.equal(bad.trace.at(-1)[0],'status');
+});

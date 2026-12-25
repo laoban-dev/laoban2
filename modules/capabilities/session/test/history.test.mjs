@@ -235,3 +235,38 @@ test('profile estimates use the median of five latest owned module attempts, ind
     assert.deepEqual(moduleProfileEstimates([]),[]);
     assert.equal(records[0].durationNs,999e6);
 });
+
+test('workspace step elapsed spans include overlap and gaps, not summed or longest producer duration',()=>{
+    const {elapsedProfiles}=require('../src/index');
+    const create=(instance,durationNs,seconds,change={})=>profile(status({
+        ...identity(s1,instance,'.','test',2),attribution:{project:'project',module:null,component:null},
+        workspaceStep:'check/test/2',...change
+    },seconds,'passed'),durationNs);
+    const a={...create('a',40,4),startedNs:10};
+    const b={...create('b',50,5),startedNs:20};
+    const c={...create('c',10,6),startedNs:80};
+    // First dispatch at 10, last finishes at 90. Includes the gap before c.
+    const records=[a,b,c];
+    const timings=elapsedProfiles(records);
+    assert.equal(timings.length,1);assert.equal(timings[0].durationNs,80n);
+    assert.deepEqual(timings[0].records,records);
+    assert.deepEqual(getSummary(profileHistory(records),{directory:'.',script:'test',step:2}),summary(80,80,1,80,80,1));
+    assert.equal(sampleWorkDuration(profileHistory(records)[0].samples[0]),100n);
+    const before=JSON.stringify(records);
+    for(const order of permutations(records))assert.deepEqual(elapsedProfiles(order),timings);
+    assert.equal(JSON.stringify(records),before);
+    // Each independent call/step/invocation/project/session must have its own clock domain.
+    for(const change of [{workspaceStep:'other'},{session:s2},{invocationId:'1-child'},{invocation:'test'},
+        {step:3},{directory:'other'},{attribution:{project:'other',module:null,component:null}}]){
+        assert.equal(elapsedProfiles([a,{...b,...change}]).length,2,JSON.stringify(change));
+    }
+    const {workspaceStep,startedNs,...legacy}=c;
+    assert.deepEqual(elapsedProfiles([a,b,legacy]).map(t=>t.durationNs),[60n,10n]);
+    const next={...a,session:s2,finishedAt:time(9),durationNs:100};
+    assert.deepEqual(getSummary(profileHistory([...records,next]),{directory:'.',script:'test',step:2}),summary(100,90,1,80,100,2));
+    const statusOf=r=>{const {durationNs,startedNs,...common}=r;return {...common,succeeded:true,exitCode:0,errors:[],warnings:[]};};
+    const statuses=records.map(statusOf),series=profileHistory(records);
+    assert.deepEqual(successfulProfiles(statusHistory(statuses),series),series);
+    assert.deepEqual(successfulProfiles(statusHistory([{...statuses[0],succeeded:false},...statuses.slice(1)]),series),[]);
+    assert.deepEqual(successfulProfiles(statusHistory(statuses),profileHistory(records.slice(1))),[]);
+});

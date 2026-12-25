@@ -15,6 +15,8 @@ export interface ObservationIdentity {
     readonly invocationId?:string;
     readonly script:string;
     readonly step:number;
+    /** Logical workspace step occurrence; scoped to this session and invocation. */
+    readonly workspaceStep?:string;
     readonly directory:string;
     /** Actual relative log path, independent of filename conventions. */
     readonly logPath?:string;
@@ -32,7 +34,11 @@ export interface StatusRecord extends Observation {
     readonly warnings:readonly string[];
     readonly metrics?:Readonly<Record<string,number>>;
 }
-export interface ProfileRecord extends Observation {readonly durationNs:number}
+export interface ProfileRecord extends Observation {
+    readonly durationNs:number;
+    /** Process-local monotonic start, present only for workspace step producers. */
+    readonly startedNs?:number;
+}
 export interface ObservationStore {
     appendStatus(record:StatusRecord,ownerDirectory?:string):Promise<void>;
     appendProfile(record:ProfileRecord,ownerDirectory?:string):Promise<void>;
@@ -76,9 +82,10 @@ export async function observeExecution(store:ObservationStore,clock:ObservationC
     if(finishedAt!==undefined){
         await attempt('Append status history',()=>store.appendStatus(statusRecord(identity,finishedAt,command),ownerDirectory));
         if(started!==undefined&&ended!==undefined){
-            const durationNs=Math.round(ended-started);
-            if(ended<started||!Number.isSafeInteger(durationNs))evidence.push(identity.instance+': Invalid observation monotonic duration (clock moved backwards or out of range)');
-            else await attempt('Append profile history',()=>store.appendProfile({...identity,schemaVersion:1,finishedAt,durationNs},ownerDirectory));
+            const startedNs=Math.round(started),endedNs=Math.round(ended);
+            const durationNs=identity.workspaceStep===undefined?Math.round(ended-started):endedNs-startedNs;
+            if(ended<started||!Number.isSafeInteger(durationNs)||identity.workspaceStep!==undefined&&(!Number.isSafeInteger(startedNs)||startedNs<0||!Number.isSafeInteger(endedNs)))evidence.push(identity.instance+': Invalid observation monotonic duration (clock moved backwards or out of range)');
+            else await attempt('Append profile history',()=>store.appendProfile({...identity,schemaVersion:1,finishedAt,durationNs,...(identity.workspaceStep===undefined?{}:{startedNs})},ownerDirectory));
         }
     }
     return {command,evidence};
@@ -96,16 +103,18 @@ const validAttribution=(x:unknown):x is ObservationAttribution=>object(x)&&text(
 function decodeCommon(input:unknown):ErrorsOr<Observation>{
     if(!object(input))return errors('Expected observation object');
     if(input.schemaVersion!==1)return errors('Unsupported observation schemaVersion '+String(input.schemaVersion));
-    const {session,instance,invocation,invocationId,script,step,directory,finishedAt,attribution,reportSource,logPath}=input;
+    const {session,instance,invocation,invocationId,script,step,directory,finishedAt,attribution,reportSource,logPath,workspaceStep}=input;
     if(!validObservationSession(session)||!text(instance)||!text(invocation)||!text(script)||typeof step!=='number'||
         !Number.isSafeInteger(step)||step<1||!text(directory)||!text(finishedAt)||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
         return errors('Invalid observation identity or finishedAt');
     if(invocationId!==undefined&&(!text(invocationId)||!/^\d+-[A-Za-z0-9_-]+$/.test(invocationId)))return errors('Invalid observation invocation ID');
+    if(workspaceStep!==undefined&&(!text(workspaceStep)||!workspaceStep||!object(attribution)||attribution.module!==null||reportSource!==undefined))
+        return errors('Invalid workspace step identity');
     if(logPath!==undefined&&!validObservationLogPath(logPath))return errors('Invalid observation log path');
     if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
     if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)||(reportSource.archive!==undefined&&!text(reportSource.archive))))return errors('Invalid report source');
-    return value({...(invocationId===undefined?{}:{invocationId:invocationId as string}),...(logPath===undefined?{}:{logPath:logPath as string}),...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
+    return value({...(workspaceStep===undefined?{}:{workspaceStep:workspaceStep as string}),...(invocationId===undefined?{}:{invocationId:invocationId as string}),...(logPath===undefined?{}:{logPath:logPath as string}),...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
         ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})});
 }
 export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{
@@ -120,7 +129,15 @@ export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{
 }
 export function decodeProfile(input:unknown):ErrorsOr<ProfileRecord>{
     const decoded=decodeCommon(input);if(isErrors(decoded))return decoded;
-    const {durationNs}=input as Record<string,unknown>;
-    return typeof durationNs==='number'&&Number.isSafeInteger(durationNs)&&durationNs>=0?
-        value({...decoded.value,durationNs}):errors('Invalid profile durationNs (expected nonnegative safe integer)');
+    const {durationNs,startedNs}=input as Record<string,unknown>;
+    if(typeof durationNs==='number'&&Number.isSafeInteger(durationNs)&&durationNs>=0){
+        if(decoded.value.workspaceStep!==undefined){
+            if(typeof startedNs!=='number'||!Number.isSafeInteger(startedNs)||startedNs<0||!Number.isSafeInteger(startedNs+durationNs))
+                return errors('Invalid workspace step monotonic interval');
+            return value({...decoded.value,durationNs,startedNs});
+        }
+        if(startedNs!==undefined)return errors('Monotonic start requires workspace step identity');
+        return value({...decoded.value,durationNs});
+    }
+    return errors('Invalid profile durationNs (expected nonnegative safe integer)');
 }

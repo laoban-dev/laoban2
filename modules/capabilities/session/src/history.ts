@@ -95,7 +95,7 @@ export function statusRows<T>(columns:readonly string[],series:HistorySeries<T>)
 
 export function sameIdentity(a:ObservationIdentity,b:ObservationIdentity):boolean{
     return a.session===b.session&&a.instance===b.instance&&a.invocation===b.invocation&&a.invocationId===b.invocationId&&
-        a.script===b.script&&a.step===b.step&&a.directory===b.directory&&
+        a.script===b.script&&a.step===b.step&&a.directory===b.directory&&a.workspaceStep===b.workspaceStep&&
         a.attribution?.project===b.attribution?.project&&a.attribution?.module===b.attribution?.module&&
         a.attribution?.component===b.attribution?.component;
 }
@@ -150,13 +150,48 @@ function rational(numerator:bigint,denominator:bigint):Rational{
     const divisor=gcd(numerator,denominator);
     return {numerator:numerator/divisor,denominator:denominator/divisor};
 }
+/** Monotonic clocks are comparable only inside the same invocation and
+ * logical workspace step. Legacy and module records are independent attempts. */
+export function workspaceStepKey(r:ObservationIdentity):string|undefined{
+    return r.workspaceStep===undefined?undefined:JSON.stringify([r.session,r.invocation,r.invocationId,r.attribution?.project,
+        r.directory,r.script,r.step,r.workspaceStep]);
+}
+export interface ElapsedProfile {
+    readonly records:NonEmpty<ProfileRecord>;
+    readonly durationNs:bigint;
+    readonly finishedAt:string;
+}
+/** Keep the original producers for log/status/report correlation. Elapsed
+ * time includes any gaps between dispatched producers, never their sum. */
+export function elapsedProfiles(records:readonly ProfileRecord[]):readonly ElapsedProfile[]{
+    const groups=new Map<string,[ProfileRecord,...ProfileRecord[]]>();
+    const independent:[ProfileRecord,...ProfileRecord[]][]=[];
+    for(const r of records){
+        const batch=workspaceStepKey(r);
+        if(batch===undefined){independent.push([r]);continue;}
+        const existing=groups.get(batch);
+        if(existing)existing.push(r);else groups.set(batch,[r]);
+    }
+    return [...independent,...groups.values()].map(records=>{
+        records.sort((a,b)=>compareTime(a.finishedAt,b.finishedAt)||compare(a.instance,b.instance));
+        let durationNs=BigInt(records[0].durationNs);
+        if(records[0].workspaceStep!==undefined){
+            let start=BigInt(records[0].startedNs!),end=start+durationNs;
+            for(const r of records){
+                const s=BigInt(r.startedNs!),e=s+BigInt(r.durationNs);
+                if(s<start)start=s;if(e>end)end=e;
+            }
+            durationNs=end-start;
+        }
+        return {records,durationNs,finishedAt:last(records).finishedAt};
+    }).sort((a,b)=>compareTime(a.finishedAt,b.finishedAt)||compare(last(a.records).session,last(b.records).session)||compare(last(a.records).instance,last(b.records).instance));
+}
 export function summariseProfile(samples:NonEmpty<HistorySample<ProfileRecord>>):ProfileSummary{
-    // Every record is an independently measured elapsed duration. Even when
-    // multiple attempts share a session, no timing for their union is known.
-    const first=BigInt(samples[0].records[0].durationNs);
+    const timings=samples.flatMap(s=>elapsedProfiles(s.records));
+    const first=timings[0]!.durationNs;
     let minNs=first,maxNs=first,lastNs=first,total=0n,count=0;
-    for(const sample of samples)for(const record of sample.records){
-        lastNs=BigInt(record.durationNs);total+=lastNs;count++;
+    for(const timing of timings){
+        lastNs=timing.durationNs;total+=lastNs;count++;
         if(lastNs<minNs)minNs=lastNs;if(lastNs>maxNs)maxNs=lastNs;
     }
     return {lastNs,meanNs:rational(total,BigInt(count)),minNs,maxNs,samples:count};

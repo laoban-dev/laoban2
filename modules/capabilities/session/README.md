@@ -212,9 +212,15 @@ legacy Haskell events. Grouping and filtering do not modify caller records.
   profile window if querying the last n successful sessions. Matching
   observations are not proof that all intended commands actually ran.
 - `summariseProfile` gives latest, mean, minimum, maximum and count of
-  individually measured elapsed durations in the selected sessions. Repeated
-  attempts are separate measurements; their durations are never summed into
-  a fabricated elapsed time. A step has its own series. `profileRows` sorts
+  measured elapsed durations in the selected sessions. `elapsedProfiles`
+  associates workspace producers by their logical step occurrence, project,
+  session and invocation. Each new producer records its process-local
+  monotonic start (`startedNs`) and duration; the step spans the earliest
+  observed dispatch start to the latest observed dispatch finish, including
+  gaps, not a sum or the longest producer. A workspace step counts once.
+  Module timings, repeated step occurrences and legacy records without an
+  interval remain separate measurements. Raw profiles retain every producer
+  for correlation and diagnostics. A step has its own series. `profileRows` sorts
   by directory/script/step or descending last, mean, min or max, with stable
   key tie-breaks.
 - `sampleWorkDuration` explicitly sums measured work when that is wanted,

@@ -362,12 +362,15 @@ warnings and the expected Laoban 2 log location for attributed records.
 Imported history does not guarantee that a corresponding log exists.
 
 Profile shows last, mean, minimum and maximum **measured elapsed durations**
-per directory, leaf script and recorded step, plus the number of individual
-measurements (N). The default is the last ten observed sessions per step
-series; `--last N` accepts a positive integer. Multiple observations within a
-session are independent measurements, never summed into a supposed elapsed
-time. To measure a concurrent group as a whole, record the actual elapsed
-duration of the logical operation. `--sort directory|last|mean|min|max`
+per directory, leaf script and recorded step, plus the number of measured
+occurrences (N). The default is the last ten observed sessions per step
+series; `--last N` accepts a positive integer. A workspace step with several
+parallel producers is one measurement: the first observed dispatch start
+to the last observed dispatch finish on the monotonic clock, including
+gaps between producers. Individual module measurements and repeated step
+occurrences remain independent. `--full` shows the separate producer
+observations. Older records without intervals remain individual samples.
+`--sort directory|last|mean|min|max`
 sorts by directory/script/step or descending duration. `--successful`
 requires matching successful status evidence for every observed attempt
 of the script/session before applying the sample limit. Warnings alone
@@ -519,9 +522,11 @@ do not fabricate zeros. Workspace totals and module totals remain separate;
 metric counts from distinct reports should describe disjoint measurements if
 they are to be summed. Do not interpret totals as weighted averages,
 percentages, or evidence of modules that did not produce a report.
-The execution row for a native workspace command shows its own elapsed
-duration; the module total shows cumulative reported times, not elapsed
-wall-clock time (modules may run in parallel).
+The execution row for a native workspace step shows its measured elapsed
+span, not the sum of parallel producers. Distinct step occurrences retain
+separate spans (the metrics table sums these when grouped by script).
+The module total shows cumulative reported times, not elapsed wall-clock
+time (modules may run in parallel).
 
 The self-hosting repository's check composes compile, test and testSummary:
 

@@ -57,3 +57,15 @@ test('latest metrics session is determined by observation time with exact tie ha
     assert.equal(latestMetricSession([a,{...stale,finishedAt:'2026-12-24T10:00:00.100Z'}]),'s2');
     assert.equal(latestMetricSession([stale,a]),'s2');
 });
+
+test('workspace metric row measures one elapsed span, retains module totals and missing timings remain unknown',()=>{
+    const first=make('one',null,undefined,{workspaceStep:'step'}),second=make('two',null,undefined,{workspaceStep:'step'});
+    const p1={...profile(first,40),startedNs:10},p2={...profile(second,50),startedNs:20};
+    const rows=metricRows('s2',[first,second,a,b],[p1,p2,profile(a,30),profile(b,50)]);
+    const ws=rows.find(r=>r.kind==='execution');
+    assert.equal(ws.durationNs,60n);assert.equal(ws.attempts,2);
+    assert.equal(metricTotals(rows).find(r=>r.scope==='module').durationNs,80n);
+    assert.equal(metricRows('s2',[first,second],[p1])[0].durationNs,null);
+    assert.equal(metricRows('s2',[first,{...second,succeeded:false}],[p1,p2])[0].succeeded,false);
+    assert.equal(metricRows('s2',[first,second],[p1,p2])[0].durationNs,60n);
+});

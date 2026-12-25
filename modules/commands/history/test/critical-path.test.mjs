@@ -90,3 +90,33 @@ test('repeated workspace producer in the same session uses the latest exact atte
     assert.equal(j.instance,'later');assert.equal(j.complete,false);assert.equal(j.measuredModules,1);
     assert.equal(j.knownCriticalPathNs,3e9);assert.deepEqual(j.path.map(x=>x.module),['e']);
 });
+
+test('critical path includes reports of each producer of the measured workspace step, never another occurrence',async t=>{
+    const f=await fixture(t);
+    const a=f.sample('one'),b=f.sample('two');
+    const step='["check",[],1]';
+    await f.add({...a,workspaceStep:step,startedNs:1e9},10);
+    await f.add({...b,workspaceStep:step,startedNs:3e9},9);
+    for(const [name,duration] of [['a',2],['b',3]])await f.report(a,name,duration);
+    for(const [name,duration] of [['c',1],['d',2],['e',5]])await f.report(b,name,duration);
+    await f.report(f.sample('unrelated'),'d',100);
+    const j=await f.json();
+    assert.equal(j.workspaceDurationNs,11e9);assert.equal(j.complete,true);
+    assert.equal(j.knownCriticalPathNs,7e9);assert.equal(j.measuredModules,5);
+    assert.deepEqual(j.instances,['one','two']);
+});
+
+test('critical path successful filtering cannot select only the successful producer of a failed step',async t=>{
+    const f=await fixture(t);await f.complete();
+    const session='2026-12-25-002-check',step='["check",[],1]';
+    const a=f.sample('failed',session,'2026-12-25T11:00:01Z');
+    const b=f.sample('passed',session,'2026-12-25T11:00:02Z');
+    await f.add({...a,workspaceStep:step,startedNs:1e9},4,false);
+    await f.add({...b,workspaceStep:step,startedNs:2e9},5);
+    await f.report(b,'a',1);
+    const j=await f.json();
+    assert.equal(j.workspaceDurationNs,6e9);
+    assert.equal(j.workspaceSucceeded,false);
+    assert.equal(j.complete,false);
+    assert.equal((await f.json('--successful')).session,f.session);
+});

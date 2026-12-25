@@ -4,7 +4,7 @@ import {errors,isErrors,isValue,value} from '@laoban/errors';
 import {resolveProjectDirectory} from '@laoban/config-discovery';
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
 import type {ModuleImpact,ModulePredicate} from '@laoban/module-discovery';
-import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent,profileDurationKey} from '@laoban/script-runner';
+import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent,profileDurationKey,occurrence} from '@laoban/script-runner';
 import type {Candidate,ScriptRequest,Expansion,CompositionOptions} from '@laoban/script-runner';
 import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
@@ -206,7 +206,8 @@ export async function invokeScript(context:ExecutionContext,services:CommandServ
                     async sink=>{
                         const prepared=await prepareReports(services.cleanup,reports);
                         if(isErrors(prepared))return prepared;
-                        const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),identity,
+                        const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),
+                            candidate.target.scope==='workspace'?{...identity,workspaceStep:occurrence(candidate)}:identity,
                             ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance)},sink),
                             displayDirectory(owner?moduleDirectoryAbsolute(owner.project,owner.module):project.directory));
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{

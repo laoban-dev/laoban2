@@ -10,14 +10,20 @@ Run locally with `pnpm --filter @laoban/command-history test` (no dist required)
 
 `admin profile` summarises actual measured durations per directory, script
 and step. The last ten observed sessions per series are selected by default;
-`N` counts individual measurements, not sessions. Multiple attempts in one
-session remain separate samples, so even overlapping attempts are never
-summed to estimate elapsed time. `--full` retains the original individual
-observations. Existing JSONL records require no migration.
+`N` counts measured step occurrences, not sessions or pnpm producers.
+For a partitioned workspace step the elapsed time spans the first observed
+producer dispatch to the last observed producer completion, using the
+monotonic clock, including gaps between producers. Log setup, report
+extraction and session finalisation are outside that dispatch timing.
+Independent module reports retain their own timings. `--full` retains
+individual producer records. Old JSONL records require no migration but
+lack intervals, so their individual durations cannot be retrospectively
+combined; mixed old/new histories may count old producers separately.
 
-`admin metrics` still explicitly labels the sum of module report times as
-cumulative work. `--critical-path` continues using one recorded workspace
-producer and its attributed module timings.
+`admin metrics` uses the same elapsed spans for workspace execution rows
+and still labels the sum of module report times as cumulative work.
+`--critical-path` uses one recorded workspace step and its attributed
+module timings across all of that step's producers.
 
 ## Critical path
 
@@ -29,7 +35,8 @@ pnpm laoban admin profile --critical-path --script compile --session 2026-12-25-
 The default script is `compile`. Select the most recent recorded workspace
 execution, optionally by exact session or invocation (or only successful
 executions with `--successful`). The module samples must be successful reports
-attributed to that exact producer. They are never borrowed from another run.
+attributed to the producers of that exact step occurrence. They are never
+borrowed from another run.
 The weighted longest dependency chain uses the current authored module graph,
 not a historical snapshot or the actual pnpm scheduling trace.
 

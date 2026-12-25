@@ -1,6 +1,6 @@
 // Generic projection: join measurements by complete observation identity, not
 // by a directory name or by whichever profile happens to be newest.
-import {compareTime,sameIdentity} from './history';
+import {compareTime,sameIdentity,elapsedProfiles} from './history';
 import type {ObservationAttribution,StatusRecord,ProfileRecord} from './observation';
 
 export type MetricScope='module'|'workspace'|'unknown';
@@ -56,13 +56,14 @@ export function metricRows(session:string,status:readonly StatusRecord[],profile
     }
     return [...groups].sort(([a],[b])=>compare(a,b)).map(([,records])=>{
         const first=records[0]!;
+        const timings=records.map(r=>{
+            const p=indexed.get(identity(r));return p&&sameIdentity(r,p)?p:null;
+        });
         return {directory:first.directory,script:first.script,...(first.attribution?{attribution:first.attribution}:{}),
             scope:scope(first),kind:first.metrics===undefined?'execution':'metrics',
             succeeded:records.every(r=>r.succeeded),attempts:records.length,
             metrics:sumMetrics(records.map(r=>r.metrics??{})),
-            durationNs:sumTimes(records.map(r=>{
-                const p=indexed.get(identity(r));return p&&sameIdentity(r,p)?BigInt(p.durationNs):null;
-            }))};
+            durationNs:timings.some(p=>p===null)?null:sumTimes(elapsedProfiles(timings.filter(p=>p!==null)).map(p=>p.durationNs))};
     });
 }
 /** Sum additive metrics only within the same script and ownership granularity.
