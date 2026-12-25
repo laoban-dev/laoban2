@@ -1,3 +1,177 @@
 # Known qualitative findings grouped by names from components.yaml.
-# Populate through review; an empty inventory does not prove there is no debt.
-{}
+# Initial review: 2026-12-25, review-laoban2-2026-12-25-012(3).zip plus
+# technical-debt, FOR_AI, architecture-external-globals and yaml-format
+# extraction patches. Archive has no Git revision; findings describe that
+# reconstructed working tree, not a verified upstream HEAD.
+# Later overlapping migration patches were not fully reconstructed or reviewed.
+foundation:
+  errors-or-empty-failure-loses-discriminator:
+    type: error-handling
+    impact: medium
+    description: >
+      An ErrorsOr failure with no messages can be silently transformed into
+      success when results are aggregated.
+    evidence: >
+      modules/utils/errors/src/error.monad.ts allows errors() with no
+      arguments, and isErrors recognises the result as a failure.
+      In a direct execution probe, flattenArrayOfErrorsOr([errors(), value(1)])
+      returned {value: [1]}. The aggregate chooses its outcome by total
+      error-message count rather than by whether any input failed.
+      No production call with zero arguments was found in the reviewed source.
+    resolution: >
+      A failure cannot become a successful aggregate merely because its
+      diagnostic list is empty. The public constructor, type, aggregation
+      contract and regression tests agree on the treatment of empty failures.
+    affectedModules:
+      - '@laoban/errors'
+
+  record-keys-confused-with-object-prototypes:
+    type: maintainability
+    impact: medium
+    description: >
+      Foundation record operations do not consistently treat records as
+      own-key data maps. Valid data keys can cause exceptions, disappear or
+      be confused with inherited properties.
+    evidence: >
+      modules/utils/records/src/map.record.ts and path.ts call the input's
+      hasOwnProperty directly. A probe mapping JSON.parse('{"hasOwnProperty":0,"a":1}')
+      threw TypeError; pathToValue({}, 'constructor') returned Object rather
+      than undefined. In modules/utils/errors/src/error.monad.ts, a probe of
+      partitionNameAndErrorsOr with a parsed __proto__ key produced a values
+      object with a changed prototype and no own __proto__ property.
+      These are demonstrated library contract defects, not evidence of an
+      exploited application vulnerability.
+    resolution: >
+      Record transformation and lookup preserve ordinary JSON data keys,
+      ignore inherited keys and handle null-prototype records consistently.
+      Regression tests cover hasOwnProperty, constructor and __proto__ keys.
+    affectedModules:
+      - '@laoban/records'
+      - '@laoban/errors'
+
+  graph-documentation-misstates-scheduler-status:
+    type: documentation
+    impact: low
+    description: >
+      The graph library documentation tells readers that Laoban's scheduler
+      has not been implemented, obscuring the actual execution design.
+    evidence: >
+      modules/utils/graph/README.md, "Choosing a graph capability", says the
+      scheduler is not implemented yet. modules/utils/scheduler/src/index.ts
+      implements runDag, which is used by
+      modules/capabilities/script-runner/src/run.ts.
+    resolution: >
+      Documentation identifies the implemented scheduler and distinguishes
+      graph vocabulary, planning and execution responsibilities, with links
+      to the current modules.
+    affectedModules:
+      - '@laoban/graph'
+      - '@laoban/scheduler'
+      - '@laoban/script-runner'
+
+configuration:
+  debt-tests-missing-yaml-adapter:
+    type: testing
+    impact: high
+    description: >
+      The qualitative debt integration tests have not kept pace with the
+      extraction of the YAML format adapter, leaving inheritance and validation
+      regressions unverified by the affected tests.
+    evidence: >
+      In the reconstructed working tree, modules/config/modules/test/debt.test.mjs
+      still calls standardFileFormats() without a YAML adapter.
+      modules/config/contributions/src/structured-formats.ts now requires
+      yamlFileFormat. Running the debt test file with the development ts-node
+      loader produced 3 passes and 3 failures, including "no structured file
+      format registered for yaml". The composed debt CLI itself loads YAML.
+      This finding relates specifically to combining the delivered debt and
+      YAML adapter extraction patches.
+    resolution: >
+      The complete debt acquisition test suite exercises the actual injected
+      YAML format and passes, including inheritance, missing files, invalid
+      vocabulary and duplicate-key rejection.
+    affectedModules:
+      - '@laoban/module-discovery'
+      - '@laoban/config-discovery'
+      - '@laoban/yaml-format'
+
+  relative-imports-escape-module-verification:
+    type: architecture
+    impact: medium
+    description: >
+      Architecture acquisition cannot distinguish a legitimate intra-module
+      relative import from a relative import that crosses into another module.
+      An undeclared or forbidden dependency can therefore evade source-based
+      verification.
+    evidence: >
+      modules/config/architecture-typescript/src/index.ts packageName
+      discards all relative specifiers. A synthetic source probe using
+      ../../scheduler/src/index from modules/utils/graph/src/example.ts
+      returned an empty imports array. The graph module belongs to foundation
+      and scheduler to execution, a dependency direction prohibited by
+      components.yaml. modules/config/architecture/src/policies.ts checks
+      acquired imports and declared links, so the missing fact cannot be
+      checked. No actual production cross-module relative import was found;
+      this is a verified enforcement gap, not an additional counted violation.
+    resolution: >
+      Architecture verification identifies relative imports crossing module
+      boundaries and checks them against authored dependencies and component
+      directions, while allowing ordinary intra-module relative imports.
+      Tests demonstrate both cases without weakening existing policy.
+    affectedModules:
+      - '@laoban/architecture-typescript'
+      - '@laoban/architecture'
+
+execution:
+  abandoned-active-session-blocks-cleanup:
+    type: error-handling
+    impact: medium
+    description: >
+      A session interrupted before deactivation can leave an active marker
+      which indefinitely prevents operational history cleanup, including
+      explicit full cleanup.
+    evidence: >
+      modules/capabilities/node-session/src/index.ts writes a constant
+      .active marker and removes it in deactivate; the finally block in
+      modules/capabilities/session/src/index.ts cannot run after abrupt
+      process termination. modules/commands/clean/src/cleanup-command.ts
+      checkOperationalDirectories rejects any such marker without establishing
+      whether its owner is still running. The existing cleanup-command.test.mjs
+      retention test demonstrates refusal even with --full and manually
+      removes the marker before recovery.
+    resolution: >
+      Interrupted sessions can be recognised and recovered by a documented,
+      safe operation without manual marker editing, while genuinely active
+      sessions remain protected from deletion. Tests distinguish abandoned
+      and live session evidence.
+    affectedModules:
+      - '@laoban/node-session'
+      - '@laoban/session'
+      - '@laoban/command-clean'
+
+workspace:
+  review-archive-omits-debt-knowledge:
+    type: maintainability
+    impact: high
+    description: >
+      Laoban's own review archive excludes its qualitative debt inventory
+      and local debt vocabulary overrides, so an AI reviewer receiving the
+      archive cannot reliably distinguish missing knowledge from an empty
+      inventory or recover the project's intended debt scope.
+    evidence: >
+      .laobanKeep re-includes authored configuration such as components.yaml
+      and metrics.yaml but not debt.yaml or debt-types.yaml.
+      modules/capabilities/directory-walker/src/index.ts projectDefaults
+      excludes .laoban/ by default. A generated laoban zip archive contained
+      FOR_AI.md, .laoban/components.yaml, .laoban/metrics.yaml and
+      .laoban/bundles/debt-types.yaml, but neither .laoban/debt.yaml nor
+      .laoban/debt-types.yaml, even though both existed before archiving.
+    resolution: >
+      A review archive of Laoban preserves its authored debt inventory and
+      effective vocabulary inputs, while leaving operational history excluded.
+      A regression test verifies both files survive the archive boundary and
+      yield equivalent debt knowledge when read in an extracted workspace.
+    affectedModules:
+      - '@laoban/command-zip'
+      - '@laoban/directory-walker'
+      - '@laoban/directory-walker-local'
