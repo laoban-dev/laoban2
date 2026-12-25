@@ -2,7 +2,7 @@ import {join} from 'node:path';
 import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {findWorkspaceRoot} from '@laoban/config-discovery';
-import {legacyInstanceLogPath,portableComponent,readableLogComponent,readSessionHistory,selectSessionHistory,validObservationLogPath,validObservationSession} from '@laoban/session';
+import {legacyInstanceLogPath,portableComponent,readableLogComponent,readSessionHistory,selectSessionHistory,validObservationLogPath} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
@@ -19,14 +19,7 @@ export function resolveLogSession(records:readonly SessionHistoryRecord[],partia
     return latest?value(latest.session):errors(partial===undefined?'No recorded sessions':'No session matches '+partial);
 }
 
-/** Diagnostic commands are safe to copy into a shell; unusual package names
- * still have the whole-session fallback. Always pin the failing session. */
-export function failureLogHints(session:string,packages:Iterable<string>,evidenceOnly=false):string{
-    const suffix=validObservationSession(session)?' --session '+session:'';
-    const names=[...new Set(packages)].filter(p=>/^[A-Za-z0-9@][A-Za-z0-9@._/-]*$(?![\s\S])/.test(p)).sort();
-    return (evidenceOnly?'Recording failed.':'Your task failed.')+' To see the logs run:\n'+
-        [...names.map(p=>'   laoban log -p '+p+suffix),'   laoban log'+suffix].join('\n');
-}
+export {failureLogHints} from '@laoban/command-support';
 
 /** Replay only ordinary recorded log files, never follow linked history paths.
  * A report may refer to a shared workspace log instead of a module log. */

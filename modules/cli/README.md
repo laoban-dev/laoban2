@@ -592,3 +592,8 @@ Keep real subprocess coverage for source and compiled entry points, process
 exit status, inherited environment, streaming, native runner behaviour and
 nested release commands. Run both kinds with `pnpm --filter @laoban/cli test`;
 neither requires precompiled application packages.
+
+
+## Command package boundaries
+
+The CLI is the application composition root. Command families live in `modules/commands/{clean,history,init,inspect,script,update,zip}`, with their own registrars, native adapters and tests. Shared support contains only common CLI infrastructure, not command execution logic. Genuine cross-command workflows live in the private `@laoban/command-workflows` package. The root CLI tests cover assembly and executable behaviour rather than repeating command-specific suites. Package links and devLinks are authored in module metadata so make selection follows real runtime and test dependencies.

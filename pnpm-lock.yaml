@@ -347,79 +347,74 @@ importers:
       '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../utils/cli-transport
+      '@laoban/command-clean':
+        specifier: workspace:*
+        version: link:../commands/clean
       '@laoban/command-history':
         specifier: workspace:*
         version: link:../commands/history
+      '@laoban/command-init':
+        specifier: workspace:*
+        version: link:../commands/init
+      '@laoban/command-inspect':
+        specifier: workspace:*
+        version: link:../commands/inspect
+      '@laoban/command-script':
+        specifier: workspace:*
+        version: link:../commands/script
       '@laoban/command-support':
         specifier: workspace:*
         version: link:../commands/support
-      '@laoban/config-discovery':
+      '@laoban/command-update':
         specifier: workspace:*
-        version: link:../config/contributions
-      '@laoban/directory-walker':
+        version: link:../commands/update
+      '@laoban/command-zip':
         specifier: workspace:*
-        version: link:../capabilities/directory-walker
+        version: link:../commands/zip
       '@laoban/errors':
         specifier: workspace:*
         version: link:../utils/errors
       '@laoban/execution':
         specifier: workspace:*
         version: link:../capabilities/execution
-      '@laoban/filesystem':
-        specifier: workspace:*
-        version: link:../utils/filesystem
-      '@laoban/generation':
-        specifier: workspace:*
-        version: link:../capabilities/generation
-      '@laoban/graph':
-        specifier: workspace:*
-        version: link:../utils/graph
-      '@laoban/init':
-        specifier: workspace:*
-        version: link:../capabilities/init
-      '@laoban/module-discovery':
-        specifier: workspace:*
-        version: link:../config/modules
       '@laoban/observability':
         specifier: workspace:*
         version: link:../utils/observability
-      '@laoban/planned-graph':
-        specifier: workspace:*
-        version: link:../utils/planned-graph
-      '@laoban/runtime-config':
-        specifier: workspace:*
-        version: link:../config/runtime
-      '@laoban/scheduler':
-        specifier: workspace:*
-        version: link:../utils/scheduler
-      '@laoban/script-config':
-        specifier: workspace:*
-        version: link:../config/scripts
-      '@laoban/script-runner':
-        specifier: workspace:*
-        version: link:../capabilities/script-runner
       '@laoban/session':
         specifier: workspace:*
         version: link:../capabilities/session
-      '@laoban/template':
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/clean:
+    dependencies:
+      '@laoban/cli-transport':
         specifier: workspace:*
-        version: link:../utils/template
-      '@laoban/topological-sort':
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
         specifier: workspace:*
-        version: link:../utils/topological-sort
-      '@laoban/zip':
+        version: link:../support
+      '@laoban/config-discovery':
         specifier: workspace:*
-        version: link:../capabilities/zip
-      '@laoban/zip-io':
+        version: link:../../config/contributions
+      '@laoban/directory-walker':
         specifier: workspace:*
-        version: link:../capabilities/zip-io
-      yaml:
-        specifier: 2.8.2
-        version: 2.8.2
-    devDependencies:
-      fflate:
-        specifier: 0.8.2
-        version: 0.8.2
+        version: link:../../capabilities/directory-walker
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/execution':
+        specifier: workspace:*
+        version: link:../../capabilities/execution
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+      '@laoban/session':
+        specifier: workspace:*
+        version: link:../../capabilities/session
     linkDirectory: false
     publishDirectory: dist
 
@@ -455,6 +450,122 @@ importers:
     linkDirectory: false
     publishDirectory: dist
 
+  modules/commands/init:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/init':
+        specifier: workspace:*
+        version: link:../../capabilities/init
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+    devDependencies:
+      '@laoban/command-script':
+        specifier: workspace:*
+        version: link:../script
+      '@laoban/command-update':
+        specifier: workspace:*
+        version: link:../update
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/inspect:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/graph':
+        specifier: workspace:*
+        version: link:../../utils/graph
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+      '@laoban/script-config':
+        specifier: workspace:*
+        version: link:../../config/scripts
+      '@laoban/topological-sort':
+        specifier: workspace:*
+        version: link:../../utils/topological-sort
+      yaml:
+        specifier: 2.8.2
+        version: 2.8.2
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/script:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/execution':
+        specifier: workspace:*
+        version: link:../../capabilities/execution
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+      '@laoban/graph':
+        specifier: workspace:*
+        version: link:../../utils/graph
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+      '@laoban/runtime-config':
+        specifier: workspace:*
+        version: link:../../config/runtime
+      '@laoban/script-config':
+        specifier: workspace:*
+        version: link:../../config/scripts
+      '@laoban/script-runner':
+        specifier: workspace:*
+        version: link:../../capabilities/script-runner
+      '@laoban/session':
+        specifier: workspace:*
+        version: link:../../capabilities/session
+      '@laoban/topological-sort':
+        specifier: workspace:*
+        version: link:../../utils/topological-sort
+    devDependencies:
+      '@laoban/cli-commander':
+        specifier: workspace:*
+        version: link:../../utils/cli-commander
+      yaml:
+        specifier: 2.8.2
+        version: 2.8.2
+    linkDirectory: false
+    publishDirectory: dist
+
   modules/commands/support:
     dependencies:
       '@laoban/errors':
@@ -467,6 +578,113 @@ importers:
       '@laoban/cli-commander':
         specifier: workspace:*
         version: link:../../utils/cli-commander
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/update:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/generation':
+        specifier: workspace:*
+        version: link:../../capabilities/generation
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+      '@laoban/script-config':
+        specifier: workspace:*
+        version: link:../../config/scripts
+    devDependencies:
+      '@laoban/command-inspect':
+        specifier: workspace:*
+        version: link:../inspect
+      '@laoban/execution':
+        specifier: workspace:*
+        version: link:../../capabilities/execution
+      yaml:
+        specifier: 2.8.2
+        version: 2.8.2
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/workflows:
+    devDependencies:
+      '@laoban/cli-commander':
+        specifier: workspace:*
+        version: link:../../utils/cli-commander
+      '@laoban/command-clean':
+        specifier: workspace:*
+        version: link:../clean
+      '@laoban/command-history':
+        specifier: workspace:*
+        version: link:../history
+      '@laoban/command-script':
+        specifier: workspace:*
+        version: link:../script
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/execution':
+        specifier: workspace:*
+        version: link:../../capabilities/execution
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
+      '@laoban/script-config':
+        specifier: workspace:*
+        version: link:../../config/scripts
+      '@laoban/session':
+        specifier: workspace:*
+        version: link:../../capabilities/session
+      yaml:
+        specifier: 2.8.2
+        version: 2.8.2
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/zip:
+    dependencies:
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/command-support':
+        specifier: workspace:*
+        version: link:../support
+      '@laoban/directory-walker':
+        specifier: workspace:*
+        version: link:../../capabilities/directory-walker
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
+      '@laoban/zip':
+        specifier: workspace:*
+        version: link:../../capabilities/zip
+      '@laoban/zip-io':
+        specifier: workspace:*
+        version: link:../../capabilities/zip-io
+    devDependencies:
+      fflate:
+        specifier: 0.8.2
+        version: 0.8.2
     linkDirectory: false
     publishDirectory: dist
 

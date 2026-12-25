@@ -39,12 +39,12 @@ test('make filters history changes to history and its application consumer; unre
     ].map(([module,directory,ms])=>({schemaVersion:1,session:'2026-12-25-001-test',instance:module,
         invocation:'test',script:'test',step:2,directory,finishedAt:'2026-12-25T00:00:00Z',durationNs:ms*1e6,
         attribution:{project:'@laoban/laoban2',module,component:null}}));
-    const expected=['./modules/cli','./modules/commands/history'];
+    const expected=['./modules/cli','./modules/commands/history','./modules/commands/workflows'];
     const filters=node=>[...node.action.command.matchAll(/--filter "([^"]+)"/g)].map(m=>m[1]);
     const combined=await plan(changed),split=await plan(changed,profiles);
     for(const history of [combined,split]){
         assert.deepEqual(history.impact.changed,['@laoban/command-history']);
-        assert.deepEqual(history.impact.affected,['@laoban/cli','@laoban/command-history']);
+        assert.deepEqual(history.impact.affected,['@laoban/cli','@laoban/command-history','@laoban/command-workflows']);
         const builds=history.nodes.filter(n=>/pnpm .*run build/.test(n.action.command));
         const tests=history.nodes.filter(n=>/pnpm .*run test/.test(n.action.command));
         assert.equal(builds.length,1);
@@ -55,12 +55,20 @@ test('make filters history changes to history and its application consumer; unre
     }
     const testCommands=p=>p.nodes.filter(n=>/pnpm .*run test/.test(n.action.command));
     assert.equal(testCommands(combined).length,1);
-    assert.deepEqual(testCommands(split).map(filters),[['./modules/cli'],['./modules/commands/history']]);
+    assert.deepEqual(testCommands(split).map(filters),[['./modules/cli'],['./modules/commands/history','./modules/commands/workflows']]);
     const zip=await plan('modules/capabilities/zip/src/index.ts');
     assert.ok(zip.impact.affected.includes('@laoban/zip'));
     assert.ok(zip.impact.affected.includes('@laoban/cli'));
     assert.ok(!zip.impact.affected.includes('@laoban/command-history'));
     assert.ok(!zip.impact.affected.includes('@laoban/command-support'));
+    assert.ok(zip.impact.affected.includes('@laoban/command-zip'));
+    assert.ok(!zip.impact.affected.includes('@laoban/command-script'));
+    const workflows=await plan('modules/commands/workflows/test/profile-partition.test.mjs');
+    assert.deepEqual(workflows.impact.affected,['@laoban/command-workflows']);
+    const inspect=await plan('modules/commands/inspect/src/module-graph.ts');
+    assert.ok(inspect.impact.affected.includes('@laoban/command-inspect'));
+    assert.ok(inspect.impact.affected.includes('@laoban/cli'));
+    assert.ok(!inspect.impact.affected.includes('@laoban/command-script'));
     const session=await plan('modules/capabilities/session/src/session.ts');
     assert.ok(session.impact.affected.includes('@laoban/command-history'));
     assert.ok(session.impact.affected.includes('@laoban/cli'));
@@ -71,6 +79,20 @@ test('shared command support runtime and test dependencies stay at the CLI found
     const pkg=require('../../commands/support/package.json');
     assert.deepEqual(Object.keys(pkg.dependencies).sort(),['@laoban/errors','@laoban/observability']);
     assert.deepEqual(Object.keys(pkg.devDependencies),['@laoban/cli-commander']);
+    const commandNames=['clean','history','init','inspect','script','update','zip'];
+    const cli=require('../package.json');
+    assert.deepEqual(Object.keys(cli.dependencies).filter(n=>n.startsWith('@laoban/command-')).sort(),
+        [...commandNames,'support'].map(n=>'@laoban/command-'+n).sort());
+    for(const name of [...commandNames,'workflows']){
+        const pkg=require('../../commands/'+name+'/package.json');
+        assert.ok(!Object.hasOwn(pkg.dependencies,'@laoban/cli'),name);
+        assert.ok(!Object.hasOwn(pkg.devDependencies,'@laoban/cli'),name);
+        assert.ok(!Object.hasOwn(pkg.dependencies,'@laoban/command-workflows'),name);
+        assert.equal(pkg.private,name==='workflows',name);
+    }
+    const script=require('../../commands/script/package.json');
+    assert.deepEqual(Object.keys(script.dependencies).filter(n=>n.startsWith('@laoban/command-')),['@laoban/command-support']);
+    assert.deepEqual(Object.keys(require('../../commands/workflows/package.json').dependencies),[]);
     const history=require('../../commands/history/package.json');
     assert.ok(!Object.hasOwn(history.dependencies,'@laoban/cli'));
     assert.ok(!Object.hasOwn(history.devDependencies,'@laoban/cli'));

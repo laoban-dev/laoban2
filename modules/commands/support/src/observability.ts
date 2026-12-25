@@ -28,3 +28,10 @@ export async function runWithObservability<R>(options: GlobalOptions, output: Ou
         finally { if (profile) output(formatProfileSummary(profile.snapshot())); }
     }
 }
+
+export const observationOptions = [
+        {flags: '--metrics', description: 'Display metrics'},
+        {flags: '--profile', description: 'Display profiling summary'},
+        {flags: '--debug', description: 'Display debugging'},
+        {flags: '--focus <systems>', description: 'Comma-separated observation systems (' + Object.keys(observationSystems).join(', ') + '; default: all)'}
+    ];
