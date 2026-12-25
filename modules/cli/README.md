@@ -88,7 +88,12 @@ policy and defect code, then by module. Groups with the most violations appear
 first; ties are ordered by name. Workspace-level findings and unassigned
 modules are retained explicitly. Approved exceptions are separate from failures.
 
-`--summary` shows the total and group counts without individual findings. These
+`--summary` shows a count matrix for component or module grouping, with a
+column for each defect observed in the workspace, zeros where the group has no
+such violations, row totals and a grand total. Columns are sorted by
+policy/defect identity; identical defect codes from different policies are
+qualified by policy. Zero-only columns are omitted for compactness.
+`--by defect --summary` remains a list of defect totals. These
 options affect presentation only: the complete checked workspace and nonzero
 violation exit status remain the same. `--json` returns the original structured
 report and cannot be combined with the text presentation options.

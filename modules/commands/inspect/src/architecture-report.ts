@@ -32,6 +32,31 @@ function groupBy(findings:readonly Violation[],key:(finding:Violation)=>string):
     }
     return [...groups].sort(([a,as],[b,bs])=>bs.length-as.length||compare(a,b));
 }
+/** Pivot observed defect identities into columns. Qualify a code with its
+ * policy when two different policies use the same code. */
+function renderCountMatrix(findings:readonly Violation[],groups:readonly [string,Violation[]][],
+                           by:'component'|'module'):string[]{
+    if(!findings.length)return [];
+    const identities=new Map(findings.map(f=>[defect(f),f.code]));
+    const columns=[...identities].sort(([a],[b])=>compare(a,b));
+    const codeCounts=new Map<string,number>();
+    for(const [,code] of columns)codeCounts.set(code,(codeCounts.get(code)??0)+1);
+    const headings=columns.map(([identity,code])=>codeCounts.get(code)===1?code:identity);
+    const countCells=(members:readonly Violation[])=>{
+        const counts=new Map<string,number>();
+        for(const f of members)counts.set(defect(f),(counts.get(defect(f))??0)+1);
+        return [...columns.map(([identity])=>String(counts.get(identity)??0)),String(members.length)];
+    };
+    const prefix=by==='component'?'Component: ':'Module: ';
+    const label=(key:string)=>key.startsWith(prefix)?key.slice(prefix.length):key;
+    const rows=[
+        [by.toUpperCase(),...headings,'TOTAL'],
+        ...groups.map(([key,members])=>[label(key),...countCells(members)]),
+        ['TOTAL',...countCells(findings)]
+    ];
+    const widths=rows[0]!.map((_,i)=>rows.reduce((width,row)=>Math.max(width,row[i]!.length),0));
+    return rows.map(row=>row.map((cell,i)=>i===0?cell.padEnd(widths[i]!):cell.padStart(widths[i]!)).join('  '));
+}
 const orderedFindings=(findings:readonly Violation[])=>[...findings].sort((a,b)=>
     compare(a.file??'',b.file??'')||(a.line??0)-(b.line??0)||compare(defect(a),defect(b))||compare(a.message,b.message));
 
@@ -69,7 +94,10 @@ export function renderArchitectureReport(report:ArchitectureReport,modules:reado
         for(const finding of orderedFindings(findings))lines.push(indent+findingLine(finding,withDefect));
     };
     const grouping=by==='component'?component:by==='module'?moduleName:defect;
-    for(const [key,findings] of groupBy(report.violations,grouping)){
+    const groups=groupBy(report.violations,grouping);
+    if(summary&&by!=='defect'){
+        lines.push(...renderCountMatrix(report.violations,groups,by));
+    }else for(const [key,findings] of groups){
         const title=by==='module'?moduleHeading(findings,true):by==='defect'?'Defect: '+key:key;
         if(!summary)lines.push('');
         lines.push(title+' ('+count(findings.length,'violation')+')');

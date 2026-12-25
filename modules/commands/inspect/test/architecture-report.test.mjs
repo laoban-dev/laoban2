@@ -67,25 +67,56 @@ test('defect groups include their policy, then modules; module grouping has no c
     assert.match(byModule,/Workspace-level findings \(1 violation\)\n  \[components\/module-cycle\] one, two/);
 });
 
-test('summary counts only the chosen groups and keeps approved exceptions separate',()=>{
+const cells=output=>output.trim().split('\n').map(line=>line.trim().split(/\s{2,}/));
+test('component summary pivots observed defects into counts, keeps zero cells and reconciles the totals',()=>{
     const summary=renderArchitectureReport(report,modules,'component',true);
-    assert.equal(summary,[
-        'Architecture: 6 violations across 4 checked modules (3 affected)',
-        'Component: execution (3 violations)',
-        'Component: configuration (1 violation)',
-        'Unassigned modules (1 violation)',
-        'Workspace-level findings (1 violation)',
-        '',
-        'Approved exceptions (1)',
-        ''
-    ].join('\n'));
+    assert.deepEqual(cells(summary).slice(1,7),[
+        ['COMPONENT','module-cycle','external-import','class','TOTAL'],
+        ['execution','0','3','0','3'],
+        ['configuration','0','0','1','1'],
+        ['Unassigned modules','0','1','0','1'],
+        ['Workspace-level findings','1','0','0','1'],
+        ['TOTAL','1','4','1','6']
+    ]);
+    assert.match(summary,/Approved exceptions \(1\)/);
+    assert.doesNotMatch(summary,/src\/a\.ts|Required by API/);
     assert.match(renderArchitectureReport(report,modules,'defect',true),/Defect: hexagonal\/external-import \(4 violations\)/);
     assert.doesNotMatch(renderArchitectureReport(report,modules,'defect',true),/Module: one|src\/a\.ts/);
+});
+
+test('module summary uses the same columns and does not depend on source directory names',()=>{
+    const summary=renderArchitectureReport(report,modules,'module',true);
+    assert.deepEqual(cells(summary).slice(1,7),[
+        ['MODULE','module-cycle','external-import','class','TOTAL'],
+        ['one','0','3','0','3'],
+        ['three','0','1','0','1'],
+        ['two','0','0','1','1'],
+        ['Workspace-level findings','1','0','0','1'],
+        ['TOTAL','1','4','1','6']
+    ]);
+    assert.doesNotMatch(summary,/different\/location/);
+});
+
+test('new defect codes appear automatically and duplicate codes are qualified by policy',()=>{
+    const overlap={
+        ...report,exceptions:[],violations:[
+            {policy:'components',code:'unknown-module',module:'one',message:'a'},
+            {policy:'hexagonal',code:'unknown-module',module:'one',message:'b'},
+            {policy:'hexagonal',code:'new-defect',module:'two',message:'c'}
+        ]
+    };
+    assert.deepEqual(cells(renderArchitectureReport(overlap,modules,'component',true)).slice(1),[
+        ['COMPONENT','components/unknown-module','new-defect','hexagonal/unknown-module','TOTAL'],
+        ['execution','1','0','1','2'],
+        ['configuration','0','1','0','1'],
+        ['TOTAL','1','1','1','3']
+    ]);
 });
 
 test('disabled, passing and missing attribution reports are not misleading',()=>{
     assert.equal(renderArchitectureReport({...report,policies:[],violations:[],exceptions:[]},modules),'Architecture checks disabled\n');
     assert.equal(renderArchitectureReport({...report,violations:[],exceptions:[]},modules),'Architecture: 0 violations across 4 checked modules (0 affected)\n');
+    assert.equal(renderArchitectureReport({...report,violations:[],exceptions:[]},modules,'component',true),'Architecture: 0 violations across 4 checked modules (0 affected)\n');
     const orphan={...report,violations:[external('unknown','other/src/u.ts',3,'imports node:fs')],exceptions:[]};
     assert.match(renderArchitectureReport(orphan,modules),/Unknown component \(1 violation\)\n  Module: unknown \(1 violation\)\n    other\/src\/u.ts:3:/);
 });

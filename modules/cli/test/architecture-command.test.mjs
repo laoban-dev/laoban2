@@ -81,6 +81,20 @@ test('architecture text views group the same complete findings and retain the fa
     assert.equal(byDefect.status,1);
     for(const defect of ['hexagonal/external-import','no-classes/class','no-implementation-inheritance/implementation-inheritance'])
         assert.ok(byDefect.stdout.includes('Defect: '+defect+' (1 violation)'));
+    const matrix=await command(root,'--summary');
+    assert.equal(matrix.status,1);
+    assert.deepEqual(matrix.stdout.trim().split('\n').slice(1).map(line=>line.trim().split(/\s{2,}/)),[
+        ['COMPONENT','external-import','class','implementation-inheritance','TOTAL'],
+        ['core','1','1','1','3'],
+        ['TOTAL','1','1','1','3']
+    ]);
+    const moduleMatrix=await command(root,'--by','module','--summary');
+    assert.equal(moduleMatrix.status,1);
+    assert.deepEqual(moduleMatrix.stdout.trim().split('\n').slice(1).map(line=>line.trim().split(/\s{2,}/)),[
+        ['MODULE','external-import','class','implementation-inheritance','TOTAL'],
+        ['b','1','1','1','3'],
+        ['TOTAL','1','1','1','3']
+    ]);
     const summary=await command(root,'--by','defect','--summary');
     assert.equal(summary.status,1);
     assert.doesNotMatch(summary.stdout,/Module: b|src\/index\.ts/);
