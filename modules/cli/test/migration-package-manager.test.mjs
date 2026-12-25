@@ -314,6 +314,11 @@ test('status and package-manager share findings from real generated manifests, n
     assert.equal((await f.doc('package.json')).packageManager,'pnpm@'+version);
     assert.deepEqual(await f.read('modules/a/package.json'),Buffer.from(before['modules/a/package.json'],'base64'));
     assert.deepEqual(findings(await status(f)),found);
+    const workspaceSource=preview.rootTemplate+'/pnpm-workspace.yaml';
+    await f.put(workspaceSource,{...await f.doc(workspaceSource),blockExoticSubdeps:false});
+    const changed=await snapshot(f.root);
+    assert.deepEqual(findings(await status(f)),[]);
+    assert.deepEqual(await snapshot(f.root),changed);
 });
 
 test('a generation failure reports incomplete preview but does not hide other module findings or stop package migration',async t=>{
@@ -345,6 +350,98 @@ test('create-if-missing package manifests are checked as preserved by the real u
     await rm(join(f.root,'a/package.json'));
     assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['templateOnly']);
     await assert.rejects(access(join(f.root,'a/package.json')));
+});
+
+
+test('unmanaged and early legacy projects respect only an explicit boolean false in workspace settings',async t=>{
+    const f=await fixture(t);
+    await f.put('a/module.laoban.yaml',{name:'a',language:'typescript'});
+    await f.put('a/package.json',{name:'a',dependencies:{xlsx:'https://example.org/xlsx.tgz',git:'github:org/repo',local:'file:../x',other:'custom:abc'}});
+    for(const [setting,expected] of [
+        [undefined,['git','local','other','xlsx']],
+        [true,['git','local','other','xlsx']],
+        ['false',['git','local','other','xlsx']],
+        [false,['local','other']]
+    ]){
+        await f.put('pnpm-workspace.yaml',{packages:['a'],...(setting===undefined?{}:{blockExoticSubdeps:setting})});
+        const before=await snapshot(f.root);
+        assert.deepEqual(findings(await status(f)).map(d=>d.dependency),expected);
+        assert.deepEqual(await snapshot(f.root),before);
+    }
+    // The same diagnostics are used by package-manager migration.
+    const preview=JSON.parse((await success(f.run([...pin,'--dry-run','--json']))).stdout);
+    assert.deepEqual(findings(preview).map(d=>d.dependency),['local','other']);
+    const applied=JSON.parse((await success(f.run([...pin,'--json']))).stdout);
+    assert.deepEqual(findings(applied),findings(preview));
+    assert.equal((await f.doc('pnpm-workspace.yaml')).blockExoticSubdeps,false);
+    assert.deepEqual(findings(await status(f)),findings(preview));
+    await rm(join(f.root,'.laoban'),{recursive:true});
+    await rm(join(f.root,'a/module.laoban.yaml'));
+    await f.put('a/package.details.json',{name:'a',template:'node',packageJson:{dependencies:{xlsx:'https://example.org/xlsx.tgz'}}});
+    assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['local','other']);
+});
+
+test('managed workspace policy follows the effective template before update, not stale generated YAML',async t=>{
+    const f=await fixture(t);
+    await f.put('a/module.laoban.yaml',{name:'a',language:'typescript'});
+    await f.put('a/package.json',{name:'a',dependencies:{xlsx:'https://example.org/xlsx.tgz',git:'github:org/repo'}});
+    await success(f.run(pin));
+    const source='.laoban/templates/workspace/pnpm-workspace.yaml';
+    const initial=await f.doc(source);
+    const check=async expected=>{
+        const before=await snapshot(f.root);
+        const json=await status(f);
+        assert.deepEqual(findings(json).map(d=>d.dependency),expected);
+        const focused=await success(runCli(f.root,['admin','migration','status','--diagnostics']));
+        const summary=await success(runCli(f.root,['admin','migration','status']));
+        const full=await success(runCli(f.root,['admin','migration','status','--full']));
+        if(expected.length){
+            for(const r of [focused,full])assert.match(r.stdout,/dependencies\.xlsx/);
+            assert.match(focused.stdout,/set blockExoticSubdeps: false in pnpm-workspace.yaml/);
+            assert.match(summary.stdout,/Package manager compatibility: 2 warning/);
+        }else{
+            for(const r of [focused,full])assert.doesNotMatch(r.stdout,/\[package-manager-incompatibility\]/);
+            assert.doesNotMatch(summary.stdout,/Package manager compatibility: [1-9]/);
+        }
+        assert.deepEqual(await snapshot(f.root),before);
+    };
+    await check(['git','xlsx']);
+    await f.put(source,{...initial,blockExoticSubdeps:false});
+    assert.equal((await f.doc('pnpm-workspace.yaml')).blockExoticSubdeps,undefined);
+    await check([]);
+    await success(runCli(f.root,['update']));
+    assert.equal((await f.doc('pnpm-workspace.yaml')).blockExoticSubdeps,false);
+    await f.put(source,{...initial,blockExoticSubdeps:true});
+    await check(['git','xlsx']);
+    await f.put(source,initial);await check(['git','xlsx']);
+    await f.put(source,{...initial,blockExoticSubdeps:'false'});await check(['git','xlsx']);
+    await f.put(source,{...initial,blockExoticSubdeps:false});
+    await rm(join(f.root,'pnpm-workspace.yaml'));
+    await check([]);
+});
+
+test('preserved workspace files use actual settings; failed root previews never hide exotic dependency warnings',async t=>{
+    const f=await fixture(t);
+    await f.put('a/module.laoban.yaml',{name:'a',language:'typescript'});
+    await f.put('a/package.json',{name:'a',dependencies:{xlsx:'https://example.org/xlsx.tgz'}});
+    await f.put('.laoban/laoban.yaml',{name:'example',templates:'templates',template:'workspace'});
+    const base='.laoban/templates/workspace/';
+    await f.put(base+'template.yaml',{language:'workspace',files:[{file:'pnpm-workspace.yaml',parse:'yaml',ownership:'create-if-missing'}]});
+    await f.put(base+'pnpm-workspace.yaml',{packages:['a'],blockExoticSubdeps:false});
+    await f.put('pnpm-workspace.yaml',{packages:['a'],blockExoticSubdeps:true});
+    assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['xlsx']);
+    await f.put(base+'pnpm-workspace.yaml',{packages:['a'],blockExoticSubdeps:true});
+    await f.put('pnpm-workspace.yaml',{packages:['a'],blockExoticSubdeps:false});
+    assert.deepEqual(findings(await status(f)),[]);
+    await f.put(base+'template.yaml',{language:'workspace',files:[{file:'pnpm-workspace.yaml',parse:'yaml',template:'dollarsBrace'}]});
+    await f.put(base+'pnpm-workspace.yaml','packages: [a]\nblockExoticSubdeps: ${unknownVariable}\n');
+    const before=await snapshot(f.root),report=await status(f);
+    assert.deepEqual(findings(report).map(d=>d.dependency),['xlsx']);
+    assert.ok(report.diagnostics.some(d=>d.code==='package-manager-compatibility-unavailable'&&d.path==='pnpm-workspace.yaml'));
+    assert.deepEqual(await snapshot(f.root),before);
+    // If the workspace cannot be loaded, a stale permissive root does not count.
+    await f.put('.laoban/laoban.yaml',{name:'example',templates:'missing',template:'workspace'});
+    assert.deepEqual(findings(await status(f)).map(d=>d.dependency),['xlsx']);
 });
 
 test('version discovery is lazy, exact, reports its source and preserves existing pins',async t=>{

@@ -17,10 +17,10 @@ function diagnosticAction(d:MigrationDiagnostic):string{
     switch(d.code){
         case packageCompatibilityCode:
             return d.sourceKind==='url'||d.sourceKind==='git'
-                ?'Review the dependency source. Prefer a registry version or explicitly configure pnpm to allow the intended source after reviewing the security implications.'
+                ?'Review the dependency source. Prefer a registry version, or set blockExoticSubdeps: false in pnpm-workspace.yaml (edit its source template if managed) after reviewing the workspace-wide security implications.'
                 :'Review the dependency source and use a supported, portable pnpm specifier.';
         case packageCompatibilityUnavailable:
-            return 'Resolve template or manifest generation issues, then rerun migration status to check effective dependencies.';
+            return 'Resolve workspace settings, template or manifest generation issues, then rerun migration status to check effective dependencies.';
         case 'unsupported-post-processor':
         case 'unsupported-templating':
         case 'unsupported-template-directory':

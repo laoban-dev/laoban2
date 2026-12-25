@@ -283,6 +283,12 @@ workspace links and catalog references are not flagged. URL/Git sources
 explicitly chosen at the workspace root are not treated as exotic
 subdependencies. Credentials in URL userinfo, query strings and fragments
 are redacted in the reports.
+An explicit boolean `blockExoticSubdeps: false` in the effective root
+`pnpm-workspace.yaml` suppresses the URL/Git incompatibility warnings,
+but not local-path or unsupported-protocol warnings. The managed root
+template is previewed even before changes are generated; otherwise the
+existing workspace file is used. Missing
+or unverified settings retain the warnings.
 
 Once V2 configuration is available, the normal update planner previews
 effective manifests with their resolved template inheritance, properties,

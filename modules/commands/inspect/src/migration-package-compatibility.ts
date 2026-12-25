@@ -1,10 +1,10 @@
 import {decodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {projectModuleContextsMatching} from '@laoban/module-discovery';
-import type {LoadedWorkspace} from '@laoban/module-discovery';
+import {projectModuleContextsMatching,rootTemplateContext} from '@laoban/module-discovery';
+import type {LoadedWorkspace,ModuleContext} from '@laoban/module-discovery';
 import {prepareUpdates} from '@laoban/generation';
 import type {UpdateAccess} from '@laoban/generation';
-import {isErrors,valueOrThrow} from '@laoban/errors';
+import {valueOrThrow} from '@laoban/errors';
 import type {MigrationDiagnostic} from './migration-inventory';
 
 const dependencyFields=['dependencies','devDependencies','optionalDependencies','peerDependencies'] as const;
@@ -58,12 +58,12 @@ function entries(doc:unknown,path:string):DependencyEntry[]{
     });
 }
 const key=(e:DependencyEntry)=>e.field+':'+e.name;
-function warnings(directory:string,dependencies:readonly DependencyEntry[]):MigrationDiagnostic[]{
+function warnings(directory:string,dependencies:readonly DependencyEntry[],allowExoticSubdeps:boolean):MigrationDiagnostic[]{
     return dependencies.flatMap(({field,name,specifier,path})=>{
         const kind=nonRegistryDependencySource(specifier);
         // URL/git declarations at the workspace root are explicit direct
         // choices. Local/unsupported protocols still deserve portability review.
-        if(!kind||directory==='.'&&(kind==='url'||kind==='git'))return [];
+        if(!kind||(directory==='.'||allowExoticSubdeps)&&(kind==='url'||kind==='git'))return [];
         const source=displaySource(specifier,kind);
         const reason=kind==='url'||kind==='git'?'pnpm may reject non-registry subdependencies when blockExoticSubdeps is enabled.':
             kind==='local'?'Local dependency source: review portability and pnpm workspace compatibility.':
@@ -78,7 +78,7 @@ function warnings(directory:string,dependencies:readonly DependencyEntry[]):Migr
  * template cannot hide findings from other modules. */
 export async function inspectPackageCompatibility(
     files:LocalFileAccess,formats:StructuredFileFormats,workspace:LoadedWorkspace|undefined,
-    descriptors:readonly Descriptor[],access:Pick<UpdateAccess,'observe'>
+    descriptors:readonly Descriptor[],access:Pick<UpdateAccess,'observe'>,workspaceConfigurationUnknown=false
 ):Promise<MigrationDiagnostic[]>{
     const result:MigrationDiagnostic[]=[];
     const seen=new Set<string>();
@@ -87,13 +87,13 @@ export async function inspectPackageCompatibility(
         message:'Could not preview the effective package manifest; checking only available literal declarations and existing manifest.'});
     const decode=(path:string,bytes:Uint8Array)=>{
         const doc=valueOrThrow(decodeDocument(path,bytes,formats));
-        if(!isDocumentObject(doc))throw Error('Expected package manifest object');
+        if(!isDocumentObject(doc))throw Error('Expected document object');
         return doc;
     };
-    const read=async(directory:string)=>{
-        const existing=await access.observe(directory,'package.json');
-        if(existing.kind==='directory')throw Error('Expected ordinary package manifest');
-        return existing.kind==='file'?decode(pathFor(directory),existing.bytes):undefined;
+    const read=async(directory:string,target='package.json')=>{
+        const existing=await access.observe(directory,target);
+        if(existing.kind==='directory')throw Error('Expected ordinary file: '+target);
+        return existing.kind==='file'?decode(directory==='.'?target:directory+'/'+target,existing.bytes):undefined;
     };
     async function fallback(directory:string,descriptor?:Descriptor){
         const path=pathFor(directory),all=new Map<string,DependencyEntry>();
@@ -105,7 +105,7 @@ export async function inspectPackageCompatibility(
             add(entries(d.packageJson,descriptor.path));
             if(isDocumentObject(d.contributions))add(entries(d.contributions['package.json'],descriptor.path));
         }
-        result.push(...warnings(directory,[...all.values()]));
+        result.push(...warnings(directory,[...all.values()],allowExoticSubdeps));
     }
     const byDirectory=new Map(descriptors.map(d=>[d.directory,d]));
     // Cache shared template source bytes across independent generation plans.
@@ -116,19 +116,39 @@ export async function inspectPackageCompatibility(
         return pending;
     }};
     const readOnly:UpdateAccess={observe:access.observe,write:async()=>{throw Error('Compatibility preview is read-only');}};
+    async function previewDocument(directory:string,target:string,contexts:readonly ModuleContext[]){
+        const plan=valueOrThrow(await prepareUpdates(sources,readOnly,contexts,{formats}));
+        const generated=plan.modules[0]?.files.find(f=>f.target===target);
+        return generated&&(generated.action==='create'||generated.action==='replace'||generated.action==='unchanged')
+            ?decode(directory==='.'?target:directory+'/'+target,generated.bytes):read(directory,target);
+    }
+    // Only an explicit boolean false disables this check. The managed root
+    // preview takes precedence over stale generated files, just as for modules.
+    // A failed preview must not silently accept an obsolete permissive setting.
+    async function exoticSubdepsAllowed():Promise<boolean>{
+        if(workspaceConfigurationUnknown)return false;
+        const target='pnpm-workspace.yaml';
+        try{
+            const project=workspace?.projects[0];
+            const context=project?valueOrThrow(rootTemplateContext(project)):undefined;
+            const contexts=context?[context]:project?valueOrThrow(projectModuleContextsMatching((_,m)=>m.directory==='.',project)):[];
+            const document=contexts.length?await previewDocument('.',target,contexts):await read('.',target);
+            return document?.blockExoticSubdeps===false;
+        }catch{
+            result.push({severity:'warning',code:packageCompatibilityUnavailable,path:target,
+                message:'Could not inspect the effective workspace settings; checking exotic dependencies conservatively.'});
+            return false;
+        }
+    }
+    const allowExoticSubdeps=await exoticSubdepsAllowed();
     for(const project of workspace?.projects??[])for(const module of project.modules){
         const directory=module.directory.replace(/\\/g,'/');
         seen.add(directory);
         try{
             if(!module.effectiveTemplate){await fallback(directory,byDirectory.get(directory));continue;}
-            const contexts=projectModuleContextsMatching((_,m)=>m.directory===module.directory,project);
-            if(isErrors(contexts))throw Error('Cannot resolve module context');
-            const plan=await prepareUpdates(sources,readOnly,contexts.value,{formats});
-            if(isErrors(plan))throw Error('Cannot preview module update');
-            const generated=plan.value.modules[0]?.files.find(f=>f.target==='package.json');
-            const doc=generated&&(generated.action==='create'||generated.action==='replace'||generated.action==='unchanged')
-                ?decode(pathFor(directory),generated.bytes):await read(directory);
-            result.push(...warnings(directory,entries(doc,pathFor(directory))));
+            const contexts=valueOrThrow(projectModuleContextsMatching((_,m)=>m.directory===module.directory,project));
+            const doc=await previewDocument(directory,'package.json',contexts);
+            result.push(...warnings(directory,entries(doc,pathFor(directory)),allowExoticSubdeps));
         }catch{unavailable(directory);await fallback(directory,byDirectory.get(directory));}
     }
     for(const descriptor of descriptors)if(!seen.has(descriptor.directory)){

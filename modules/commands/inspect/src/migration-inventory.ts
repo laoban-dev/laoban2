@@ -551,7 +551,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
                 if(kind!=='file')throw Error('Nonordinary package preview target');
                 return {kind:'file',bytes:await files.readBytes(path)};
             }
-        }));
+        },current.file.state!=='missing'&&!loadedWorkspace));
     }
     const anyOld=present(legacy.file)||present(v1)||legacyTemplates.length>0||modules.some(m=>present(m.legacy));
     const anyNew=await inspect(join(root,'.laoban'))!==undefined||present(current.file)||present(v2)||currentTemplates.length>0||modules.some(m=>present(m.current));
