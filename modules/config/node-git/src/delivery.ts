@@ -38,6 +38,15 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         try{await withPatch(root,bytes,path=>git(root,'apply','--check','--index',...(reverse?['--reverse']:[]),'--',path));return null;}
         catch(e){return (e as {stderr?:string}).stderr?.trim()||String(e);}
     };
+    const readMetadata=async(root:string,name:string):Promise<unknown>=>{
+        try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(await gitPath(root,name))));}
+        catch(e){if(missing(e))return undefined;throw e;}
+    };
+    const writeMetadata=async(root:string,name:string,data:unknown)=>{
+        const target=await gitPath(root,name),dir=await mkdtemp(await gitPath(root,'laoban-metadata-'));
+        try{const path=join(dir,'data.json');await writeFile(path,JSON.stringify(data,null,2)+'\n',{flag:'wx'});await rename(path,target);}
+        finally{await rm(dir,{recursive:true,force:true});}
+    };
     return {
         root,
         defaultDirectory:()=>join(homedir(),'Downloads'),
@@ -73,16 +82,10 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         history:async(root:string,id:string)=>(await git(root,'log','--fixed-strings','--grep=Change-Id: '+id,'--format=%B%x00')).split('\0'),
         applyCheck,
         apply:async(root:string,bytes:Uint8Array)=>{await withPatch(root,bytes,path=>git(root,'apply','--index','--',path));},
-        readReceipt:async(root:string):Promise<unknown>=>{
-            const file=await receiptPath(root);
-            try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(file)));}
-            catch(e){if(missing(e))return undefined;throw e;}
-        },
-        writeReceipt:async(root:string,data:unknown)=>{
-            const target=await receiptPath(root),dir=await mkdtemp(await gitPath(root,'laoban-receipt-'));
-            try{const path=join(dir,'receipt.json');await writeFile(path,JSON.stringify(data,null,2)+'\n',{flag:'wx'});await rename(path,target);}
-            finally{await rm(dir,{recursive:true,force:true});}
-        },
+        readReceipt:(root:string)=>readMetadata(root,'laoban-delivery.json'),
+        writeReceipt:(root:string,data:unknown)=>writeMetadata(root,'laoban-delivery.json',data),
+        readThreads:(root:string)=>readMetadata(root,'laoban-threads.json'),
+        writeThreads:(root:string,data:unknown)=>writeMetadata(root,'laoban-threads.json',data),
         clearReceipt:async(root:string)=>rm(await receiptPath(root),{force:true}),
         lock:async<T>(root:string,work:()=>Promise<T>):Promise<T>=>{
             const lock=await gitPath(root,'laoban-delivery.lock');

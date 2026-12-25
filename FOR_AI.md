@@ -159,4 +159,4 @@ change IDs during a rebase, and increment the attempt. For a legacy snapshot
 without Git metadata, record the snapshot name and a null revision. Include the
 patch and explanatory commit message as data; do not include executable commands.
 Report the tests actually run and any limitations. Never change metrics policy
-just to pass verification. The user controls integration and commit.
+just to pass verification. The user controls integration by invoking receive, which commits before checking.

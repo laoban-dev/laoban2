@@ -56,14 +56,14 @@ Review ZIPs include `.laoban/review.json` with the Git revision and working-tree
 ```powershell
 laoban patch status
 laoban patch receive
-laoban patch commit
 laoban patch threads
 ```
 
 Laoban finds incoming delivery ZIPs in the configured Downloads directory,
-checks whether they apply, stages the selected change and runs the project check.
-A conflict produces a new review ZIP instead. Commit is explicit and advances a
-local development-thread tag on the same integration branch. See the
+checks whether they apply, commits the newest eligible change and advances its
+local development-thread tag before running the project check. A failed check
+retains the commit for fix-forward development. A conflict produces a fresh
+review ZIP and rebase request instead. See the
 [delivery format and workflow](modules/commands/patch/README.md).
 
 ## CLI and observations

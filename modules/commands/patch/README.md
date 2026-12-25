@@ -1,7 +1,7 @@
 # AI change delivery
 
 A development thread is continuing work on a subject, not a Git branch. Deliveries
-are integrated into the current checked-out branch after verification. Local
+are integrated into the current checked-out branch before quality verification. Local
 lightweight tags under `laoban/thread/` identify the last successfully delivered
 commit of each thread. They are mutable, not release tags; Laoban does not push them.
 
@@ -35,35 +35,50 @@ laoban patch status --all
 laoban patch receive
 laoban patch receive --file C:/Users/you/Downloads/my-change-patch.zip
 laoban patch verify
-laoban patch commit
 laoban patch threads
 laoban patch thread my-thread
+laoban patch thread start my-thread --title "My development thread"
+laoban patch thread close my-thread
+laoban patch thread reopen my-thread
 ```
 
 `status` is read-only with respect to the working tree and index. It distinguishes
 applicable, conflicting, integrated, apparently present, pending, superseded,
-wrong-project and invalid packages. It looks for delivery trailers in recent
-history first, then searches older reachable commits by change ID. An ordinary
-review ZIP is not a delivery. With multiple eligible deliveries, select explicitly.
+closed-thread, wrong-project and invalid packages. It searches recent Git history
+first, then older reachable commits by change ID. An ordinary review ZIP is not
+a delivery. `receive` chooses the newest eligible delivery, ignoring superseded
+attempts; `--file` selects a specific one. Different payloads claiming the same
+change and attempt require explicit selection.
 
-`receive` requires a clean working tree and index, and an ordinary checked-out
-branch with no Git operation underway. It checks applicability against current
-HEAD (even if the stated base revision has moved), stages only the patch and runs
-the project's configured `check` script across all modules. If the patch conflicts,
-it leaves the tree alone and produces a fresh numbered review ZIP with the current
-Git revision, suitable for a rebase request. A failed check leaves the patch staged
-for inspection; nothing is committed. `verify` retries the check. `discard` restores
-only an unchanged pending delivery after checking its staged tree and HEAD.
+`receive` requires a clean working tree and index, a checked-out branch and no
+Git operation underway. It validates the package, checks Git applicability against
+current HEAD, stages only the patch and **commits it immediately**, adding delivery
+trailers and updating the local thread tag. It then runs the project's configured
+`check` script. A failed check returns a failure status but retains the commit and
+thread tag: fix forward with a new change ID. The current thread's latest check
+result is recorded against the committed SHA; the normal check session preserves
+its own execution evidence. `verify` retries the check on the delivered HEAD.
 
-`commit` is explicit. It requires a successful verification receipt, the same HEAD,
-exact staged tree and no extraneous working-tree changes. It uses Git and the
-provided message, appending delivery identity trailers, then advances the thread
-tag. If the commit succeeds but the tag update fails, retry `commit` to finish only
-when HEAD is exactly that verified direct-child commit. `thread` reports commits
-and the file diff summary between the last delivery and the current integration HEAD.
-No branch changes, push, or executable instructions from a ZIP are performed.
-The configured check and Git hooks run your own repository's code: only accept
-changes from a trusted contributor, and review the patch before applying it.
+If applicability fails, receive leaves the tree unchanged and generates a revision-
+identified review ZIP and copyable rebase request with the thread, change identity,
+previous base, next attempt and actual Git errors. The rebased delivery retains
+its change ID and increases the attempt; a fix to committed software is a new change.
+
+`threads` shows known active/closed threads, their last delivered revision and
+verification outcome. `thread start` opens a named thread before any delivery;
+`thread close` prevents new receipts, and `thread reopen` makes it eligible again.
+An unknown thread is announced and registered upon successful commit. Existing
+thread tags are recognised as active until explicitly closed. Thread state and
+check outcomes live in repository-local Git metadata; tags remain lightweight,
+mutable local markers. `thread <id>` shows commits and the file diff summary since
+that thread's last delivery. No branches or pushes are created.
+
+`commit` is a recovery command, not a normal step. An interrupted delivery can be
+recovered by running `receive` again without a file, or by `commit`; only the
+recorded staged tree or its exact direct-child commit is accepted. `discard` only
+restores an unchanged, uncommitted pending receipt. No package instructions are
+executed, but repository checks and Git hooks do execute your own repository code:
+only accept trusted patches.
 
 One pending receipt is kept in Git's local metadata, not the working tree. Do not
 manually edit the receipt. If an operation was interrupted and a lock remains,
@@ -103,5 +118,4 @@ Thread and change IDs use lowercase letters, digits and internal hyphens.
 `Development-Thread`, `Change-Id` and `Change-Attempt` trailers are supplied by Laoban.
 
 The package is deliberately not a shell script, task tracker or remote service.
-The CLI is the local integration and verification boundary; the user decides when
-to commit.
+The CLI is the local integration and verification boundary; running receive authorises integration; verification follows the commit.
