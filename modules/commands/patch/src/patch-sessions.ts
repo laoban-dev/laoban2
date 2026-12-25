@@ -9,12 +9,18 @@ import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHisto
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
-export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'deliveryHistory'|'verifyPatch'>{
+export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'>{
     const snapshot=async(root:string):Promise<GitSnapshot>=>{
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
     };
+    const readDeliverySessions=async(root:string)=>{
+        const files=services.configFiles,paths=files.paths;
+        return reportOutcome(await readSessionHistory({paths,inspect:files.inspectEntry??files.inspect,
+            readBytes:files.readBytes,list:directory=>services.cleanup.list(directory)},root),services.error);
+    };
     return {
+        readDeliverySessions,
         recordDelivery:async(root,action,result,work)=>{
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);
@@ -37,10 +43,8 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
                 {name:'check'},[],{directory,all:true},onSession);
         },
         deliveryHistory:async(root,options)=>{
-            const files=services.configFiles,paths=files.paths;
             const query=reportOutcome(compileSessionQuery(options),services.error);
-            const records=reportOutcome(await readSessionHistory({paths,inspect:files.inspectEntry??files.inspect,
-                readBytes:files.readBytes,list:directory=>services.cleanup.list(directory)},root),services.error);
+            const records=await readDeliverySessions(root);
             const rows=selectSessionHistory(records,r=>{
                 const d=isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined;
                 return isDocumentObject(d)&&typeof d.filename==='string'&&(!options.failed||r.succeeded===false);

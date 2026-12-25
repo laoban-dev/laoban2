@@ -60,13 +60,13 @@ Review ZIPs include `.laoban/review.json` with the Git revision and working-tree
 ### Receive an AI change delivery
 
 ```powershell
-laoban patch inbox
 laoban patch receive
 laoban patch status
 laoban patch threads
+laoban patch status --all
 ```
 
-`patch inbox` inspects Downloads; `patch status` shows the recorded delivery history (including failed deliveries and session IDs). Laoban finds incoming delivery ZIPs in the configured Downloads directory,
+`patch status` shows outstanding deliveries, project verification and handover evidence; `patch threads` groups outstanding work by development thread. `patch status --all` retains the recorded delivery history. Laoban finds incoming delivery ZIPs in the configured Downloads directory,
 checks whether they apply, commits the newest eligible change and advances its
 local development-thread tag before running the project check. A failed check
 retains the commit for fix-forward development. A conflict produces a fresh

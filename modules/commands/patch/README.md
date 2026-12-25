@@ -31,27 +31,42 @@ Relative directory settings are resolved against the repository root. The projec
 identity is the explicit `name` in the root `.laoban/laoban.yaml`.
 
 ```powershell
-laoban patch status
-laoban patch status --json
-laoban patch status --all
-laoban patch inbox
-laoban patch inbox --full
-laoban patch inbox --all
-laoban patch inbox --json
-laoban patch status --failed
-laoban patch status --last 20
 laoban patch receive
-laoban patch receive --full
-laoban patch receive --file C:/Users/you/Downloads/my-change-patch.zip
-laoban patch verify
+laoban patch status
 laoban patch threads
 laoban patch thread my-thread
+laoban patch status --all
+laoban patch status --json
+laoban patch threads --all
+laoban patch receive --file C:/Users/you/Downloads/my-change-patch.zip
+laoban check --all
 laoban patch thread start my-thread --title "My development thread"
 laoban patch thread close my-thread
 laoban patch thread reopen my-thread
 ```
 
-`status` is a read-only view of the existing session history: patch filename, integrated Git commit, patch applicability, project check result and session ID. It shows the latest ten recorded deliveries by default, or `--last N`, `--all`, `--failed` or `--json`. A dash means that the stage did not run or has no recorded result; a check whose HEAD moved is explicitly marked. The check is a nested invocation of the receive session: use the same session ID with `laoban log --session ID` and `laoban admin profile --script test --timeline --session ID`. Ordinary `admin sessions` now shows `patch receive`, rather than a separate `check`. Historical sessions without delivery metadata are not guessed or backfilled.
+`status` is the attention list: the current HEAD verification state, incoming
+deliveries ready to receive, rebase requests, interrupted receipts and unresolved
+verification evidence. It combines the existing inbox, session history and Git
+history without a separate state store. Rows include the thread, filename, commit,
+session and handover ZIP where available. A rebase request recorded with its
+logical identity remains visible even if its download disappears; a replacement
+attempt or a reachable integration/supersession removes the old request.
+Legacy sessions without identity are not guessed; their downloads remain visible
+if present.
+
+A clean, stable full `laoban check --all` on a descendant resolves earlier
+verification failures. Partial successes and checks whose HEAD moves are not
+proof of the whole revision. Historical verification still exists; `patch status
+--all`, `--last N` and `--failed` show the existing delivery session table.
+Use `--json` with either view. A dirty working tree or a moving HEAD is explicitly
+inconclusive. A check failure is project evidence, not attribution of blame to
+a particular patch. Reuse the session ID with `laoban log --session ID` and
+`laoban admin profile --script test --timeline --session ID`.
+
+The old `inbox`, `verify`, `commit` and `discard` commands remain available for
+compatibility or recovery, but are not in everyday command help.
+
 
 `inbox` is read-only with respect to the working tree and index. It distinguishes
 applicable, conflicting, integrated, apparently present, pending, superseded,
@@ -110,8 +125,11 @@ its change ID and increases the attempt; a fix to committed software is a new ch
 The review ZIP contains rebase instructions, original manifest, patch and commit
 message inside `.laoban/handover/`, so it can be uploaded without copying terminal output.
 
-`threads` shows known active/closed threads, their last delivered revision and
-verification outcome. `thread start` opens a named thread before any delivery;
+`threads` lists active threads, incoming unregistered threads and threads with
+outstanding work, with last delivery and specific attention items. It omits
+closed threads without outstanding work unless `--all` is supplied.
+`thread <id>` also works before the first delivery and includes outstanding
+work, session IDs and handover ZIP paths where available. `thread start` opens a named thread before any delivery;
 `thread close` prevents new receipts, and `thread reopen` makes it eligible again.
 An unknown thread is announced and registered upon successful commit. Existing
 thread tags are recognised as active until explicitly closed. Thread state and

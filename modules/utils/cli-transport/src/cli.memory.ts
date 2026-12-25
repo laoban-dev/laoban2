@@ -6,6 +6,7 @@ export interface MemoryCommand {
     readonly name: string
     readonly aliases: readonly string[]
     description?: string
+    hidden?: boolean
     rejectExcess?: boolean
     readonly helpAfter: string[]
     readonly children: MemoryCommand[]
@@ -20,9 +21,9 @@ export function memoryCommand(name: string, parsedOptions: Record<string, unknow
 }
 
 export const memoryCli: CliTypeclass<MemoryCommand> = {
-    command(parent, name, aliases = []) {
+    command(parent, name, aliases = [], hidden = false) {
         validateCommandNames(name, aliases, parent.children.flatMap(child => [child.name, ...child.aliases]))
-        const child = {...memoryCommand(name), aliases: [...aliases]}
+        const child = {...memoryCommand(name), aliases: [...aliases], ...(hidden?{hidden:true}:{})}
         parent.children.push(child)
         return child
     },

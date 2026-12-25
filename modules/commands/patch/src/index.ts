@@ -6,6 +6,10 @@ import {readLocalDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {loadRuntimeConfig} from '@laoban/runtime-config';
 import type {ExecutionContext,Output} from '@laoban/observability';
+import type {SessionHistoryRecord} from '@laoban/session';
+import {historyTable} from '@laoban/command-history';
+import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
+import type {VerificationState} from './attention';
 
 export interface ChangeManifest {
     readonly version:1;readonly project:string;readonly baseRevision:string|null;readonly baseSnapshot?:string;
@@ -98,12 +102,14 @@ export interface PatchAccess {
     lock<T>(root:string,work:()=>Promise<T>):Promise<T>;
     recordCheck(root:string,revision:string,state:CheckState):Promise<void>;
     verificationState(root:string,revision:string):Promise<CheckState|undefined>;
+    isAncestor(root:string,ancestor:string,descendant:string):Promise<boolean>;
     commitInfo(root:string,sha:string):Promise<{parents:readonly string[];message:string}>;
     threadDelta(root:string,thread:string):Promise<{revision:string;head:string;commits:string;files:string}>;
     commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;threads(root:string):Promise<readonly string[]>;
 }
 export interface DeliveryResult {
     filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;
+    manifest?:ChangeManifest;archive?:string;subject?:string;
 }
 export type DeliveryAction='receive'|'verify'|'commit';
 export interface DeliverySession {readonly id:string;readonly rootCommand:string}
@@ -113,6 +119,7 @@ export interface PatchServices {
     readonly cwd:()=>string;readonly output:Output;readonly error:Output;
     readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession)=>Promise<void>;
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
+    readonly readDeliverySessions:(root:string)=>Promise<readonly SessionHistoryRecord[]>;
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean})=>Promise<string>;
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }
@@ -292,7 +299,7 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     const commit=await a.commitInfo(q.root,revision);
     const filename=await verificationFilename(s,q,commit.message,job.filename);
     let sessionId=session.id;
-    result.filename=filename;result.revision=revision;
+    result.filename=filename;result.revision=revision;result.subject=subject(commit.message);
     await a.recordCheck(q.root,revision,'pending');
     const start=await a.head(q.root);
     s.output('Running laoban check — '+filename+'\n');
@@ -317,6 +324,7 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
             +'\nArchive contains the current working tree, not a historical checkout.\nCommit message:\n'+commit.message+'\nVerification error:\n'+errorDetails(failure)+'\n';
         const handover:Handover={members:[handoverMember('FOR_AI.md',note)],...(sessionId?{sessionId}:{})};
         const path=await s.rebaseArchive(c,q.root,handover);
+        result.archive=path;
         s.output('AI handover ZIP: '+path+'\nUpload this ZIP to the development conversation.\n');
     }catch(e){s.error('Could not create handover ZIP: '+reason(e)+'\n');}
     deliveryFooter(s,filename,commit.message);
@@ -333,6 +341,7 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
         {path:'.laoban/handover/change.patch',bytes:p.patch}
     ]};
     const path=await s.rebaseArchive(c,q.root,handover);
+    result.archive=path;
     s.output('REBASE REQUIRED — patch does not apply.\nReview archive: '+path+'\n'+
         'Request rebase: '+p.manifest.thread.id+'/'+p.manifest.change.id+'; increment attempt to '+(p.manifest.change.attempt+1)+'.\n');
     if(full)s.output('Current Git SHA: '+revision+'\nPrevious base: '+(p.manifest.baseRevision??p.manifest.baseSnapshot)+'\nApplicability errors:\n'+problem+'\n');
@@ -341,7 +350,7 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
 }
 async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,result:DeliveryResult,full=false){
     const a=s.patchAccess;
-    result.filename=a.fileName(r.path);
+    result.filename=a.fileName(r.path);result.manifest=r.manifest;result.subject=subject(r.message);
     const thread=(await threadViews(a,q.root)).find(t=>t.id===r.manifest.thread.id);
     if(thread?.state==='closed')throw Error('Thread is closed; reopen it before recovering the delivery');
     let committed=await a.head(q.root);
@@ -377,7 +386,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const row=eligible[0]!,p=row.pkg!;
     if(!o.file&&eligible.some(other=>other!==row&&other.manifest&&same(p.manifest,other.manifest)&&other.manifest.change.attempt===p.manifest.change.attempt&&
         (JSON.stringify(other.manifest.supersedes??[])!==JSON.stringify(p.manifest.supersedes??[])||other.pkg!.message!==p.message||other.pkg!.patch.length!==p.patch.length||other.pkg!.patch.some((byte,i)=>byte!==p.patch[i]))))throw Error('Different packages claim the same change and attempt; select one with --file');
-    result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';
+    result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);
     s.output('Receiving '+a.fileName(p.path)+'\nCommit: '+subject(p.message)+'\n');
     if(o.full){s.output('File: '+p.path+'\nProject: '+p.manifest.project+'\nThread: '+p.manifest.thread.id+' ('+p.manifest.thread.title+')\nChange: '+p.manifest.change.id+' #'+p.manifest.change.attempt+'\nPackage valid\n');s.output(row.threadState==='unknown'?'New development thread; will register on successful commit\n':'Known active thread\n');}
     if(q.head!==await a.head(q.root)||await a.status(q.root))throw Error('Repository changed during delivery inspection');
@@ -406,14 +415,109 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
     await a.clearReceipt(q.root);
     s.output('Discarded only the pending delivery; HEAD unchanged\n');
 }
+interface AttentionItem {
+    thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number;filename:string;state:string;
+    revision?:string|undefined;session?:string|undefined;archive?:string|undefined;subject?:string|undefined;reason?:string|undefined;
+}
+async function attention(s:PatchServices,q:Scope){
+    const a=s.patchAccess;
+    const [records,candidates,threads,receipt]=await Promise.all([
+        s.readDeliverySessions(q.root),scan(s,q,{}),threadViews(a,q.root),a.readReceipt(q.root).then(parseReceipt)]);
+    const evidence=verificationEvidence(records);
+    // Existing thread verification metadata remains useful after session pruning.
+    // Prefer actual session evidence whenever it is available for that revision.
+    for(const t of threads)if(t.check&&t.check.state!=='pending'&&!evidence.some(e=>e.revision===t.check!.revision)){
+        evidence.push({revision:t.check.revision,state:t.check.state,filename:t.deliveryFile,thread:t.id});
+    }
+    const verification=await unresolvedVerification(evidence,q.head,(x,y)=>a.isAncestor(q.root,x,y));
+    const items:AttentionItem[]=[];
+    const byManifest=(m:ChangeManifest)=>({thread:m.thread.id,title:m.thread.title,change:m.change.id,attempt:m.change.attempt});
+    const rebases=rebaseEvidence(records,parseManifest);
+    for(const c of candidates){
+        if(['committed','superseded','wrong-project','already-applied','applied'].includes(c.state))continue;
+        const m=c.manifest,e=m&&rebases.find(r=>same(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt);
+        items.push({filename:a.fileName(c.path),state:c.state==='new'?'ready':c.state==='conflict'?'rebase required':c.state,
+            ...(m?byManifest(m):{}),subject:c.subject,reason:c.reason?.split(/\r?\n/)[0],
+            ...(e&&c.state==='conflict'?{session:e.session,archive:e.archive}:{})});
+    }
+    // A rebase request survives Downloads cleanup. Resolve only by reachable
+    // Git trailers or an observed newer attempt, never by matching filenames.
+    const seen=new Set<string>();
+    for(const r of rebases){
+        const m=r.manifest,key=changeKey(m);if(m.project!==q.project||seen.has(key))continue;seen.add(key);
+        if(candidates.some(c=>c.manifest&&same(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt&&c.state!=='wrong-project'))continue;
+        const messages=(await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
+        if(containsChange(messages,m)||containsSupersession(messages,m))continue;
+        items.push({...byManifest(m),filename:r.filename,state:'rebase required',session:r.session,archive:r.archive,subject:r.subject});
+    }
+    for(const e of verification.rows){
+        const thread=threads.find(t=>t.revision===e.revision);
+        // Historical delivery sessions predate stored thread identity; read the
+        // exact integrated commit, not a subject match.
+        const commit=await a.commitInfo(q.root,e.revision);
+        const trailer=commitTrailers(commit.message).find(line=>line.startsWith('Development-Thread: '))?.slice('Development-Thread: '.length);
+        items.push({thread:e.thread??thread?.id??trailer,filename:e.filename??thread?.deliveryFile??'laoban check',
+            revision:e.revision,state:e.state==='failed'?'check failed':e.state==='inconclusive'?'check inconclusive':'check required',
+            session:e.session,archive:e.archive,subject:e.subject??subject(commit.message)});
+    }
+    for(const t of threads)if(t.check?.state==='pending'&&t.revision&&await a.isAncestor(q.root,t.revision,q.head)&&
+        !items.some(i=>i.revision===t.revision)&&verification.current!=='passed'){
+        items.push({thread:t.id,title:t.title,filename:t.deliveryFile??'laoban check',revision:t.revision,state:'check pending'});
+    }
+    if(receipt)items.unshift({...byManifest(receipt.manifest),filename:a.fileName(receipt.path),state:'interrupted — receive to recover',subject:subject(receipt.message)});
+    const headThread=threads.find(t=>t.check?.revision===q.head);
+    const current:VerificationState=verification.current==='unverified'?(headThread?.check?.state??'unverified'):verification.current;
+    // The view is only a snapshot. Never call a changed HEAD green.
+    const dirty=!!await a.status(q.root);
+    const stable=await a.head(q.root)===q.head;
+    const currentStatus=stable&&!dirty?current:'inconclusive';
+    return {project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items,threads};
+}
+async function showAttention(s:PatchServices,q:Scope,o:Options){
+    const {threads,...view}=await attention(s,q);
+    if(o.json){s.output(JSON.stringify(view,null,2)+'\n');return;}
+    s.output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
+    if(!view.items.length){s.output('No outstanding deliveries\n');return;}
+    s.output(historyTable([['PATCH FILE','THREAD','STATUS','GIT COMMIT','SESSION'],...view.items.map(i=>[
+        i.filename,i.thread??'—',i.state,i.revision?.slice(0,12)??'—',i.session??'—'])]));
+    for(const i of view.items){
+        if(i.subject)s.output('  '+i.filename+': '+i.subject+'\n');
+        if(i.archive)s.output('  AI handover ZIP: '+i.archive+'\n');
+        if(i.reason&&i.state!=='rebase required')s.output('  '+i.reason+'\n');
+    }
+}
+async function showThreads(s:PatchServices,q:Scope,o:Options){
+    const view=await attention(s,q);
+    const existing=new Map(view.threads.map(t=>[t.id,{...t,state:t.state as string}]));
+    for(const i of view.items)if(i.thread&&!existing.has(i.thread))existing.set(i.thread,{id:i.thread,title:i.title??i.thread,state:'incoming'});
+    const rows=[...existing.values()].map(t=>{
+        const items=view.items.filter(i=>i.thread===t.id);
+        return {...t,attention:items,summary:items.length?items.map(i=>i.state).filter((x,i,a)=>a.indexOf(x)===i).join(', '):
+            t.state==='closed'?'closed':t.revision?'no outstanding deliveries':'no deliveries yet'};
+    }).filter(t=>o.all||t.state!=='closed'||t.attention.length).sort((a,b)=>Number(!!b.attention.length)-Number(!!a.attention.length)||a.id.localeCompare(b.id));
+    if(o.json){s.output(JSON.stringify(rows,null,2)+'\n');return;}
+    if(!rows.length){s.output('No development threads\n');return;}
+    s.output(historyTable([['THREAD','TITLE','STATE','LAST DELIVERY','REVISION','ATTENTION'],...rows.map(t=>[
+        t.id,t.title,t.state,t.deliveryFile??'—',t.revision?.slice(0,12)??'—',t.summary])]));
+    for(const t of rows)for(const i of t.attention){
+        s.output('  '+t.id+': '+i.filename+(i.session?' ('+i.session+')':'')+(i.archive?' → '+i.archive:'')+'\n');
+    }
+}
 export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServices){
-    const parent=cli.command(root,'patch');cli.description(parent,'Receive and verify AI change deliveries');
+    const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
+    cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
     const threadCommand=registerCommand(cli,parent,{name:'thread',description:'Inspect changes to integration history since the thread last delivered',
         arguments:[{syntax:'<id>',description:'Development thread ID'}],options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([thread]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             if(!id(thread))throw Error('Invalid development thread ID');
-            const q=await scope(s,o),d=await s.patchAccess.threadDelta(q.root,thread);
-            s.output('Thread: '+thread+'\nLast delivery: '+d.revision+'\nHEAD: '+d.head+'\n'+(d.commits||'No intervening commits\n')+d.files);
+            const q=await scope(s,o),view=await attention(s,q);
+            const t=view.threads.find(t=>t.id===thread),outstanding=view.items.filter(i=>i.thread===thread);
+            if(!t&&!outstanding.length)throw Error('Unknown development thread: '+thread);
+            s.output('Thread: '+thread+' — '+(t?.title??outstanding[0]?.title??thread)+'\nState: '+(t?.state??'incoming')+'\n');
+            for(const i of outstanding)s.output('  '+i.filename+' — '+i.state+(i.session?' ('+i.session+')':'')+(i.archive?' → '+i.archive:'')+'\n');
+            if(!t?.revision){s.output('No integrated deliveries yet\n');return;}
+            const d=await s.patchAccess.threadDelta(q.root,thread);
+            s.output('Last delivery: '+d.revision+'\nHEAD: '+d.head+'\n'+(d.commits||'No intervening commits\n')+d.files);
         })});
     for(const action of ['start','close','reopen'] as const){
         registerCommand(cli,threadCommand,{name:action,description:action+' a development thread',arguments:[{syntax:'<id>',description:'Development thread ID'}],
@@ -423,19 +527,19 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             })});
     }
     for(const name of ['status','inbox','receive','verify','commit','discard','threads'] as const){
-        registerCommand(cli,parent,{name,description:{status:'Show recent delivery sessions',inbox:'Inspect incoming and pending deliveries',receive:'Integrate newest delivery, then check its commit, or make a rebase archive',verify:'Recheck the last delivered revision at HEAD',commit:'Recover an interrupted delivery',discard:'Discard the unmodified pending delivery',threads:'List integrated development threads'}[name],
+        registerCommand(cli,parent,{name,hidden:['inbox','verify','commit','discard'].includes(name),description:{status:'Show outstanding deliveries and project verification',inbox:'Inspect incoming and pending deliveries',receive:'Integrate newest delivery, then check its commit, or make a rebase archive',verify:'Recheck the last delivered revision at HEAD',commit:'Recover an interrupted delivery',discard:'Discard the unmodified pending delivery',threads:'List development threads and outstanding work'}[name],
             options:[{flags:'--directory <path>',description:'Directory within the target Git project'},
                 ...(['inbox','receive'].includes(name)?[{flags:'--file <path>',description:'Explicit delivery ZIP'},{flags:'--full',description:'Show manifest, revision and applicability details'}]:[]),
-                ...(['status','inbox','threads'].includes(name)?[{flags:'--json',description:'Emit structured states'}]:[]),...(name==='inbox'?[{flags:'--all',description:'Include integrated, superseded and other-project deliveries in the scan window'}]:[]),...(name==='status'?[{flags:'--all',description:'Show all recorded delivery sessions'},{flags:'--last <count>',description:'Number of deliveries (default: 10)'},{flags:'--failed',description:'Show only failed delivery sessions'}]:[])],
+                ...(['status','inbox','threads'].includes(name)?[{flags:'--json',description:'Emit structured states'}]:[]),...(name==='inbox'?[{flags:'--all',description:'Include integrated, superseded and other-project deliveries in the scan window'}]:[]),...(name==='threads'?[{flags:'--all',description:'Include closed threads without outstanding work'}]:[]),...(name==='status'?[{flags:'--all',description:'Show all recorded delivery sessions'},{flags:'--last <count>',description:'Number of deliveries (default: 10)'},{flags:'--failed',description:'Show only failed delivery sessions'}]:[])],
             action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
                 const q=await scope(s,o);
-                if(name==='status'){s.output(await s.deliveryHistory(q.root,o));}
+                if(name==='status'){if(o.all||o.last!==undefined||o.failed)s.output(await s.deliveryHistory(q.root,o));else await showAttention(s,q,o);}
                 else if(name==='inbox'){
                     const rows=relevant(await scan(s,q,o),o),r=parseReceipt(await s.patchAccess.readReceipt(q.root));
                     const checks=(await threadViews(s.patchAccess,q.root)).filter(t=>t.check?.revision===q.head).map(t=>({thread:t.id,...t.check!}));
                     if(o.json)s.output(JSON.stringify({project:q.project,revision:q.head,pending:r?{manifest:r.manifest,path:r.path,phase:r.phase}:null,checks,deliveries:rows.map(({pkg,...row})=>row)},null,2)+'\n');
                     else {show(s,rows,o);if(r)s.output('Pending: '+r.manifest.thread.id+'/'+r.manifest.change.id+' ('+r.phase+')\n');for(const check of checks)s.output('HEAD check: '+check.state.toUpperCase()+' ('+check.thread+')\n');}
-                }else if(name==='threads'){const threads=await threadViews(s.patchAccess,q.root);if(o.json)s.output(JSON.stringify(threads,null,2)+'\n');else s.output(threads.length?threads.map(t=>t.state.toUpperCase()+' '+t.id+'\t'+(t.revision??'no deliveries')+'\t'+(t.check?.state??'not checked')+'\t'+t.title).join('\n')+'\n':'No development threads\n');}
+                }else if(name==='threads'){await showThreads(s,q,o);}
                 else {
                     // File enumeration and ZIP decoding are not Git transactions.
                     const found=name==='receive'?await discover(s,q,o):[];

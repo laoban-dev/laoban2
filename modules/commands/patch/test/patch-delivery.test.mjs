@@ -52,7 +52,7 @@ test('retry recovers exact committed delivery if the thread tag update was inter
     const f=await fixture(t);await f.make();f.git('tag','laoban/thread',f.sha());
     const failure=await f.bad('receive');assert.match(failure.stderr,/cannot lock ref|exists/);
     const committed=f.sha();assert.equal(f.git('status','--porcelain'),'');assert.doesNotMatch(failure.stdout,/DELIVERY-CHECK/);
-    const interrupted=JSON.parse(await f.ok('status','--json')).rows[0];
+    const interrupted=JSON.parse(await f.ok('status','--all','--json')).rows[0];
     assert.equal(interrupted.revision,committed);assert.equal(interrupted.patchCheck,true);assert.equal(interrupted.check,null);
     f.git('tag','-d','laoban/thread');await f.ok('receive');
     assert.equal(f.sha(),committed);assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
@@ -61,7 +61,7 @@ test('retry recovers exact committed delivery if the thread tag update was inter
 test('thread registry starts, closes, refuses and reopens threads independently of Git branches',async t=>{
     const f=await fixture(t),before=f.sha();
     await f.ok('thread','start','review','--title','Review thread');
-    assert.deepEqual(JSON.parse(await f.ok('threads','--json')),[{id:'review',title:'Review thread',state:'active'}]);
+    assert.deepEqual(JSON.parse(await f.ok('threads','--json')),[{id:'review',title:'Review thread',state:'active',attention:[],summary:'no deliveries yet'}]);
     await f.ok('thread','close','review');const file=await f.make();
     assert.match(await f.ok('inbox'),/CLOSED-THREAD/);await f.bad('receive','--file',file);assert.equal(f.sha(),before);
     await f.ok('thread','reopen','review');assert.match(await f.ok('receive','--full'),/Known active thread/);
@@ -206,7 +206,7 @@ test('a second delivery commits and verifies while the first check is blocked; o
         assert.deepEqual(JSON.parse(await f.ok('threads','--json'))[0].check,{revision:revision2,state:'passed'});
         assert.equal(f.git('rev-parse','laoban/thread/review'),revision2);
         assert.equal((await readdir(join(f.root,'.laoban','sessions'))).length,2);
-        const rows=JSON.parse(await f.ok('status','--json')).rows;
+        const rows=JSON.parse(await f.ok('status','--all','--json')).rows;
         assert.equal(rows.length,2);
         assert.equal(rows[0].revision,revision2);assert.equal(rows[0].check,true);assert.equal(rows[0].headMoved,false);
         assert.equal(rows[1].revision,revision1);assert.equal(rows[1].check,false);assert.equal(rows[1].headMoved,true);

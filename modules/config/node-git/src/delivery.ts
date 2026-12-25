@@ -140,6 +140,17 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             }catch(e){if(missing(e))return [];throw e;}
         },
         head,status,tree,idle,recordCheck,verificationState,
+        isAncestor:async(root:string,ancestor:string,descendant:string)=>{
+            try{await git(root,'merge-base','--is-ancestor',ancestor,descendant);return true;}
+            catch(e){
+                const code=(e as {code?:unknown}).code;
+                if(code===1)return false;
+                // A pruned historical session revision is not reachable.
+                if(code===128){try{await git(root,'cat-file','-e',ancestor+'^{commit}');}
+                    catch(missing){if((missing as {code?:unknown}).code===128)return false;throw missing;}}
+                throw e;
+            }
+        },
         commitInfo:async(root:string,sha:string)=>({parents:(await git(root,'show','-s','--format=%P',sha)).trim().split(' ').filter(Boolean),message:await git(root,'show','-s','--format=%B',sha)}),
         threadDelta:async(root:string,thread:string)=>{
             const revision=(await git(root,'rev-parse','--verify','refs/tags/laoban/thread/'+thread+'^{commit}')).trim(),current=await head(root);

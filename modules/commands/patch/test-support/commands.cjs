@@ -5,6 +5,7 @@ const script=require('@laoban/command-script');
 function registerCommands(cli,root,services){
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
     patch.registerPatchCommands(cli,root,{...services,...patch.patchSessions(services)});
+    script.registerScriptCommands(cli,root,services);
 }
 function nativeCommandServices(output,error,scriptOutput,formats){
     const git=require('@laoban/node-git'),zip=require('@laoban/zip-io');

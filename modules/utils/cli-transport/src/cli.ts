@@ -17,7 +17,7 @@ export type CliAction<Args extends readonly CliArgumentValue[], Options extends 
  * only command() creates a child. Actions may be asynchronous.
  * Root creation, parsing, help, error display and process exit belong to the host. */
 export interface CliTypeclass<C> {
-    command(parent: C, name: string, aliases?: readonly string[]): C
+    command(parent: C, name: string, aliases?: readonly string[], hidden?: boolean): C
     description(command: C, text: string): C
     argument(command: C, syntax: string, description?: string, defaultValue?: string): C
     option(command: C, flags: string, description?: string, settings?: CliOptionSettings): C
@@ -61,6 +61,7 @@ export function copyOptionDefault(value: CliOptionDefault | undefined): string |
 export interface CommandDefinition<Args extends readonly CliArgumentValue[], Options extends object> {
     readonly name: string;
     readonly aliases?: readonly string[];
+    readonly hidden?: boolean;
     readonly description: string;
     readonly arguments?: readonly {syntax: string; description?: string; defaultValue?: string}[];
     readonly options?: readonly {flags: string; description?: string; settings?: CliOptionSettings}[];
@@ -70,7 +71,7 @@ export interface CommandDefinition<Args extends readonly CliArgumentValue[], Opt
 export function registerCommand<C, Args extends readonly CliArgumentValue[], Options extends object>(
     cli: CliTypeclass<C>, parent: C, spec: CommandDefinition<Args, Options>
 ): C {
-    const command = cli.command(parent, spec.name, spec.aliases);
+    const command = cli.command(parent, spec.name, spec.aliases, spec.hidden);
     cli.description(command, spec.description);
     cli.rejectExcessArguments(command);
     for (const arg of spec.arguments ?? []) cli.argument(command, arg.syntax, arg.description, arg.defaultValue);
