@@ -1,4 +1,6 @@
 import {migrationStatus} from './migration-command';
+import {migrationConvert} from './migration-convert';
+import type {MigrationAccess,MigrationConvertOptions} from './migration-convert';
 import {bundledLegacyResources} from './legacy-common';
 import type {MigrationStatusOptions} from './migration-command';
 import type {MigrationPaths} from './migration-inventory';
@@ -29,6 +31,7 @@ export interface InspectCommandServices {
     readonly error:Output;
     readonly configFiles:LocalFileAccess;
     readonly migrationPaths:MigrationPaths;
+    readonly migrationAccess?:(root:string)=>MigrationAccess;
     readonly legacyResources:ReadonlyMap<string,string>;
     readonly copyToClipboard?:(text:string)=>Promise<void>;
     readonly formats:StructuredFileFormats;
@@ -61,7 +64,7 @@ export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:I
 }
 export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:InspectCommandServices):void{
     const migration=cli.command(admin,'migration');
-    cli.description(migration,'Inspect Laoban 1 to Laoban 2 migration');
+    cli.description(migration,'Inspect and convert Laoban 1 to Laoban 2 projects');
     registerCommand(cli,migration,{
         name:'status',description:'Report migration progress from the filesystem (read-only)',
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
@@ -70,6 +73,16 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
             {flags:'--clip',description:'Also copy the report to the system clipboard'}],
         action:async(_args:[],options:MigrationStatusOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationStatus(context,services,options))
+    });
+    registerCommand(cli,migration,{
+        name:'convert',description:'Create V2 module descriptors and version configuration without replacing files',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--dry-run',description:'Preview conversion without writing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--full',description:'Show individual source and target paths'},
+            {flags:'--json',description:'Emit the structured conversion report'}],
+        action:async(_args:[],options:MigrationConvertOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>migrationConvert(context,services,options))
     });
     registerCommand(cli, admin, {
         name:'architecture', description:'Check enabled workspace architecture policies',

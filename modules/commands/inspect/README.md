@@ -60,3 +60,32 @@ checks declared source presence; if that load fails, directly declared
 templates are still reported as known/unresolved, with an explicit incomplete
 catalogue indicator. This is not a generation-equivalence or completion check.
 No files, migration state or sessions are created.
+
+## Convert module descriptors and version
+
+```sh
+laoban admin migration convert -d path/to/project --dry-run --full
+laoban admin migration convert -d path/to/project
+laoban admin migration convert -d path/to/project --json
+```
+
+This stage creates `module.laoban.yaml` alongside each valid legacy
+`package.details.json`, and `.laoban/version.yaml` from `version.txt` if
+present. The directory selector discovers the nearest project and converts
+its entire module inventory. The existing structured format registry is
+used for decoding and encoding. Module metadata, packageJson and all
+dependency lists are retained. All entries of the legacy `guards` object
+become ordinary module-level fields; conflicting authored fields are errors.
+Guard expressions are not evaluated. The version's prerelease counter is
+seeded by the existing V2 version logic.
+
+Dry-run performs the same preflight but writes nothing, including directories.
+Equivalent existing descriptors and matching version states are unchanged
+(regardless of formatting, including retained higher version counters).
+Differing or invalid targets, duplicate identities, invalid inputs and unsafe
+paths block conversion before writes. New-only descriptors are not converted.
+The actual writes are exclusive creations; an unexpected I/O failure can
+leave a partially applied conversion, which can be inspected and retried.
+No original files are removed, no templates or project configuration are
+created, and no Laoban scripts are migrated or executed in this stage.
+Migration status will report partial until the V2 root configuration exists.

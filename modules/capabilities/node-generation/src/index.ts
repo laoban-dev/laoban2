@@ -10,6 +10,23 @@ import type {Observation,UpdateAccess} from '@laoban/generation';
 /** No path follows a link. Reject both existing spelling aliases and nested
  * ownership boundaries, even if the nested module was not selected. */
 export function localUpdateAccess(workspaceRoot:string,inspectLocalPath:InspectPath,readLocalBinaryFile:ReadBinaryFile,readLocalDirectoryEntries:ReadDirectoryEntries):UpdateAccess{
+    return localAccess(workspaceRoot,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries,false);
+}
+
+/** Migration may create only the explicitly named configuration files, never
+ * replace them. Ordinary generated file targets remain restricted. */
+export function localMigrationAccess(root:string,inspect:InspectPath,read:ReadBinaryFile,list:ReadDirectoryEntries){
+    const access=localAccess(root,inspect,read,list,true);
+    const allowed=(directory:string,target:string,create:boolean)=>{
+        if(target==='module.laoban.yaml'||directory==='.'&&target==='.laoban/version.yaml')return;
+        if(!create&&(target==='package.details.json'||directory==='.'&&target==='version.txt'))return;
+        throw Error('Not a migration metadata path: '+target);
+    };
+    return {observe:(directory:string,target:string)=>{allowed(directory,target,false);return access.observe(directory,target);},
+        create:(directory:string,target:string,bytes:Uint8Array)=>{allowed(directory,target,true);return access.write(directory,target,bytes,{kind:'missing'});}};
+}
+
+function localAccess(workspaceRoot:string,inspectLocalPath:InspectPath,readLocalBinaryFile:ReadBinaryFile,readLocalDirectoryEntries:ReadDirectoryEntries,migration:boolean):UpdateAccess{
     const root=resolve(workspaceRoot);
     const parts=(path:string,allowRoot=false)=>allowRoot&&path==='.'?[]:valueOrThrow(portablePath(path,true)).split('/');
     const ordinary=async(parent:string,part:string)=>{
@@ -30,7 +47,7 @@ export function localUpdateAccess(workspaceRoot:string,inspectLocalPath:InspectP
     };
     const locate=async(directory:string,target:string,createParents=false):Promise<{path:string;observation:Observation}>=>{
         let path=await moduleRoot(directory);
-        const segments=parts(target);
+        const segments=valueOrThrow(portablePath(target,!migration)).split('/');
         for(const [index,part] of segments.slice(0,-1).entries()){
             const kind=await ordinary(path,part),next=join(path,part);
             if(kind===undefined){

@@ -23,7 +23,7 @@ import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit} from '@laoban/init/local';
-import {localUpdateAccess} from '@laoban/node-generation';
+import {localUpdateAccess,localMigrationAccess} from '@laoban/node-generation';
 import {gitProjectRoot,localFiles,zipWriter,decodeArchive} from '@laoban/zip-io';
 import {localInstanceLogStore,localObservationStore} from '@laoban/session/local';
 import {standardFileFormats} from '@laoban/config-discovery';
@@ -72,6 +72,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
     return {...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter),...nativeInitServices(init),...inspect,
+        migrationAccess:root=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
         architectureLanguages:()=>new Map([['typescript',(require('@laoban/architecture-typescript') as typeof import('@laoban/architecture-typescript')).typescriptArchitecture]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),

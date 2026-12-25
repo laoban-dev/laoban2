@@ -5,8 +5,10 @@ parents:
   - bundles/typescript
   - bundles/node-test
   - bundles/jest
+
 properties:
   testRunner: node
+
 templates: templates
 template: workspace
 
