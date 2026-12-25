@@ -81,7 +81,8 @@ thread tag during integration.
 ## Produce and verify the change
 
 - Preserve the original source as the patch baseline. Include new files and
-  deletions in the Git diff; a binary-capable `git diff --binary` is suitable
+  deletions in the Git diff; use `git diff --binary --full-index` to preserve
+  full blob identities for automatic three-way merging
   (use intent-to-add for new files, or diff the correct staged tree).
 - Change authored Laoban configuration, templates and module descriptors
   rather than bypassing their generated outputs. Follow project conventions.

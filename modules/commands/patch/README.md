@@ -90,8 +90,21 @@ attempts; `--file` selects a specific one. Different payloads claiming the same
 change and attempt require explicit selection.
 
 `receive` requires a clean working tree and index, a checked-out branch and no
-Git operation underway. It validates the package, checks Git applicability against
-current HEAD, stages only the patch and **commits it immediately**, adding delivery
+Git operation underway. It validates the package and first checks ordinary Git
+applicability against current HEAD. If the patch is not directly applicable and
+history does not identify an already integrated change, Git attempts a three-way
+merge in a temporary index seeded from the inspected HEAD. A clean merge is
+converted to a binary-safe delta, checked against the live workspace, and its
+staged tree verified before committing. Conflicts never enter the real index or
+working tree. A genuine unresolved conflict (or unavailable base blob that
+prevents merging) produces a rebase archive with Git diagnostics and any
+unmerged filenames. No-op merges are reported as present, not empty commits.
+
+The inbox/status can recognise an automatically mergeable delivery as ready;
+the merge probe writes only temporary index data and ordinary Git objects, not
+the real index, branch or working tree.
+
+The transaction stages only the resulting patch and **commits it immediately**, adding delivery
 trailers and updating the local thread tag. It releases the repository transaction lock after committing and updating
 receipt/thread metadata. It then invokes the ordinary project `check` script
 in the **original working directory**, in the foreground. No alternative checkout,

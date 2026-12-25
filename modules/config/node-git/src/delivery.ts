@@ -28,6 +28,10 @@ function withHunkEndings(section:string,ending:string):string{
 }
 
 interface CheckedPatch {readonly bytes:Uint8Array;readonly problem:string|null}
+export type ThreeWayPatch =
+    | {readonly kind:'merged';readonly patch:Uint8Array;readonly tree:string}
+    | {readonly kind:'unchanged'}
+    | {readonly kind:'failed';readonly problem:string;readonly conflicts:readonly string[]};
 
 export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     const git=(root:string,...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
@@ -95,6 +99,37 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     const applyCheck=async(root:string,bytes:Uint8Array,reverse=false)=>
         (await checkedPatch(root,bytes,reverse)).problem;
+    // Ask Git to merge into a private index seeded from the exact inspected HEAD.
+    // No checkout, environment mutation, real-index writes or working-tree writes.
+    const mergePatch=async(root:string,revision:string,bytes:Uint8Array):Promise<ThreeWayPatch>=>{
+        const dir=await mkdtemp(await gitPath(root,'laoban-merge-'));
+        try{
+            const env={...process.env,GIT_INDEX_FILE:join(dir,'index')};
+            const atIndex=(...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
+                {env,encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}).then(r=>r.stdout);
+            await atIndex('read-tree',revision);
+            const path=join(dir,'change.patch');await writeFile(path,bytes,{flag:'wx'});
+            let problem:string|undefined;
+            try{await atIndex('apply','--cached','--3way','--no-ignore-whitespace','--whitespace=warn','--',path);}
+            catch(e){problem=(e as {stderr?:string}).stderr?.trim()||String(e);}
+            // Even Git versions that return success with unmerged entries must
+            // not permit a real apply. -z preserves spaces and unusual filenames.
+            const unmerged=await atIndex('ls-files','--unmerged','-z');
+            const conflicts=[...new Set(unmerged.split('\0').filter(Boolean).map(line=>line.slice(line.indexOf('\t')+1)))].sort();
+            if(problem||conflicts.length)return {kind:'failed',problem:problem??'Git left unresolved index entries',conflicts};
+            const merged=(await atIndex('write-tree')).trim();
+            const original=(await git(root,'rev-parse','--verify',revision+'^{tree}')).trim();
+            if(merged===original)return {kind:'unchanged'};
+            // Materialise only a binary-safe Git delta from HEAD to the verified
+            // tree. Keep the original patch untouched for history and handover.
+            const {stdout:patch}=await execute('git',['--no-optional-locks','-C',root,'diff','--binary','--full-index',
+                '--no-ext-diff','--no-textconv','--no-color','--no-renames','--no-relative','--unified=3','--src-prefix=a/','--dst-prefix=b/',original,merged,'--'],
+                {encoding:'buffer',windowsHide:true,maxBuffer:limit});
+            const checked=await checkedPatch(root,patch);
+            if(checked.problem)return {kind:'failed',problem:'Merged tree delta cannot be applied to the live workspace: '+checked.problem,conflicts:[]};
+            return {kind:'merged',patch:checked.bytes,tree:merged};
+        }finally{await rm(dir,{recursive:true,force:true});}
+    };
     const readMetadata=async(root:string,name:string):Promise<unknown>=>{
         try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(await gitPath(root,name))));}
         catch(e){if(missing(e))return undefined;throw e;}
@@ -167,7 +202,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             const raw=await git(root,'log','-n',String(depth),'--no-merges','-p','--binary','--no-ext-diff','--no-textconv','--format=medium');
             return (await patchIds(root,raw)).trim().split(/\r?\n/).filter(Boolean).map(line=>{const [patchId,revision]=line.split(/\s+/);return {patchId:patchId!,revision:revision!};});
         },
-        applyCheck,
+        applyCheck,mergePatch,
         apply:async(root:string,bytes:Uint8Array)=>{
             const checked=await checkedPatch(root,bytes);
             if(checked.problem)throw Error(checked.problem);
