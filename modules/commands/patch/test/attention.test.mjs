@@ -15,8 +15,8 @@ test('attention lists incoming thread and ready patch; completed delivery leaves
     assert.equal(s.check,'unverified');assert.deepEqual(s.items.map(i=>[i.filename,i.thread,i.state]),[['ready.zip','review','ready']]);
     assert.equal((await threads(f))[0].state,'incoming');
     const table=await f.ok('status');
-    assert.match(table,/^PATCH FILE\s+TASK \/ THREAD\s+STATUS\s+GIT COMMIT\s+SESSION\s+REASON$/m);
-    assert.match(statusRow(table,'ready.zip'),/^ready\.zip\s+review — Review\s+ready\s+—\s+—\s+—$/);
+    assert.match(table,/^PATCH FILE\s+#\s+TASK\s+CHANGE\s+STATUS\s+NEXT ACTION$/m);
+    assert.match(statusRow(table,'ready.zip'),/^ready\.zip\s+—\s+Review\s+fix: verified change\s+ready\s+patch receive$/);
     assert.match(await f.ok('thread','review'),/No integrated deliveries yet/);
     await f.ok('receive','--file',zip);
     s=await state(f);assert.equal(s.check,'passed');assert.deepEqual(s.items,[]);
@@ -32,7 +32,8 @@ test('rebase survives deletion of download and disappears when a higher attempt 
     let s=await state(f);assert.equal(s.items.length,1);assert.equal(s.items[0].state,'rebase required');
     assert.match(s.items[0].archive,/\.zip$/);assert.match(s.items[0].session,/-patch-receive$/);
     assert.ok(s.items[0].reason);
-    assert.ok(statusRow(await f.ok('status'),'conflict.zip').endsWith(s.items[0].reason));
+    assert.ok(statusRow(await f.ok('status'),'conflict.zip').endsWith('task resolve '+s.items[0].number));
+    assert.ok((await f.ok('status','--full')).includes(s.items[0].reason));
     await rm(zip);
     s=await state(f);assert.equal(s.items[0].filename,'conflict.zip');assert.match((await threads(f))[0].summary,/rebase required/);
     const next=await f.make('rebased.zip',{change:{id:'first',attempt:2}});
@@ -131,7 +132,7 @@ test('status table identifies each dirty-tree blocker without changing Git or du
         const output=await f.ok('status');
         assert.match(output,/^HEAD .* INCONCLUSIVE \(working tree dirty\)$/m);
         for(const name of ['one.zip','two.zip']){
-            assert.match(statusRow(output,name),/\s+blocked\s+—\s+—\s+Working tree or index is not clean$/);
+            assert.match(statusRow(output,name),/\s+blocked\s+Working tree or index is not clean$/);
         }
         assert.equal(output.split(reason).length-1,2);
         const json=await state(f);
@@ -150,7 +151,7 @@ test('status table identifies each dirty-tree blocker without changing Git or du
     await assertBlocked();
     await rm(f.root+'/untracked.txt');
     const clean=await f.ok('status');
-    for(const name of ['one.zip','two.zip'])assert.match(statusRow(clean,name),/\s+ready\s+—\s+—\s+—$/);
+    for(const name of ['one.zip','two.zip'])assert.match(statusRow(clean,name),/\s+ready\s+patch receive$/);
     assert.doesNotMatch(clean,/Working tree or index is not clean/);
     assert.equal(f.git('status','--porcelain'),'');
 });

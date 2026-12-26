@@ -72,7 +72,7 @@ test('task start inherits a diamond once, adds local context and gives subsequen
     assert.deepEqual((await threadList(f)).map(({id,title,state,revision})=>({id,title,state,revision})),[{id:'remote-workers',title:'Remote Workers',state:'active',revision:undefined}]);
     assert.equal(f.git('tag','--list'),'');
     const file=await f.make('worker-change.zip',{thread:{id:'remote-workers',title:'Remote Workers'}});
-    assert.match(await f.ok('status'),/remote-workers — Remote Workers/);
+    assert.match(await f.ok('status'),/Remote Workers/);
     await f.ok('receive','--file',file);
     assert.notEqual(f.sha(),before);assert.equal(f.git('rev-parse','laoban/thread/remote-workers'),f.sha());
     assert.equal((await threadList(f))[0]?.title,'Remote Workers');

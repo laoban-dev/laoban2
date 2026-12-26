@@ -83,6 +83,10 @@ identity is the explicit `name` in the root `.laoban/laoban.yaml`.
 ```powershell
 laoban patch receive
 laoban patch status
+laoban task status
+laoban task status "remote.*workers"
+laoban task resolve
+laoban task resolve -1
 laoban patch threads
 laoban patch thread my-thread
 laoban patch status --all
@@ -98,16 +102,42 @@ laoban patch thread reopen my-thread
 `status` is the attention list: the current HEAD verification state, incoming
 deliveries ready to receive, rebase requests, interrupted receipts and unresolved
 verification evidence, including active integration, queued checks and offered
-worker checks. It combines the existing inbox, session history and Git
-history without a separate state store. Rows include the task title and thread ID, filename, commit,
-session and handover ZIP where available. The attention table includes a
-reason column, so blocked, closed or conflicting deliveries have their available
-diagnostic on the same row; absent reasons display as —. A rebase request
-recorded with its logical identity remains visible even if its download
-disappears; a replacement
-attempt or a reachable integration/supersession removes the old request.
-Legacy sessions without identity are not guessed; their downloads remain visible
-if present.
+worker checks. The default view separates attention, incoming, in-progress and
+prepared handovers, followed by recent verified deliveries. The task, commit
+subject and next action identify what the developer needs to do. Use `--full`
+for exact revisions, session IDs, diagnostics and archive paths,
+or `--json` for structured evidence.
+
+Patch numbers identify logical changes, not download names or rebase attempts.
+The first attempted delivery assigns a number under the existing short Git
+transaction lock and records it in the delivery session. Legacy deliveries
+derive numbers from their retained sessions. New attempts reuse their number,
+including across date boundaries; an unattempted incoming ZIP has no number
+yet. Numbers/history depend on retained session evidence; pruning sessions
+can remove old references. There is no separate numbering registry.
+
+`laoban task status [pattern]` shows the recorded patch attempts, revisions,
+outstanding actions and resolution sessions for matching task titles or thread
+IDs (case-insensitive regex). With no pattern, it selects and names the task of
+the most recent attempted patch reception.
+
+`laoban task resolve [number]` selects an outstanding failed delivery, prepares
+the relevant evidence and copies an AI handover prompt to the clipboard.
+Without a number, it selects the latest outstanding failure; `-1` selects the
+previous one, `-2` one further back. An exact session ID is also accepted.
+For a failed check it uses the compact report when available and ensures a
+source review ZIP is available if needed. For conflicts it reuses a clean current source archive or
+regenerates it, preserving the original patch and manifest when available.
+The terminal states what to upload and where to paste. Do not combine with
+`--clip` (resolve copies its own prompt). Each resolution request is an ordinary
+`task resolve` session; success records clipboard preparation, not that the
+developer actually uploaded it. A clipboard failure remains actionable, and
+requests can be repeated. A replacement attempt or later check has its own
+evidence, so an older handover does not hide new failures.
+
+A rebase request recorded with its logical identity remains visible even if its
+download disappears; a replacement attempt or reachable integration/supersession
+removes the old request. Legacy sessions without identity are not guessed.
 
 A clean, stable full `laoban check --all` on a descendant resolves earlier
 verification failures. Partial successes and checks whose HEAD moves are not
@@ -280,4 +310,4 @@ The CLI is the local integration and verification boundary; running receive auth
 
 ## Compact failure reports
 
-On a failed verification, the normal check writes a compact Markdown report containing the delivery filename, thread/change identity when available, integrated commit, check session and failure evidence. Its path is printed and retained in the existing delivery session for `patch status`. Upload this report first; the existing handover ZIP remains available if the AI needs source or full logs. There is no new command or verification mode.
+On a failed verification, the normal check writes a compact Markdown report containing the delivery filename, thread/change identity when available, integrated commit, check session and failure evidence. Its path is printed and retained in the existing delivery session for `patch status`. Upload this report first; the existing handover ZIP remains available if the AI needs source or full logs. Use `task resolve` to prepare a concise clipboard prompt from this evidence.

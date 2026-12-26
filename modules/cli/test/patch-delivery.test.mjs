@@ -133,15 +133,15 @@ test('delivery history is a view of existing sessions; status and inbox show out
     await rm(f.incoming,{recursive:true,force:true});
     const rows=JSON.parse(await f.ok('status','--all','--json')).rows;
     assert.equal(rows.length,2);
-    assert.deepEqual({...rows[0],session:undefined},{session:undefined,filename:'conflict.zip',revision:null,patchCheck:false,check:null,headMoved:false,task:'Review',thread:'review',phase:null,worker:null});
-    assert.deepEqual({...rows[1],session:undefined},{session:undefined,filename:'accepted.zip',revision:committed,patchCheck:true,check:true,headMoved:false,task:'Review',thread:'review',phase:null,worker:null});
+    assert.deepEqual({...rows[0],session:undefined},{session:undefined,filename:'conflict.zip',number:2,revision:null,patchCheck:false,check:null,headMoved:false,task:'Review',thread:'review',phase:null,worker:null});
+    assert.deepEqual({...rows[1],session:undefined},{session:undefined,filename:'accepted.zip',number:1,revision:committed,patchCheck:true,check:true,headMoved:false,task:'Review',thread:'review',phase:null,worker:null});
     assert.notEqual(rows[1].revision,head);
     assert.deepEqual(JSON.parse(await f.ok('status','--last','1','--json')).rows,[rows[0]]);
     assert.deepEqual(JSON.parse(await f.ok('status','--failed','--json')).rows,[rows[0]]);
     assert.equal(await f.ok('status','--all'),
-        'PATCH FILE    TASK    GIT COMMIT    PATCH CHECK  LAOBAN CHECK  SESSION\n'+
-        'conflict.zip  Review  —             no           —             '+rows[0].session+'\n'+
-        'accepted.zip  Review  '+committed.slice(0,12)+'  yes          yes           '+rows[1].session+'\n');
+        '#  PATCH FILE    TASK    GIT COMMIT    PATCH CHECK  LAOBAN CHECK  SESSION\n'+
+        '2  conflict.zip  Review  —             no           —             '+rows[0].session+'\n'+
+        '1  accepted.zip  Review  '+committed.slice(0,12)+'  yes          yes           '+rows[1].session+'\n');
     const sessions=JSON.parse((await runCli(f.root,['admin','sessions','--json'])).stdout).rows;
     assert.equal(sessions.length,2);
     assert.equal(sessions[0].commandLine,'patch receive');assert.equal(sessions[0].status,'failed');

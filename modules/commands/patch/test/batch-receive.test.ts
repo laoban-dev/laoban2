@@ -23,7 +23,7 @@ async function until(condition:()=>boolean){
     const deadline=Date.now()+15000;
     while(!condition()){assert.ok(Date.now()<deadline,'Expected checks did not start');await new Promise(resolve=>setTimeout(resolve,20));}
 }
-interface StatusRow {filename:string;state:string;title?:string;revision?:string;session?:string;reason?:string;archive?:string}
+interface StatusRow {number?:number;filename:string;state:string;title?:string;revision?:string;session?:string;reason?:string;archive?:string}
 const status=async(f:Fixture)=>JSON.parse(await f.ok('status','--json')) as {items:StatusRow[]};
 const task={id:'remote-workers',title:'Remote Workers'};
 const identity=(id:string)=>({thread:task,change:{id,attempt:1}});
@@ -59,6 +59,7 @@ test('batch commits oldest first, skips genuine conflicts, offers exact revision
             assert.equal(row.revision,started.get(filename));assert.ok(row.session);assert.equal(row.reason,'Worker: worker-'+filename);
         }
         assert.equal(new Set(rows.filter(r=>r.state==='check offered').map(r=>r.session)).size,2);
+        assert.ok(rows.every(r=>typeof r.number==='number'));assert.equal(new Set(rows.map(r=>r.number)).size,3);
         assert.ok(rows.some(r=>r.filename==='conflict.zip'&&r.state==='rebase required'&&r.archive));
         const rendered=await f.ok('status');assert.match(rendered,/Remote Workers/);assert.match(rendered,/check offered/);
         const history=await f.ok('status','--all','--json');assert.match(history,/"task": "Remote Workers"/);

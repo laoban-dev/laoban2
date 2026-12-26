@@ -3,12 +3,14 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import {value,makeErrorFromException} from '@laoban/errors';
 import {compileSessionQuery,historyTable} from '@laoban/command-history';
 import type {PatchServices,DeliveryHistoryRecord} from './index';
+import {parseManifest} from './index';
+import {taskPatches} from './task-activity';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHistory} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
-export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'>{
+export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'>{
     const snapshot=async(root:string):Promise<GitSnapshot>=>{
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
@@ -51,30 +53,46 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
             if(failed)throw failure;
             if(!session.succeeded)throw Error('Delivery session evidence could not be recorded');
         },
+        recordResolution:async(root,result,work)=>{
+            const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
+            const git=await snapshot(root);
+            let failure:unknown,failed=false;
+            const session=reportOutcome(await runSession(store,{...defaultSessionRecording,events:true},
+                {request:{name:'task'},args:['resolve',String(result.number)],metadata:{command:'task',git}},undefined,
+                async session=>{
+                    try{await session.event({kind:'resolution-requested',resolution:{...result}});await work(session.id);}
+                    catch(e){failed=true;failure=e;}
+                    return {commands:failed?makeErrorFromException('Task resolve',failure):value({succeeded:true}),evidence:[]};
+                },undefined,'task-resolve',{completionMetadata:async()=>({git:await snapshot(root),resolution:result})}),services.error);
+            reportOutcome(session.finalisation,services.error);
+            if(failed)throw failure;
+            if(!session.succeeded)throw Error('Resolution session evidence could not be recorded');
+        },
         verifyPatch:async(context,directory,onSession,parentSession,failureContext,forceWorker)=>{
             const root=await services.configFiles.canonicalPath(directory);
             // Parent membership is invocation-local; no process-global state or alternate checkout.
             await services.scriptExecutor(context,{...services,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
                 {name:'check'},[],{directory,all:true,...(forceWorker?{worker:true}:{local:true})},onSession,failureContext);
         },
-        deliveryHistory:async(root,options)=>{
+        deliveryHistory:async(root,options,project)=>{
             const query=reportOutcome(compileSessionQuery(options),services.error);
             const records=await readDeliverySessions(root);
+            const numbers=new Map(taskPatches(records,parseManifest,project).map(p=>[p.session,p.number]));
             const rows=selectSessionHistory(records,r=>{
                 const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
                 return isDocumentObject(d)&&typeof d.filename==='string'&&(!options.failed||r.succeeded===false);
             },query.count).map(r=>{
                 const d=r.liveDelivery??(r.completionMetadata as {delivery:Record<string,unknown>}).delivery;
                 const manifest=isDocumentObject(d.manifest)?d.manifest:undefined,thread=isDocumentObject(manifest?.thread)?manifest.thread:undefined;
-                return {session:r.session,filename:d.filename as string,revision:typeof d.revision==='string'?d.revision:null,
+                return {session:r.session,number:numbers.get(r.session)??null,filename:d.filename as string,revision:typeof d.revision==='string'?d.revision:null,
                     patchCheck:typeof d.patchCheck==='boolean'?d.patchCheck:null,check:typeof d.check==='boolean'?d.check:null,
                     headMoved:d.headMoved===true,task:typeof thread?.title==='string'?thread.title:null,thread:typeof thread?.id==='string'?thread.id:null,
                     phase:r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
             });
             const yesNo=(v:boolean|null)=>v===null?'—':v?'yes':'no';
             if(options.json)return JSON.stringify({root,rows},null,2)+'\n';
-            return rows.length?historyTable([['PATCH FILE','TASK','GIT COMMIT','PATCH CHECK','LAOBAN CHECK','SESSION'],...rows.map(r=>[
-                r.filename,r.task??r.thread??'—',r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),(r.phase??yesNo(r.check))+(r.headMoved?' (HEAD moved)':'')+(r.phase&&r.worker?' ('+r.worker+')':''),r.session
+            return rows.length?historyTable([['#','PATCH FILE','TASK','GIT COMMIT','PATCH CHECK','LAOBAN CHECK','SESSION'],...rows.map(r=>[
+                String(r.number??'—'),r.filename,r.task??r.thread??'—',r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),(r.phase??yesNo(r.check))+(r.headMoved?' (HEAD moved)':'')+(r.phase&&r.worker?' ('+r.worker+')':''),r.session
             ])]):'No recorded deliveries\n';
         }
     };
