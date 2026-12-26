@@ -4,18 +4,27 @@ import {reportOutcome,runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions} from '@laoban/command-support';
 import {findWorkspaceRoot,decodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import {loadRuntimeConfig} from '@laoban/runtime-config';
-import type {EnvironmentWorkerSettings} from '@laoban/runtime-config';
+import type {EnvironmentWorkerSettings,RuntimeConfig} from '@laoban/runtime-config';
 import type {InspectCommandServices} from '@laoban/command-inspect';
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
-import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,defaultWorkerWorkspace,openWorkerRepositoryCache} from '@laoban/node-worker';
+import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,defaultWorkerWorkspace,openWorkerRepositoryCache,executeWorkerCheck} from '@laoban/node-worker';
 import {awaitJob,discoverWorkers} from '@laoban/worker';
 import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
-import {workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
+import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
 
 export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
-    startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string)=>{
+    startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string,runtime?:RuntimeConfig)=>{
         const cache=await openWorkerRepositoryCache(workingDirectory,reg.name,{head:workerGitHead,initialise:initialiseWorkerRepository,checkout:checkoutWorkerRepository});
-        try{await startLocalWorker(store,reg,config,started,cache.synchronize,{repositories:cache.inventory,accepts:jcl=>jcl.sync!==undefined});}
+        try{await startLocalWorker(store,reg,config,started,async(jcl,job)=>{
+            if(!jcl.check)return cache.synchronize(jcl,job);
+            const repo=await cache.prepare(jcl,job);
+            return executeWorkerCheck(jcl,job,repo,{localWorkers:runtime?.local.workers??1,
+                ...(runtime?.pnpmWorkspaceConcurrency?{pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency}:{}),
+                ...(runtime?.nodeTestConcurrency?{nodeTestConcurrency:runtime.nodeTestConcurrency}:{}),
+                session:{...runtime?.session,metadata:true,result:true}},workerGitHead,config.prepareCommand,async()=>{
+                    const git=await localGitSnapshot(repo);return git.kind==='repository'&&!git.dirty&&git.commitSha===jcl.sha;
+                });
+        },{repositories:cache.inventory,execution:true,accepts:jcl=>jcl.sync!==undefined});}
         finally{await cache.release();}
     },
     workerClock:nativeWorkerClock,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle};
@@ -27,17 +36,17 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
     const options=[{flags:'--directory <path>',description:'Start workspace discovery here'}];
     const scope=async(o:Options)=>{
         const directory=reportOutcome(await findWorkspaceRoot(s.configFiles,o.directory??s.cwd()),s.error);
-        const config=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers),s.error).workers;
+        const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers),s.error),config=runtime.workers;
         if(!config)throw Error('Configure workers.directory in .laoban/config.yaml');
         const shared=s.configFiles.paths.resolve(directory,config.directory);
-        return {directory,config,store:await s.workerStore(shared)};
+        return {directory,config,runtime,store:await s.workerStore(shared)};
     };
-    registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation only)',
+    registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and checks)',
         options:[...options,{flags:'--name <name>',description:'Display name for this worker'}],
         action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
-            const {directory,config,store}=await scope(o),reg=s.workerRegistration(o.name);
+            const {directory,config,store,runtime}=await scope(o),reg=s.workerRegistration(o.name);
             const workingDirectory=config.workingDirectory?s.configFiles.paths.resolve(directory,config.workingDirectory):s.defaultWorkerWorkspace();
-            await s.startWorker(store,reg,config,()=>s.output('Worker '+reg.id+' registered (Git synchronisation only)\n'),workingDirectory);
+            await s.startWorker(store,reg,config,()=>s.output('Worker '+reg.id+' registered (Git synchronisation and checks)\n'),workingDirectory,runtime);
         })});
     registerCommand(cli,worker,{name:'list',description:'List live workers and remove expired registrations',
         options:[...options,{flags:'--json',description:'Emit JSON'}],

@@ -18,7 +18,7 @@ test('admin worker commands use configured directory; list and stop are filesyst
             calls.push(reg,config);await store.publish(reg,{timestamp:Date.now(),status:'idle'});onStart();
         }
     });
-    assert.equal(started.status,0,started.stderr);assert.equal(started.stdout,'Worker worker-one registered (Git synchronisation only)\n');
+    assert.equal(started.status,0,started.stderr);assert.equal(started.stdout,'Worker worker-one registered (Git synchronisation and checks)\n');
     assert.deepEqual(calls,[{id:'worker-one',name:'test worker'},{directory:'communication',heartbeatMs:2000,expiryMs:30000,pollMs:500}]);
     const list=await runCli(root,['admin','worker','list','--json']);assert.equal(list.status,0,list.stderr);
     const workers:unknown=JSON.parse(list.stdout);assert.ok(Array.isArray(workers));assert.equal(workers.length,1);

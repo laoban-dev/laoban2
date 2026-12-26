@@ -114,7 +114,7 @@ export interface PatchAccess {
     commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;threads(root:string):Promise<readonly string[]>;
 }
 export interface DeliveryResult {
-    filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;
+    filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;workerRevision?:string;workerDispatch?:boolean;
     manifest?:ChangeManifest;archive?:string;subject?:string;failureReport?:string;integration?:'direct'|'three-way';
 }
 export type DeliveryAction='receive'|'verify'|'commit';
@@ -321,17 +321,18 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     let failure:unknown;
     let failed=false;
     try{
-        // Exactly the existing foreground check, on the original working tree.
-        // No lock, no dependency setup, no alternate checkout or execution mode.
+        // Ordinary check, either locally or on an explicitly enabled environment worker.
+        // The worker is offered the integrated revision, not a moving HEAD.
         await s.verifyPatch(c,q.root,id=>{sessionId=id;},session,{delivery:{filename,revision,subject:subject(commit.message),
-            ...(result.manifest?{thread:result.manifest.thread.id,change:result.manifest.change.id,attempt:result.manifest.change.attempt}:{})},onReport:path=>{result.failureReport=path;}});
+            ...(result.manifest?{thread:result.manifest.thread.id,change:result.manifest.change.id,attempt:result.manifest.change.attempt}:{})},onReport:path=>{result.failureReport=path;},onWorkerDispatch:()=>{result.workerDispatch=true;},
+            onWorkerRevision:sha=>{result.workerRevision=sha;}});
     }catch(e){failed=true;failure=e;}
     result.check=!failed;
     const end=await a.head(q.root);
-    const moved=start!==revision||end!==revision;
+    const moved=result.workerDispatch?result.workerRevision!==revision:start!==revision||end!==revision;
     result.headMoved=moved;
     await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed');
-    if(moved)s.output('HEAD changed before/during check; result is not proof for a single revision.\n');
+    if(moved)s.output(result.workerDispatch?'Worker did not return definitive revision evidence.\n':'HEAD changed before/during check; result is not proof for a single revision.\n');
     if(!failed){s.output('Delivery integrated; check PASSED.\n');deliveryFooter(s,filename,commit.message);return;}
     s.output('Delivery integrated; check FAILED. Commit '+revision+' retained. Fix forward.\n');
     try{

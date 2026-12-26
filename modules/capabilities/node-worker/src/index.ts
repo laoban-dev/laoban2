@@ -24,10 +24,11 @@ function heartbeat(raw:unknown):Heartbeat|undefined {
         (raw.status!=='idle'&&raw.status!=='busy'&&raw.status!=='stopping')||
         (raw.sessionId!==undefined&&!validId(raw.sessionId))||(raw.status==='busy'&&raw.sessionId===undefined))
         throw Error('Invalid worker heartbeat');
+    if(raw.execution!==undefined&&raw.execution!==true)throw Error('Invalid worker execution capability');
     const repositories=raw.repositories;
     if(repositories!==undefined&&(!object(repositories)||!Object.entries(repositories).every(([key,sha])=>key.trim()&&validSha(sha))))
         throw Error('Invalid worker repository inventory');
-    return {timestamp:raw.timestamp,status:raw.status,...(typeof raw.sessionId==='string'?{sessionId:raw.sessionId}:{}),...(repositories===undefined?{}:{repositories:repositories as Record<string,string>})};
+    return {timestamp:raw.timestamp,status:raw.status,...(typeof raw.sessionId==='string'?{sessionId:raw.sessionId}:{}),...(repositories===undefined?{}:{repositories:repositories as Record<string,string>}),...(raw.execution===true?{execution:true as const}:{})};
 }
 function admission(raw:unknown):Admission|undefined {
     if(raw===undefined)return undefined;
@@ -37,8 +38,11 @@ function admission(raw:unknown):Admission|undefined {
 }
 function result(raw:unknown):JobResult|undefined {
     if(raw===undefined)return undefined;
-    if(object(raw)&&raw.status==='succeeded')return {status:'succeeded'};
-    if(object(raw)&&raw.status==='failed'&&typeof raw.reason==='string')return {status:'failed',reason:raw.reason};
+    if(object(raw)&&(raw.revision===undefined||validSha(raw.revision))){
+        const revision=raw.revision===undefined?{}:{revision:raw.revision};
+        if(raw.status==='succeeded')return {status:'succeeded',...revision};
+        if(raw.status==='failed'&&typeof raw.reason==='string')return {status:'failed',reason:raw.reason,...revision};
+    }
     throw Error('Invalid JCL result');
 }
 /** Trusted filesystem adapter. No paths from project names or command arguments.
@@ -184,3 +188,5 @@ export async function startLocalWorker(store:WorkerStore,reg:WorkerRegistration,
 }
 
 export * from './repository-cache';
+
+export * from './check-execution';

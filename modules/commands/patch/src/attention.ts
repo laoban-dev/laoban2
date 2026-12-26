@@ -27,7 +27,7 @@ export function verificationEvidence(records:readonly SessionHistoryRecord[]):Ve
                 const manifest=isDocumentObject(d.manifest)?d.manifest:undefined;
                 const git=sessionHistoryRow(r).gitAtEnd;
                 return [{revision:d.revision,state:d.headMoved===true?'inconclusive':
-                    typeof d.check!=='boolean'?'unverified':git?.kind==='repository'&&(git.dirty||git.commitSha!==d.revision)?'inconclusive':
+                    typeof d.check!=='boolean'?'unverified':d.workerRevision!==d.revision&&git?.kind==='repository'&&(git.dirty||git.commitSha!==d.revision)?'inconclusive':
                     d.check?'passed':'failed',session:r.session,filename:str(d.filename),archive:str(d.archive),failureReport:str(d.failureReport),
                     thread:isDocumentObject(manifest?.thread)?str(manifest.thread.id):undefined,subject:str(d.subject)}];
             }

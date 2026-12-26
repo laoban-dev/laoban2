@@ -5,6 +5,8 @@ import type {GitSnapshot} from '@laoban/module-discovery';
 
 export interface CheckFailureContext {
     readonly delivery?:{filename:string;revision:string;subject:string;thread?:string;change?:string;attempt?:number};
+    readonly onWorkerDispatch?:()=>void;
+    readonly onWorkerRevision?:(sha:string)=>void;
     readonly onReport?:(path:string)=>void;
 }
 const limit=30;

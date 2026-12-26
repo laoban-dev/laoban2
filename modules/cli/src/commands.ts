@@ -1,3 +1,4 @@
+import {nativeCheckDispatcher} from './worker-dispatch';
 import {registerWorkerCommands,nativeWorkerServices} from './worker-command';
 import type {WorkerCommandServices} from './worker-command';
 import {localCwd} from '@laoban/cli-commander';
@@ -86,7 +87,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return {...nativeWorkerServices,patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
+    return {...nativeWorkerServices,dispatchCheck:nativeCheckDispatcher({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers}),patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:async(context,directory,handover)=>{
             const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
             if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){

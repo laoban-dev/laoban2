@@ -8,9 +8,16 @@ export interface Heartbeat {
     readonly status:'idle'|'busy'|'stopping';
     readonly sessionId?:string;
     readonly repositories?:Readonly<Record<string,string>>;
+    readonly execution?:true;
 }
 export interface WorkerView {readonly registration:WorkerRegistration;readonly heartbeat:Heartbeat}
 export type GitTransfer='none'|'full'|'incremental';
+export interface CheckInvocation {
+    readonly directory:string;
+    readonly workspace:string;
+    readonly session:string;
+    readonly rootCommand:string;
+}
 export interface Jcl {
     /** Independent JCL directory ID; the historic wire field is not a Laoban session ID. */
     readonly sessionId:string;
@@ -20,9 +27,10 @@ export interface Jcl {
     readonly args:readonly string[];
     /** A synchronisation-only JCL has no command to execute. */
     readonly sync?:GitTransfer;
+    readonly check?:CheckInvocation;
 }
 export type Admission={readonly status:'accepted'}|{readonly status:'rejected';readonly reason:string};
-export type JobResult={readonly status:'succeeded'}|{readonly status:'failed';readonly reason:string};
+export type JobResult=({readonly status:'succeeded'}|{readonly status:'failed';readonly reason:string}) & {readonly revision?:string};
 export interface JobState {readonly admission?:Admission;readonly result?:JobResult}
 export interface WorkerStore {
     publish(registration:WorkerRegistration,heartbeat:Heartbeat):Promise<void>;
@@ -45,14 +53,27 @@ export interface WorkerClock {now():number;sleep(ms:number):Promise<void>}
 export type JobExecutor=(jcl:Jcl,evidenceDirectory:string)=>Promise<JobResult>;
 export const validId=(id:unknown):id is string=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id)&&! /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id);
 export const validSha=(sha:unknown):sha is string=>typeof sha==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha);
+export const validRelativeDirectory=(path:unknown):path is string=>typeof path==='string'&&(path==='.'||
+    path.split('/').every(part=>part.length>0&&part!=='.'&&part!=='..'&&!/[\\:\x00-\x1f]/.test(part)));
+function validCheckArguments(args:readonly string[]):boolean{
+    if(args[0]!=='check')return false;
+    for(const arg of args.slice(1)){
+        if(arg==='--')return true; // subsequent values are template arguments
+        if(!/^--(?:all|build|make|show-command|verbose|no-reduction)$/.test(arg)&&
+            !/^--(?:module|component|project|folder|links-order|workers)=/.test(arg))return false;
+    }
+    return true;
+}
 export function parseJcl(raw:unknown):Jcl {
     if(!raw||typeof raw!=='object')throw Error('Invalid JCL');
     const j=raw as Partial<Jcl>;
     if(!validId(j.sessionId)||!validId(j.workerId)||typeof j.project!=='string'||!j.project.trim()||
         !validSha(j.sha)||!Array.isArray(j.args)||!j.args.every(a=>typeof a==='string'&&!a.includes('\0'))||
-        (j.sync===undefined?!j.args.length:!['none','full','incremental'].includes(j.sync)||j.args.length!==0))
+        (j.sync===undefined?!j.args.length||j.check!==undefined:!['none','full','incremental'].includes(j.sync)||
+            (j.check===undefined?j.args.length!==0:!j.check||!validCheckArguments(j.args)||!validRelativeDirectory(j.check.directory)||
+                !validRelativeDirectory(j.check.workspace)||!validId(j.check.session)||!validId(j.check.rootCommand))))
         throw Error('Invalid JCL: expected sessionId, workerId, project, full Git SHA and arguments');
-    return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync})};
+    return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync}),...(j.check?{check:j.check}:{})};
 }
 export const isLive=(heartbeat:Heartbeat,now:number,expiryMs:number)=>heartbeat.timestamp>now-expiryMs;
 export async function discoverWorkers(store:WorkerStore,now:number,expiryMs:number):Promise<readonly WorkerView[]> {
@@ -65,6 +86,7 @@ const failure=(e:unknown):JobResult=>({status:'failed',reason:e instanceof Error
 export interface WorkerCapabilities {
     readonly repositories?:()=>Readonly<Record<string,string>>;
     readonly accepts?:(jcl:Jcl)=>boolean;
+    readonly execution?:true;
 }
 /** One serial admission loop, independent of the asynchronous job. Stop drains
  * accepted work; no new work is accepted after stop has been observed. */
@@ -76,7 +98,7 @@ export async function runWorker(store:WorkerStore,registration:WorkerRegistratio
     const publish=async()=>{
         await store.publish(registration,{timestamp:clock.now(),status:stopped?'stopping':active?'busy':'idle',
             ...(active?{sessionId:active.jcl.sessionId}:{}),
-            ...(capabilities.repositories?{repositories:capabilities.repositories()}: {})});
+            ...(capabilities.repositories?{repositories:capabilities.repositories()}: {}),...(capabilities.execution?{execution:true as const}:{})});
         lastHeartbeat=clock.now();
     };
     try {
@@ -114,9 +136,10 @@ export async function runWorker(store:WorkerStore,registration:WorkerRegistratio
 /** Poll an individual offer. No reoffer/retry in this phase. A missing
  * registration is tolerated until the last observed heartbeat expires. */
 export async function awaitJob(store:WorkerStore,jcl:Jcl,clock:WorkerClock,timing:WorkerTiming,
-                               initial:Heartbeat):Promise<JobResult|{readonly status:'rejected';readonly reason:string}> {
+                               initial:Heartbeat,onPoll:()=>void|Promise<void>=()=>{}):Promise<JobResult|{readonly status:'rejected';readonly reason:string}> {
     let last=initial;
     for(;;){
+        await onPoll();
         const state=await store.state(jcl.sessionId);
         if(state.admission?.status==='rejected')return state.admission;
         if(state.admission?.status==='accepted'&&state.result)return state.result;
@@ -129,6 +152,29 @@ export async function awaitJob(store:WorkerStore,jcl:Jcl,clock:WorkerClock,timin
             if(final.admission?.status==='accepted'&&final.result)return final.result;
             return {status:'failed',reason:'Worker heartbeat expired: '+jcl.workerId};
         }
+        await clock.sleep(timing.pollMs);
+    }
+}
+
+/** Select an idle execution-capable worker. Only explicit rejection permits
+ * another offer; heartbeat loss is a terminal, potentially ambiguous failure. */
+export async function dispatchJob(store:WorkerStore,clock:WorkerClock,timing:WorkerTiming,
+    offer:(worker:WorkerView)=>Promise<Jcl>,poll:(job:Jcl)=>Promise<void>,waiting:(message:string)=>void):
+    Promise<{job:Jcl;result:JobResult}> {
+    let cursor='',nextReport=clock.now();
+    const report=(message:string)=>{if(clock.now()>=nextReport){waiting(message);nextReport=clock.now()+20000;}};
+    for(;;){
+        const idle=(await discoverWorkers(store,clock.now(),timing.expiryMs))
+            .filter(w=>w.heartbeat.execution&&w.heartbeat.status==='idle').sort((a,b)=>a.registration.id.localeCompare(b.registration.id));
+        const worker=idle.find(w=>w.registration.id>cursor)??idle[0];
+        if(!worker){report('Waiting for an available environment worker');await clock.sleep(timing.pollMs);continue;}
+        cursor=worker.registration.id;
+        const job=await offer(worker);
+        const result=await awaitJob(store,job,clock,timing,worker.heartbeat,async()=>{
+            await poll(job);report('Waiting for worker '+worker.registration.name+' ('+job.sessionId+')');
+        });
+        await poll(job);
+        if(result.status!=='rejected')return {job,result};
         await clock.sleep(timing.pollMs);
     }
 }

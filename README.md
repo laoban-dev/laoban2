@@ -2,7 +2,7 @@
 
 Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries from COBOL-TS where their contracts fit. The Laoban packages use the `@laoban` npm scope; the standalone demonstration workspaces retain their own identities.
 
-## Environment workers (Git synchronisation phase)
+## Environment workers
 
 Set the shared communication directory in the machine-local `.laoban/config.yaml`
 (see `.laoban/config.example.yaml`). This is independent of `localWorkers`,
@@ -12,6 +12,8 @@ which controls scheduler concurrency.
 workers:
   directory: C:/laoban/communication
   workingDirectory: C:/laoban/worker-workspaces
+  dispatch: true
+  prepareCommand: pnpm install --frozen-lockfile # optional, on the worker
 ```
 
 Run `laoban admin worker start --name build-1` in one terminal; in another,
@@ -52,9 +54,34 @@ has stopped. Registration cleanup does not remove repository caches or JCLs.
 Stop old workers before upgrading; older hash-named caches are left intact
 and new short caches are populated by full bundles on first use.
 
-This phase synchronises source only: ordinary command JCLs are still rejected.
-Submodule repositories, production execution, ordinary session integration
-and pool dispatch are subsequent work; no verification is offloaded yet.
+With `workers.dispatch: true` as the default policy, ordinary committed-source `laoban check` and
+post-delivery checks are offered to idle execution-capable workers. The
+developer's checkout is not used for execution. Patch receive still commits
+first; it offers that exact integrated commit even if a newer delivery has
+since advanced HEAD. Workers use their own configured concurrency limits and
+execute one invocation at a time. `laoban check --local` forces local execution; `laoban check --worker` forces
+worker execution even when dispatch is false or omitted. The two flags are
+mutually exclusive. An explicit worker request requires a configured pool and
+clean committed source; it fails rather than silently running locally.
+Dirty direct checks, planning, and `check --failing` remain local; the latter
+depends on initiating-machine history. Dispatch is disabled by default.
+
+The worker runs the ordinary CLI in its private checkout, and can optionally
+run the worker operator's `prepareCommand` (for example dependency installation)
+before each check. Without it, the operator must provision dependencies and
+tools in the cache. The command is not transmitted by the sender. Git ignored
+build artifacts and dependencies remain cached. Projects must ignore their
+normal generated check output and machine-local configuration.
+
+An explicit rejection permits another offer; an ambiguous or accepted offer
+whose heartbeat expires fails without reassignment or local fallback. With no
+available worker the initiator waits and prints a message every 20 seconds.
+Console output is streamed from the JCL; session logs are snapshotted there
+during execution, and complete session evidence and newly appended observations
+are imported into the initiating session after the result. Late evidence stays
+in the JCL and does not revise the recorded outcome. Shared filesystem access
+is trusted; no HTTP or authentication protocol is involved. Submodules and
+arbitrary remote commands are not supported in this phase.
 
 ## Development
 

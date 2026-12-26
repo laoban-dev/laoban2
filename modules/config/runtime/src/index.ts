@@ -10,7 +10,7 @@ import type {SessionRecording} from '@laoban/session';
 export type WorkerSource='cpu-default'|'config'|'cli';
 export interface PatchSettings {readonly directory?:string;readonly gitHistoryDepth:number;readonly scanLimit:number}
 export const defaultPatchSettings:PatchSettings=Object.freeze({gitHistoryDepth:10,scanLimit:20});
-export interface EnvironmentWorkerSettings {readonly directory:string;readonly workingDirectory?:string;readonly heartbeatMs:number;readonly expiryMs:number;readonly pollMs:number}
+export interface EnvironmentWorkerSettings {readonly directory:string;readonly dispatch?:boolean;readonly prepareCommand?:string;readonly workingDirectory?:string;readonly heartbeatMs:number;readonly expiryMs:number;readonly pollMs:number}
 export interface RuntimeConfig {readonly workers?:EnvironmentWorkerSettings;readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number}
 export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),patches:defaultPatchSettings,session:defaultSessionRecording,workerSource:'cpu-default'});
 export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr<RuntimeConfig>{
@@ -48,9 +48,11 @@ export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr
     if(Object.hasOwn(input,'workers')){
         const w=input.workers;
         if(!isDocumentObject(w))return errors('Expected workers configuration object');
-        const unknown=Object.keys(w).filter(k=>!['directory','workingDirectory','heartbeatMs','expiryMs','pollMs'].includes(k));
+        const unknown=Object.keys(w).filter(k=>!['directory','dispatch','prepareCommand','workingDirectory','heartbeatMs','expiryMs','pollMs'].includes(k));
         if(unknown.length)return errors(...unknown.map(k=>'Unknown workers configuration field: '+k));
         const path=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&!v.includes('\0');
+        if(Object.hasOwn(w,'dispatch')&&typeof w.dispatch!=='boolean')return errors('workers.dispatch must be boolean');
+        if(Object.hasOwn(w,'prepareCommand')&&!path(w.prepareCommand))return errors('workers.prepareCommand must be a non-empty command');
         if(!path(w.directory))return errors('workers.directory must be a non-empty path');
         if(Object.hasOwn(w,'workingDirectory')&&!path(w.workingDirectory))return errors('workers.workingDirectory must be a non-empty path');
         const heartbeatMs=w.heartbeatMs??2000,expiryMs=w.expiryMs??30000,pollMs=w.pollMs??500;
@@ -59,7 +61,7 @@ export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr
         if(typeof heartbeatMs!=='number'||typeof expiryMs!=='number'||typeof pollMs!=='number'||expiryMs<=heartbeatMs||pollMs>=expiryMs)
             return errors('workers.expiryMs must exceed heartbeatMs and pollMs');
         for(const k of ['heartbeatMs','expiryMs','pollMs'])if(Object.hasOwn(w,k)&&w[k]==null)return errors('workers.'+k+' must be a positive timer interval');
-        workers={directory:w.directory,...(path(w.workingDirectory)?{workingDirectory:w.workingDirectory}:{}),heartbeatMs,expiryMs,pollMs};
+        workers={directory:w.directory,...(path(w.prepareCommand)?{prepareCommand:w.prepareCommand}:{}),...(typeof w.dispatch==='boolean'?{dispatch:w.dispatch}:{}),...(path(w.workingDirectory)?{workingDirectory:w.workingDirectory}:{}),heartbeatMs,expiryMs,pollMs};
     }
     const recording=Object.hasOwn(input,'session')?input.session:{};
     if(!isDocumentObject(recording))return errors('Expected session configuration object');
@@ -79,11 +81,11 @@ export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefi
 }
 /** Machine-local settings: one optional file at the canonical invocation
  * workspace root, not inherited project configuration. */
-export async function loadRuntimeConfig(files:LocalFileAccess,root:string,formats:StructuredFileFormats,defaultWorkers:number):Promise<ErrorsOr<RuntimeConfig>>{
-    const path=files.paths.join(root,'.laoban','config.yaml');
+export async function loadRuntimeConfig(files:LocalFileAccess,root:string,formats:StructuredFileFormats,defaultWorkers:number,explicitPath?:string):Promise<ErrorsOr<RuntimeConfig>>{
+    const path=explicitPath??files.paths.join(root,'.laoban','config.yaml');
     try{
         const kind=await files.inspect(path);
-        if(kind===undefined)return value(defaultRuntimeConfig(defaultWorkers));
+        if(kind===undefined)return explicitPath?errors(path+': runtime configuration not found'):value(defaultRuntimeConfig(defaultWorkers));
         if(kind!=='file')return errors(path+': expected an ordinary file');
         return flatMapErrorsOr(await readLocalDocument(files.paths,files.readBytes,path,formats),input=>{
             const result=parseRuntimeConfig(input,defaultWorkers);

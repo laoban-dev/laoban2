@@ -102,3 +102,15 @@ test('retained thread verification remains visible after session cleanup and is 
     const s=await state(f);assert.equal(s.check,'failed');assert.equal(s.items[0].state,'check failed');
     assert.equal(s.items[0].filename,'red.zip');assert.equal(s.items[0].session,undefined);
 });
+
+test('worker revision evidence remains definitive after the developer HEAD moves',()=>{
+    const a='a'.repeat(40),b='b'.repeat(40);
+    const git={kind:'repository',commitSha:b,commitMessage:'newer',dirty:false,changedFiles:[]};
+    const session=(id,delivery)=>({session:id,started:null,completed:'2026-12-26T00:00:00Z',succeeded:delivery.check,
+        invocation:{metadata:{command:'patch',git}},completionMetadata:{git,delivery}});
+    const records=verificationEvidence([
+        session('verified',{revision:a,check:true,headMoved:false,workerDispatch:true,workerRevision:a}),
+        session('lost',{revision:a,check:false,headMoved:true,workerDispatch:true})
+    ]);
+    assert.deepEqual(records.map(r=>[r.session,r.state]).sort(),[['lost','inconclusive'],['verified','passed']]);
+});

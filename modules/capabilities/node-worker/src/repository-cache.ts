@@ -79,7 +79,7 @@ export async function openWorkerRepositoryCache(root:string,name:string,git:Work
             locations.set(project,repo);
             await refresh(project,repo);
         }
-        async function synchronize(jcl:Jcl,evidenceDirectory:string):Promise<JobResult>{
+        async function prepare(jcl:Jcl,evidenceDirectory:string):Promise<string>{
             if(jcl.sync===undefined)throw Error('Production execution is not configured');
             let repo=locations.get(jcl.project);
             if(!repo){
@@ -93,9 +93,9 @@ export async function openWorkerRepositoryCache(root:string,name:string,git:Work
                 if(!await directoryExists(join(repo,'.git')))await git.initialise(repo,jcl.sha);
                 await git.checkout(repo,jcl.sha,jcl.sync==='none'?undefined:join(evidenceDirectory,'repository.bundle'));
                 if(await git.head(repo)!==jcl.sha)throw Error('Worker checkout does not match requested commit: '+jcl.sha);
-                return {status:'succeeded'};
+                return repo;
             }finally{await refresh(jcl.project,repo);}
         }
-        return {inventory,synchronize,release};
+        return {inventory,prepare,synchronize:async(jcl:Jcl,evidenceDirectory:string):Promise<JobResult>=>{await prepare(jcl,evidenceDirectory);return {status:'succeeded'};},release};
     }catch(e){await release();throw e;}
 }

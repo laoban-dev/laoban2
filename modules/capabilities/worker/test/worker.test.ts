@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {awaitJob,discoverWorkers,isLive} from '../src/index';
+import {awaitJob,discoverWorkers,isLive,dispatchJob} from '../src/index';
 import type {Heartbeat,WorkerView,WorkerStore,WorkerClock} from '../src/index';
 const timing={heartbeatMs:2,pollMs:1,expiryMs:5};
 const job={sessionId:'session-A',workerId:'worker-A',project:'test',sha:'a'.repeat(40),args:['check']};
@@ -33,4 +33,19 @@ test('fresh heartbeat extends polling, failure leaves the job unchanged',async()
     const store=storeWith({workers:async()=>now===3?[worker(job.workerId,3)]:[],state:async id=>{calls.push(id);return {admission:{status:'accepted'}};}});
     assert.deepEqual(await awaitJob(store,job,clock,timing,heartbeat(0)),{status:'failed',reason:'Worker heartbeat expired: worker-A'});
     assert.equal(now,8);assert.ok(calls.every(id=>id===job.sessionId));
+});
+
+test('dispatch rotates after explicit rejection; accepted heartbeat loss is terminal',async()=>{
+    let now=0;const offers:string[]=[];
+    const clock:WorkerClock={now:()=>now,sleep:async ms=>{now+=ms;}};
+    const live=(id:string)=>({registration:{id,name:id},heartbeat:{timestamp:0,status:'idle' as const,execution:true as const}});
+    const store=storeWith({
+        workers:async()=>[live('a'),live('b')],
+        state:async id=>id==='a'?{admission:{status:'rejected',reason:'busy'}}:{admission:{status:'accepted'}}
+    });
+    const result=await dispatchJob(store,clock,timing,async w=>{
+        const id=w.registration.id;offers.push(id);return {...job,sessionId:id,workerId:id};
+    },async()=>{},()=>{});
+    assert.deepEqual(offers,['a','b']);
+    assert.deepEqual(result.result,{status:'failed',reason:'Worker heartbeat expired: b'});
 });

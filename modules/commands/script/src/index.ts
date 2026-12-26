@@ -25,6 +25,9 @@ export interface ScriptRuntimeServices {
     readonly decodeOutput:(output:Output)=>DecodedByteOutput;
 }
 export interface ScriptCommandServices extends ScriptRuntimeServices {
+    readonly dispatchCheck?:(context:import('@laoban/observability').ExecutionContext,services:ScriptCommandServices,
+        args:readonly string[],options:ScriptOptions,onSession?: (id:string)=>void,
+        failureContext?:import('./failure-report').CheckFailureContext)=>Promise<boolean>;
     readonly cwd:()=>string;
     readonly output:Output;
     readonly error:Output;
@@ -44,6 +47,9 @@ export interface ScriptCommandServices extends ScriptRuntimeServices {
 export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:ScriptCommandServices):void{
     const scriptOptions = [...listingOptions,
         {flags:'-a, --all',description:'Select across the workspace even from inside a module'},
+        {flags:'--local',description:'Force local execution, overriding workers.dispatch'},
+        {flags:'--worker',description:'Force check on an environment worker, overriding workers.dispatch'},
+        {flags:'--runtime-config <path>',description:'Explicit machine runtime configuration (with --local)'},
         {flags:'--make',description:'Validate impacted modules (default; where configured)'},
         {flags:'--build',description:'Request full selected validation; retain native incremental state'},
         {flags:'--version <version>',description:'Supply an exact release version as the first script argument (does not change project version)'},
