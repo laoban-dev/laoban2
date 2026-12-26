@@ -6,7 +6,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm,readdir,utimes,truncate,access} from
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
-import {deliveryFixture} from '../test-support/delivery-fixture.mjs';
+import {deliveryFixture,assertCommittedCheck} from '../test-support/delivery-fixture.mjs';
 const fixture=(t,options)=>deliveryFixture(runCli,t,options);
 const bytes=s=>new TextEncoder().encode(s);
 const {encodeArchive,decodeArchive}=createRequire(import.meta.url)('@laoban/zip-io');
@@ -16,8 +16,8 @@ test('receive commits before verification, advances thread, finds older integrat
     await f.make();f.git('config','tag.gpgSign','true');
     assert.match(await f.ok('inbox'),/NEW  one-patch\.zip/);assert.equal(f.git('status','--porcelain'),'');
     const output=await f.ok('receive'),committed=f.sha();
-    assert.match(output,/DELIVERY-CHECK/);assert.match(output,/check PASSED/);assert.match(output,/Receiving one-patch\.zip\nCommit: fix: verified change/);assert.doesNotMatch(output,/Package valid|Project:|Previous base:/);
-    assert.ok(output.indexOf('Committed '+committed)<output.indexOf('DELIVERY-CHECK'));
+    assert.match(output,/check PASSED/);assert.match(output,/Receiving one-patch\.zip\nCommit: fix: verified change/);assert.doesNotMatch(output,/Package valid|Project:|Previous base:/);
+    await assertCommittedCheck(f,output,committed);
     assert.match(output,/check PASSED\.\nPatch: one-patch\.zip\nCommit: fix: verified change\n$/);
     assert.notEqual(committed,before);assert.equal(f.git('cat-file','-t','laoban/thread/review'),'commit');assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
     assert.match(f.git('log','-1','--format=%B'),/Development-Thread: review\nChange-Id: first\nChange-Attempt: 1/);
@@ -51,7 +51,8 @@ test('newest conflicting delivery produces rebase request instead of integrating
 test('retry recovers exact committed delivery if the thread tag update was interrupted',async t=>{
     const f=await fixture(t);await f.make();f.git('tag','laoban/thread',f.sha());
     const failure=await f.bad('receive');assert.match(failure.stderr,/cannot lock ref|exists/);
-    const committed=f.sha();assert.equal(f.git('status','--porcelain'),'');assert.doesNotMatch(failure.stdout,/DELIVERY-CHECK/);
+    const committed=f.sha();assert.equal(f.git('status','--porcelain'),'');assert.doesNotMatch(failure.stdout,/Running laoban check|DELIVERY-CHECK/);
+    await assert.rejects(access(join(f.root,'.log')),{code:'ENOENT'});
     const interrupted=JSON.parse(await f.ok('status','--all','--json')).rows[0];
     assert.equal(interrupted.revision,committed);assert.equal(interrupted.patchCheck,true);assert.equal(interrupted.check,null);
     f.git('tag','-d','laoban/thread');await f.ok('receive');

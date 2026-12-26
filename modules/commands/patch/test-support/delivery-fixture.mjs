@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
-import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const {encodeArchive}=createRequire(import.meta.url)('@laoban/zip-io');
@@ -15,7 +15,7 @@ export async function deliveryFixture(runCli,t,{fail=false,verificationScript}={
     const put=(name,s)=>writeFile(join(root,name),s);
     await put('.gitignore','*.zip\n.log\n.laoban/config.yaml\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n');
     await put('.laobanKeep','/.laoban/laoban.yaml\n');
-    await put('.laoban/laoban.yaml',JSON.stringify({name:'@test/project',scripts:{check:{description:'Verify',script:verificationScript?'global:node verify.cjs':'global:node -e "console.log(\'DELIVERY-CHECK\');process.exit('+ (fail?"require('node:fs').readFileSync('source.txt','utf8').trim()==='fixed'?0:7":'0')+')"' }}}));
+    await put('.laoban/laoban.yaml',JSON.stringify({name:'@test/project',scripts:{check:{description:'Verify',script:verificationScript?'global:node verify.cjs':'global:node -e "console.log(\'DELIVERY-CHECK \'+require(\'node:child_process\').execFileSync(\'git\',[\'rev-parse\',\'HEAD\'],{encoding:\'utf8\'}).trim());process.exit('+ (fail?"require('node:fs').readFileSync('source.txt','utf8').trim()==='fixed'?0:7":'0')+')"' }}}));
     await put('.laoban/config.yaml',JSON.stringify({patches:{directory:incoming,gitHistoryDepth:1}}));
     await put('modules/a/module.laoban.yaml',JSON.stringify({name:'a'}));await put('source.txt','original\n');await put('other.txt','original\n');
     if(verificationScript)await put('verify.cjs',verificationScript(temp));
@@ -34,4 +34,20 @@ export async function deliveryFixture(runCli,t,{fail=false,verificationScript}={
     const ok=async(...args)=>{const r=await run(...args);assert.equal(r.status,0,r.stderr+'\n'+r.stdout);return r.stdout;};
     const bad=async(...args)=>{const r=await run(...args);assert.notEqual(r.status,0,r.stdout);return r;};
     return {temp,root,incoming,git,put,sha,make,run,ok,bad};
+}
+
+
+// Verify the check really ran against the integrated revision, independently
+// of console presentation. The child process records its own observed HEAD.
+export async function assertCommittedCheck(f,output,revision=f.sha()){
+    const committed=output.indexOf('Committed '+revision),started=output.indexOf('Running laoban check');
+    assert.ok(committed>=0&&started>committed,output);
+    assert.match(output,/Check PASSED/);
+    assert.doesNotMatch(output,/DELIVERY-CHECK/);
+    const session=output.match(/^Session: ([a-zA-Z0-9_-]+) — checking /m)?.[1];
+    assert.ok(session,output);
+    const directory=join(f.root,'.laoban','sessions',session,'logs');
+    const paths=(await readdir(directory,{recursive:true})).filter(p=>p.endsWith('.log'));
+    const logs=await Promise.all(paths.map(p=>readFile(join(directory,p),'utf8')));
+    assert.deepEqual(logs.flatMap(log=>log.match(/^DELIVERY-CHECK [a-f0-9]+$/gm)??[]),['DELIVERY-CHECK '+revision]);
 }

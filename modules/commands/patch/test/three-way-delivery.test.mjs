@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile,readdir,access} from 'node:fs/promises';
 import {join} from 'node:path';
-import {deliveryFixture} from '../test-support/delivery-fixture.mjs';
+import {deliveryFixture,assertCommittedCheck} from '../test-support/delivery-fixture.mjs';
 import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
 const {decodeArchive}=require('@laoban/zip-io');
@@ -26,7 +26,7 @@ test('two independent deliveries from the same starting revision merge and commi
     assert.equal(f.sha(),revision);assert.equal(f.git('status','--porcelain'),'');
     const out=await f.ok('receive','--file',two);
     assert.match(out,/Concurrent changes merged automatically/);
-    assert.ok(out.indexOf('Committed '+f.sha())<out.indexOf('DELIVERY-CHECK'));
+    await assertCommittedCheck(f,out);
     assert.equal(f.git('rev-parse','HEAD^'),revision);
     assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),combined);
     assert.equal(f.git('status','--porcelain'),'');
@@ -129,7 +129,7 @@ test('receive skips exact file postimages, integrates remaining changes and star
     assert.deepEqual(inbox.deliveries[0].alreadyPresent,['source.txt']);
     const out=await f.ok('receive','--file',zip);
     assert.match(out,/Already present: 1 file\(s\)/);
-    assert.ok(out.indexOf('Committed '+f.sha())<out.indexOf('DELIVERY-CHECK'));
+    await assertCommittedCheck(f,out);
     assert.equal(f.git('rev-parse','HEAD^'),previous);
     assert.equal(f.git('diff','HEAD^','HEAD','--name-only'),'other.txt');
     assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'changed\n');
