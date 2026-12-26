@@ -7,14 +7,18 @@ export interface Heartbeat {
     readonly timestamp:number;
     readonly status:'idle'|'busy'|'stopping';
     readonly sessionId?:string;
+    readonly repositories?:Readonly<Record<string,string>>;
 }
 export interface WorkerView {readonly registration:WorkerRegistration;readonly heartbeat:Heartbeat}
+export type GitTransfer='none'|'full'|'incremental';
 export interface Jcl {
     readonly sessionId:string;
     readonly workerId:string;
     readonly project:string;
     readonly sha:string;
     readonly args:readonly string[];
+    /** A synchronisation-only JCL has no command to execute. */
+    readonly sync?:GitTransfer;
 }
 export type Admission={readonly status:'accepted'}|{readonly status:'rejected';readonly reason:string};
 export type JobResult={readonly status:'succeeded'}|{readonly status:'failed';readonly reason:string};
@@ -26,7 +30,7 @@ export interface WorkerStore {
     unregister(id:string):Promise<void>;
     requestStop(id:string):Promise<void>;
     stopRequested(id:string):Promise<boolean>;
-    submit(jcl:Jcl):Promise<void>;
+    submit(jcl:Jcl,writeBundle?:(destination:string)=>Promise<void>):Promise<void>;
     offers(workerId:string):Promise<readonly Jcl[]>;
     admit(sessionId:string,admission:Admission):Promise<void>;
     finish(sessionId:string,result:JobResult):Promise<void>;
@@ -37,14 +41,15 @@ export interface WorkerTiming {readonly heartbeatMs:number;readonly expiryMs:num
 export interface WorkerClock {now():number;sleep(ms:number):Promise<void>}
 export type JobExecutor=(jcl:Jcl,evidenceDirectory:string)=>Promise<JobResult>;
 export const validId=(id:unknown):id is string=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id)&&! /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id);
+export const validSha=(sha:unknown):sha is string=>typeof sha==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha);
 export function parseJcl(raw:unknown):Jcl {
     if(!raw||typeof raw!=='object')throw Error('Invalid JCL');
     const j=raw as Partial<Jcl>;
     if(!validId(j.sessionId)||!validId(j.workerId)||typeof j.project!=='string'||!j.project.trim()||
-        typeof j.sha!=='string'||! /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(j.sha)||
-        !Array.isArray(j.args)||!j.args.length||!j.args.every(a=>typeof a==='string'&&!a.includes('\0')))
+        !validSha(j.sha)||!Array.isArray(j.args)||!j.args.every(a=>typeof a==='string'&&!a.includes('\0'))||
+        (j.sync===undefined?!j.args.length:!['none','full','incremental'].includes(j.sync)||j.args.length!==0))
         throw Error('Invalid JCL: expected sessionId, workerId, project, full Git SHA and arguments');
-    return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args]};
+    return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync})};
 }
 export const isLive=(heartbeat:Heartbeat,now:number,expiryMs:number)=>heartbeat.timestamp>now-expiryMs;
 export async function discoverWorkers(store:WorkerStore,now:number,expiryMs:number):Promise<readonly WorkerView[]> {
@@ -54,16 +59,21 @@ export async function discoverWorkers(store:WorkerStore,now:number,expiryMs:numb
     return live;
 }
 const failure=(e:unknown):JobResult=>({status:'failed',reason:e instanceof Error?e.message:String(e)});
+export interface WorkerCapabilities {
+    readonly repositories?:()=>Readonly<Record<string,string>>;
+    readonly accepts?:(jcl:Jcl)=>boolean;
+}
 /** One serial admission loop, independent of the asynchronous job. Stop drains
  * accepted work; no new work is accepted after stop has been observed. */
 export async function runWorker(store:WorkerStore,registration:WorkerRegistration,timing:WorkerTiming,clock:WorkerClock,
-                                execute?:JobExecutor,stopping:()=>boolean=()=>false,onStart:()=>void=()=>{}):Promise<void> {
+                                execute?:JobExecutor,stopping:()=>boolean=()=>false,onStart:()=>void=()=>{},capabilities:WorkerCapabilities={}):Promise<void> {
     type Active={jcl:Jcl;result?:JobResult;done:Promise<void>};
     let active:Active|undefined;
     let stopped=false,lastHeartbeat=-Infinity;
     const publish=async()=>{
         await store.publish(registration,{timestamp:clock.now(),status:stopped?'stopping':active?'busy':'idle',
-            ...(active?{sessionId:active.jcl.sessionId}:{})});
+            ...(active?{sessionId:active.jcl.sessionId}:{}),
+            ...(capabilities.repositories?{repositories:capabilities.repositories()}: {})});
         lastHeartbeat=clock.now();
     };
     try {
@@ -72,6 +82,7 @@ export async function runWorker(store:WorkerStore,registration:WorkerRegistratio
             const stop=stopping()||await store.stopRequested(registration.id);
             if(stop&&!stopped){stopped=true;await publish();}
             if(active?.result){
+                if(capabilities.repositories)await publish();
                 await store.finish(active.jcl.sessionId,active.result);
                 active=undefined;await publish();
             }
@@ -79,7 +90,7 @@ export async function runWorker(store:WorkerStore,registration:WorkerRegistratio
             if(clock.now()-lastHeartbeat>=timing.heartbeatMs)await publish();
             for(const jcl of await store.offers(registration.id)){
                 // A decision is immutable and offers are addressed to this incarnation.
-                if(stopped||active||!execute){
+                if(stopped||active||!execute||capabilities.accepts?.(jcl)===false){
                     await store.admit(jcl.sessionId,{status:'rejected',reason:stopped?'Worker stopping':active?'Worker busy':'Production execution is not configured'});
                     continue;
                 }

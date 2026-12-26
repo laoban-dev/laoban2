@@ -2,8 +2,8 @@ import {mkdir,readFile,writeFile,rm,lstat} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import type {PathOperations,ReadDirectoryEntries,RenameFile} from '@laoban/filesystem';
-import {parseJcl,validId,runWorker} from '@laoban/worker';
-import type {Admission,Heartbeat,Jcl,JobResult,WorkerRegistration,WorkerStore,WorkerTiming,WorkerView,JobExecutor} from '@laoban/worker';
+import {parseJcl,validId,validSha,runWorker} from '@laoban/worker';
+import type {Admission,Heartbeat,Jcl,JobResult,WorkerRegistration,WorkerStore,WorkerTiming,WorkerView,JobExecutor,WorkerCapabilities} from '@laoban/worker';
 
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException)?.code==='ENOENT';
 const exists=(e:unknown)=>['EEXIST','ENOTEMPTY'].includes((e as NodeJS.ErrnoException)?.code??'');
@@ -23,7 +23,10 @@ function heartbeat(raw:unknown):Heartbeat|undefined {
         (raw.status!=='idle'&&raw.status!=='busy'&&raw.status!=='stopping')||
         (raw.sessionId!==undefined&&!validId(raw.sessionId))||(raw.status==='busy'&&raw.sessionId===undefined))
         throw Error('Invalid worker heartbeat');
-    return {timestamp:raw.timestamp,status:raw.status,...(typeof raw.sessionId==='string'?{sessionId:raw.sessionId}:{})};
+    const repositories=raw.repositories;
+    if(repositories!==undefined&&(!object(repositories)||!Object.entries(repositories).every(([key,sha])=>key.trim()&&validSha(sha))))
+        throw Error('Invalid worker repository inventory');
+    return {timestamp:raw.timestamp,status:raw.status,...(typeof raw.sessionId==='string'?{sessionId:raw.sessionId}:{}),...(repositories===undefined?{}:{repositories:repositories as Record<string,string>})};
 }
 function admission(raw:unknown):Admission|undefined {
     if(raw===undefined)return undefined;
@@ -98,10 +101,18 @@ export async function localWorkerStore(root:string,files:WorkerFilesystem):Promi
             await write(join(directory,'stop.json'),{stop:true});
         },
         async stopRequested(name){return (await read(join(worker(name),'stop.json')))!==undefined;},
-        async submit(raw){
+        async submit(raw,writeBundle){
             const jcl=parseJcl(raw),destination=job(jcl.sessionId),temp=join(jobs,'.offer-'+randomUUID());
+            const needsBundle=jcl.sync==='full'||jcl.sync==='incremental';
+            if(needsBundle!==!!writeBundle)throw Error('JCL bundle does not match transfer mode');
             await mkdir(temp);
             try{
+                if(writeBundle){
+                    const bundle=join(temp,'repository.bundle');
+                    await writeBundle(bundle);
+                    const stat=await lstat(bundle);
+                    if(!stat.isFile()||stat.size===0)throw Error('Expected non-empty Git bundle');
+                }
                 await writeFile(join(temp,'jcl.json'),JSON.stringify(jcl)+'\n',{flag:'wx'});
                 try{await renameLocalFile(temp,destination);}catch(e){if(exists(e))throw Error('JCL already exists: '+jcl.sessionId);throw e;}
             }finally{await rm(temp,{recursive:true,force:true});}
@@ -127,9 +138,12 @@ export const nativeWorkerClock={now:()=>Date.now(),sleep:(ms:number)=>sleep(ms)}
 export const newWorkerRegistration=(name?:string):WorkerRegistration=>{
     const id='worker-'+randomUUID();return {id,name:name??id};
 };
-export async function startLocalWorker(store:WorkerStore,reg:WorkerRegistration,timing:WorkerTiming,started:()=>void,execute?:JobExecutor){
+export async function startLocalWorker(store:WorkerStore,reg:WorkerRegistration,timing:WorkerTiming,started:()=>void,execute?:JobExecutor,capabilities:WorkerCapabilities={}){
     let stopping=false;const stop=()=>{stopping=true;};
     process.on('SIGINT',stop);process.on('SIGTERM',stop);
-    try{await runWorker(store,reg,timing,nativeWorkerClock,execute,()=>stopping,started);}
+    try{await runWorker(store,reg,timing,nativeWorkerClock,execute,()=>stopping,started,capabilities);}
     finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
 }
+
+export const newWorkerSessionId=()=> 'session-'+randomUUID();
+export * from './repository-cache';

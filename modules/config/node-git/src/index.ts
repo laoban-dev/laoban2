@@ -1,10 +1,6 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {realpath} from 'node:fs/promises';
 import type {ChangeSet,GitSnapshot} from '@laoban/module-discovery';
-const execute=promisify(execFile);
-const gitAt=(directory:string)=>async(...args:string[])=>(await execute('git',['--no-optional-locks','-C',directory,...args],
-    {encoding:'utf8',maxBuffer:32*1024*1024,windowsHide:true})).stdout;
+import {gitAt,execute} from './git-process';
 const paths=(text:string)=>text.split('\0').filter(Boolean);
 
 /** Repository-wide, not a make baseline. Porcelain v1 is root-relative even
@@ -54,10 +50,11 @@ export async function localGitChanges(directory:string):Promise<ChangeSet>{
     }
 }
 
-const run = promisify(execFile);
+const run = execute;
 export async function gitProjectRoot(directory: string): Promise<string> {
     const {stdout} = await run('git', ['-C', directory, 'rev-parse', '--show-toplevel']);
     return realpath(stdout.replace(/\r?\n$/, ''));
 }
 
 export * from "./delivery";
+export * from './worker-bundle';

@@ -2,7 +2,7 @@
 
 Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries from COBOL-TS where their contracts fit. The Laoban packages use the `@laoban` npm scope; the standalone demonstration workspaces retain their own identities.
 
-## Environment workers (communication phase)
+## Environment workers (Git synchronisation phase)
 
 Set the shared communication directory in the machine-local `.laoban/config.yaml`
 (see `.laoban/config.example.yaml`). This is independent of `localWorkers`,
@@ -11,6 +11,7 @@ which controls scheduler concurrency.
 ```yaml
 workers:
   directory: C:/laoban/communication
+  workingDirectory: C:/laoban/worker-workspaces
 ```
 
 Run `laoban admin worker start --name build-1` in one terminal; in another,
@@ -19,12 +20,36 @@ run `laoban admin worker list` (or `--json`) and
 requests a graceful shutdown after accepted work. Every process has its own
 registration ID. Registration expiry does not remove job evidence.
 
-This first implementation establishes the filesystem protocol only. The CLI
-worker rejects jobs until production execution is wired in. The worker library
-accepts an injected executor for integration tests; Git synchronisation,
-persistent repository management, ordinary session integration and pool dispatch
-are subsequent deliveries. No verification is offloaded yet. The optional
-`workingDirectory` setting is reserved for repository management.
+Synchronise an explicitly selected live worker from the developer's local
+repository:
+
+```powershell
+laoban admin worker sync <worker-id>
+laoban admin worker list --json
+```
+
+The developer repository is authoritative, not its remote. Sync captures the
+committed HEAD and the explicit project name in that commit. Uncommitted and
+untracked files are never sent. The worker advertises a map of project names to
+verified checked-out SHAs in its heartbeat. A full bundle is used for unknown
+history, an incremental bundle for known common history, and no bundle if the
+worker is already at the requested SHA or has it in the advertised commit's
+ancestry. The sender does not fetch from or push to any remote.
+
+JCL and any bundle are published together under the JCL directory. The worker
+imports into its private persistent repository and checks out the exact SHA
+(detached HEAD). A bad bundle, missing prerequisite or checkout error fails
+the JCL; it is not silently retried. Separate project names have separate
+repositories. Set a unique stable `--name` for each worker to reuse its cache
+after restarting. `workingDirectory` is local to the worker (defaults to
+`~/.laoban/worker-workspaces`); do not share this directory between machines.
+A named cache is exclusively owned while a worker runs. After an abrupt exit,
+remove its reported `.active` directory only after confirming that process
+has stopped. Registration cleanup does not remove repository caches or JCLs.
+
+This phase synchronises source only: ordinary command JCLs are still rejected.
+Submodule repositories, production execution, ordinary session integration
+and pool dispatch are subsequent work; no verification is offloaded yet.
 
 ## Development
 
