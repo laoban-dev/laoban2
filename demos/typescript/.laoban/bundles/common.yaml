@@ -12,7 +12,21 @@ scripts:
     script:
       - script:qualityCheck
       - script:compile
+      - script:testTypecheck
       - script:test
+
+  # Opt in with a project-level testTypecheckCommand variable. The command runs
+  # once for the workspace, not once per module.
+  testTypecheck:
+    description: Type-check authored tests without emitting code
+    script:
+      command: 'global:${testTypecheckCommand|default(false)}'
+      singleton: true
+      guard: '${testTypecheckCommand ? true : false}'
+      status: true
+      result:
+        - scope: workspace
+          source: execution
 
   removeArtifacts:
     description: Remove compiled software
