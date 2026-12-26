@@ -175,6 +175,12 @@ variables:
     {profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)}}) // {})
 ```
 
+The shipped Jest overlay also retains failed assertion messages and, for
+failed suites without assertion messages, the suite name and execution error
+(e.g. a transform-cache or module-loading failure). It records failed suite
+and runtime-error suite counts independently of failed assertions. Existing
+migrated projects must update their local Jest overlay to receive this change.
+
 A completed zero-suite report records the native counts and status without
 a per-module suite duration. A nonempty report still needs valid timestamps.
 No Jest dependency or special Jest executor is needed. The bundled TypeScript

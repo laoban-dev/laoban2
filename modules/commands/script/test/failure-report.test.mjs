@@ -162,3 +162,36 @@ for(const [name,metrics,healthy,failed,summary,successSummary] of [
         const report=await readFile(reportPath(r),'utf8');assert.match(report,/report-only failure/);assert.doesNotMatch(report,/## Failed commands/);assert.match(r.stderr,new RegExp(label+' FAILED.*recording/reporting error'));
     });
 }
+
+test('Jest suite-loading failure retains the cause even when all executed assertions pass',async t=>{
+    const require=createRequire(import.meta.url);
+    const rootBundle=require('yaml').parse(await readFile(new URL('../../../../.laoban/bundles/jest.yaml',import.meta.url),'utf8'));
+    const demoBundle=require('yaml').parse(await readFile(new URL('../../../../demos/typescript/.laoban/bundles/jest.yaml',import.meta.url),'utf8'));
+    const extract=rootBundle.variables.testReportQuery;
+    assert.equal(demoBundle.variables.testReportQuery,extract);
+    const {compileReportExtract}=require('@laoban/script-config');
+    const {valueOrThrow}=require('@laoban/errors');
+    const adapter=valueOrThrow(compileReportExtract({extractor:'jq',extract}));
+    const raw={success:false,startTime:1000,numTotalTests:226,numPassedTests:226,numFailedTests:0,numPendingTests:0,numTodoTests:0,numTotalTestSuites:54,numFailedTestSuites:1,numRuntimeErrorTestSuites:1,testResults:[
+        {name:'src/characteristic-authoring.test.tsx',status:'failed',message:'Test suite failed to run\nEPERM: operation not permitted, open jest-transform-cache',endTime:1300,assertionResults:[]},
+        {name:'src/passing.test.ts',status:'passed',message:'',endTime:1400,assertionResults:[{status:'passed',failureMessages:[]}]}
+    ]};
+    assert.deepEqual(valueOrThrow(adapter(JSON.stringify(raw))),{status:false,errors:['src/characteristic-authoring.test.tsx: Test suite failed to run\nEPERM: operation not permitted, open jest-transform-cache'],metrics:{tests:226,passed:226,failed:0,skipped:0,todo:0,suites:54,failedSuites:1,runtimeErrorSuites:1},profile:{durationMs:400}});
+    const assertion={name:'src/bad.test.ts',status:'failed',message:'Duplicate summary of assertion failure',endTime:1400,assertionResults:[{status:'failed',failureMessages:['Expected 1, received 2']}]};
+    const missing={name:'src/missing.test.ts',status:'failed',message:'',endTime:1500,assertionResults:[]};
+    assert.deepEqual(valueOrThrow(adapter(JSON.stringify({...raw,testResults:[...raw.testResults,assertion,missing]}))).errors,[
+        'src/characteristic-authoring.test.tsx: Test suite failed to run\nEPERM: operation not permitted, open jest-transform-cache',
+        'Expected 1, received 2','src/missing.test.ts: Test suite failed without a recorded message'
+    ]);
+    const root=await fixture(t,{command:'global:node producer.cjs',result:[{scope:'modules',file:'result.json',extractor:'jq',extract}]},'test');
+    await writeFile(join(root,'producer.cjs'),"const fs=require('node:fs');fs.writeFileSync('a/result.json',"+JSON.stringify(JSON.stringify(raw))+");console.log('IRRELEVANT_OTHER_MODULE_OUTPUT');process.exit(1)");
+    const run=await runCli(root,['test','--all']);
+    assert.equal(run.status,1,run.stderr);
+    assert.match(run.stdout,/226 passed, 0 failed, 226 total\. 1 failed test suite\(s\)/);
+    const report=await readFile(reportPath(run),'utf8');
+    assert.match(report,/src\/characteristic-authoring\.test\.tsx: Test suite failed to run/);
+    assert.match(report,/EPERM: operation not permitted/);
+    assert.match(report,/failedSuites=1, runtimeErrorSuites=1/);
+    assert.doesNotMatch(report,/IRRELEVANT_OTHER_MODULE_OUTPUT|Output tail \(unstructured\)/);
+    assert.match(await readFile(join(root,'.log'),'utf8'),/IRRELEVANT_OTHER_MODULE_OUTPUT/);
+});

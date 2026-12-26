@@ -153,8 +153,8 @@ test('Jest bundle collects native JSON including zero-suite no-op without fabric
     await success('test','--failing');
     const statuses=ok(await store.readStatus()),profiles=ok(await store.readProfile());
     const b=statuses.find(s=>s.attribution.module==='b'&&s.succeeded),c=statuses.find(s=>s.attribution.module==='c'&&s.succeeded);
-    assert.deepEqual(b.metrics,{tests:2,passed:2,failed:0,skipped:0,todo:0,suites:1});
-    assert.deepEqual(c.metrics,{tests:0,passed:0,failed:0,skipped:0,todo:0,suites:0});
+    assert.deepEqual(b.metrics,{tests:2,passed:2,failed:0,skipped:0,todo:0,suites:1,failedSuites:0,runtimeErrorSuites:0});
+    assert.deepEqual(c.metrics,{tests:0,passed:0,failed:0,skipped:0,todo:0,suites:0,failedSuites:0,runtimeErrorSuites:0});
     assert.equal(profiles.find(p=>p.attribution.module==='b').durationNs,200000000);
     assert.equal(profiles.some(p=>p.attribution.module==='c'),false);
     assert.deepEqual(JSON.parse(await readFile(join(config,'results','modules','c','test-results.json'),'utf8')),makeReport(0,0));
@@ -229,7 +229,7 @@ test('real pnpm build and test never execute, clean, archive or measure disabled
         assert.deepEqual(profiles.map(p=>p.attribution.module).sort(),eligible);
         for(const s of statuses){
             assert.equal(s.succeeded,true);
-            assert.deepEqual(s.metrics,kind==='compile'?{compileErrors:0,files:1}:{tests:2,passed:2,failed:0,skipped:0,todo:0,suites:1});
+            assert.deepEqual(s.metrics,kind==='compile'?{compileErrors:0,files:1}:{tests:2,passed:2,failed:0,skipped:0,todo:0,suites:1,failedSuites:0,runtimeErrorSuites:0});
         }
         for(const name of names){
             const dir=join(root,'modules',name);

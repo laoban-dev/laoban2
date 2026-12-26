@@ -6,9 +6,14 @@ variables:
   testRunnerArgs: >-
     ${options.mode|equals("failing") ? " --onlyFailures --passWithNoTests" : ""} --json --outputFile=${testResults|shellArg}
   testReportQuery: >-
-    {status: .success, errors: [(.testResults // [])[] | (.assertionResults // [])[] | select(.status == "failed") | (.failureMessages // [])[]],
+    {status: .success, errors: [(.testResults // [])[] |
+    (((.assertionResults // [])[] | select(.status == "failed") | (.failureMessages // [])[]),
+    (select(.status == "failed" and ([ (.assertionResults // [])[] | select(.status == "failed") | (.failureMessages // [])[] ] | length) == 0) |
+    ((.name // "(unknown test suite)") + ": " +
+    (([.message, .failureMessage | select(type == "string" and length > 0)] | .[0]) // "Test suite failed without a recorded message"))))],
     metrics: {tests: .numTotalTests, passed: .numPassedTests,
     failed: .numFailedTests, skipped: .numPendingTests,
-    todo: .numTodoTests, suites: .numTotalTestSuites}} +
+    todo: .numTodoTests, suites: .numTotalTestSuites,
+    failedSuites: (.numFailedTestSuites // 0), runtimeErrorSuites: (.numRuntimeErrorTestSuites // 0)}} +
     ((select(.numTotalTestSuites > 0) |
     {profile: {durationMs: (([.testResults[].endTime] | max) - .startTime)}}) // {})

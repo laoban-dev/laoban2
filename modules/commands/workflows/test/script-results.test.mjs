@@ -170,7 +170,7 @@ test('real Node JSON summary and Jest JSON use the same result lifecycle and met
     const json={success:true,startTime:1000,testResults:[{endTime:1200},{endTime:1450}],numTotalTests:5,numPassedTests:3,numFailedTests:0,numPendingTests:1,numTodoTests:1,numTotalTestSuites:2};
     ok(await prepareReports(access,[jest]));await writeFile(source,JSON.stringify(json));
     assert.deepEqual(await collectReports(access,store,clock,[jest],{value:{kind:'exited',code:0}},()=>{}),[]);
-    assert.deepEqual(reports[2].metrics,{tests:5,passed:3,failed:0,skipped:1,todo:1,suites:2});assert.equal(reports[3].durationNs,450000000);
+    assert.deepEqual(reports[2].metrics,{tests:5,passed:3,failed:0,skipped:1,todo:1,suites:2,failedSuites:0,runtimeErrorSuites:0});assert.equal(reports[3].durationNs,450000000);
     const adapter=ok(compileReportExtract(jest.definition));
     const jestFailure=ok(adapter(JSON.stringify({...json,success:false,numFailedTests:1,testResults:[{endTime:1400,assertionResults:[{status:'passed',failureMessages:[]},{status:'failed',failureMessages:['Expected 1, received 2']}]}]})));
     assert.deepEqual(jestFailure.errors,['Expected 1, received 2']);

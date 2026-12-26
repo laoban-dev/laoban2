@@ -27,7 +27,7 @@ export interface FailureEvidence {
     blocked:number;
     summary?:string;
     readonly compilation:{reports:number;passed:number;failed:number;errors:number};
-    readonly tests:{reports:number;total:number;passed:number;failed:number};
+    readonly tests:{reports:number;total:number;passed:number;failed:number;failedSuites:number};
     readonly warnings:string[];
     warningCount:number;
     recording:readonly string[];
@@ -44,9 +44,9 @@ export function createFailureEvidence(script:ValidationScript):FailureEvidence {
         if(list.length<limit)list.push(clean(text,2500));else evidence.omitted++;
     };
     const evidence:FailureEvidence={
-        script,blocked:0,compilation:{reports:0,passed:0,failed:0,errors:0},tests:{reports:0,total:0,passed:0,failed:0},warnings:[],warningCount:0,recording:[],failures:[],commands:[],missing:[],omitted:0,
+        script,blocked:0,compilation:{reports:0,passed:0,failed:0,errors:0},tests:{reports:0,total:0,passed:0,failed:0,failedSuites:0},warnings:[],warningCount:0,recording:[],failures:[],commands:[],missing:[],omitted:0,
         status(record){
-            const {tests,passed,failed,compileErrors}=record.metrics??{};
+            const {tests,passed,failed,compileErrors,failedSuites}=record.metrics??{};
             if(record.script==='compile'&&record.attribution?.module&&compileErrors!==undefined){
                 evidence.compilation.reports++;
                 if(record.succeeded)evidence.compilation.passed++;else evidence.compilation.failed++;
@@ -55,6 +55,7 @@ export function createFailureEvidence(script:ValidationScript):FailureEvidence {
             if(record.script==='test'&&record.attribution?.module&&tests!==undefined&&passed!==undefined&&failed!==undefined){
                 evidence.tests.reports++;
                 evidence.tests.total+=tests;evidence.tests.passed+=passed;evidence.tests.failed+=failed;
+                evidence.tests.failedSuites+=failedSuites??0;
             }
             for(const warning of record.warnings){
                 evidence.warningCount++;
@@ -114,7 +115,7 @@ export function renderValidationSummary(result:RunResult,e:FailureEvidence,first
 export function renderValidationObservations(e:FailureEvidence):string {
     const lines:string[]=[];
     if(e.compilation.reports)lines.push('Observed compilation ('+e.compilation.reports+' report(s)): '+e.compilation.passed+' passed, '+e.compilation.failed+' failed, '+e.compilation.errors+' compiler error(s).');
-    if(e.tests.reports)lines.push('Observed tests ('+e.tests.reports+' report(s)): '+e.tests.passed+' passed, '+e.tests.failed+' failed, '+e.tests.total+' total.');
+    if(e.tests.reports)lines.push('Observed tests ('+e.tests.reports+' report(s)): '+e.tests.passed+' passed, '+e.tests.failed+' failed, '+e.tests.total+' total.'+(e.tests.failedSuites?' '+e.tests.failedSuites+' failed test suite(s).':''));
     for(const warning of e.warnings)lines.push('Warning: '+warning);
     if(e.warningCount>e.warnings.length)lines.push((e.warningCount-e.warnings.length)+' additional warning(s); see session evidence.');
     return lines.length?lines.join('\n')+'\n':'';
