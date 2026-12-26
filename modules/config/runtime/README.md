@@ -39,7 +39,8 @@ The scripts debug message includes provenance: `(CPU default)`, `(.laoban/config
 
 Environment workers use a distinct optional `workers` object. Set
 `directory` to the shared communication root and `workingDirectory` to
-a private worker cache. `dispatch` selects the default named-script execution policy
+a persistent cache root for explicitly named workers. Unnamed workers use an
+OS temporary directory instead and remove it on graceful shutdown. `dispatch` selects the default named-script execution policy
 (false if omitted). Environment workers are independent of the local
 scheduler's concurrency. The worker executes the ordinary configured project script;
 there is no worker-specific preparation command. Use `laoban <script> --worker` to override the default

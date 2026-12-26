@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
-import {mkdir,lstat,readFile,writeFile,readdir,rm,rename} from 'node:fs/promises';
+import {mkdir,mkdtemp,lstat,readFile,writeFile,readdir,rm,rename} from 'node:fs/promises';
 import {join} from 'node:path';
-import {homedir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import {validSha} from '@laoban/worker';
 import type {Jcl,JobResult} from '@laoban/worker';
@@ -44,7 +44,7 @@ export const defaultWorkerWorkspace=()=>join(homedir(),'.laoban','worker-workspa
 
 /** A named worker owns its cache exclusively. Only the lock uses a digest:
  * Git paths have short numeric components and identity metadata outside Git. */
-export async function openWorkerRepositoryCache(root:string,name:string,git:WorkerGit){
+async function openNamedWorkerRepositoryCache(root:string,name:string,git:WorkerGit){
     if(!name.trim())throw Error('Worker cache name must not be empty');
     await mkdir(root,{recursive:true});
     const lock=join(root,'.active-'+createHash('sha256').update(name).digest('hex'));
@@ -97,5 +97,18 @@ export async function openWorkerRepositoryCache(root:string,name:string,git:Work
             }finally{await refresh(jcl.project,repo);}
         }
         return {inventory,prepare,refresh,synchronize:async(jcl:Jcl,evidenceDirectory:string):Promise<JobResult>=>{await prepare(jcl,evidenceDirectory);return {status:'succeeded'};},release};
+    }catch(e){await release();throw e;}
+}
+
+/** Omitting the cache root gives an unnamed worker an isolated OS temporary
+ * directory. Only that newly allocated directory is removed on release;
+ * the shared communication root and named caches are never touched. */
+export async function openWorkerRepositoryCache(root:string|undefined,name:string,git:WorkerGit){
+    if(root!==undefined)return openNamedWorkerRepositoryCache(root,name,git);
+    const temporary=await mkdtemp(join(tmpdir(),'lw-'));
+    const release=()=>rm(temporary,{recursive:true,force:true,maxRetries:3,retryDelay:100});
+    try{
+        const cache=await openNamedWorkerRepositoryCache(temporary,name,git);
+        return {...cache,release};
     }catch(e){await release();throw e;}
 }

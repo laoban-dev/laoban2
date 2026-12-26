@@ -15,11 +15,13 @@ workers:
   dispatch: true
 ```
 
-Run `laoban admin worker start --name build-1` in one terminal; in another,
+Run `laoban admin worker start` in one terminal (or add `--name build-1` for a
+persistent cache); in another,
 run `laoban admin worker list` (or `--json`) and
 `laoban admin worker stop <worker-id>`. Start runs in the foreground; stop
 requests a graceful shutdown after accepted work. Every process has its own
-registration ID. Registration expiry does not remove job evidence.
+registration ID; startup shows its name, registration ID and cache kind.
+Registration expiry does not remove job evidence.
 
 Synchronise an explicitly selected live worker from the developer's local
 repository:
@@ -39,11 +41,14 @@ ancestry. The sender does not fetch from or push to any remote.
 
 JCL and any bundle are published together under a date-and-sequence directory
 (e.g. `jcl/2026-12-26-001`), independent of sessions. The worker
-imports into its private persistent repository and checks out the exact SHA
+imports into its private cached repository and checks out the exact SHA
 (detached HEAD). A bad bundle, missing prerequisite or checkout error fails
 the JCL; it is not silently retried. Separate project names have separate
-repositories. Set a unique stable `--name` for each worker to reuse its cache
-after restarting. `workingDirectory` is local to the worker (defaults to
+repositories. Unnamed workers use a new OS temporary directory, retain their
+caches while running, and remove that directory on graceful shutdown. An abrupt
+termination may leave temporary files for normal OS/operator cleanup. Set a
+unique stable `--name` for each worker to reuse its cache after restarting. For
+named workers, `workingDirectory` is local to the worker (defaults to
 `~/.laoban/worker-workspaces`); do not share this directory between machines.
 Private repository paths use short numeric directories (e.g. `w001/p001`)
 with identity metadata beside the checkout. This preserves Windows path space.

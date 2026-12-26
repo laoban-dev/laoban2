@@ -19,7 +19,7 @@ session:
 # Optional environment workers (separate from local scheduler worker slots).
 # workers:
 #   directory: C:/laoban/communication
-#   workingDirectory: C:/laoban/worker-workspaces
+#   workingDirectory: C:/laoban/worker-workspaces # named workers only
 #   dispatch: true # default for named scripts; --worker / --local override
 #   heartbeatMs: 2000
 #   expiryMs: 30000

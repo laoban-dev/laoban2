@@ -13,7 +13,7 @@ import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
 import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
 
 export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
-    startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string,runtime?:RuntimeConfig)=>{
+    startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string|undefined,runtime?:RuntimeConfig)=>{
         const cache=await openWorkerRepositoryCache(workingDirectory,reg.name,{head:workerGitHead,initialise:initialiseWorkerRepository,checkout:checkoutWorkerRepository});
         try{await startLocalWorker(store,reg,config,started,async(jcl,job)=>{
             if(!jcl.script)return cache.synchronize(jcl,job);
@@ -42,11 +42,13 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
         return {directory,config,runtime,store:await s.workerStore(shared)};
     };
     registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and scripts)',
-        options:[...options,{flags:'--name <name>',description:'Display name for this worker'}],
+        options:[...options,{flags:'--name <name>',description:'Persistent worker name (omit for an automatically named temporary worker)'}],
         action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             const {directory,config,store,runtime}=await scope(o),reg=s.workerRegistration(o.name);
-            const workingDirectory=config.workingDirectory?s.configFiles.paths.resolve(directory,config.workingDirectory):s.defaultWorkerWorkspace();
-            await s.startWorker(store,reg,config,()=>s.output('Worker '+reg.id+' registered (Git synchronisation and scripts)\n'),workingDirectory,runtime);
+            const workingDirectory=o.name===undefined?undefined:
+                config.workingDirectory?s.configFiles.paths.resolve(directory,config.workingDirectory):s.defaultWorkerWorkspace();
+            const cacheKind=workingDirectory===undefined?'temporary':'persistent';
+            await s.startWorker(store,reg,config,()=>s.output('Worker '+reg.name+' registered (ID: '+reg.id+'; '+cacheKind+' cache; Git synchronisation and scripts)\n'),workingDirectory,runtime);
         })});
     registerCommand(cli,worker,{name:'list',description:'List live workers and remove expired registrations',
         options:[...options,{flags:'--json',description:'Emit JSON'}],

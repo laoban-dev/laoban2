@@ -16,9 +16,10 @@ async function until<T>(f:()=>Promise<T|undefined>,timeout=20000):Promise<T>{
     const end=Date.now()+timeout;
     for(;;){const result=await f();if(result!==undefined)return result;if(Date.now()>=end)throw Error('Timed out waiting for worker');await delay(30);}
 }
-test('native CLI sync: two projects, full/delta/none, persistent inventory after restart; no command execution', {timeout:60000},async t=>{
+test('native CLI sync: two projects, full/delta/none, persistent and temporary cache lifecycles; no command execution', {timeout:90000},async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban worker sync ')),communication=join(root,'shared'),cache=join(root,'private');
     const children:ChildProcess[]=[];
+    const temporaryParent=join(root,'temp');await mkdir(temporaryParent);
     t.after(async()=>{
         for(const child of children)if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill('SIGKILL');await exited;}
         await rm(root,{recursive:true,force:true});
@@ -40,9 +41,10 @@ test('native CLI sync: two projects, full/delta/none, persistent inventory after
     const first=await a.commit('one'),other=await b.commit('other');
     const store=await nativeWorkerServices.workerStore(communication);
     const idle=async(id?:string)=>until(async()=>(await store.workers()).find(w=>(!id||w.registration.id===id)&&w.heartbeat.status==='idle'));
-    async function start(){
+    async function start(name?:string){
         const child=spawn(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),
-            join(__dirname,'../src/index.ts'),'admin','worker','start','--directory',a.path,'--name','stable'],{stdio:['ignore','pipe','pipe']});
+            join(__dirname,'../src/index.ts'),'admin','worker','start','--directory',a.path,...(name===undefined?[]:['--name',name])],
+            {env:{...process.env,TMPDIR:temporaryParent,TMP:temporaryParent,TEMP:temporaryParent},stdio:['ignore','pipe','pipe']});
         children.push(child);
         let errors='';child.stderr?.on('data',d=>errors+=String(d));
         child.stdout?.resume();
@@ -57,15 +59,15 @@ test('native CLI sync: two projects, full/delta/none, persistent inventory after
         await store.requestStop(view.registration.id);
         const [code]=await exit;assert.equal(code,0);
     }
-    const initial=await start(),id=initial.view.registration.id;
+    const initial=await start('stable'),id=initial.view.registration.id;
     assert.deepEqual(initial.view.heartbeat.repositories,{});
-    async function sync(path:string,sha:string,mode:string){
-        await idle(id);
-        const result=await runCli(path,['admin','worker','sync',id]);
+    async function sync(path:string,sha:string,mode:string,workerId=id){
+        await idle(workerId);
+        const result=await runCli(path,['admin','worker','sync',workerId]);
         assert.equal(result.status,0,result.stderr);
         assert.ok(result.stdout.includes('('+mode+'; '),result.stdout);
         assert.ok(result.stdout.includes('Synchronised: '+sha),result.stdout);
-        const hb=(await idle(id)).heartbeat;
+        const hb=(await idle(workerId)).heartbeat;
         return hb.repositories;
     }
     assert.deepEqual(await sync(a.path,first,'full'),{'@test/alpha':first});
@@ -93,7 +95,7 @@ test('native CLI sync: two projects, full/delta/none, persistent inventory after
     assert.deepEqual((await idle(id)).heartbeat.repositories,{'@test/alpha':second,'@test/beta':other});
     await stop(initial.child,initial.view);
     assert.deepEqual(await store.workers(),[]);
-    const restarted=await start();
+    const restarted=await start('stable');
     assert.notEqual(restarted.view.registration.id,id);
     assert.deepEqual(restarted.view.heartbeat.repositories,{'@test/alpha':second,'@test/beta':other});
     const duplicate=await runCli(a.path,['admin','worker','start','--name','stable']);
@@ -105,4 +107,25 @@ test('native CLI sync: two projects, full/delta/none, persistent inventory after
     assert.deepEqual((await readdir(namedCache)).sort(),['p001','p001.json','p002','p002.json','worker.json']);
     const contents=await Promise.all(['p001','p002'].map(p=>readFile(join(namedCache,p,'contents.txt'),'utf8')));
     assert.deepEqual(contents.sort(),['other','two']);
+    // Unnamed workers ignore the named-cache root, synchronise once per
+    // lifetime, and remove only their temporary checkout on graceful stop.
+    const unnamed=await start();
+    const autoId=unnamed.view.registration.id;
+    assert.equal(unnamed.view.registration.name,autoId);
+    assert.deepEqual(unnamed.view.heartbeat.repositories,{});
+    assert.deepEqual(await sync(a.path,second,'full',autoId),{'@test/alpha':second});
+    assert.deepEqual(await sync(a.path,second,'none',autoId),{'@test/alpha':second});
+    const temporary=(await readdir(temporaryParent)).filter(name=>name.startsWith('lw-'));
+    assert.equal(temporary.length,1);
+    assert.equal(await readFile(join(temporaryParent,temporary[0]!,'w001','p001','contents.txt'),'utf8'),'two');
+    const retainedJobs=await readdir(join(communication,'jcl'));
+    await stop(unnamed.child,unnamed.view);
+    assert.deepEqual((await readdir(temporaryParent)).filter(name=>name.startsWith('lw-')),[]);
+    assert.deepEqual(await readdir(cache),['w001']);
+    assert.deepEqual(await readdir(join(communication,'jcl')),retainedJobs);
+    const fresh=await start();
+    assert.notEqual(fresh.view.registration.id,autoId);
+    assert.deepEqual(fresh.view.heartbeat.repositories,{});
+    await stop(fresh.child,fresh.view);
+    assert.deepEqual((await readdir(temporaryParent)).filter(name=>name.startsWith('lw-')),[]);
 });

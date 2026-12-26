@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,win32} from 'node:path';
+import {dirname,join,win32} from 'node:path';
 import {openWorkerRepositoryCache} from '../src/index';
 import type {WorkerGit} from '../src/index';
 import type {Jcl} from '@laoban/worker';
@@ -53,4 +53,24 @@ test('short cache directories isolate workers and project names, and persist acr
     const newPath=win32.join(windowsRoot,'w001','p001',pack);
     assert.ok(oldPath.length>=260);
     assert.ok(newPath.length<180);
+});
+
+test('temporary caches isolate workers, retain projects while running and remove only their allocated directory',async()=>{
+    const [a,b]=await Promise.all([openWorkerRepositoryCache(undefined,'automatic-a',git),openWorkerRepositoryCache(undefined,'automatic-b',git)]);
+    let aRoot:string|undefined,bRoot:string|undefined;
+    try{
+        const aRepo=await a.prepare(job('project','a'),tmpdir());
+        const bRepo=await b.prepare(job('project','b'),tmpdir());
+        aRoot=dirname(dirname(aRepo));bRoot=dirname(dirname(bRepo));
+        assert.notEqual(aRoot,bRoot);
+        assert.equal(await a.prepare(job('project','c'),tmpdir()),aRepo);
+        assert.deepEqual(a.inventory(),{project:'c'.repeat(40)});
+        await mkdir(join(aRepo,'node_modules'));
+        await writeFile(join(aRepo,'node_modules','dependency'),'installed');
+        await a.release();
+        await assert.rejects(readdir(aRoot),{code:'ENOENT'});
+        assert.equal(await readFile(join(bRepo,'.git','head'),'utf8'),'b'.repeat(40));
+    }finally{await a.release();await b.release();}
+    assert.ok(bRoot);
+    await assert.rejects(readdir(bRoot),{code:'ENOENT'});
 });
