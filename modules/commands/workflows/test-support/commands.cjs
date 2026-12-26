@@ -19,5 +19,6 @@ function nativeCommandServices(output,error,scriptOutput,formats){
     return {...inspectBindings(require,inspect,testFormats),...scriptBindings(require,script,testFormats),...cleanBindings(require,clean),
         architectureSources:require('@laoban/architecture-local').nativeArchitectureSources(localFileAccess,walkProjectFilesWith),
         architectureLanguages:()=>new Map([['typescript',require('@laoban/architecture-typescript').typescriptArchitecture]]),
+        complexityLanguages:()=>new Map([['typescript',require('@laoban/architecture-typescript').typescriptComplexity]]),
         replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};}
 module.exports={registerCommands,nativeCommandServices};

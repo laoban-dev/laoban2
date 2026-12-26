@@ -23,7 +23,7 @@ export async function architectureCommand(context:ExecutionContext,services:Qual
     const by=get(architectureGrouping(options));
     const workspace=get(await services.loadWorkspace(options.directory??services.cwd()));
     const settings=get(await loadQualitySettings(workspace,services));
-    const {result}=await collectQuality(workspace,settings.config,settings,services);
+    const {result}=await collectQuality(workspace,{architecture:settings.config.architecture??{}},settings,services);
     const report=(result.evidence.architecture as ArchitectureReport|undefined)??{
         policies:Object.keys(result.measurements.architecture??{}) as ArchitectureReport['policies'],
         moduleCount:architectureModules(workspace).length,

@@ -23,3 +23,14 @@ architecture:
       execution: 19
       foundation: 0
       workspace: 5
+complexity:
+  if-statements:
+    enforcement: monitor
+  switch-statements:
+    enforcement: monitor
+  file-length:
+    enforcement: monitor
+  function-length:
+    enforcement: monitor
+  react-function-length:
+    enforcement: monitor

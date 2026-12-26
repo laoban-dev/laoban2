@@ -51,3 +51,5 @@ export async function readSourceFacts<Facts>(root:string,file:string,sources:Pic
     return flatMapErrorsOrK(await acquireSourceEvidence('Read '+file,()=>sources.read(root,file)),
         source=>acquireSourceEvidence('Analyse '+file,()=>analyse(source)));
 }
+
+export * from './complexity-facts';

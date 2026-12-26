@@ -2,7 +2,8 @@ import ts from 'typescript';
 import {localSymbols,nodeGlobals,nodeGlobalNames} from './node-globals';
 import {isBuiltin} from 'node:module';
 import type {ClassFact,ImportFact,SourceFacts,SourceText} from '@laoban/source-analysis';
-import {errors,value} from '@laoban/errors';
+import {isValue,value} from '@laoban/errors';
+import {parseTypeScriptSource} from './parse-source';
 import type {ErrorsOr} from '@laoban/errors';
 
 function packageName(specifier:string):string|undefined{
@@ -12,11 +13,9 @@ function packageName(specifier:string):string|undefined{
     return specifier.startsWith('@')?parts.slice(0,2).join('/'):parts[0];
 }
 export function typescriptSource(source:SourceText):ErrorsOr<SourceFacts>{
-    const file=ts.createSourceFile(source.file,source.text,ts.ScriptTarget.Latest,true);
-    // The parser records syntax diagnostics on the source file. No type checking
-    // or module loading is necessary. Ambient references use lexical binding only.
-    const diagnostics=(file as ts.SourceFile & {parseDiagnostics:readonly ts.Diagnostic[]}).parseDiagnostics;
-    if(diagnostics.length)return errors(...diagnostics.map(d=>source.file+': '+ts.flattenDiagnosticMessageText(d.messageText,' ')));
+    const parsed=parseTypeScriptSource(source);
+    if(!isValue(parsed))return parsed;
+    const file=parsed.value;
     const classes:ClassFact[]=[],imports:ImportFact[]=[];
     // Bind only candidate files, avoiding a compiler program for ordinary sources.
     function hasAmbientCandidate(node:ts.Node):boolean{

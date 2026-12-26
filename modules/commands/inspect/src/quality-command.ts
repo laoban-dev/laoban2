@@ -1,3 +1,6 @@
+import {acquireComplexity,complexityDefinitions,complexityMeasurements} from '@laoban/code-complexity';
+import type {ComplexityMetric} from '@laoban/code-complexity';
+import {complexityReport,renderComplexityReport} from './complexity-report';
 import {acquireAndCheckArchitecture,architectureMeasurements,architectureMetricDefinitions,parseArchitectureConfig} from '@laoban/architecture';
 import type {ArchitectureModule,ArchitectureReport,Policy,PolicyConfig,ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
 import {configuredMetrics,evaluateMetrics,metricDecisionMessage,parseMetricsConfig,updateRatchets} from '@laoban/quality-metrics';
@@ -19,7 +22,7 @@ export interface QualitySettings {
     readonly file:string;
     readonly bytes?:Uint8Array;
 }
-export type QualityServices=Pick<InspectCommandServices,'cwd'|'error'|'configFiles'|'formats'|'loadWorkspace'|'architectureSources'|'architectureLanguages'|'replaceQualityFile'|'createQualityReport'>;
+export type QualityServices=Pick<InspectCommandServices,'cwd'|'error'|'configFiles'|'formats'|'loadWorkspace'|'architectureSources'|'architectureLanguages'|'complexityLanguages'|'replaceQualityFile'|'createQualityReport'>;
 const scopes={links:'production',peerLinks:'peer',devLinks:'development'} as const;
 export function architectureModules(workspace:LoadedWorkspace):ArchitectureModule[]{
     return workspace.projects.flatMap(project=>project.modules.map(module=>({
@@ -66,6 +69,7 @@ interface QualityFamilyCollection {
     readonly measurements:Readonly<Record<string,MetricMeasurement>>;
     readonly evidence:unknown;
     readonly summary:string;
+    readonly warnings?:readonly string[];
 }
 interface QualityCollector {
     readonly definitions:Readonly<Record<string,MetricDefinition>>;
@@ -85,6 +89,20 @@ const qualityCollectors:Readonly<Record<string,QualityCollector>>={
             return {measurements:architectureMeasurements(architecture,modules,workspace.projects[0].componentDefinitions.keys()).architecture!,
                 evidence:architecture,summary:renderArchitectureReport(architecture,modules,'component',true)};
         }
+    },
+    complexity:{
+        definitions:complexityDefinitions,
+        async collect(workspace,enabled,_settings,services){
+            const metrics=enabled as readonly ComplexityMetric[];
+            const modules=architectureModules(workspace);
+            const declared=[...workspace.projects[0].componentDefinitions.keys()];
+            const evidence=await acquireComplexity(workspace.root,modules,
+                services.architectureSources??{list:async()=>errors('No source acquisition configured'),read:async()=>errors('No source acquisition configured')},
+                services.complexityLanguages?.()??new Map());
+            const report=complexityReport(evidence,modules,declared);
+            return {measurements:complexityMeasurements(evidence,modules,declared,metrics),
+                evidence:report,summary:renderComplexityReport(report,metrics),warnings:evidence.warnings};
+        }
     }
 };
 const definitions=Object.fromEntries(Object.entries(qualityCollectors).map(([family,collector])=>[family,collector.definitions]));
@@ -102,7 +120,7 @@ export interface CollectedQuality {readonly result:QualityResult;readonly summar
 export async function collectQuality(workspace:LoadedWorkspace,config:MetricsConfig,settings:QualitySettings,
                                      services:QualityServices):Promise<CollectedQuality>{
     const active=configuredMetrics(config).filter(x=>x.setting.enforcement!=='ignore');
-    const entries=await Promise.all(Object.entries(qualityCollectors).map(async ([family,collector])=>{
+    const entries=await Promise.all(Object.entries(qualityCollectors).filter(([family])=>family==='architecture'||Object.hasOwn(config,family)).map(async ([family,collector])=>{
         const enabled=active.filter(x=>x.family===family).map(x=>x.metric);
         // No collector runs for an absent/ignored family, including its language adapters.
         if(!enabled.length)return [family,undefined] as const;
@@ -110,14 +128,14 @@ export async function collectQuality(workspace:LoadedWorkspace,config:MetricsCon
         catch(e){
             const problems=makeErrorFromException('Acquire '+family+' metrics',e).errors;
             return [family,{measurements:Object.fromEntries(enabled.map(name=>[name,{values:{},errors:problems}])),
-                evidence:undefined,summary:family+' measurement failed: '+problems.join('; ')+'\n'}] as const;
+                evidence:undefined,warnings:[],summary:family+' measurement failed: '+problems.join('; ')+'\n'}] as const;
         }
     }));
     const measurements:MetricMeasurements=Object.fromEntries(entries.map(([family,measured])=>[family,measured?.measurements??{}]));
     const evidence=Object.fromEntries(entries.flatMap(([family,measured])=>measured?[[family,measured.evidence]]:[]));
     const decisions=evaluateMetrics(config,definitions,measurements);
     const problems=decisions.filter(d=>d.status==='error').map(metricDecisionMessage);
-    const warnings=decisions.filter(d=>d.status==='warning').map(metricDecisionMessage);
+    const warnings=[...decisions.filter(d=>d.status==='warning').map(metricDecisionMessage),...entries.flatMap(([,measured])=>measured?.warnings??[])];
     // Retain partial values in the structured result, but do not publish them
     // as complete numeric observations in history.
     const metrics=Object.fromEntries(Object.entries(measurements).flatMap(([family,group])=>

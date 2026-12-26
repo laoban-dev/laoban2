@@ -712,6 +712,9 @@ importers:
       '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../../utils/cli-transport
+      '@laoban/code-complexity':
+        specifier: workspace:*
+        version: link:../../config/code-complexity
       '@laoban/command-support':
         specifier: workspace:*
         version: link:../support
@@ -739,6 +742,9 @@ importers:
       '@laoban/script-config':
         specifier: workspace:*
         version: link:../../config/scripts
+      '@laoban/source-analysis':
+        specifier: workspace:*
+        version: link:../../config/source-analysis
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
@@ -1197,6 +1203,20 @@ importers:
       typescript:
         specifier: 5.8.3
         version: 5.8.3
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/config/code-complexity:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/quality-metrics':
+        specifier: workspace:*
+        version: link:../quality-metrics
+      '@laoban/source-analysis':
+        specifier: workspace:*
+        version: link:../source-analysis
     linkDirectory: false
     publishDirectory: dist
 

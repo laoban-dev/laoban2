@@ -13,6 +13,7 @@ function nativeCommandServices(output,error,scriptOutput,formats){
         updateAccess:root=>require('@laoban/node-generation').localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:require('@laoban/architecture-local').nativeArchitectureSources(localFileAccess,walkProjectFilesWith),
         architectureLanguages:()=>new Map([['typescript',require('@laoban/architecture-typescript').typescriptArchitecture]]),
+        complexityLanguages:()=>new Map([['typescript',require('@laoban/architecture-typescript').typescriptComplexity]]),
         replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,
         cwd:()=>process.cwd(),output,error,...(scriptOutput?{scriptOutput}:{})};
 }

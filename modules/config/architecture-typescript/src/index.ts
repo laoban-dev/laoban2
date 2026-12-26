@@ -1,3 +1,4 @@
+import type {ComplexityLanguage,SourceCategory} from '@laoban/source-analysis';
 import {object} from '@laoban/architecture';
 import type {ArchitectureModule, DependencyFact, LanguageAcquirer, Scope, SourceFacts, SourceText} from '@laoban/architecture';
 import {errors, value} from '@laoban/errors';
@@ -48,4 +49,19 @@ export function typescriptSource(source:SourceText):ErrorsOr<SourceFacts>{
 export const typescriptArchitecture:LanguageAcquirer={
     sourceFile:typescriptSourceFile,nonConformingSourceFile:typescriptNonConformingSourceFile,
     dependencies:typescriptDependencies,source:typescriptSource
+};
+
+/** Complexity includes authored test/support sources but excludes explicit
+ * fixture data, generated files and dependencies. Architecture selection stays unchanged. */
+export function typescriptComplexityCategory(file:string):SourceCategory|undefined{
+    if(!/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(file)||/\.d\.[cm]?ts$/i.test(file))return undefined;
+    const directories=file.toLowerCase().split('/').slice(0,-1);
+    const tests=['test','tests','__tests__','test-support'];
+    if(directories.some((part,index)=>['node_modules','dist','coverage','vendor','vendored','generated','.laoban','.git','__fixtures__'].includes(part)||
+        (part==='fixtures'&&tests.includes(directories[index-1]??''))))return undefined;
+    return directories.some(part=>tests.includes(part))||/\.(test|spec)\.[^.]+$/i.test(file)?'test':'production';
+}
+export const typescriptComplexity:ComplexityLanguage={
+    classify:typescriptComplexityCategory,
+    source:source=>(require('./complexity') as typeof import('./complexity')).typescriptComplexitySource(source)
 };

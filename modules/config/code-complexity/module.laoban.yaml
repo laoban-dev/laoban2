@@ -1,0 +1,10 @@
+name: '@laoban/code-complexity'
+description: Language-independent code complexity measurements
+language: typescript
+template: typescript
+component: configuration
+links:
+- '@laoban/errors'
+- '@laoban/quality-metrics'
+- '@laoban/source-analysis'
+publish: true

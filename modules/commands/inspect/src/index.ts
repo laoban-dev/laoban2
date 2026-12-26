@@ -1,3 +1,4 @@
+import type {ComplexityLanguage} from '@laoban/source-analysis';
 import {validateCommand} from './validate-command';
 import type {ValidateOptions} from './validate-command';
 import type {UpdateAccess} from '@laoban/generation';
@@ -34,6 +35,7 @@ export interface InspectCommandServices {
     readonly formats:StructuredFileFormats;
     readonly architectureSources?:ArchitectureSources;
     readonly architectureLanguages?:()=>ReadonlyMap<string,LanguageAcquirer>;
+    readonly complexityLanguages?:()=>ReadonlyMap<string,ComplexityLanguage>;
     readonly replaceQualityFile?:(file:string,text:string)=>Promise<void>;
     readonly createQualityReport?:(file:string,text:string)=>Promise<void>;
     readonly loadProject:LoadProject;

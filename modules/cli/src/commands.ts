@@ -2,7 +2,7 @@ import {nativeScriptExecutor} from './worker-dispatch';
 import {registerWorkerCommands,nativeWorkerServices} from './worker-command';
 import type {WorkerCommandServices} from './worker-command';
 import {localCwd} from '@laoban/cli-commander';
-import {typescriptArchitecture} from '@laoban/architecture-typescript';
+import {typescriptArchitecture,typescriptComplexity} from '@laoban/architecture-typescript';
 import {nativeArchitectureSources} from '@laoban/architecture-local';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
@@ -128,6 +128,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         architectureSources:nativeArchitectureSources(inspect.configFiles,walkProjectFilesWith),
         replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,
         architectureLanguages:()=>new Map([['typescript',typescriptArchitecture]]),
+        complexityLanguages:()=>new Map([['typescript',typescriptComplexity]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
         ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
             nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),

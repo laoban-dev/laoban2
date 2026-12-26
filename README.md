@@ -285,6 +285,27 @@ remain under `architecture.classWhitelist` and `architecture.inheritanceWhitelis
 in laoban.yaml without `policies`. See
 [quality-metrics](modules/config/quality-metrics/README.md).
 
+### Complexity monitors
+
+Opt in to the following independent measurements (Laoban itself uses all five
+in monitor mode):
+
+```yaml
+complexity:
+  if-statements: {enforcement: monitor}
+  switch-statements: {enforcement: monitor}
+  file-length: {enforcement: monitor}
+  function-length: {enforcement: monitor}
+  react-function-length: {enforcement: monitor}
+```
+
+See [code-complexity](modules/config/code-complexity/README.md) for measurement
+definitions, scope and report examples. These are signals for review, not a
+score or a prescription to remove particular constructs. A monitor does not
+warn about debt, change a ratchet, or fail a check for high values.
+
+### Architecture policies
+
 - `components`: validates component membership, declared direct dependencies, declared and observed component cycles, unknown module links and module cycles. All link categories participate.
 - `hexagonal`: a module without a role is behaviour. A module can explicitly declare `roles: [adapter]` or `roles: [composition]` in its module details; the two roles are mutually exclusive. Adapters and behaviour may live in the same component. Only adapters may acquire external production or peer dependencies or reference technology-specific ambient globals. Behaviour and adapters may depend on behaviour; composition may depend on behaviour and adapters. Development/test edges are exempt from the role rules, not the component rules.
 - `language-conformance`: counts authored source files that do not conform to the declared module language, including tests, test support and module tooling. For TypeScript, each `.js`, `.jsx`, `.mjs` or `.cjs` file is one violation; `.ts`, `.tsx`, `.mts` and `.cts` conform. Generated outputs, dependencies, vendored code and explicit test fixture directories are excluded. Initialise existing debt with `enforcement: ratchet` and `laoban admin metrics ratchet --initial`. This file-level metric does not prove that files are type-checked: include tests in the type checker as they are migrated. Workspace-level tooling outside any declared module is not yet measured by this module-language rule.

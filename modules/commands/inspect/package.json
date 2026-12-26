@@ -4,6 +4,7 @@
   "dependencies": {
     "@laoban/architecture": "workspace:*",
     "@laoban/cli-transport": "workspace:*",
+    "@laoban/code-complexity": "workspace:*",
     "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",
     "@laoban/errors": "workspace:*",
@@ -13,6 +14,7 @@
     "@laoban/observability": "workspace:*",
     "@laoban/quality-metrics": "workspace:*",
     "@laoban/script-config": "workspace:*",
+    "@laoban/source-analysis": "workspace:*",
     "@laoban/topological-sort": "workspace:*"
   },
   "devDependencies": {

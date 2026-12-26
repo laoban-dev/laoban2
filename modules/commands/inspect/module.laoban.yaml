@@ -6,6 +6,7 @@ component: cli
 links:
 - '@laoban/architecture'
 - '@laoban/cli-transport'
+- '@laoban/code-complexity'
 - '@laoban/command-support'
 - '@laoban/config-discovery'
 - '@laoban/errors'
@@ -15,6 +16,7 @@ links:
 - '@laoban/observability'
 - '@laoban/quality-metrics'
 - '@laoban/script-config'
+- '@laoban/source-analysis'
 - '@laoban/topological-sort'
 devLinks:
 - '@laoban/architecture-local'
