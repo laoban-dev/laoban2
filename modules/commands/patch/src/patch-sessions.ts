@@ -3,7 +3,7 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import {value,makeErrorFromException} from '@laoban/errors';
 import {compileSessionQuery,historyTable} from '@laoban/command-history';
 import type {PatchServices,DeliveryHistoryRecord} from './index';
-import {parseManifest} from './index';
+import {parseManifest} from './delivery/manifest';
 import {taskPatches} from './task-activity';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHistory} from '@laoban/session';

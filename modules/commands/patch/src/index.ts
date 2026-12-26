@@ -12,97 +12,25 @@ import {historyTable,compileSessionQuery} from '@laoban/command-history';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
 import type {VerificationState} from './attention';
 import {loadTaskInit,taskHandover,taskId} from './task-init';
-import {taskPatches,resolutionActivities,logicalKey,resolutionLinks,resolutionSummary} from './task-activity';
-import type {ResolutionResult,ResolutionActivity,ResolutionReference,ResolutionLink} from './task-activity';
+import {taskPatches,resolutionActivities,resolutionLinks,resolutionSummary} from './task-activity';
+import type {ResolutionResult,ResolutionActivity,ResolutionLink} from './task-activity';
 import {attentionActions,actionHeadings,canResolve,nextAction,itemTask} from './attention-actions';
 import {recentRecoveries,recoveryStatus} from './recent-recoveries';
 
-export interface ChangeManifest {
-    readonly version:1;readonly project:string;readonly baseRevision:string|null;readonly baseSnapshot?:string;
-    readonly thread:{readonly id:string;readonly title:string};
-    readonly change:{readonly id:string;readonly attempt:number};
-    readonly supersedes?:readonly string[];
-    readonly resolves?:readonly ResolutionReference[];
-}
-interface Package {readonly path:string;readonly manifest:ChangeManifest;readonly patch:Uint8Array;readonly message:string}
-interface Receipt {readonly version:1;readonly manifest:ChangeManifest;readonly path:string;readonly message:string;
-    readonly head:string;readonly tree:string;readonly phase:'applied'|'verified'}
-const sha=(x:unknown):x is string=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
-const id=(x:unknown):x is string=>typeof x==='string'&&/^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/.test(x);
-const nonblank=(x:unknown):x is string=>typeof x==='string'&&x.trim().length>0&&!/[\x00-\x1f\x7f]/.test(x);
-const exact=(x:unknown,keys:readonly string[]):x is Record<string,unknown>=>isDocumentObject(x)&&Object.keys(x).every(k=>keys.includes(k));
-const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0;
-const changeKey=(m:ChangeManifest)=>m.thread.id+'/'+m.change.id;
-const validChangeKey=(key:unknown):key is string=>typeof key==='string'&&key.split('/').length===2&&key.split('/').every(id);
-export function parseManifest(raw:unknown):ChangeManifest {
-    if(!exact(raw,['version','project','baseRevision','baseSnapshot','thread','change','supersedes','resolves'])||raw.version!==1||!nonblank(raw.project)||
-       !(sha(raw.baseRevision)||raw.baseRevision===null&&nonblank(raw.baseSnapshot))||
-       (raw.baseSnapshot!==undefined&&!nonblank(raw.baseSnapshot))||
-       !exact(raw.thread,['id','title'])||!id(raw.thread.id)||!nonblank(raw.thread.title)||
-       !exact(raw.change,['id','attempt'])||!id(raw.change.id)||!positive(raw.change.attempt))
-        throw Error('Invalid change.yaml: expected version 1, project, baseRevision (or null with baseSnapshot), thread id/title and change id/attempt');
-    const supersedes=raw.supersedes;
-    if(supersedes!==undefined&&(!Array.isArray(supersedes)||!supersedes.every(validChangeKey)||
-        new Set(supersedes).size!==supersedes.length||supersedes.includes(raw.thread.id+'/'+raw.change.id)))
-        throw Error('Invalid change.yaml supersedes: expected unique thread/change IDs, excluding this change');
-    const sessionId=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}-\d+-[a-z0-9-]+$/.test(x);
-    const reference=(x:unknown):x is ResolutionReference=>exact(x,['number','session','key'])&&positive(x.number)&&sessionId(x.session)&&
-        (validChangeKey(x.key)||typeof x.key==='string'&&x.key.startsWith('session:')&&sessionId(x.key.slice(8)));
-    const resolves=raw.resolves;
-    if(resolves!==undefined&&(!Array.isArray(resolves)||!resolves.every(reference)||new Set(resolves.map(r=>r.session)).size!==resolves.length))
-        throw Error('Invalid change.yaml resolves: expected unique failed-session references with number, session and key');
-    return {version:1,project:raw.project,baseRevision:raw.baseRevision as string|null,
-        ...(typeof raw.baseSnapshot==='string'?{baseSnapshot:raw.baseSnapshot}:{}),
-        thread:{id:raw.thread.id,title:raw.thread.title},change:{id:raw.change.id,attempt:raw.change.attempt},
-        ...(Array.isArray(supersedes)?{supersedes:[...supersedes].sort()}: {}),
-        ...(Array.isArray(resolves)?{resolves:[...resolves].sort((a,b)=>a.session.localeCompare(b.session)).map(r=>({number:r.number,session:r.session,key:r.key}))}:{})};
-}
-const decode=(bytes:Uint8Array)=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-function message(raw:string):string {
-    const result=raw.replace(/\r\n/g,'\n').trim();
-    if(!result||result.length>32768||/[\x00-\x08\x0b-\x1f\x7f]/.test(result)||
-       /^[ \t]*(Development-Thread|Change-Id|Change-Attempt|Supersedes|Resolves):/im.test(result))
-        throw Error('Invalid commit.txt: supply a non-empty commit message without reserved delivery trailers');
-    return result;
-}
-export function commitMessage(pkg:Pick<Package,'manifest'|'message'>):string{
-    const {thread,change}=pkg.manifest;
-    return message(pkg.message)+'\n\nDevelopment-Thread: '+thread.id+'\nChange-Id: '+change.id+'\nChange-Attempt: '+change.attempt+'\n'+
-        (pkg.manifest.supersedes??[]).map(key=>'Supersedes: '+key+'\n').join('')+
-        (pkg.manifest.resolves??[]).map(r=>'Resolves: '+r.number+' '+r.session+' '+r.key+'\n').join('');
-}
-const commitTrailers=(raw:string)=>raw.trim().split(/\r?\n\s*\r?\n/).at(-1)?.split(/\r?\n/)??[];
-export function containsChange(messages:readonly string[],m:ChangeManifest):boolean {
-    return messages.some(raw=>{
-        const footer=commitTrailers(raw);
-        return footer.includes('Development-Thread: '+m.thread.id)&&footer.includes('Change-Id: '+m.change.id);
-    });
-}
-// Supersession is explicit delivery metadata, not a subject/body match.
-// It names a logical change (all attempts) in this repository's project.
-export function containsSupersession(messages:readonly string[],m:ChangeManifest):boolean {
-    return messages.some(raw=>{
-        const footer=commitTrailers(raw);
-        const trailer=(name:string)=>{
-            const lines=footer.filter(line=>line.startsWith(name+': '));
-            return lines.length===1?lines[0]!.slice(name.length+2):undefined;
-        };
-        const thread=trailer('Development-Thread'),change=trailer('Change-Id'),attempt=trailer('Change-Attempt');
-        return id(thread)&&id(change)&&typeof attempt==='string'&&/^[1-9]\d*$/.test(attempt)&&positive(Number(attempt))&&
-            thread+'/'+change!==changeKey(m)&&footer.includes('Supersedes: '+changeKey(m));
-    });
-}
-interface Member {readonly path:string;readonly bytes:Uint8Array}
-export interface Handover {readonly members:readonly Member[];readonly sessionId?:string}
-export function parsePackage(path:string,files:readonly Member[],parse:(file:string,bytes:Uint8Array)=>unknown):Package|undefined{
-    if(!files.some(f=>f.path==='change.yaml'))return undefined; // ordinary review ZIP
-    if(files.length!==3||new Set(files.map(f=>f.path)).size!==3||!['change.yaml','change.patch','commit.txt'].every(n=>files.some(f=>f.path===n)))
-        throw Error('Delivery ZIP must contain exactly change.yaml, change.patch and commit.txt');
-    const bytes=(name:string)=>files.find(f=>f.path===name)!.bytes;
-    const patch=bytes('change.patch');
-    if(!patch.length)throw Error('Empty change.patch');
-    return {path,manifest:parseManifest(parse(path+':change.yaml',bytes('change.yaml'))),patch,message:message(decode(bytes('commit.txt')))};
-}
+import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
+import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
+import {sha,id,nonblank,exact,positive} from './delivery/validation';
+import {commitMessage,commitTrailers,containsChange,containsSupersession} from './delivery/commit-trailers';
+import {parsePackage,decodeUtf8} from './delivery/package';
+import type {Package,Member,Handover} from './delivery/package';
+import {parseReceipt} from './delivery/receipt';
+import type {Receipt} from './delivery/receipt';
+
+export {parseManifest} from './delivery/manifest';
+export type {ChangeManifest} from './delivery/manifest';
+export {commitMessage,containsChange,containsSupersession} from './delivery/commit-trailers';
+export {parsePackage} from './delivery/package';
+export type {Handover} from './delivery/package';
 
 export type ThreeWayPatch = {readonly alreadyPresent?:readonly string[]} & (
     | {readonly kind:'merged';readonly patch:Uint8Array;readonly tree:string}
@@ -160,13 +88,6 @@ async function scope(s:PatchServices,o:Options):Promise<Scope>{
     return {root,project:doc.name,incoming:config.directory?s.patchAccess.directory(root,config.directory):s.patchAccess.defaultDirectory(),
         depth:config.gitHistoryDepth,scanLimit:config.scanLimit,head:await s.patchAccess.head(root),dispatch:runtime.workers.dispatch};
 }
-function parseReceipt(raw:unknown):Receipt|undefined{
-    if(raw===undefined)return undefined;
-    if(!exact(raw,['version','manifest','path','message','head','tree','phase'])||raw.version!==1||!nonblank(raw.path)||
-        typeof raw.message!=='string'||!sha(raw.head)||!sha(raw.tree)||!['applied','verified'].includes(raw.phase as string))
-        throw Error('Invalid pending delivery receipt; inspect Git state before recovery');
-    return {version:1,manifest:parseManifest(raw.manifest),path:raw.path,message:message(raw.message),head:raw.head,tree:raw.tree,phase:raw.phase as Receipt['phase']};
-}
 type CheckState='pending'|'passed'|'failed'|'inconclusive';
 interface ThreadRecord {readonly id:string;readonly title:string;readonly state:'active'|'closed';readonly deliveryFile?:string;readonly check?:{readonly revision:string;readonly state:CheckState}}
 interface ThreadRegistry {readonly version:1;readonly threads:readonly ThreadRecord[]}
@@ -209,7 +130,6 @@ const subject=(text:string)=>text.trim().split(/\r?\n/)[0]??'';
 const normalSubject=(text:string)=>subject(text).toLowerCase().replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/, '').replace(/\s+/g,' ').trim();
 const hasDeliveryTrailers=(text:string)=>/^Development-Thread:/im.test(text)||/^Change-Id:/im.test(text);
 const reason=(e:unknown)=>e instanceof Error?e.message:String(e);
-const same=(a:ChangeManifest,b:ChangeManifest)=>a.project===b.project&&a.thread.id===b.thread.id&&a.change.id===b.change.id;
 const changedOnlyInIndex=(status:string)=>status.split('\0').filter(Boolean).every(e=>/^[AMDRCT]  /.test(e));
 async function packageAt(s:PatchServices,path:string):Promise<Package|undefined>{
     const format=s.formats.get('yaml');if(!format)throw Error('No YAML format registered');
@@ -253,7 +173,7 @@ async function scan(s:PatchServices,q:Scope,o:Options,found?:readonly Discovered
             const threadState:NonNullable<Candidate['threadState']>=threads.find(t=>t.id===m.thread.id)?.state??'unknown';
             const delivery={...base,threadState};
             if(threadState==='closed'){candidates.push({...delivery,state:'closed-thread',reason:'Thread is closed; use patch thread reopen '+m.thread.id});continue;}
-            if(pending){candidates.push({...delivery,state:same(pending.manifest,m)&&pending.manifest.change.attempt===m.change.attempt?'applied':'blocked',
+            if(pending){candidates.push({...delivery,state:sameLogicalChange(pending.manifest,m)&&pending.manifest.change.attempt===m.change.attempt?'applied':'blocked',
                 reason:'An interrupted delivery is pending; use patch receive to recover' });continue;}
             status??=await a.status(q.root);
             if(status){candidates.push({...delivery,state:'blocked',reason:'Working tree or index is not clean'});continue;}
@@ -285,7 +205,7 @@ async function scan(s:PatchServices,q:Scope,o:Options,found?:readonly Discovered
     // A rebase supersedes earlier attempts, but never choose between two
     // different packages with the same highest attempt automatically.
     return candidates.map(c=>c.manifest&&['new','conflict'].includes(c.state)&&candidates.some(other=>
-        other.manifest&&same(c.manifest!,other.manifest)&&other.manifest.change.attempt>c.manifest!.change.attempt&&['new','conflict','present','already-applied','likely-applied'].includes(other.state))
+        other.manifest&&sameLogicalChange(c.manifest!,other.manifest)&&other.manifest.change.attempt>c.manifest!.change.attempt&&['new','conflict','present','already-applied','likely-applied'].includes(other.state))
         ?{...c,state:'superseded'}:c);
 }
 function relevant(rows:readonly Candidate[],o:Options){
@@ -427,7 +347,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     if(!eligible.length){const remaining=relevant(rows,o).filter(r=>!['already-applied','likely-applied'].includes(r.state));if(remaining.length||!historical.length)show(s,remaining,o);if(rows.some(r=>!['committed','wrong-project','superseded','already-applied','likely-applied'].includes(r.state))||o.file&&!rows.some(r=>['committed','superseded','already-applied','likely-applied'].includes(r.state)))throw Error('No eligible delivery');return;}
     // Scan order is newest first. Superseded attempts are excluded by scan.
     const row=eligible[0]!,p=row.pkg!;
-    if(!o.file&&eligible.some(other=>other!==row&&other.manifest&&same(p.manifest,other.manifest)&&other.manifest.change.attempt===p.manifest.change.attempt&&
+    if(!o.file&&eligible.some(other=>other!==row&&other.manifest&&sameLogicalChange(p.manifest,other.manifest)&&other.manifest.change.attempt===p.manifest.change.attempt&&
         (JSON.stringify(other.manifest.supersedes??[])!==JSON.stringify(p.manifest.supersedes??[])||JSON.stringify(other.manifest.resolves??[])!==JSON.stringify(p.manifest.resolves??[])||other.pkg!.message!==p.message||other.pkg!.patch.length!==p.patch.length||other.pkg!.patch.some((byte,i)=>byte!==p.patch[i]))))throw Error('Different packages claim the same change and attempt; select one with --file');
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.phase='integrating';await session?.update?.();
     if(session){
@@ -468,7 +388,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
         const m=entry.pkg?.manifest;
         if(!m){show(s,[{path:entry.path,state:'invalid',reason:entry.reason??'Invalid delivery'}],o);continue;}
         if(m.project!==q.project)continue;
-        const key=changeKey(m),group=groups.get(key),attempt=group?.[0]?.pkg?.manifest.change.attempt??0;
+        const key=logicalKey(m),group=groups.get(key),attempt=group?.[0]?.pkg?.manifest.change.attempt??0;
         if(m.change.attempt>attempt){groups.delete(key);groups.set(key,[entry]);}
         else if(m.change.attempt===attempt)group!.push(entry);
     }
@@ -510,7 +430,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
             const m=entries[0]!.pkg!.manifest;
             const messages=(await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
             if(containsChange(messages,m)||containsSupersession(messages,m))continue;
-            if(rebases.some(r=>r.archive&&same(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
+            if(rebases.some(r=>r.archive&&sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
             // An already-closed task or ambiguous duplicate must not prevent
             // independent work. A dirty tree or receipt, however, is unsafe.
             attempted++;
@@ -574,8 +494,8 @@ async function attention(s:PatchServices,q:Scope){
     }
     for(const c of candidates){
         if(['committed','superseded','wrong-project','already-applied','applied'].includes(c.state))continue;
-        const m=c.manifest;if(m&&active.some(r=>same(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
-        const e=m&&rebases.find(r=>same(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt);
+        const m=c.manifest;if(m&&active.some(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
+        const e=m&&rebases.find(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt);
         items.push({filename:a.fileName(c.path),state:e?.archive?'rebase required':c.state==='new'?'ready':c.state==='conflict'?'rebase required':c.state,
             ...(m?byManifest(m):{}),subject:c.subject,reason:c.reason?.split(/\r?\n/)[0],
             ...(e?.archive?{session:e.session,archive:e.archive}:{})});
@@ -584,8 +504,8 @@ async function attention(s:PatchServices,q:Scope){
     // Git trailers or an observed newer attempt, never by matching filenames.
     const seen=new Set<string>();
     for(const r of rebases){
-        const m=r.manifest,key=changeKey(m);if(m.project!==q.project||seen.has(key))continue;seen.add(key);
-        if(active.some(c=>same(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt)||candidates.some(c=>c.manifest&&same(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt&&c.state!=='wrong-project'))continue;
+        const m=r.manifest,key=logicalKey(m);if(m.project!==q.project||seen.has(key))continue;seen.add(key);
+        if(active.some(c=>sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt)||candidates.some(c=>c.manifest&&sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt&&c.state!=='wrong-project'))continue;
         const messages=(await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
         if(containsChange(messages,m)||containsSupersession(messages,m))continue;
         items.push({...byManifest(m),filename:r.filename,state:'rebase required',session:r.session,archive:r.archive,subject:r.subject});
@@ -608,7 +528,7 @@ async function attention(s:PatchServices,q:Scope){
         !items.some(i=>i.revision===t.revision)&&verification.current!=='passed'){
         items.push({thread:t.id,title:t.title,filename:t.deliveryFile??'laoban check',revision:t.revision,state:'check pending'});
     }
-    if(receipt&&!active.some(r=>same(r.manifest,receipt.manifest)))items.unshift({...byManifest(receipt.manifest),filename:a.fileName(receipt.path),state:'interrupted — receive to recover',subject:subject(receipt.message)});
+    if(receipt&&!active.some(r=>sameLogicalChange(r.manifest,receipt.manifest)))items.unshift({...byManifest(receipt.manifest),filename:a.fileName(receipt.path),state:'interrupted — receive to recover',subject:subject(receipt.message)});
     const headThread=threads.find(t=>t.check?.revision===q.head);
     const current:VerificationState=verification.current==='unverified'?(headThread?.check?.state??'unverified'):verification.current;
     // The view is only a snapshot. Never call a changed HEAD green.
@@ -817,17 +737,17 @@ async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:s
                     try{
                         const old=s.decodeDelivery(await a.read(path));
                         const snapshot=old.find(m=>m.path==='.laoban/review.json');
-                        const meta:unknown=snapshot?JSON.parse(decode(snapshot.bytes)):undefined;
+                        const meta:unknown=snapshot?JSON.parse(decodeUtf8(snapshot.bytes)):undefined;
                         const source=old.filter(m=>['.laoban/handover/change.yaml','.laoban/handover/change.patch','.laoban/handover/commit.txt'].includes(m.path));
                         if(source.length!==3)continue;
-                        const originalManifest=parseManifest(JSON.parse(decode(source.find(m=>m.path.endsWith('/change.yaml'))!.bytes)));
-                        if(!manifest||!same(originalManifest,manifest)||originalManifest.change.attempt!==manifest.change.attempt)continue;
+                        const originalManifest=parseManifest(JSON.parse(decodeUtf8(source.find(m=>m.path.endsWith('/change.yaml'))!.bytes)));
+                        if(!manifest||!sameLogicalChange(originalManifest,manifest)||originalManifest.change.attempt!==manifest.change.attempt)continue;
                         members=source;
-                        if(isDocumentObject(meta)&&meta.commitSha===head&&meta.dirty===false&&!await a.status(q.root)&&old.some(m=>m.path==='.laoban/handover/FOR_AI.md'&&decode(m.bytes).includes(resolutionYaml))){reusable=path;break;}
+                        if(isDocumentObject(meta)&&meta.commitSha===head&&meta.dirty===false&&!await a.status(q.root)&&old.some(m=>m.path==='.laoban/handover/FOR_AI.md'&&decodeUtf8(m.bytes).includes(resolutionYaml))){reusable=path;break;}
                     }catch{/* Unavailable, stale or oversized earlier archive: rebuild using the download if possible. */}
                 }
                 const found=members.length?[]:await discover(s,q,{});
-                const original=found.find(e=>e.pkg&&manifest&&same(e.pkg.manifest,manifest)&&e.pkg.manifest.change.attempt===manifest.change.attempt)?.pkg;
+                const original=found.find(e=>e.pkg&&manifest&&sameLogicalChange(e.pkg.manifest,manifest)&&e.pkg.manifest.change.attempt===manifest.change.attempt)?.pkg;
                 if(original)members=[handoverMember('change.yaml',JSON.stringify(original.manifest,null,2)+'\n'),handoverMember('commit.txt',original.message),{path:'.laoban/handover/change.patch',bytes:original.patch}];
                 if(!members.length)extra='Original patch unavailable in this workspace; use the original delivery from the AI conversation.\n';
             }

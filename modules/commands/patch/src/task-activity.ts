@@ -1,6 +1,10 @@
 import {isDocumentObject} from '@laoban/config-discovery';
 import {selectSessionHistory} from '@laoban/session';
-import type {ChangeManifest,DeliveryHistoryRecord} from './index';
+import type {DeliveryHistoryRecord} from './index';
+import {logicalKey} from './delivery/manifest';
+import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
+export {logicalKey} from './delivery/manifest';
+export type {ResolutionReference} from './delivery/manifest';
 
 const str=(x:unknown)=>typeof x==='string'?x:undefined;
 const num=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&x>0?x:undefined;
@@ -15,7 +19,6 @@ export interface ResolutionResult {
     archive?:string|undefined;failureReport?:string|undefined;copied:boolean;ignored?:boolean|undefined;
 }
 export interface ResolutionActivity extends ResolutionResult {session:string;started:string|null;completed:string|null}
-export const logicalKey=(m:ChangeManifest)=>m.thread.id+'/'+m.change.id;
 export function recordedDelivery(r:DeliveryHistoryRecord):Record<string,unknown>|undefined {
     const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
     return isDocumentObject(d)?d:undefined;
@@ -60,9 +63,6 @@ export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):R
     });
 }
 
-/** A short number is for the human; the session and logical key identify the
- * exact failure even when a number is reused after history retention. */
-export interface ResolutionReference {readonly number:number;readonly session:string;readonly key:string}
 interface ResponseDelivery {
     manifest:ChangeManifest;filename:string;state:string;number?:number|undefined;session?:string|undefined;revision?:string|undefined;
 }

@@ -1,7 +1,7 @@
 import {canonicaliseConfiguration,discoverConfiguration,isDocumentObject,orderedContributions,workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {reportOutcome} from '@laoban/command-support';
-import type {Handover} from './index';
+import type {Handover} from './delivery/package';
 
 type Source={readonly type:'file';readonly path:string}|
     {readonly type:'google-doc';readonly title:string;readonly url:string}|

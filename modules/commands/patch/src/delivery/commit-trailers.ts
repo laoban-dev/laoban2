@@ -1,0 +1,39 @@
+import {logicalKey} from './manifest';
+import type {ChangeManifest} from './manifest';
+import {id,positive} from './validation';
+
+export function validateCommitMessage(raw:string):string {
+    const result=raw.replace(/\r\n/g,'\n').trim();
+    if(!result||result.length>32768||/[\x00-\x08\x0b-\x1f\x7f]/.test(result)||
+       /^[ \t]*(Development-Thread|Change-Id|Change-Attempt|Supersedes|Resolves):/im.test(result))
+        throw Error('Invalid commit.txt: supply a non-empty commit message without reserved delivery trailers');
+    return result;
+}
+export interface CommitIntent {readonly manifest:ChangeManifest;readonly message:string}
+export function commitMessage(pkg:CommitIntent):string{
+    const {thread,change}=pkg.manifest;
+    return validateCommitMessage(pkg.message)+'\n\nDevelopment-Thread: '+thread.id+'\nChange-Id: '+change.id+'\nChange-Attempt: '+change.attempt+'\n'+
+        (pkg.manifest.supersedes??[]).map(key=>'Supersedes: '+key+'\n').join('')+
+        (pkg.manifest.resolves??[]).map(r=>'Resolves: '+r.number+' '+r.session+' '+r.key+'\n').join('');
+}
+export const commitTrailers=(raw:string)=>raw.trim().split(/\r?\n\s*\r?\n/).at(-1)?.split(/\r?\n/)??[];
+export function containsChange(messages:readonly string[],m:ChangeManifest):boolean {
+    return messages.some(raw=>{
+        const footer=commitTrailers(raw);
+        return footer.includes('Development-Thread: '+m.thread.id)&&footer.includes('Change-Id: '+m.change.id);
+    });
+}
+// Supersession is explicit delivery metadata, not a subject/body match.
+// It names a logical change (all attempts) in this repository's project.
+export function containsSupersession(messages:readonly string[],m:ChangeManifest):boolean {
+    return messages.some(raw=>{
+        const footer=commitTrailers(raw);
+        const trailer=(name:string)=>{
+            const lines=footer.filter(line=>line.startsWith(name+': '));
+            return lines.length===1?lines[0]!.slice(name.length+2):undefined;
+        };
+        const thread=trailer('Development-Thread'),change=trailer('Change-Id'),attempt=trailer('Change-Attempt');
+        return id(thread)&&id(change)&&typeof attempt==='string'&&/^[1-9]\d*$/.test(attempt)&&positive(Number(attempt))&&
+            logicalKey({thread:{id:thread},change:{id:change}})!==logicalKey(m)&&footer.includes('Supersedes: '+logicalKey(m));
+    });
+}

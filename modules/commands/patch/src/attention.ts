@@ -2,7 +2,7 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import {sessionHistoryRow} from '@laoban/command-history';
 import {selectSessionHistory} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
-import type {ChangeManifest} from './index';
+import type {ChangeManifest} from './delivery/manifest';
 
 export type VerificationState='passed'|'failed'|'inconclusive'|'pending'|'unverified';
 export interface Verification {
