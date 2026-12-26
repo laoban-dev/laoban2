@@ -62,6 +62,12 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
             assert.match(node.action.command,/npm view .* --prefer-online/);
             assert.equal(node.action.status,true);
         }
+        const versionFile=join(directory,'.laoban','version.yaml');
+        const versionBefore=await readFile(versionFile);
+        const historical=JSON.parse(await success('verifyPublish','--version','1.2.3-alpha.4','--build','--directory',directory,'--dry-run','--json'));
+        assert.deepEqual(historical.nodes.map(n=>n.target.module).sort(),expected.sort());
+        assert.ok(historical.nodes.every(n=>n.action.command.includes(n.target.module+'@1.2.3-alpha.4"')));
+        assert.deepEqual(await readFile(versionFile),versionBefore);
         const prepared=JSON.parse(await success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
         assert.deepEqual(prepared.nodes.filter(n=>n.action.executor==='npm-prepare').map(n=>n.target.module).sort(),expected.sort());
     }

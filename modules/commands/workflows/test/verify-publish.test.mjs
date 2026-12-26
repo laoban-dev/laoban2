@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
@@ -11,12 +11,12 @@ import {root as workspace} from '../../script/test-support/publication-fixture.m
 test('real npm view checks fresh registry data, records status and honours publication guards', {timeout:60000},async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-verify-release-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const names=['@fixture/visible','@fixture/missing','@fixture/unknown','@fixture/disabled'];
-    const version='2.0.0-alpha.2',old='2.0.0-alpha.1';
+    const version='2.0.0-alpha.2',old='2.0.0-alpha.1',stable='1.9.0';
     const queried=new Map();
     const server=createServer((req,res)=>{
         const name=decodeURIComponent(req.url.slice(1));
         const count=(queried.get(name)??0)+1;queried.set(name,count);
-        const versions={[old]:{name,version:old,_id:name+'@'+old}};
+        const versions={[old]:{name,version:old,_id:name+'@'+old},[stable]:{name,version:stable,_id:name+'@'+stable}};
         if(name===names[0]||name===names[1]&&count>=4)versions[version]={name,version,_id:name+'@'+version};
         res.setHeader('Content-Type','application/json');
         res.setHeader('Cache-Control','no-store');
@@ -91,4 +91,54 @@ test('real npm view checks fresh registry data, records status and honours publi
     assert.equal(empty.status,0,empty.stderr+'\n'+empty.stdout);
     assert.deepEqual(JSON.parse(empty.stdout).summary,{total:0,published:0,notVisible:0,unknown:0});
     assert.equal(queried.has(names[3]),false);
+
+    // An explicit previous version must use the registry, not alter the
+    // project's current version/counters, nor consult or create dist.
+    const versionFile=join(root,'.laoban/version.yaml');
+    const original=await readFile(versionFile);
+    const beforeQueries=new Map(queried);
+    const historicalPlan=await runCli(root,['verifyPublish','--build','--version',old,'--dry-run','--json']);
+    assert.equal(historicalPlan.status,0,historicalPlan.stderr);
+    assert.ok(JSON.parse(historicalPlan.stdout).nodes.every(n=>n.action.command.includes(n.target.module+'@'+old+'"')));
+    assert.deepEqual(queried,beforeQueries);
+    for(const invalid of ['latest','1.2','2.0.0;echo bad']){
+        const rejected=await runCli(root,['verifyPublish','--version',invalid,'--json']);
+        assert.notEqual(rejected.status,0,rejected.stdout);
+        assert.match(rejected.stderr,/Invalid SemVer version/);
+    }
+    assert.deepEqual(queried,beforeQueries);
+    const selected='^@fixture/(visible|missing)$';
+    const historical=await runCli(root,['verifyPublish','--build','--version',old,'--full','--module',selected]);
+    assert.equal(historical.status,0,historical.stderr);
+    assert.match(historical.stdout,/Version 2\.0\.0-alpha\.1 .*2 checked: 2 published, 0 not visible, 0 unknown/);
+    assert.match(historical.stdout,/@fixture\/visible\s+PUBLISHED/);
+    const stableResult=await runCli(root,['verifyPublish','--version',stable,'--module',selected,'--json']);
+    assert.equal(stableResult.status,0,stableResult.stderr);
+    const stableReport=JSON.parse(stableResult.stdout);
+    assert.equal(stableReport.version,stable);
+    assert.deepEqual(stableReport.summary,{total:2,published:2,notVisible:0,unknown:0});
+    const missingVersion=await runCli(root,['verifyPublish','--version','1.0.0','--module',selected,'--json']);
+    assert.notEqual(missingVersion.status,0);
+    const missingReport=JSON.parse(missingVersion.stdout);
+    assert.equal(missingReport.version,'1.0.0');
+    assert.deepEqual(missingReport.summary,{total:2,published:0,notVisible:2,unknown:0});
+    assert.ok(missingReport.rows.every(r=>r.errors.some(e=>e.includes('@1.0.0'))));
+    assert.deepEqual(await readFile(versionFile),original);
+    for(const name of names)await assert.rejects(stat(join(root,name.split('/')[1],'dist')),{code:'ENOENT'});
+    const currentPlan=await runCli(root,['verifyPublish','--build','--dry-run','--json']);
+    assert.equal(currentPlan.status,0,currentPlan.stderr);
+    assert.ok(JSON.parse(currentPlan.stdout).nodes.every(n=>n.action.command.includes(n.target.module+'@'+version+'"')));
+    assert.equal(queried.has(names[3]),false);
+
+    // Stale bundles that ignore args0 must not report a false historical
+    // success after querying the project's current version.
+    const beforeStale=new Map(queried);
+    const stale=bundle.replace('args0|defaultFrom("version")','version');
+    assert.notEqual(stale,bundle);
+    await write('.laoban/bundles/typescript.yaml',stale);
+    const unsafe=await runCli(root,['verifyPublish','--version',old,'--module',selected,'--json']);
+    assert.notEqual(unsafe.status,0);
+    assert.match(unsafe.stderr,/requires the updated npm-verify publication bundle/);
+    assert.deepEqual(queried,beforeStale);
+    assert.deepEqual(await readFile(versionFile),original);
 });

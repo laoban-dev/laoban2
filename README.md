@@ -609,7 +609,15 @@ of absence: npm visibility may lag or be affected by access controls.
 pnpm laoban verifyPublish --build
 pnpm laoban verifyPublish --build --full
 pnpm laoban verifyPublish --build --json
+pnpm laoban verifyPublish --build --version 2.0.0
+pnpm laoban verifyPublish --build --version 2.0.0-alpha.3 --json
 ```
+
+`--version` selects an exact SemVer instead of the current version. It uses
+the same script argument mechanism as release recovery and does not modify
+`version.yaml`, counters, Git, generated manifests or dist. The query still
+uses the current selection of publish-enabled modules: it does not discover
+old package names or packages removed from the project since that release.
 
 `--full` includes published packages; `--json` emits all selected results,
 including the exact release version, session, totals and per-package status
@@ -619,6 +627,8 @@ Detailed npm output remains in the ordinary per-package session logs.
 Projects with older publication bundles should adopt the updated
 `npm-verify:npm view ... --json ...` command: plain shell failures can be
 reported as unknown but do not supply a trustworthy structured E404 outcome.
+An explicit historical `--version` fails before contacting the registry if
+the configured verification command ignores that version.
 Dry runs never contact the registry and retain their existing plan output.
 For each publish-enabled module, `npm-prepare:${version}` writes
 an independent manifest to dist/package.json, copies module documentation,

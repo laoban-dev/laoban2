@@ -1,9 +1,10 @@
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
-import {runWithObservability,listingOptions} from '@laoban/command-support';
+import {runWithObservability,listingOptions,reportOutcome} from '@laoban/command-support';
 import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-support';
 import type {Output} from '@laoban/observability';
 import {invokeScript} from './script-command';
+import {releaseVersion} from '@laoban/script-config';
 import type {ScriptOptions} from './script-command';
 import type {ReportAccess} from './script-results';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
@@ -45,6 +46,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
         {flags:'-a, --all',description:'Select across the workspace even from inside a module'},
         {flags:'--make',description:'Validate impacted modules (default; where configured)'},
         {flags:'--build',description:'Request full selected validation; retain native incremental state'},
+        {flags:'--version <version>',description:'Supply an exact release version as the first script argument (does not change project version)'},
         {flags:'--links-order <order>',description:'Override module and partitionable workspace step ordering (forward, reverse or none)'},
         {flags:'--failing',description:'Retry only modules with a latest failed status for this script or its composed scripts'},
         {flags:'-d, --dry-run',description:'Show resolved commands without executing (summarise repeated module commands)'},
@@ -61,8 +63,11 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
         arguments:[{syntax:name==='run'?'<command>':'<script>'},{syntax:'[args...]',description:'Template arguments (args, args0, args1, ...)'}],
         options:scriptOptions,
         action:async([command,args]:[string,string[]],options:ScriptOptions)=>
-            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>
-                invokeScript(context,services,name==='run'?{command}:{name:command},args??[],options))
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>{
+                const actualArgs=args??[];
+                const version=options.version===undefined?undefined:reportOutcome(releaseVersion(options.version),services.error);
+                return invokeScript(context,services,name==='run'?{command}:{name:command},version===undefined?actualArgs:[version,...actualArgs],options);
+            })
     });
     cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');}
 

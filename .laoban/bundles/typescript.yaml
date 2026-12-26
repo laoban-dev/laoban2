@@ -115,7 +115,7 @@ scripts:
   verifyPublish:
     description: Confirm each published release version is visible in the registry
     script:
-      command: 'npm-verify:npm view "${moduleName}@${version}" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000'
+      command: 'npm-verify:npm view "${moduleName}@${args0|defaultFrom("version")}" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000'
       status: true
       guard: {value: '${module.publish}', default: true, equals: true}
 

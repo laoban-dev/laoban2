@@ -24,9 +24,10 @@ import {dryRunLines, commandText} from './dry-run';
 import {createFailureEvidence,renderFailureReport,exceptionDetails} from './failure-report';
 import type {CheckFailureContext,FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
+import {releaseVersion} from '@laoban/script-config';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
-    all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;
+    all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;
 }
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:CheckFailureContext):Promise<void>{
     const capture='name' in request&&request.name==='check'&&!options.dryRun&&options.plan===undefined&&!options.generationalPlan?createFailureEvidence():undefined;
@@ -67,6 +68,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     const verification='name' in request&&request.name==='verifyPublish';
+    const requestedVersion=verification&&args[0]!==undefined?report(releaseVersion(args[0])):undefined;
     if(options.full&&!options.dryRun&&!verification)report(errors('--full requires --dry-run'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun&&!verification)report(errors('--json requires a planning mode'));
     const intent=report(resolveInvocationIntent(options));
@@ -77,6 +79,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const observed=<T>(label:string,action:()=>Promise<import('@laoban/errors').ErrorsOr<T>>,success:(r:import('@laoban/errors').ErrorsOr<T>)=>boolean=isValue)=>
         withProfiling(context.clock,context.profiling('scripts'),label,withMetrics(context.metrics('scripts'),label,success,action))();
     const workspace=report(await observed('scripts.load',()=>services.loadWorkspace(start)));
+    const verificationVersion=requestedVersion??workspace.projects[0].identity.version;
     if(capture){capture.root=workspace.root;capture.project=workspace.projects.map(p=>p.identity.name).join(', ');capture.selection=JSON.stringify(options);}
     const current=options.all?undefined:currentModuleDirectory(paths,start,workspace);
     const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
@@ -169,6 +172,11 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             debugMessage(context,'scripts',()=> 'Profile-guided workspace commands: '+expanded.candidates.filter(c=>c.profilePartition&&c.action.kind==='ready').length);
         }
     }
+    // Older user-owned verification bundles may ignore script arguments.
+    // Never label a lookup for the current version as a historical lookup.
+    if(requestedVersion!==undefined&&expanded.candidates.some(c=>c.action.kind==='ready'&&
+        (c.action.executor!=='npm-verify'||!c.action.command.startsWith('npm view "'+c.target.module+'@'+requestedVersion+'" _id '))))
+        report(errors('verifyPublish --version requires the updated npm-verify publication bundle (use args0 with the current version as its default). No registry queries were made.'));
     debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
     const displayDirectory=(path:string)=>{const rel=paths.relative(workspace.root,path);return normalPath(paths,paths.isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
@@ -222,7 +230,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const history=services.observationStore(paths.join(workspace.root,'.laoban'));
     const failedPackages=new Set<string>();
     const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
-        directory:options.directory,all:options.all,workers:options.workers};
+        directory:options.directory,all:options.all,workers:options.workers,...(verification?{version:verificationVersion}: {})};
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,...(git?{git}:{})}},planDocument,async session=>{
             if(capture)capture.session=session;
@@ -285,7 +293,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const result=report(recorded.commands);
     const recordingErrors=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     if(verification){
-        context.output(renderVerificationReport(result,plan,workspace.projects[0].versionSnapshot?.state.version,recorded.session,recordingErrors,options));
+        context.output(renderVerificationReport(result,plan,verificationVersion,recorded.session,recordingErrors,options));
         if(!result.succeeded||recordingErrors.length)
             report(errors('Publication verification incomplete. See laoban log --session '+recorded.session,...recordingErrors));
         return;
