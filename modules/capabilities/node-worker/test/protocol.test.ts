@@ -78,12 +78,28 @@ test('failure and exceptions become explicit results; incomplete publication ign
         const job=jcl(a.id,arg,[arg]);
         const submissions=await Promise.allSettled([store.submit(job),store.submit(job)]);
         assert.deepEqual(submissions.map(s=>s.status).sort(),['fulfilled','rejected']);
+        for(const submission of submissions)
+            if(submission.status==='rejected')assert.deepEqual(submission.reason,Error('JCL already exists: '+job.sessionId));
         assert.deepEqual(await awaitJob(store,job,nativeWorkerClock,timing,a.view.heartbeat),{status:'failed',reason});
     }
     await store.requestStop(a.id);await until(()=>a.c.exitCode===0);
     const dead=jcl(a.id,'not-accepted');await store.submit(dead);
     assert.deepEqual(await awaitJob(store,dead,nativeWorkerClock,timing,{timestamp:0,status:'idle'}),{status:'failed',reason:'Worker heartbeat expired: '+a.id});
     assert.deepEqual(await store.state(dead.sessionId),{});
+});
+test('Windows rename access errors distinguish duplicate JCL from genuine failures',async t=>{
+    const {root,store}=await fixture(t);
+    const original=jcl('worker-1','session-1',['original']);
+    await store.submit(original);
+    const originalContents=await readFile(join(store.jobDirectory(original.sessionId),'jcl.json'),'utf8');
+    for(const code of ['EPERM','EACCES']){
+        const failure=Object.assign(Error('Injected rename failure: '+code),{code});
+        const failingStore=await localWorkerStore(root,{...files,rename:async()=>{throw failure;}});
+        await assert.rejects(failingStore.submit({...original,args:['replacement']}),{message:'JCL already exists: '+original.sessionId});
+        await assert.rejects(failingStore.submit(jcl('worker-1','new-session')),actual=>actual===failure);
+        assert.equal(await readFile(join(store.jobDirectory(original.sessionId),'jcl.json'),'utf8'),originalContents);
+        assert.deepEqual((await readLocalDirectoryEntries(join(root,'jcl'))).map(entry=>entry.name),[original.sessionId]);
+    }
 });
 test('JCL validation blocks path escape and non-exact revision',()=>{
     const j=jcl('worker-1','session-1');

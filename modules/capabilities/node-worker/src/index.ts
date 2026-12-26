@@ -114,7 +114,16 @@ export async function localWorkerStore(root:string,files:WorkerFilesystem):Promi
                     if(!stat.isFile()||stat.size===0)throw Error('Expected non-empty Git bundle');
                 }
                 await writeFile(join(temp,'jcl.json'),JSON.stringify(jcl)+'\n',{flag:'wx'});
-                try{await renameLocalFile(temp,destination);}catch(e){if(exists(e))throw Error('JCL already exists: '+jcl.sessionId);throw e;}
+                try{await renameLocalFile(temp,destination);}catch(e){
+                    // Windows can report access denied for an existing destination
+                    // directory, not EEXIST or ENOTEMPTY. Confirm the collision
+                    // after the atomic rename fails; otherwise preserve the error.
+                    const code=(e as NodeJS.ErrnoException)?.code;
+                    const accessDenied=code==='EPERM'||code==='EACCES';
+                    if(exists(e)||(accessDenied&&await lstat(destination).then(()=>true,()=>false)))
+                        throw Error('JCL already exists: '+jcl.sessionId);
+                    throw e;
+                }
             }finally{await rm(temp,{recursive:true,force:true});}
         },
         async offers(workerId){
