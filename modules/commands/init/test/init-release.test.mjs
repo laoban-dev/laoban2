@@ -25,7 +25,10 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
         const cleanup=JSON.parse(await success('cleanupRelease','--directory',directory,'--dry-run','--json'));
         assert.ok(cleanup.nodes.length);assert.ok(cleanup.nodes.every(n=>n.action.command==='rmDir(dist)'));
         const initial=JSON.parse(await success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
-        assert.ok(initial.nodes.every(n=>n.action.command==='validate-git'),'fresh examples must not enable publication');
+        assert.equal(initial.nodes.length,1,'fresh examples should contain only the Git preflight');
+        assert.equal(initial.nodes[0].action.command,'validate-git');
+        assert.equal(initial.nodes[0].action.executor,'npm-publish');
+        assert.equal(initial.nodes[0].target.scope,'workspace');
         const absent=JSON.parse(await success('verifyPublish','--build','--directory',directory,'--dry-run','--json'));
         assert.equal(absent.nodes.length,0,'fresh examples must not verify unpublished packages');
         const folder=demo==='react'?'modules/web':'modules/utilities';
@@ -39,7 +42,20 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
             expected.push('@demo/domain');
         }
         const enabled=JSON.parse(await success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
-        assert.deepEqual(enabled.nodes.filter(n=>n.action.command!=='validate-git').map(n=>n.target.module).sort(),expected.sort());
+        const checks=enabled.nodes.filter(n=>n.action.command==='validate-git');
+        assert.equal(checks.length,1);
+        assert.equal(checks[0].action.executor,'npm-publish');
+        assert.equal(checks[0].target.scope,'workspace');
+        const uploads=enabled.nodes.filter(n=>n.action.command!=='validate-git');
+        assert.deepEqual(uploads.map(n=>n.target.module).sort(),expected.sort());
+        const dependsOnCheck=(id,seen=new Set())=>id===checks[0].id||
+            (!seen.has(id)&&!!seen.add(id)&&enabled.edges.filter(e=>e.from===id).some(e=>dependsOnCheck(e.to,seen)));
+        for(const node of uploads){
+            assert.equal(node.action.executor,'npm-publish');
+            assert.equal(node.action.command,'pnpm publish --ignore-scripts --no-git-checks');
+            assert.equal(node.action.stopOnError,true);
+            assert.ok(dependsOnCheck(node.id),'publication must depend on Git preflight');
+        }
         const verify=JSON.parse(await success('verifyPublish','--build','--directory',directory,'--dry-run','--json'));
         assert.deepEqual(verify.nodes.map(n=>n.target.module).sort(),expected.sort());
         for(const node of verify.nodes){
