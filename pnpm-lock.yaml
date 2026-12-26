@@ -1256,6 +1256,9 @@ importers:
       '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../modules
+      typescript:
+        specifier: 5.8.3
+        version: 5.8.3
     linkDirectory: false
     publishDirectory: dist
 

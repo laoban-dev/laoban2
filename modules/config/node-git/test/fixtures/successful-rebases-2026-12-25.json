@@ -1,0 +1,114 @@
+{
+  "025": {
+    "expectedFrom": "review-laoban2-2026-12-25-030.zip",
+    "revision": "40abd9118a15672a684a130ec68c920fb6400f2d",
+    "files": {
+      ".laoban/bundles/typescript.yaml": {
+        "blob": "9dc6977d38a4fa5aaa3e5b02bd1febc21d52e6f4",
+        "sha256": "9e831fb457d884f6f62deaf5e08043185763fbf3f3623d8ff4040e91c5442055"
+      },
+      "demos/typescript/.laoban/bundles/typescript.yaml": {
+        "blob": "5e577b552baef876d1a55d6bac59492a86a8b8a9",
+        "sha256": "a5c902a220d5209766fc9516eba722b14676714961fb06119c0820950b7af410"
+      },
+      "modules/capabilities/script-runner/README.md": {
+        "blob": "4b25580b5f5b2f9eb19b4ea77196aa830fa6ce72",
+        "sha256": "0e0d57fce0423047c684842e2d99b69c3fd812d0d10256822b1553d0bc929d03"
+      },
+      "modules/capabilities/script-runner/src/composition-materialisation.ts": {
+        "blob": "6c9f4d660bee88480ab92d9cde65632bf6559d76",
+        "sha256": "3f66080503815f4a91c0714ee6838e6a0fcaf3840fd60dfe266e45d77213a47d"
+      },
+      "modules/capabilities/script-runner/src/composition.ts": {
+        "blob": "199df55e44a7ca223a9df0de075185996490dd30",
+        "sha256": "818246bacd11c0c3fa1c55a4d2cdf498801f881ba6deb592891175ac0ba52ac5"
+      },
+      "modules/capabilities/script-runner/src/invocation.ts": {
+        "blob": "8fc2e9a5c8202b7228f6ce06e1a68d5715e3e89f",
+        "sha256": "14a232d8db8cb592ef2f2b98fa4a3a167a6447feb925806da23cb3046e05f257"
+      },
+      "modules/capabilities/script-runner/src/plan.ts": {
+        "blob": "42752e440e352e04e634297ad27a32cf925626ec",
+        "sha256": "cacbc9d456d5fa1b8679f25d529747ce8832998d47f46da474f8bd0c5f47504e"
+      },
+      "modules/capabilities/script-runner/test/ordered-workspace-partition.test.mjs": {
+        "blob": "4b5476e30652d2b68e42d762a81cdbccc235afc3",
+        "sha256": "7ac28c9a7bc2962893ec32fe1213632dc320ab79f1150a8f2692ab6c6a195a8b"
+      },
+      "modules/commands/migration/test-support/commands.cjs": {
+        "blob": "5f873c8964f0823c32537a4bc3d4cbe9bda296b4",
+        "sha256": "45d8b9256bb9e53d5a3f9d49b125d9da756137c8af4778ac2acde9e8fcc727cb"
+      },
+      "modules/commands/migration/test/migration-project.test.mjs": {
+        "blob": "17c934d44f2acdbbd8a14e178bab3c469889a859",
+        "sha256": "accd63567039534e961037e0e409aeafd54d1f8c4a2dc63ddd322069e69568b5"
+      },
+      "modules/commands/workflows/test/command-capacity.test.mjs": {
+        "blob": "e64ea5288c3ac837360b6b4ea9500361880a064c",
+        "sha256": "24de0a7d0a8b5b40ef2e2d10380912b12a1a129d0fcae125005c1e1c15ed5182"
+      },
+      "modules/config/scripts/README.md": {
+        "blob": "eef0e197301518ea46a46f08688d4e5e29a48896",
+        "sha256": "638d9c9e8175a0d4d06781af99c4eb869736cc252a446d0af3fd90037a7786e7"
+      },
+      "modules/config/scripts/src/canonical.ts": {
+        "blob": "124a221e9255ed2e3049ea6022c03535f261c964",
+        "sha256": "ecff65b6251d56e1838cec6766533ad3bfa13907dbd6f951429df7a3a16823b6"
+      },
+      "modules/config/scripts/src/fragment.ts": {
+        "blob": "0faa0a292d2f08e298cc87e848df5ee689784708",
+        "sha256": "2de985edf337ae71a339df838cf1d95870c0d9a1480036f3b72b185b0b645f68"
+      },
+      "modules/config/scripts/test/script-config.test.mjs": {
+        "blob": "7aa9495a79ff3fc0d13101b4083d2c2023238159",
+        "sha256": "0d22c935cdc2e61ecfe6d6b969ab0fdbdfccaba40816ebc3a01dbd76591018fc"
+      }
+    }
+  },
+  "031": {
+    "expectedFrom": "review-laoban2-2026-12-25-032.zip",
+    "revision": "47fe2ba24e154a42832617be5f39d96929e798bd",
+    "files": {
+      ".laoban/AI_DELIVERY.md": {
+        "blob": "5a5ce638629d297594e4a9cf1d7b8fc4e8accf37",
+        "sha256": "74c6af6265b404c238c83a400727136c89b8726ef3ee9fc6c588435a07f3c6d4"
+      },
+      "demos/java/.laoban/AI_DELIVERY.md": {
+        "blob": "5a5ce638629d297594e4a9cf1d7b8fc4e8accf37",
+        "sha256": "74c6af6265b404c238c83a400727136c89b8726ef3ee9fc6c588435a07f3c6d4"
+      },
+      "demos/react/.laoban/AI_DELIVERY.md": {
+        "blob": "5a5ce638629d297594e4a9cf1d7b8fc4e8accf37",
+        "sha256": "74c6af6265b404c238c83a400727136c89b8726ef3ee9fc6c588435a07f3c6d4"
+      },
+      "demos/standard/.laoban/AI_DELIVERY.md": {
+        "blob": "5a5ce638629d297594e4a9cf1d7b8fc4e8accf37",
+        "sha256": "74c6af6265b404c238c83a400727136c89b8726ef3ee9fc6c588435a07f3c6d4"
+      },
+      "demos/typescript/.laoban/AI_DELIVERY.md": {
+        "blob": "5a5ce638629d297594e4a9cf1d7b8fc4e8accf37",
+        "sha256": "74c6af6265b404c238c83a400727136c89b8726ef3ee9fc6c588435a07f3c6d4"
+      },
+      "modules/commands/patch/README.md": {
+        "blob": "7ab9dc0d24ce0e0a4ce92bf9ebace1fd5721ce35",
+        "sha256": "eae85e78e3a68d9d08beeb0f10ae7fc06ecfbbea0820a111cb70a5edd5e02848"
+      },
+      "modules/commands/patch/src/index.ts": {
+        "blob": "a72151489a2d8c66760a784794e48601d5368581",
+        "sha256": "69fe878fcb7116b275263adc6370e1fa5c891e17279cc62d744fbe942646d0e0"
+      },
+      "modules/commands/patch/test/three-way-delivery.test.mjs": {
+        "blob": "aafa3a529ef88e3b3d5891fc615ae0e5ba01facc",
+        "sha256": "c9e8597e9094a75de80bf2b2c306e0f8e62386349277b99a85e7d4e6d71ae000"
+      },
+      "modules/config/node-git/src/delivery.ts": {
+        "blob": "a7b9de38307b38c6926da377831dd5820f65c533",
+        "sha256": "bc0b9b4b7e83c52d05fed48f54afe3d1a0c31c3ba4503636fa8376a23f667308"
+      },
+      "modules/config/node-git/test/delivery-three-way.test.mjs": {
+        "blob": "2b50d7e6f38083bae0e42fbbadb51c63a68cf946",
+        "sha256": "ec6d1355261f1b75bbda12566c194614ddde1f73715f16b3c5cd84f0edf1a6bd"
+      }
+    }
+  }
+}

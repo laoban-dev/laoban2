@@ -2,7 +2,8 @@
   "name": "@laoban/node-git",
   "description": "Node Git acquisition adapter",
   "dependencies": {
-    "@laoban/module-discovery": "workspace:*"
+    "@laoban/module-discovery": "workspace:*",
+    "typescript": "5.8.3"
   },
   "devDependencies": {},
   "peerDependencies": {},

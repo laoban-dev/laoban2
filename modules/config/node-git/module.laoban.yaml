@@ -7,3 +7,7 @@ roles: [adapter]
 links:
 - '@laoban/module-discovery'
 publish: true
+contributions:
+  package.json:
+    dependencies:
+      typescript: 5.8.3

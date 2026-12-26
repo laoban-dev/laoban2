@@ -1,0 +1,52 @@
+{
+  "archive": "review-laoban2-2026-12-26-002",
+  "revision": "22a0fdcd603e48d587c8817478c76560276a4ce4",
+  "patchFrom": "review-laoban2-2026-12-25-030",
+  "patchSha256": "f347744bfa386ba8cacc421b4cecdbd270567902d308e3d0fb03a04f87778896",
+  "files": {
+    "modules/capabilities/node-execution/src/index.ts": [
+      "100644",
+      "f441a0f168e33ba90008db203c70a4e41759492b"
+    ],
+    "modules/capabilities/node-execution/test/execution.test.mjs": [
+      "100644",
+      "9a4648da20ee6861147b5cb0747d545b3a4de45d"
+    ],
+    "modules/capabilities/session/src/index.ts": [
+      "100644",
+      "d423d38195ae9e827290b3f4a1e874ce77ebc89d"
+    ],
+    "modules/cli/src/commands.ts": [
+      "100644",
+      "3920316bd59bb16e92c546c4e778ea899155d61b"
+    ],
+    "modules/cli/test-support/cli-fixture.mjs": [
+      "100644",
+      "3e0dab0922494c1e8ed317fc46fbad110936e3fd"
+    ],
+    "modules/cli/test/patch-delivery.test.mjs": [
+      "100644",
+      "48e1dab6de7b574b403e518b28eae1ba43466318"
+    ],
+    "modules/commands/patch/README.md": [
+      "100644",
+      "7ab9dc0d24ce0e0a4ce92bf9ebace1fd5721ce35"
+    ],
+    "modules/commands/patch/src/index.ts": [
+      "100644",
+      "a72151489a2d8c66760a784794e48601d5368581"
+    ],
+    "modules/commands/patch/src/patch-sessions.ts": [
+      "100644",
+      "4db7a32c2247efec4b38a62be72d74f771cc8b63"
+    ],
+    "modules/commands/patch/test-support/commands.cjs": [
+      "100644",
+      "5548eacbaad1d592e7bac5dd45b7b9aa01dd7a65"
+    ],
+    "modules/commands/patch/test/patch-delivery.test.mjs": [
+      "100644",
+      "e4cfee688c7aa79452e686fc6eaa0a2f40d34454"
+    ]
+  }
+}

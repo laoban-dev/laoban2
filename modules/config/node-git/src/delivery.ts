@@ -99,6 +99,14 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     const applyCheck=async(root:string,bytes:Uint8Array,reverse=false)=>
         (await checkedPatch(root,bytes,reverse)).problem;
+    // Git resolves quoted paths, while the caller preserves the original bytes.
+    // A unique destination per section is required for either omission rule.
+    const sectionPaths=async(root:string,bytes:Uint8Array,count:number)=>{
+        const paths=await withPatch(root,bytes,async file=>(await git(root,'apply','--numstat','-z','--',file))
+            .split('\0').filter(Boolean).map(record=>/^[-\d]+\t[-\d]+\t([\s\S]+)$/.exec(record)?.[1]));
+        if(paths.length!==count||paths.some(path=>!path||path.includes('\uFFFD'))||new Set(paths).size!==paths.length)return undefined;
+        return paths as string[];
+    };
     // Only omit whole file changes whose destination blob AND mode exactly
     // match the inspected revision. Git parses paths (including spaces/quotes)
     // and validates patch syntax; no hunk matching or abbreviated hash guesses.
@@ -129,16 +137,11 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         }
         const matchingBlobs=new Set([...treeEntries.values()].map(({mode,blob})=>mode+' '+blob));
         if(!identities.some(identity=>identity&&matchingBlobs.has(identity.mode+' '+identity.blob)))return original;
-        const paths=async(input:Uint8Array)=>withPatch(root,input,async file=>{
-            const records=(await git(root,'apply','--numstat','-z','--',file)).split('\0').filter(Boolean);
-            return records.map(record=>/^[-\d]+\t[-\d]+\t([\s\S]+)$/.exec(record)?.[1]);
-        });
         try{
             // Validate the entire patch before omitting anything. Reject repeated
             // destinations: a later section may depend on an earlier section.
-            const allPaths=await paths(bytes);
-            if(allPaths.length!==sections.length||allPaths.some(path=>!path||path.includes('\uFFFD'))||
-                new Set(allPaths).size!==allPaths.length)return original;
+            const allPaths=await sectionPaths(root,bytes,sections.length);
+            if(!allPaths)return original;
             const remaining:string[]=[],present:string[]=[],alreadyPresent:string[]=[];
             for(let i=0;i<sections.length;i++){
                 const identity=identities[i],path=allPaths[i]!,entry=treeEntries.get(path);
@@ -153,6 +156,88 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             await reverseCheck(Buffer.from(present.join(''),'latin1'));
             return {bytes:Buffer.from(remaining.join(''),'latin1'),alreadyPresent};
         }catch{return original;} // malformed patch: leave diagnosis to Git
+    };
+    // Only try narrowly recognised conflicts on ordinary text modifications.
+    // If ANY conflict is unrecognised, leave the entire integration unresolved.
+    // Reapply every non-resolved section from HEAD to prove Git did not leave a
+    // partial result when its first apply returned a failure.
+    const resolveConflicts=async(root:string,revision:string,bytes:Uint8Array,unmerged:string,
+                                 dir:string,atIndex:(...args:string[])=>Promise<string>):Promise<boolean>=>{
+        const raw=Buffer.from(bytes).toString('latin1');
+        if(!raw.startsWith('diff --git '))return false;
+        const sections=raw.split(/(?<=\n)(?=diff --git )/);
+        const headers=sections.map(section=>section.split(/\n(?=@@ |GIT binary patch|Binary files )/,1)[0]!);
+        if(headers.some(header=>/^(?:rename|copy) (?:from|to) /m.test(header)))return false;
+        const paths=await sectionPaths(root,bytes,sections.length);
+        if(!paths)return false;
+        type Stage={readonly mode:string;readonly blob:string};
+        const byPath=new Map<string,Map<number,Stage>>();
+        for(const line of unmerged.split('\0').filter(Boolean)){
+            const match=/^(100644|100755) ([a-f0-9]+) ([123])\t([\s\S]+)$/.exec(line);
+            if(!match)return false;
+            const [,mode,blob,stage,path]=match;
+            if(!paths.includes(path!))return false;
+            const stages=byPath.get(path!)??new Map<number,Stage>();
+            if(stages.has(Number(stage)))return false;
+            stages.set(Number(stage),{mode:mode!,blob:blob!});byPath.set(path!,stages);
+        }
+        if(!byPath.size)return false;
+        const proposals:{path:string;mode:string;file:string}[]=[];
+        const rules=()=>require('./conflict-resolution') as typeof import('./conflict-resolution');
+        const readText=async(blob:string)=>{
+            const {stdout}=await execute('git',['--no-optional-locks','-C',root,'cat-file','blob',blob],
+                {encoding:'buffer',windowsHide:true,maxBuffer:2*1024*1024});
+            return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(stdout);
+        };
+        for(const [path,stages] of byPath){
+            const base=stages.get(1),ours=stages.get(2),theirs=stages.get(3);
+            if(!base||!ours||!theirs||base.mode!==ours.mode||base.mode!==theirs.mode)return false;
+            const header=headers[paths.indexOf(path)]!;
+            if(/^(?:new file mode|deleted file mode|old mode|new mode) /m.test(header))return false;
+            const index=/^index ([a-f0-9]{7,64})\.\.([a-f0-9]{7,64}) (100644|100755)$/m.exec(header);
+            // Git already established the full stage identities. Also check
+            // they agree with the supplied (possibly abbreviated) index line.
+            if(!index||!base.blob.startsWith(index[1]!)||!theirs.blob.startsWith(index[2]!)||base.mode!==index[3])return false;
+            if(!/\.(?:ts|mjs|js|cjs)$/.test(path))return false;
+            const [b,o,t]=await Promise.all([readText(base.blob),readText(ours.blob),readText(theirs.blob)]);
+            let merged=rules().mergeAppendedTests(path,b,o,t);
+            if(merged===undefined&&rules().interfaceConflictEligible(path,b,o,t)){
+                const prefix=join(dir,'region-'+proposals.length);
+                const files=[prefix+'-current',prefix+'-base',prefix+'-incoming'];
+                await Promise.all(files.map((file,i)=>writeFile(file,[o,b,t][i]!,{flag:'wx'})));
+                // Git's diff3 output retains independent edits outside the
+                // conflicting regions. A non-conflict command error is fatal.
+                let diff3:string|undefined,count=0;
+                try{
+                    await execute('git',['merge-file','-p','--diff3',
+                        ...rules().conflictLabels.flatMap(label=>['-L',label]),...files],
+                        {encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024});
+                }catch(e){
+                    const failure=e as {code?:unknown;stdout?:unknown};
+                    if(typeof failure.code==='number'&&failure.code>0&&failure.code<127&&typeof failure.stdout==='string'){
+                        diff3=failure.stdout;count=failure.code;
+                    }
+                }
+                if(diff3!==undefined)merged=rules().mergeIncorporatedMembers(path,b,o,t,diff3,count);
+            }
+            if(merged===undefined)return false;
+            const file=join(dir,'resolved-'+proposals.length);await writeFile(file,merged,{flag:'wx'});
+            proposals.push({path,mode:ours.mode,file});
+        }
+        // All conflicts have a proof. Rebuild the other changes from scratch
+        // in the same disposable index, before accepting any proposed blob.
+        await atIndex('read-tree',revision);
+        const other=sections.filter((_,i)=>!byPath.has(paths[i]!)).join('');
+        if(other){
+            const file=join(dir,'remaining.patch');await writeFile(file,Buffer.from(other,'latin1'),{flag:'wx'});
+            await atIndex('apply','--cached','--3way','--no-ignore-whitespace','--whitespace=warn','--',file);
+        }
+        if(await atIndex('ls-files','--unmerged','-z'))return false;
+        for(const proposal of proposals){
+            const blob=(await atIndex('hash-object','-w','--no-filters','--',proposal.file)).trim();
+            await atIndex('update-index','--cacheinfo',proposal.mode+','+blob+','+proposal.path);
+        }
+        return !(await atIndex('ls-files','--unmerged','-z'));
     };
     // Ask Git to merge into a private index seeded from the exact inspected HEAD.
     // No checkout, environment mutation, real-index writes or working-tree writes.
@@ -170,14 +255,17 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             const evidence=remaining.alreadyPresent.length?{alreadyPresent:remaining.alreadyPresent}:{};
             if(!remaining.bytes.length)return {kind:'unchanged',...evidence};
             const path=join(dir,'change.patch');await writeFile(path,remaining.bytes,{flag:'wx'});
-            let problem:string|undefined;
+            let problem:string|undefined,conflictExit=true;
             try{await atIndex('apply','--cached','--3way','--no-ignore-whitespace','--whitespace=warn','--',path);}
-            catch(e){problem=(e as {stderr?:string}).stderr?.trim()||String(e);}
+            catch(e){const failure=e as {code?:unknown;stderr?:string};problem=failure.stderr?.trim()||String(e);conflictExit=failure.code===1;}
             // Even Git versions that return success with unmerged entries must
             // not permit a real apply. -z preserves spaces and unusual filenames.
             const unmerged=await atIndex('ls-files','--unmerged','-z');
             const conflicts=[...new Set(unmerged.split('\0').filter(Boolean).map(line=>line.slice(line.indexOf('\t')+1)))].sort();
-            if(problem||conflicts.length)return {kind:'failed',problem:problem??'Git left unresolved index entries',conflicts,...evidence};
+            if(problem||conflicts.length){
+                const resolved=conflictExit&&conflicts.length>0&&await resolveConflicts(root,revision,remaining.bytes,unmerged,dir,atIndex).catch(()=>false);
+                if(!resolved)return {kind:'failed',problem:problem??'Git left unresolved index entries',conflicts,...evidence};
+            }
             const merged=(await atIndex('write-tree')).trim();
             const original=(await git(root,'rev-parse','--verify',revision+'^{tree}')).trim();
             if(merged===original)return {kind:'unchanged',...evidence};

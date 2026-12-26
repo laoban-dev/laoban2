@@ -20,6 +20,13 @@ interface Archive {
 const fixture=join(__dirname,'fixtures','failed-deliveries-2026-12-25');
 const corpus=JSON.parse(gunzipSync(readFileSync(fixture+'.json.gz')).toString('utf8')) as {archives:readonly Archive[]};
 const pack=readFileSync(fixture+'.pack');
+const additionalBlobs=readFileSync(join(__dirname,'fixtures','conflict-regression-blobs.pack'));
+interface ExpectedRebase {
+    readonly expectedFrom:string;
+    readonly revision:string;
+    readonly files:Readonly<Record<string,{readonly blob:string;readonly sha256:string}>>;
+}
+const successfulRebases=JSON.parse(readFileSync(join(__dirname,'fixtures','successful-rebases-2026-12-25.json'),'utf8')) as Readonly<Record<string,ExpectedRebase>>;
 
 async function repository(t:TestContext){
     const root=await mkdtemp(join(tmpdir(),'laoban-postimages-'));
@@ -48,6 +55,7 @@ async function historical(t:TestContext,archive:Archive){
     const f=await repository(t);
     // Real Git blobs from the archived snapshots, not handwritten replacements.
     f.git(['index-pack','--stdin'],pack);
+    if(archive.archive.endsWith('-021')||archive.archive.endsWith('-26-002'))f.git(['index-pack','--stdin'],additionalBlobs);
     for(const [path,[mode,blob]] of Object.entries(archive.files)){
         await f.put(path,f.git(['cat-file','blob',blob]));
         if(mode==='100755'){f.git(['add','--',path]);f.git(['update-index','--chmod=+x','--',path]);}
@@ -81,13 +89,41 @@ for(const archive of corpus.archives)test('actual failed delivery '+archive.arch
     if(archive.archive.endsWith('-009'))assert.equal(direct,null,'normalised line endings already solve this delivery');
     else assert.ok(direct,'original delivery is not directly applicable');
     const result=await access.mergePatch(f.root,f.revision,f.patch);
-    assert.equal(result.kind,'failed',JSON.stringify(result));
     assert.deepEqual(result.alreadyPresent??[],archive===archive031?expected031:[]);
-    if(archive===archive031){
-        assert.deepEqual(result.conflicts,['modules/commands/patch/src/index.ts']);
-        for(const path of expected031)assert.ok(!result.problem.includes(path+'\n')&&!result.problem.includes("'"+path+"'"),path);
-    }
     assert.deepEqual(f.patch,original);
+    await f.unchanged(f.revision,index);
+    const expected=successfulRebases[archive.archive.slice(-3)];
+    if(expected){
+        assert.equal(result.kind,'merged',JSON.stringify(result));
+        await access.apply(f.root,result.patch);
+        assert.equal(await access.tree(f.root),result.tree);
+        // These expected Git blob IDs AND SHA-256 digests were measured from
+        // the actual later successful snapshots, not from our merge output.
+        assert.deepEqual(f.git(['diff','--cached','--name-only','-z']).toString('utf8').split('\0').filter(Boolean).sort(),
+            Object.keys(expected.files).sort());
+        for(const [path,identity] of Object.entries(expected.files)){
+            assert.equal(f.text('rev-parse',':'+path),identity.blob,path+' from '+expected.expectedFrom);
+            assert.equal(createHash('sha256').update(await readFile(join(f.root,path))).digest('hex'),identity.sha256,path);
+        }
+        for(const path of result.alreadyPresent??[])assert.equal(f.text('diff','--cached','--',path),'',path);
+    }else{
+        assert.equal(result.kind,'failed',JSON.stringify(result));
+        if(archive.archive.endsWith('-020'))assert.deepEqual(result.conflicts,['modules/capabilities/script-runner/src/invocation.ts']);
+        if(archive.archive.endsWith('-021'))assert.ok(result.conflicts.includes('.laoban/bundles/typescript.yaml'));
+        if(archive.archive.endsWith('-030'))assert.deepEqual(result.conflicts,['modules/commands/patch/src/index.ts','modules/commands/patch/src/patch-sessions.ts']);
+    }
+});
+
+test('actual repeated fresh-process delivery: new worker change adds a genuine third conflict',async t=>{
+    const repeated=JSON.parse(readFileSync(join(__dirname,'fixtures','repeated-delivery-2026-12-26.json'),'utf8')) as
+        Omit<Archive,'patch'|'oldBlobs'> & {readonly patchFrom:string;readonly revision:string};
+    const original=corpus.archives.find(archive=>archive.archive===repeated.patchFrom)!;
+    assert.equal(repeated.patchSha256,original.patchSha256,'the repeated delivery contained identical original patch bytes');
+    const f=await historical(t,{...repeated,patch:original.patch,oldBlobs:original.oldBlobs});
+    const index=await readFile(join(f.root,'.git','index'));
+    const result=await access.mergePatch(f.root,f.revision,f.patch);
+    assert.equal(result.kind,'failed',JSON.stringify(result));
+    assert.deepEqual(result.conflicts,['modules/cli/src/commands.ts','modules/commands/patch/src/index.ts','modules/commands/patch/src/patch-sessions.ts']);
     await f.unchanged(f.revision,index);
 });
 
@@ -161,4 +197,106 @@ test('abbreviated hashes, changed modes and stale postimage headers are not trea
     f.git(['commit','-qm','mode changed']);
     const result=await access.mergePatch(f.root,f.text('rev-parse','HEAD'),patch);
     assert.deepEqual(result.alreadyPresent??[],[]);
+});
+
+const testBase="import {test} from 'node:test';\n\ntest('existing',()=>{});\n";
+const appendTest=(name:string,body='')=>"\ntest('"+name+"',()=>{"+body+"});\n";
+async function conflictingChange(t:TestContext,path:string,base:string,current:string,incoming:string){
+    const f=await repository(t);await f.put(path,base);f.commit();
+    await f.put(path,incoming);f.git(['add','-A']);const patch=f.diff();
+    f.git(['restore','--source=HEAD','--staged','--worktree','--','.']);
+    await f.put(path,current);const revision=f.commit();
+    const index=await readFile(join(f.root,'.git','index'));
+    const original=Buffer.from(patch);
+    const result=await access.mergePatch(f.root,revision,patch);
+    assert.deepEqual(patch,original);
+    await f.unchanged(revision,index);
+    return {...f,revision,result};
+}
+
+test('append-only independent tests retain current order and every incoming test',async t=>{
+    const path='example.test.ts',left=appendTest('left'),right=appendTest('right')+appendTest('another');
+    const f=await conflictingChange(t,path,testBase,testBase+left,testBase+right);
+    assert.equal(f.result.kind,'merged',JSON.stringify(f.result));
+    await access.apply(f.root,f.result.patch);
+    assert.equal(await readFile(join(f.root,path),'utf8'),testBase+left+right);
+    assert.equal(await access.tree(f.root),f.result.tree);
+});
+
+for(const [name,base,left,right,path] of [
+    ['same test name with different bodies',testBase,appendTest('same','console.log(1);'),appendTest('same','console.log(2);'),'example.test.ts'],
+    ['duplicate pre-existing test name',testBase,appendTest('left'),appendTest('existing','console.log(2);'),'example.test.ts'],
+    ['duplicate test name with options already present',"import {test} from 'node:test';\ntest('existing',{skip:true},()=>{});\n",appendTest('left'),appendTest('existing','console.log(2);'),'example.test.ts'],
+    ['appended top-level helper',testBase,appendTest('left'),"\nconst helper=1;\n"+appendTest('right'),'example.test.ts'],
+    ['dynamic incoming test title',testBase,appendTest('left'),"\ntest(String(2),()=>{});\n",'example.test.ts'],
+    ['non-node test binding',"import {test} from 'another-library';\n",appendTest('left'),appendTest('right'),'example.test.ts'],
+    ['production file',testBase,appendTest('left'),appendTest('right'),'example.ts'],
+] as const)test('does not resolve '+name,async t=>{
+    const f=await conflictingChange(t,path,base,base+left,base+right);
+    assert.equal(f.result.kind,'failed',JSON.stringify(f.result));
+    assert.deepEqual(f.result.conflicts,[path]);
+});
+
+const interfaceBase="export interface Delivery {\n    subject?: string;\n}\n";
+const members=(suffix:string)=>interfaceBase.replace('subject?: string;','subject?: string;'+suffix);
+test('incorporated optional interface fields preserve independent edits outside the conflicted region',async t=>{
+    const base=interfaceBase+"\nexport const count=1;\n",path='declarations.ts';
+    const current=members(' report?: string;')+"\nexport const count=1;\n";
+    const incoming=members(' report?: string; integration?: boolean;')+"\nexport const count=2;\n";
+    const f=await conflictingChange(t,path,base,current,incoming);
+    assert.equal(f.result.kind,'merged',JSON.stringify(f.result));
+    await access.apply(f.root,f.result.patch);
+    assert.equal(await readFile(join(f.root,path),'utf8'),incoming);
+});
+
+test('current already contains all optional additions, no empty commit needed',async t=>{
+    const f=await conflictingChange(t,'declarations.ts',interfaceBase,members(' report?: string; integration?: boolean;'),members(' report?: string;'));
+    assert.equal(f.result.kind,'unchanged',JSON.stringify(f.result));
+});
+
+for(const [name,base,current,incoming] of [
+    ['competing optional fields',interfaceBase,members(' report?: string;'),members(' integration?: boolean;')],
+    ['changed types',interfaceBase,members(' report?: string;'),members(' report?: string | number; integration?: boolean;')],
+    ['required member additions',interfaceBase,members(' report: string;'),members(' report: string; integration?: boolean;')],
+    ['duplicate property',interfaceBase,members(' report?: string;'),members(' report?: string; report?: number;')],
+    ['not an interface',"export const value='x';\n","export const value='xy';\n","export const value='xyz';\n"],
+    ['numeric prefix',"export interface Config {\n    value?: 1;\n}\n","export interface Config {\n    value?: 10;\n}\n","export interface Config {\n    value?: 100;\n}\n"],
+] as const)test('does not resolve '+name,async t=>{
+    const f=await conflictingChange(t,'declarations.ts',base,current,incoming);
+    assert.equal(f.result.kind,'failed',JSON.stringify(f.result));
+    assert.deepEqual(f.result.conflicts,['declarations.ts']);
+});
+
+test('one resolvable file never hides another genuine conflict or stages a partial delivery',async t=>{
+    const f=await repository(t);const path='a.test.ts',other='z.txt';
+    await f.put(path,testBase);await f.put(other,'base\n');f.commit();
+    await f.put(path,testBase+appendTest('incoming'));await f.put(other,'incoming\n');
+    f.git(['add','-A']);const patch=f.diff();f.git(['restore','--source=HEAD','--staged','--worktree','--','.']);
+    await f.put(path,testBase+appendTest('current'));await f.put(other,'current\n');const revision=f.commit();
+    const index=await readFile(join(f.root,'.git','index'));
+    const result=await access.mergePatch(f.root,revision,patch);
+    assert.equal(result.kind,'failed',JSON.stringify(result));
+    assert.deepEqual(result.conflicts,[path,other]);
+    await f.unchanged(revision,index);
+    assert.equal(await readFile(join(f.root,path),'utf8'),testBase+appendTest('current'));
+    assert.equal(await readFile(join(f.root,other),'utf8'),'current\n');
+});
+
+test('append-only rule refuses a test suffix if either version also edits the original tests',async t=>{
+    const current=testBase.replace("test('existing',()=>{});","test('existing',()=>{console.log('changed');});")+appendTest('current');
+    const incoming=testBase+appendTest('incoming');
+    const f=await conflictingChange(t,'example.test.ts',testBase,current,incoming);
+    assert.equal(f.result.kind,'failed',JSON.stringify(f.result));
+    assert.deepEqual(f.result.conflicts,['example.test.ts']);
+});
+
+test('one incorporated interface region never hides another incompatible region in the same file',async t=>{
+    const separator='\nexport const a=1;\nexport const b=2;\nexport const c=3;\nexport const d=4;\nexport const e=5;\n\n';
+    const second="export interface Other {\n    value?: string;\n}\n";
+    const base=interfaceBase+separator+second;
+    const current=members(' report?: string;')+separator+second.replace('value?: string;','value?: string; current?: boolean;');
+    const incoming=members(' report?: string; integration?: boolean;')+separator+second.replace('value?: string;','value?: string; incoming?: number;');
+    const f=await conflictingChange(t,'declarations.ts',base,current,incoming);
+    assert.equal(f.result.kind,'failed',JSON.stringify(f.result));
+    assert.deepEqual(f.result.conflicts,['declarations.ts']);
 });
