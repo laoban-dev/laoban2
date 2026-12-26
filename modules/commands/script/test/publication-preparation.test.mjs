@@ -10,14 +10,17 @@ test('preparation checks the full workspace once, then prepares manifests; publi
     const plan=planFor('preparePublish','--build'),publish=planFor('publishPackages','--build');
     const build=plan.nodes.filter(n=>n.action.executor==='shell');
     assert.deepEqual(build.map(n=>n.action.command),['pnpm laoban update','pnpm install','pnpm laoban check --build']);
-    const pub=publish.nodes.filter(n=>n.action.executor==='npm-publish'),prepare=plan.nodes.filter(n=>n.action.executor==='npm-prepare');assert.ok(pub.length>1);
+    const pub=publish.nodes.filter(n=>n.action.executor==='npm-publish'&&n.action.command!=='validate-git'),prepare=plan.nodes.filter(n=>n.action.executor==='npm-prepare');assert.ok(pub.length>1);
     assert.equal(prepare.length,pub.length);
     const version=parse(await readFile(join(root,'.laoban','version.yaml'),'utf8')).version;
     assert.ok(prepare.every(n=>n.action.command===version&&reachable(plan,n.id,build[2].id)));
     const byName=new Map(pub.map(n=>[n.target.module,n]));
-    assert.equal(publish.nodes.length,pub.length);
+    const checks=publish.nodes.filter(n=>n.action.command==='validate-git');
+    assert.equal(checks.length,1);assert.equal(checks[0].target.scope,'workspace');
+    assert.equal(publish.nodes.length,pub.length+1);
+    assert.ok(pub.every(n=>reachable(publish,n.id,checks[0].id)));
     for(const n of pub){
-        assert.equal(n.action.command,'pnpm publish --ignore-scripts');
+        assert.equal(n.action.command,'pnpm publish --ignore-scripts --no-git-checks');
         assert.equal(n.action.status,true);assert.equal(n.action.stopOnError,true);
         const pkg=await read(join(n.action.directory,'package.json'));
         for(const [name,version] of Object.entries(pkg.dependencies??{}))if(version.startsWith('workspace:')){

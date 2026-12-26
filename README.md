@@ -610,16 +610,20 @@ For pnpm, module-level dependency ranges and the lockfile remain stable
 across release bumps. Managed manifests change their distribution tag only
 when transitioning between stable and prerelease releases.
 
-`publishPackages` invokes native `pnpm publish --ignore-scripts`
-in dependency order. Publication defaults to enabled: omit `publish` or set
+`publishPackages` validates Git once at workspace scope (clean working tree,
+master/main, and HEAD equal to the remote branch), then invokes native
+`pnpm publish --ignore-scripts --no-git-checks` in dependency order. Publication defaults to enabled: omit `publish` or set
 `publish: true` in module metadata. Set `publish: false` for test-only or
 experimental modules; they still participate in full compilation and testing.
 Enabled packages must also be non-private. The init examples explicitly
 set `publish: false` and keep their manifests private. The npm distribution tag
 is derived from the release version through the ordinary package.json template. `preparePublish` does
 not publish or require credentials. Dry runs never read a token or contact
-the registry. Git checks remain enabled. Publication is explicit and may
-partially succeed; avoid republishing an existing version. The release tag
+the registry. Publication is explicit and may partially succeed. Rerun
+`publishPackages --build` with the original prepared artifacts to resume:
+exact versions already visible in npm are treated as successful prerequisites;
+only missing versions are uploaded. This checks version identity, not tarball
+byte equality. Other registry errors fail the step. The release tag
 is distinct from the configured npm distribution tag.
 
 Supply `NPM_TOKEN` from the publishing process environment. The optional

@@ -25,7 +25,7 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
         const cleanup=JSON.parse(await success('cleanupRelease','--directory',directory,'--dry-run','--json'));
         assert.ok(cleanup.nodes.length);assert.ok(cleanup.nodes.every(n=>n.action.command==='rmDir(dist)'));
         const initial=JSON.parse(await success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
-        assert.equal(initial.nodes.length,0,'fresh examples must not enable publication');
+        assert.ok(initial.nodes.every(n=>n.action.command==='validate-git'),'fresh examples must not enable publication');
         const absent=JSON.parse(await success('verifyPublish','--build','--directory',directory,'--dry-run','--json'));
         assert.equal(absent.nodes.length,0,'fresh examples must not verify unpublished packages');
         const folder=demo==='react'?'modules/web':'modules/utilities';
@@ -39,7 +39,7 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
             expected.push('@demo/domain');
         }
         const enabled=JSON.parse(await success('publishPackages','--build','--directory',directory,'--dry-run','--json'));
-        assert.deepEqual(enabled.nodes.map(n=>n.target.module).sort(),expected.sort());
+        assert.deepEqual(enabled.nodes.filter(n=>n.action.command!=='validate-git').map(n=>n.target.module).sort(),expected.sort());
         const verify=JSON.parse(await success('verifyPublish','--build','--directory',directory,'--dry-run','--json'));
         assert.deepEqual(verify.nodes.map(n=>n.target.module).sort(),expected.sort());
         for(const node of verify.nodes){

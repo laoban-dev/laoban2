@@ -96,10 +96,13 @@ scripts:
   publishPackages:
     description: Upload prepared packages in dependency order
     script:
-      command: npm-publish:pnpm publish --ignore-scripts
-      status: true
-      guard: {value: '${module.publish}', default: true, equals: true}
-      linksOrder: true
+      - command: npm-publish:validate-git
+        scope: workspace
+        singleton: true
+      - command: npm-publish:pnpm publish --ignore-scripts --no-git-checks
+        status: true
+        guard: {value: '${module.publish}', default: true, equals: true}
+        linksOrder: true
 
   verifyPublish:
     description: Confirm each published release version is visible in the registry

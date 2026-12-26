@@ -83,19 +83,70 @@ export async function localPublishToken(directory:string,environment:NodeJS.Proc
     try{return (parseEnv(await readFile(join(directory,'.env'),'utf8')).NPM_TOKEN??'').trim();}
     catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return '';throw Error('Cannot read publication .env');}
 }
+const publishCommand='pnpm publish --ignore-scripts --no-git-checks';
+
+/** Capture machine-readable output without logging credentials or treating a
+ * failed Git invocation as a dirty working tree. */
+async function capture(run:ShellRunner,request:Parameters<ShellRunner>[0]){
+    const chunks:Buffer[]=[],stderr:Buffer[]=[];
+    const result=await run(request,chunk=>{(chunk.channel==='stdout'?chunks:stderr).push(Buffer.from(chunk.content));});
+    return {result,stdout:Buffer.concat(chunks).toString().trim(),stderr:Buffer.concat(stderr).toString().trim()};
+}
+const succeeded=(result:ErrorsOr<ExecutionResult>)=>'value' in result&&result.value.kind==='exited'&&result.value.code===0;
+export const publicationGitCheck=(run:ShellRunner):Executor=>async(request,sink)=>{
+    const git=async(command:string)=>{
+        const probe=await capture(run,{...request,command});
+        if(!succeeded(probe.result))throw Error(command+' failed: '+('errors' in probe.result?probe.result.errors.join('; '):probe.stderr));
+        return probe.stdout;
+    };
+    try{
+        const branch=await git('git symbolic-ref --short HEAD');
+        if(branch!=='master'&&branch!=='main')return errors('Publication requires master or main, found '+branch);
+        if(await git('git --no-optional-locks status --porcelain'))return errors('Publication requires a clean working tree');
+        const head=await git('git rev-parse HEAD');
+        const remote=await git('git ls-remote --exit-code origin refs/heads/'+branch);
+        if(remote.split(/\s+/)[0]!==head)return errors('Publication branch differs from origin/'+branch);
+        await sink({channel:'stdout',content:Buffer.from('Publication Git checks passed\n')});
+        return value({kind:'completed'});
+    }catch(e){return makeErrorFromException('Publication Git validation',e);}
+};
+
+/** Registry identity comes from the prepared manifest, not the development
+ * manifest (whose version is deliberately 0.0.0). */
+async function publishMissing(run:ShellRunner,request:Parameters<ShellRunner>[0],sink:OutputSink):Promise<ErrorsOr<ExecutionResult>>{
+    const manifest=JSON.parse(await readFile(join(request.directory,'dist','package.json'),'utf8'));
+    const {name,version}=manifest;
+    if(typeof name!=='string'||! /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)||
+        typeof version!=='string'||! /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/.test(version)||
+        manifest.private===true||manifest.publishConfig?.registry!=='https://registry.npmjs.org/')return errors('Invalid prepared npm publication identity or registry');
+    const identity=name+'@'+version;
+    const probe=await capture(run,{...request,command:'npm view "'+identity+'" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000'});
+    let response:unknown;
+    try{response=JSON.parse(probe.stdout);}catch{return errors('Registry lookup returned invalid JSON for '+identity);}
+    if(succeeded(probe.result)){
+        if(response!==identity)return errors('Unexpected registry identity for '+identity);
+        await sink({channel:'stdout',content:Buffer.from('Already published: '+identity+'\n')});
+        return value({kind:'completed'});
+    }
+    // Only an explicit npm E404 permits an upload. Other failures must block
+    // dependants. npm can mask access failures as 404; upload still must succeed.
+    if(!('value' in probe.result)||probe.result.value.kind!=='exited'||probe.result.value.code===0||
+        (response as {error?:{code?:string}}|null)?.error?.code!=='E404')return errors('Registry lookup failed for '+identity+': '+probe.stdout+' '+probe.stderr);
+    return run(request,sink);
+}
 export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Promise<string>):Executor=>async(request,sink)=>{
-    if(request.command!=='pnpm publish --ignore-scripts')return errors('npm-publish expects pnpm publish --ignore-scripts');
+    if(request.command==='validate-git')return publicationGitCheck(run)(request,sink);
+    if(request.command!=='pnpm publish --ignore-scripts'&&request.command!==publishCommand)return errors('npm-publish expects a publication command');
     let temp:string|undefined;
     try{
         const token=await tokenFor(request.directory);
-        const command=request.command;
-        if(!token)return await run({...request,command},sink);
+        if(!token)return await publishMissing(run,request,sink);
         temp=await mkdtemp(join(tmpdir(),'laoban-npm-auth-'));
         const config=join(temp,'auth.ini');
         // Never write the token value to disk. pnpm 11 expands this only
         // because the child receives the trusted auth file location.
         await writeFile(config,'//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n',{mode:0o600});
-        const env={...request.env,NPM_TOKEN:token,PNPM_CONFIG_NPMRC_AUTH_FILE:config};
+        const env={...request.env,NPM_TOKEN:token,PNPM_CONFIG_NPMRC_AUTH_FILE:config,NPM_CONFIG_USERCONFIG:config};
         // Avoid leaking a token even if a tool writes it split across chunks.
         const secret=Buffer.from(token),replacement=Buffer.from('[REDACTED]');
         const pending=new Map<OutputChunk['channel'],Buffer>();
@@ -110,7 +161,7 @@ export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Pr
             pieces.push(bytes.subarray(0,bytes.length-keep));pending.set(chunk.channel,bytes.subarray(bytes.length-keep));
             const content=Buffer.concat(pieces);if(content.length)await sink({channel:chunk.channel,content});
         };
-        const result=await run({...request,command,env},redact);
+        const result=await publishMissing(run,{...request,env},redact);
         for(const [channel,content] of pending)if(content.length)await sink({channel,content});
         const clean=(message:string)=>message.split(token).join('[REDACTED]');
         return {...result,...('errors' in result?{errors:result.errors.map(clean)}:{}),

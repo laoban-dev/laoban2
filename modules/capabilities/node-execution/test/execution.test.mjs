@@ -67,9 +67,15 @@ test('publication token is optional, process wins, dotenv is read only for publi
     assert.equal(await localPublishToken(dir,{}),'fixture-only');
     assert.equal(await localPublishToken(dir,{NPM_TOKEN:'process-only'}),'process-only');
     assert.equal(await localPublishToken(dir,{NPM_TOKEN:''}),'');
-    const request={directory:dir,command:'pnpm publish --ignore-scripts'};
+    await mkdir(join(dir,'dist'));
+    await writeFile(join(dir,'dist','package.json'),JSON.stringify({name:'pkg',version:'2.1.0',publishConfig:{registry:'https://registry.npmjs.org/'}}));
+    const request={directory:dir,command:'pnpm publish --ignore-scripts --no-git-checks'};
     let called=0,auth;
     const run=async (r,sink)=>{
+        if(r.command.startsWith('npm view ')){
+            await sink({channel:'stdout',content:Buffer.from(JSON.stringify({error:{code:'E404'}}))});
+            return value({kind:'exited',code:1});
+        }
         called++;
         assert.equal(r.command,request.command);
         if(!r.env?.NPM_TOKEN)return value({kind:'exited',code:0});
@@ -154,4 +160,43 @@ test('native command capacity uses conservative shell budgets in host-specific u
     assert.equal(valueOrThrow(posix('shell',request('é'.repeat(50001)))),false);
     assert.match(win('file',request('pwd')).errors[0],/not defined/);
     assert.equal(valueOrThrow(nativeExecutors().commandCapacity('shell',request('echo hi'))),true);
+});
+
+
+test('publication resumes exact prepared versions and fails closed on registry errors',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'laoban-resume-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    await mkdir(join(dir,'dist'));
+    await writeFile(join(dir,'dist','package.json'),JSON.stringify({name:'@test/pkg',version:'2.1.0',publishConfig:{registry:'https://registry.npmjs.org/'}}));
+    const request={directory:dir,command:'pnpm publish --ignore-scripts --no-git-checks'};
+    for(const [code,response,uploads,success] of [[0,'@test/pkg@2.1.0',0,true],[1,{error:{code:'E404'}},1,true],[1,{error:{code:'E401'}},0,false],[1,{error:{code:'E503'}},0,false],[0,'@test/pkg@2.0.0',0,false]]){
+        let count=0;
+        const run=async(r,sink)=>{
+            if(r.command.startsWith('npm view ')){
+                assert.match(r.command,/@test\/pkg@2\.1\.0/);
+                await sink({channel:'stdout',content:Buffer.from(JSON.stringify(response))});
+                return value({kind:'exited',code});
+            }
+            assert.equal(r.command,request.command);count++;return value({kind:'exited',code:0});
+        };
+        const result=await npmPublishExecutor(run,async()=> '')(request,()=>{});
+        assert.equal(count,uploads);assert.equal('value' in result,success);
+    }
+});
+
+test('publication Git validation distinguishes dirty, wrong branch, remote mismatch and Git failure',async()=>{
+    const {publicationGitCheck}=require('../src');
+    const sha='a'.repeat(40);
+    for(const [branch,status,remote,fail,expected] of [
+        ['master','',sha,false,null],['main','',sha,false,null],['feature','',sha,false,/master or main/],
+        ['master',' M file',sha,false,/clean working tree/],['master','', 'b'.repeat(40),false,/differs from origin/],
+        ['master','',sha,true,/status --porcelain failed.*index lock/]]){
+        const run=async(r,sink)=>{
+            const command=r.command;
+            const output=command.includes('symbolic-ref')?branch:command.includes('status')?status:command.includes('rev-parse')?sha:remote+'\trefs/heads/'+branch;
+            if(fail&&command.includes('status')){await sink({channel:'stderr',content:Buffer.from('index lock')});return value({kind:'exited',code:1});}
+            await sink({channel:'stdout',content:Buffer.from(output)});return value({kind:'exited',code:0});
+        };
+        const result=await publicationGitCheck(run)({directory:process.cwd(),command:'validate-git'},()=>{});
+        if(expected)assert.match(result.errors.join(' '),expected);else assert.deepEqual(result.value,{kind:'completed'});
+    }
 });

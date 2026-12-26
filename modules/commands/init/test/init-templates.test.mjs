@@ -49,11 +49,11 @@ test('initialised demos contain their actual templates and can regenerate manage
             await writeFile(env,'NPM_TOKEN=fixture-placeholder\n');
             await success('update','--directory',dir);assert.equal(await readFile(env,'utf8'),'NPM_TOKEN=fixture-placeholder\n');
             const publish=JSON.parse(await success('publishPackages','--build','--directory',dir,'--dry-run','--json'));
-            assert.ok(!publish.nodes.some(n=>n.action.executor==='npm-publish'));
+            assert.ok(!publish.nodes.some(n=>n.action.executor==='npm-publish'&&n.action.command!=='validate-git'));
             await writeFile(metadata,before.toString().replace('publish: false','publish: true')+'\ncontributions:\n  package.json:\n    private: false\n');
             await success('update','--directory',dir);
             const enabled=JSON.parse(await success('publishPackages','--build','--directory',dir,'--dry-run','--json'));
-            assert.ok(enabled.nodes.some(n=>n.action.executor==='npm-publish'&&n.action.command==='pnpm publish --ignore-scripts'));
+            assert.ok(enabled.nodes.some(n=>n.action.executor==='npm-publish'&&n.action.command==='pnpm publish --ignore-scripts --no-git-checks'));
         }
         assert.ok(JSON.parse(await success('check','--directory',dir,'--build','--dry-run','--json')).nodes.length>0);
     }

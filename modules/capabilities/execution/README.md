@@ -43,3 +43,5 @@ An explicit dist allowlist is required; unsupported workspace ranges, private
 packages, missing output and unsafe paths fail. Native pnpm packs the prepared
 directory with publishConfig.directory: dist and linkDirectory: false.
 `npm-publish` retains optional token handling and native pnpm publication.
+Its workspace validation checks Git once; module publication checks the exact
+prepared version in npm and skips versions already present.
