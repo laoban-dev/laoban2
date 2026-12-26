@@ -12,7 +12,7 @@ import {edge,isReady} from './plan';
 import {defaultInvocationIntent} from './intent';
 import type {Candidate,CandidateEdge,CallSite,Expansion} from './plan';
 import type {ScriptMember,ScriptRequest,CompositionOptions,Group,Chunk,ConcreteAction,WorkspacePartitionDecision} from './composition-model';
-import {contextual,joinFrontiers,combineChunks} from './composition-model';
+import {contextual,joinFrontiers,combineChunks,partitionGroup} from './composition-model';
 import {createGroupDictionary,selectWorkspaceMembers,validationMembers} from './composition-selection';
 import {capacityPartitions,dependencyPartitions,profilePartitions} from './workspace-partition';
 import {createStepMaterialiser} from './composition-materialisation';
@@ -34,7 +34,7 @@ export function scriptMemberFromContext(paths:PathOperations,context:ModuleConte
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
 // The actual child membership is derived after grouping, never a key.
-const derivedGroupKeys=new Set(['workspaceModules','selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules','workspaceSelectionKnown','excludedValidationModuleDirectories']);
+const derivedGroupKeys=new Set(['profileIsolated','workspaceModules','selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules','workspaceSelectionKnown','excludedValidationModuleDirectories']);
 const programCompatibility=(variables:DocumentObject)=>Object.fromEntries(Object.entries(variables).filter(([key])=>!derivedGroupKeys.has(key)));
 function sameGroup(a:ResolvedMember,b:ResolvedMember,sameScriptData:CompositionOptions['sameScriptData']):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
@@ -68,7 +68,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     // Invocation knowledge is authoritative in both scopes and every nested call.
     // Replace authored options before grouping so they cannot split workspace work.
     const knowledge={options:{mode:intent.mode,clean:intent.clean,linksOrder:intent.linksOrder??null}};
-    const runtime=options.runtime??{localWorkers:null,pnpmWorkspaceConcurrency:null,nodeTestConcurrency:null};
+    const runtime={isolatedNodeTestConcurrency:null,...(options.runtime??{localWorkers:null,pnpmWorkspaceConcurrency:null,nodeTestConcurrency:null})};
     const members=inputMembers.map(member=>({...member,variables:{...mergeVariables(member.variables,knowledge),runtime},
         programVariables:{...mergeVariables(member.programVariables,knowledge),runtime}}));
     if(!members.length)return errors('No selected modules');
@@ -145,7 +145,7 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
                 // Do not silently drop eligible members when a group-dependent
                 // guard changes as a consequence of dependency partitioning.
                 const checks=flattenArrayOfErrorsOr(partitions.groups.map(members=>{
-                    const child={...group,members};
+                    const child=partitionGroup(group,partitions,members);
                     return flatMapErrorsOr(probe(child),request=>
                         request||!validationMembers(child,options,intent).length?value(undefined):
                             errors('linksOrder changed step eligibility for '+members.map(m=>m.name).join(', ')));

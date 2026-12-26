@@ -14,14 +14,19 @@ export interface ScriptMember {
     readonly contributionNames:readonly string[]; readonly scripts:ScriptFragments; readonly syntax:ExecutorSyntax;
 }
 export type ScriptRequest={readonly name:string}|{readonly command:string};
-export interface CompositionOptions {readonly moduleGraph?:()=>ErrorsOr<ModuleGraph>;readonly commandCapacity?:CommandCapacity;readonly paths:PathOperations;readonly platform:string;readonly sameScriptData:(a:unknown,b:unknown)=>boolean;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>;readonly workspaceSelectionDirectories?:ReadonlyMap<string,readonly string[]>}
+export interface CompositionOptions {readonly moduleGraph?:()=>ErrorsOr<ModuleGraph>;readonly commandCapacity?:CommandCapacity;readonly paths:PathOperations;readonly platform:string;readonly sameScriptData:(a:unknown,b:unknown)=>boolean;readonly runtime?:{readonly localWorkers:number;readonly pnpmWorkspaceConcurrency:number|null;readonly nodeTestConcurrency:number|null;readonly isolatedNodeTestConcurrency?:number|null};readonly workspaceRoot?:string;readonly functions?:ReadonlyMap<string,TemplateFunction>;readonly intent?:InvocationIntent;readonly impactedModules?:ReadonlySet<string>;readonly changedModules?:ReadonlySet<string>|null;readonly profileDurations?:ReadonlyMap<string,number>;readonly projectModuleNames?:ReadonlyMap<string,ReadonlySet<string>>;readonly workspaceSelectionDirectories?:ReadonlyMap<string,readonly string[]>}
 type Frontier=ReadonlyMap<string,readonly string[]>;
 export interface Chunk extends Expansion {readonly entries:Frontier;readonly exits:Frontier}
-export interface Group {readonly members:readonly ScriptMember[];readonly script:Script;readonly name:string;readonly id:number}
+export interface Group {readonly members:readonly ScriptMember[];readonly script:Script;readonly name:string;readonly id:number;readonly profileIsolated?:boolean}
 /** Unchanged preserves the original group identity and membership, even
  * when make/failing selects fewer validation modules. A split provides
  * separate groups in materialisation order. */
-export type WorkspacePartitionDecision={readonly kind:'unchanged'}|{readonly kind:'split';readonly groups:readonly (readonly ScriptMember[])[]};
+export type WorkspacePartitionDecision={readonly kind:'unchanged'}|{readonly kind:'split';readonly groups:readonly (readonly ScriptMember[])[];readonly isolatedModules?:readonly string[]};
+
+/** Only a singleton selected as a historical outlier gets the isolated policy. */
+export const partitionGroup=(group:Group,decision:WorkspacePartitionDecision,members:readonly ScriptMember[]):Group=>({
+    ...group,members,profileIsolated:decision.kind==='split'&&members.length===1&&decision.isolatedModules?.includes(members[0]!.name)===true
+});
 
 export type ConcreteAction=Extract<Step['action'],{scope:Scope}>;
 export const contextual=<T>(label:string,result:ErrorsOr<T>):ErrorsOr<T>=>isErrors(result)?{...result,errors:result.errors.map(e=>label+': '+e)}:result;

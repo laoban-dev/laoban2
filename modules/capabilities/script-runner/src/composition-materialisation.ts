@@ -9,7 +9,7 @@ import {eligibility,resolveRequest,resolveReport} from './preparation';
 import type {Candidate,CallSite,SkipReason,PlannedReport} from './plan';
 import type {InvocationIntent} from './intent';
 import type {CompositionOptions,Group,Chunk,ConcreteAction,WorkspacePartitionDecision} from './composition-model';
-import {contextual,leaf,combineChunks} from './composition-model';
+import {contextual,leaf,combineChunks,partitionGroup} from './composition-model';
 import {validationMembers} from './composition-selection';
 import type {GroupDictionary} from './composition-selection';
 
@@ -100,7 +100,7 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
     function materialisePartitions(group:Group,path:readonly CallSite[],step:Step,action:ConcreteAction,partitions:WorkspacePartitionDecision):ErrorsOr<Chunk>{
         if(partitions.kind==='unchanged')return materialise(group,path,step,action);
         return flatMapErrorsOr(flattenArrayOfErrorsOr(partitions.groups.map(members=>
-            materialise({...group,id:nextId(),members},path,step,action))),chunks=>{
+            materialise({...partitionGroup(group,partitions,members),id:nextId()},path,step,action))),chunks=>{
             const combined=combineChunks(chunks);
             const reports=combined.candidates.flatMap(c=>c.action.kind==='ready'?c.action.reports??[]:[]);
             return mapErrorsOr(validateReportPaths(options.paths,options.workspaceRoot??group.members[0]!.projectDirectory,reports),()=>combined);

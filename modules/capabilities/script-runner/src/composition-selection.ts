@@ -30,6 +30,7 @@ export function createGroupDictionary(options:CompositionOptions,intent:Invocati
         const excluded=exactUniverse?universe.filter(d=>!selection.has(d)):[];
         const workspaceModules=group.members.map(m=>({name:m.name,directory:directories([m])[0]!,module:m.variables.module??{}}));
         return mergeVariables(scope==='workspace'?member.programVariables:member.variables,{
+            profileIsolated:group.profileIsolated===true,
             workspaceModules,
             selectedModuleNames:group.members.map(m=>m.name),
             changedModuleNames:changed==null?null:group.members.filter(m=>changed.has(m.name)).map(m=>m.name),

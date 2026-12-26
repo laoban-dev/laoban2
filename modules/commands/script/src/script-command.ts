@@ -115,9 +115,10 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
     debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');
     const runtimeVariables={localWorkers:workers,pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency??null,
-        nodeTestConcurrency:runtime.nodeTestConcurrency??null};
+        nodeTestConcurrency:runtime.nodeTestConcurrency??null,isolatedNodeTestConcurrency:runtime.isolatedNodeTestConcurrency??null};
     debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
     debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
+    debugMessage(context,'scripts',()=> 'Profile-isolated Node test concurrency: '+(runtime.isolatedNodeTestConcurrency??runtime.nodeTestConcurrency??'native default'));
     // The native adapter may report the complete command selection universe.
     // No package-manager syntax, probing or guessing in the planner.
     const workspaceSelectionDirectories=new Map<string,readonly string[]>();

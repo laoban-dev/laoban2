@@ -12,11 +12,11 @@ export interface PatchSettings {readonly directory?:string;readonly gitHistoryDe
 export const defaultPatchSettings:PatchSettings=Object.freeze({gitHistoryDepth:10,scanLimit:20});
 export interface EnvironmentWorkerSettings {readonly directory?:string;readonly dispatch:boolean;readonly workingDirectory?:string;readonly heartbeatMs:number;readonly expiryMs:number;readonly pollMs:number}
 export const defaultEnvironmentWorkerSettings:EnvironmentWorkerSettings=Object.freeze({dispatch:false,heartbeatMs:2000,expiryMs:30000,pollMs:500});
-export interface RuntimeConfig {readonly workers:EnvironmentWorkerSettings;readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number}
+export interface RuntimeConfig {readonly workers:EnvironmentWorkerSettings;readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number;readonly isolatedNodeTestConcurrency?:number}
 export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),patches:defaultPatchSettings,workers:defaultEnvironmentWorkerSettings,session:defaultSessionRecording,workerSource:'cpu-default'});
 export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr<RuntimeConfig>{
     if(!isDocumentObject(input))return errors('Expected runtime configuration object');
-    const unknown=Object.keys(input).filter(key=>!['local','localWorkers','session','pnpmWorkspaceConcurrency','nodeTestConcurrency','patches','workers'].includes(key));
+    const unknown=Object.keys(input).filter(key=>!['local','localWorkers','session','pnpmWorkspaceConcurrency','nodeTestConcurrency','isolatedNodeTestConcurrency','patches','workers'].includes(key));
     if(unknown.length)return errors(...unknown.map(key=>'Unknown runtime configuration field: '+key));
     const local=Object.hasOwn(input,'local')?input.local:{};
     if(!isDocumentObject(local))return errors('Expected local configuration object');
@@ -33,6 +33,9 @@ export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr
         return errors('pnpmWorkspaceConcurrency must be a positive safe integer');
     if(Object.hasOwn(input,'nodeTestConcurrency')&&(typeof node!=='number'||!validWorkerCount(node)))
         return errors('nodeTestConcurrency must be a positive safe integer');
+    const isolated=Object.hasOwn(input,'isolatedNodeTestConcurrency')?input.isolatedNodeTestConcurrency:undefined;
+    if(Object.hasOwn(input,'isolatedNodeTestConcurrency')&&(typeof isolated!=='number'||!validWorkerCount(isolated)))
+        return errors('isolatedNodeTestConcurrency must be a positive safe integer');
     const patchInput=Object.hasOwn(input,'patches')?input.patches:{};
     if(!isDocumentObject(patchInput))return errors('Expected patches configuration object');
     const patchFields=Object.keys(patchInput).filter(key=>!['directory','gitHistoryDepth','scanLimit'].includes(key));
@@ -69,7 +72,8 @@ export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr
         session[key as keyof SessionRecording]=setting;
     }
     return value({local:{workers:count},patches,session,workers,workerSource:configured?'config':'cpu-default',
-        ...(typeof pnpm==='number'?{pnpmWorkspaceConcurrency:pnpm}:{}),...(typeof node==='number'?{nodeTestConcurrency:node}:{})});
+        ...(typeof pnpm==='number'?{pnpmWorkspaceConcurrency:pnpm}:{}),...(typeof node==='number'?{nodeTestConcurrency:node}:{}),
+        ...(typeof isolated==='number'?{isolatedNodeTestConcurrency:isolated}:{})});
 }
 export function parseWorkerOverride(raw:string|undefined):ErrorsOr<number|undefined>{
     if(raw===undefined)return value(undefined);

@@ -225,12 +225,16 @@ The optional machine-local `.laoban/config.yaml` contains:
 localWorkers: 20
 pnpmWorkspaceConcurrency: 8
 nodeTestConcurrency: 2
+isolatedNodeTestConcurrency: 10
 ```
 
 `localWorkers` controls the Laoban DAG scheduler; `--workers` overrides
 it. The legacy `local: {workers: 4}` form is also accepted. The other
 settings limit native pnpm package concurrency and Node test-file
-concurrency within each package respectively. They multiply; neither is
+concurrency within each package respectively. The optional isolated Node
+limit replaces the normal Node limit only for historical outliers isolated
+by profile partitioning; it does not change Jest or ordinary singletons.
+They multiply; neither is
 a global process budget. If omitted, pnpm and Node retain their native
 defaults. All counts must be positive safe integers.
 

@@ -3,6 +3,7 @@
 # localWorkers: 20
 # pnpmWorkspaceConcurrency: 8
 # nodeTestConcurrency: 2
+# isolatedNodeTestConcurrency: 10 # only profile-isolated slow packages
 # Omitted pnpm/Node controls retain their native defaults.
 session:
   metadata: true

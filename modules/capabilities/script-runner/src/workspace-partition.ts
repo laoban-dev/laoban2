@@ -7,14 +7,15 @@ import type {Step,LinksOrder} from '@laoban/script-config';
 import type {InvocationIntent} from './intent';
 import type {CompositionOptions,Group,ScriptMember,WorkspacePartitionDecision} from './composition-model';
 import {validationMembers} from './composition-selection';
-import {partitionByProfile,profileDurationKey} from './profile-partition';
+import {partitionGroup} from './composition-model';
+import {profilePartitionPlan,profileDurationKey} from './profile-partition';
 
 export function profilePartitions(group:Group,step:Step,options:Pick<CompositionOptions,'profileDurations'|'impactedModules'>,intent:InvocationIntent):WorkspacePartitionDecision{
     const policy=step.policy.profilePartition,durations=options.profileDurations;
     if(!policy||!durations)return {kind:'unchanged'};
     const validation=validationMembers(group,options,intent);
-    const partitions=partitionByProfile(validation,m=>durations.get(profileDurationKey(m.name,group.name,step.id)),policy,group.members);
-    return partitions.length<=1?{kind:'unchanged'}:{kind:'split',groups:partitions};
+    const partitions=profilePartitionPlan(validation,m=>durations.get(profileDurationKey(m.name,group.name,step.id)),policy,group.members);
+    return partitions.groups.length<=1?{kind:'unchanged'}:{kind:'split',groups:partitions.groups,isolatedModules:partitions.isolated.map(m=>m.name)};
 }
 
 /** Ordered batches contain only mutually independent members. Global dependency
@@ -42,7 +43,7 @@ export function dependencyPartitions(group:Group,profile:WorkspacePartitionDecis
             return [...byRank].sort(([a],[b])=>a-b).map(([,members])=>members);
         });
         const unchanged=split.length===groups.length&&split.every((members,i)=>members.length===groups[i]!.length);
-        return unchanged?profile:{kind:'split',groups:split};
+        return unchanged?profile:{...profile,kind:'split',groups:split};
     });
 }
 
@@ -54,7 +55,7 @@ export function capacityPartitions(group:Group,profile:WorkspacePartitionDecisio
     options:Pick<CompositionOptions,'commandCapacity'|'impactedModules'>,intent:InvocationIntent,
     executor:string,preview:(group:Group)=>ErrorsOr<ExecutionRequest|undefined>):ErrorsOr<WorkspacePartitionDecision>{
     function refine(members:readonly ScriptMember[],parentReady:boolean):ErrorsOr<readonly (readonly ScriptMember[])[]>{
-        const child={...group,members},rendered=preview(child);
+        const child=partitionGroup(group,profile,members),rendered=preview(child);
         if(isErrors(rendered))return rendered;
         if(rendered.value===undefined){
             if(parentReady&&validationMembers(child,options,intent).length)
@@ -73,6 +74,6 @@ export function capacityPartitions(group:Group,profile:WorkspacePartitionDecisio
     const groups=profile.kind==='unchanged'?[group.members]:profile.groups;
     return mapErrorsOr(flattenArrayOfErrorsOr(groups.map(members=>refine(members,false))),parts=>{
         const refined=parts.flat();
-        return refined.length===groups.length?profile:{kind:'split',groups:refined};
+        return refined.length===groups.length?profile:{...profile,kind:'split',groups:refined};
     });
 }

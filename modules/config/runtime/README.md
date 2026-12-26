@@ -6,11 +6,12 @@ Optional machine-local runtime configuration at the invocation workspace root, `
 localWorkers: 20
 pnpmWorkspaceConcurrency: 8
 nodeTestConcurrency: 2
+isolatedNodeTestConcurrency: 10
 ```
 
 All are optional positive safe integers. `localWorkers` defaults to the
 available logical CPU count (Node's `os.availableParallelism()`); the other
-two settings default to absent, preserving the native tool defaults and
+settings default to absent, preserving the native tool defaults and
 any native pnpm configuration. Legacy `local: {workers: 6}` is supported;
 do not specify it together with `localWorkers`. Invalid counts, unknown
 fields, malformed documents and nonordinary files are errors.
@@ -21,10 +22,13 @@ runtime files. The CLI validates the file even with a worker override, then
 chooses CLI override > file > default. Dry runs and script planning also read
 the file so command previews match execution; they do not create sessions
 or run commands. The effective settings are available as reserved
-`runtime.localWorkers`, `runtime.pnpmWorkspaceConcurrency` and
-`runtime.nodeTestConcurrency` template values, with unconfigured native
+`runtime.localWorkers`, `runtime.pnpmWorkspaceConcurrency`,
+`runtime.nodeTestConcurrency` and `runtime.isolatedNodeTestConcurrency` template values, with unconfigured native
 limits represented by null. The TypeScript bundle renders the pnpm limit
-and forwards the Node limit to its native test scripts.
+and forwards the Node limit to its native test scripts. Profile-isolated slow
+Node packages use `isolatedNodeTestConcurrency` when configured, otherwise
+the normal Node limit (or native default). Ordinary singleton groups and
+Jest commands do not use this override.
 
 
 The file is already ignored by Git. Session recording flags default independently: `session: {metadata: true, plan: false, events: false, result: true}`. Unknown keys and non-boolean settings fail validation. Mandatory instance logs are not disabled by these switches.

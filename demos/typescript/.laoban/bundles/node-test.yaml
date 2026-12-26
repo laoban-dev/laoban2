@@ -11,5 +11,6 @@ variables:
     metrics: {tests: .counts.tests, passed: .counts.passed, failed: .counts.failed,
     skipped: .counts.skipped, todo: .counts.todo, cancelled: .counts.cancelled,
     suites: .counts.suites}}
+  effectiveNodeTestConcurrency: '${profileIsolated|default(false) ? runtime.isolatedNodeTestConcurrency|defaultFrom(runtime.nodeTestConcurrency) : runtime.nodeTestConcurrency}'
   testRunnerArgs: >-
-    ${runtime.nodeTestConcurrency ? " --test-concurrency=" : ""}${runtime.nodeTestConcurrency ? runtime.nodeTestConcurrency : ""} --test-rerun-failures=${nodeTestState|shellArg}
+    ${effectiveNodeTestConcurrency ? " --test-concurrency=" : ""}${effectiveNodeTestConcurrency ? effectiveNodeTestConcurrency : ""} --test-rerun-failures=${nodeTestState|shellArg}

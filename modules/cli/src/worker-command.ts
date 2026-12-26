@@ -21,6 +21,7 @@ export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(r
             try{return await executeWorkerScript(jcl,job,repo,{localWorkers:runtime?.local.workers??1,
                 ...(runtime?.pnpmWorkspaceConcurrency?{pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency}:{}),
                 ...(runtime?.nodeTestConcurrency?{nodeTestConcurrency:runtime.nodeTestConcurrency}:{}),
+                ...(runtime?.isolatedNodeTestConcurrency?{isolatedNodeTestConcurrency:runtime.isolatedNodeTestConcurrency}:{}),
                 session:{...runtime?.session,metadata:true,result:true}},workerGitHead,async()=>{
                     const git=await localGitSnapshot(repo);return git.kind==='repository'&&!git.dirty&&git.commitSha===jcl.sha;
                 });}finally{await cache.refresh(jcl.project,repo);}
