@@ -23,6 +23,7 @@ import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
 import {createFailureEvidence,renderFailureReport,exceptionDetails} from './failure-report';
 import type {CheckFailureContext,FailureEvidence} from './failure-report';
+import {renderVerificationReport} from './verification-report';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
     all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;
@@ -65,8 +66,9 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
-    if(options.full&&!options.dryRun)report(errors('--full requires --dry-run'));
-    if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun)report(errors('--json requires a planning mode'));
+    const verification='name' in request&&request.name==='verifyPublish';
+    if(options.full&&!options.dryRun&&!verification)report(errors('--full requires --dry-run'));
+    if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun&&!verification)report(errors('--json requires a planning mode'));
     const intent=report(resolveInvocationIntent(options));
     if(intent.mode==='failing'&&!('name' in request))report(errors('--failing requires a named script'));
     const override=report(parseWorkerOverride(options.workers));
@@ -202,7 +204,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
         }
         return;
     }
-    if(intent.mode==='failing'&&!expanded.candidates.length){context.output('No failing modules to retry\n');return;}
+    if(!verification&&intent.mode==='failing'&&!expanded.candidates.length){context.output('No failing modules to retry\n');return;}
     // Before allocating the session or dispatching any command, regardless of
     // make/build/failing. Do not use the make baseline (which may be HEAD^).
     const snapshot=()=>checkSnapshot(services,workspace.root);
@@ -227,10 +229,13 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             onSession?.(session.id);
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const logPath=(n:Candidate)=>services.logPaths.sessionLogPath(session,baseLogPath(n));
-            const decoder=services.scriptOutput?undefined:services.decodeOutput(context.output);
-            const recorder=createInstanceRecorder(store.logs,services.scriptOutput??decoder!.write);
+            // Verification still acquires, writes and projects every ordinary
+            // session log; only its live console projection is replaced.
+            const decoder=verification||services.scriptOutput?undefined:services.decodeOutput(context.output);
+            const recorder=createInstanceRecorder(store.logs,verification?()=>{}:services.scriptOutput??decoder!.write);
             const evidence=new Map<string,readonly string[]>();
             const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
+                if(verification&&options.showCommand)services.error(show(candidate)+'\n');
                 const observations:string[]=[];
                 let tail='';const tailDecoder=capture?new TextDecoder():undefined;
                 let structured=false;
@@ -279,6 +284,12 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     if(capture)capture.recording=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     const result=report(recorded.commands);
     const recordingErrors=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
+    if(verification){
+        context.output(renderVerificationReport(result,plan,workspace.projects[0].versionSnapshot?.state.version,recorded.session,recordingErrors,options));
+        if(!result.succeeded||recordingErrors.length)
+            report(errors('Publication verification incomplete. See laoban log --session '+recorded.session,...recordingErrors));
+        return;
+    }
     if(!result.succeeded){
         const problems=result.results.flatMap(r=>r.kind!=='failed'?[]:isErrors(r.outcome)
             ?r.outcome.errors.map(e=>r.id+': '+e):[r.id+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')]);

@@ -14,7 +14,7 @@ export function executorSyntax(registered:readonly string[]=[]):ErrorsOr<Executo
     const map=new Map<string,{scope:Scope;executor:string}>(['shell','file',...registered].map(n=>[n,{scope:'module',executor:n}]))
     map.set('global',{scope:'workspace',executor:'shell'});return value(map)
 }
-export const standardExecutorSyntax:ExecutorSyntax=new Map([['shell',{scope:'module',executor:'shell'}],['file',{scope:'module',executor:'file'}],['global',{scope:'workspace',executor:'shell'}],['npm-prepare',{scope:'module',executor:'npm-prepare'}],['npm-publish',{scope:'module',executor:'npm-publish'}]])
+export const standardExecutorSyntax:ExecutorSyntax=new Map([['shell',{scope:'module',executor:'shell'}],['file',{scope:'module',executor:'file'}],['global',{scope:'workspace',executor:'shell'}],['npm-prepare',{scope:'module',executor:'npm-prepare'}],['npm-publish',{scope:'module',executor:'npm-publish'}],['npm-verify',{scope:'module',executor:'npm-verify'}]])
 export type StepAction={scope:Scope;executor:string;command:string}|{script:string}
 export interface StepPolicy {nativeLinksOrder?:LinksOrder;commandPartition?:boolean;selectModules?:string;profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:LinksOrder;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
 export interface Step {result?:readonly ResultDefinition[];id:number;name:string|null;action:StepAction;dependsOn:number[];policy:StepPolicy}

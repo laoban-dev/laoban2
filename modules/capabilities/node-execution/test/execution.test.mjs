@@ -201,3 +201,35 @@ test('publication Git validation distinguishes dirty, wrong branch, remote misma
         if(expected)assert.match(result.errors.join(' '),expected);else assert.deepEqual(result.value,{kind:'completed'});
     }
 });
+
+test('verification distinguishes exact identity, E404 and inconclusive registry responses',async()=>{
+    const {npmVerifyExecutor}=require('../src');
+    const identity='@test/pkg@2.1.0-alpha.3';
+    const command='npm view "'+identity+'" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000';
+    for(const [code,response,expected] of [
+        [0,JSON.stringify(identity),'published'],
+        [1,JSON.stringify({error:{code:'E404'}}),'not-visible'],
+        [1,JSON.stringify({error:{code:'E401'}}),'unknown'],
+        [1,JSON.stringify({error:{code:'E503'}}),'unknown'],
+        [0,JSON.stringify('@test/pkg@2.0.0'),'unknown'],
+        [0,JSON.stringify({error:{code:'E404'}}),'unknown'],
+        [1,'malformed','unknown'],
+        [1,'','unknown']
+    ]){
+        const chunks=[];let calls=0;
+        const verify=npmVerifyExecutor(async(r,sink)=>{
+            calls++;assert.equal(r.command,command);
+            await sink({channel:'stdout',content:Buffer.from(response)});
+            return value({kind:'exited',code});
+        });
+        const result=await verify({directory:process.cwd(),command},c=>chunks.push(Buffer.from(c.content)));
+        assert.equal(calls,1);
+        const actual='value' in result?'published':result.reference==='npm:E404'?'not-visible':'unknown';
+        assert.equal(actual,expected);
+        assert.equal(Buffer.concat(chunks).toString().trim(),response);
+    }
+    let called=false;
+    const executor=npmVerifyExecutor(async()=>{called=true;throw Error('must not execute');});
+    assert.ok((await executor({directory:process.cwd(),command:'pnpm publish'},()=>{})).errors);
+    assert.equal(called,false);
+});

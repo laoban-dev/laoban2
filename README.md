@@ -600,7 +600,26 @@ push. `preparePublish --build` is independently useful for inspecting or
 packing artifacts without publishing or committing. `publishPackages` is
 the low-level upload hook, not the full release command.
 Run `pnpm laoban verifyPublish` independently to check an existing
-release without uploading or changing Git. Dry runs never contact the registry.
+release without uploading or changing Git. By default it lists only packages
+that are not visible (an explicit npm E404) or have unknown status (other
+registry errors), followed by totals and the session ID. A 404 is not proof
+of absence: npm visibility may lag or be affected by access controls.
+
+```powershell
+pnpm laoban verifyPublish --build
+pnpm laoban verifyPublish --build --full
+pnpm laoban verifyPublish --build --json
+```
+
+`--full` includes published packages; `--json` emits all selected results,
+including the exact release version, session, totals and per-package status
+(`published`, `not-visible` or `unknown`). Any non-visible or unknown package
+still makes verification fail. Publish-disabled modules are not queried.
+Detailed npm output remains in the ordinary per-package session logs.
+Projects with older publication bundles should adopt the updated
+`npm-verify:npm view ... --json ...` command: plain shell failures can be
+reported as unknown but do not supply a trustworthy structured E404 outcome.
+Dry runs never contact the registry and retain their existing plan output.
 For each publish-enabled module, `npm-prepare:${version}` writes
 an independent manifest to dist/package.json, copies module documentation,
 and validates concrete compiled entry points. `workspace:*` becomes the exact

@@ -119,6 +119,39 @@ async function capture(run:ShellRunner,request:Parameters<ShellRunner>[0]){
     return {result,stdout:Buffer.concat(chunks).toString().trim(),stderr:Buffer.concat(stderr).toString().trim()};
 }
 const succeeded=(result:ErrorsOr<ExecutionResult>)=>'value' in result&&result.value.kind==='exited'&&result.value.code===0;
+
+/** Keep registry interpretation at the npm adapter boundary. An exact
+ * identity is positive evidence; only an explicit E404 is evidence of
+ * non-visibility. A timeout, auth error or malformed result is unknown. */
+type RegistryVisibility={kind:'published'}|{kind:'not-visible'}|{kind:'unknown';reason:string};
+function registryVisibility(probe:Awaited<ReturnType<typeof capture>>,identity:string):RegistryVisibility{
+    let response:unknown;
+    try{response=JSON.parse(probe.stdout);}catch{return {kind:'unknown',reason:'Registry lookup returned invalid JSON'};}
+    if(succeeded(probe.result))return response===identity?{kind:'published'}:{kind:'unknown',reason:'Unexpected registry identity'};
+    const code=(response as {error?:{code?:unknown}}|null)?.error?.code;
+    if('value' in probe.result&&probe.result.value.kind==='exited'&&probe.result.value.code!==0&&code==='E404')
+        return {kind:'not-visible'};
+    return {kind:'unknown',reason:'Registry lookup failed'+(typeof code==='string'&&/^[A-Z0-9_]+$/.test(code)?' ('+code+')':'')};
+}
+
+/** Verification uses the configured read-only view command, without requiring
+ * a prepared dist manifest or publication credentials. Raw npm evidence
+ * remains in the ordinary instance log. */
+export const npmVerifyExecutor=(run:ShellRunner):Executor=>async(request,sink)=>{
+    const match=/^npm view "((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?)" _id --json --prefer-online --registry=https?:\/\/[a-zA-Z0-9._:/-]+ --fetch-retries=0 --fetch-timeout=10000$/.exec(request.command);
+    if(!match)return errors('Invalid npm verification command');
+    const identity=match[1]!;
+    try{
+        const probe=await capture(run,request);
+        if(probe.stdout)await sink({channel:'stdout',content:Buffer.from(probe.stdout+'\n')});
+        if(probe.stderr)await sink({channel:'stderr',content:Buffer.from(probe.stderr+'\n')});
+        const visibility=registryVisibility(probe,identity);
+        if(visibility.kind==='published')return value({kind:'completed'});
+        if(visibility.kind==='not-visible')return {errors:['Not visible (E404): '+identity],reference:'npm:E404'};
+        return errors(visibility.reason+': '+identity);
+    }catch(e){return makeErrorFromException('Registry status unknown for '+identity,e);}
+};
+
 export const publicationGitCheck=(run:ShellRunner):Executor=>async(request,sink)=>{
     const git=async(command:string)=>{
         const probe=await capture(run,{...request,command});
@@ -147,17 +180,13 @@ async function publishMissing(run:ShellRunner,request:Parameters<ShellRunner>[0]
         manifest.private===true||manifest.publishConfig?.registry!=='https://registry.npmjs.org/')return errors('Invalid prepared npm publication identity or registry');
     const identity=name+'@'+version;
     const probe=await capture(run,{...request,command:'npm view "'+identity+'" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000'});
-    let response:unknown;
-    try{response=JSON.parse(probe.stdout);}catch{return errors('Registry lookup returned invalid JSON for '+identity);}
-    if(succeeded(probe.result)){
-        if(response!==identity)return errors('Unexpected registry identity for '+identity);
+    const visibility=registryVisibility(probe,identity);
+    if(visibility.kind==='published'){
         await sink({channel:'stdout',content:Buffer.from('Already published: '+identity+'\n')});
         return value({kind:'completed'});
     }
-    // Only an explicit npm E404 permits an upload. Other failures must block
-    // dependants. npm can mask access failures as 404; upload still must succeed.
-    if(!('value' in probe.result)||probe.result.value.kind!=='exited'||probe.result.value.code===0||
-        (response as {error?:{code?:string}}|null)?.error?.code!=='E404')return errors('Registry lookup failed for '+identity+': '+probe.stdout+' '+probe.stderr);
+    // Only explicit E404 permits upload, and the upload itself must succeed.
+    if(visibility.kind==='unknown')return errors(visibility.reason+' for '+identity+': '+probe.stdout+' '+probe.stderr);
     return run(request,sink);
 }
 export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Promise<string>):Executor=>async(request,sink)=>{
@@ -205,7 +234,8 @@ export const nativeExecutors=(files:FileAccess,inspectLocalTarget:InspectPath)=>
     ['shell',shellExecutor(files.paths,async path=>await inspectLocalTarget(path)==='directory',nativeShellRunner)],
     ['file',fileExecutor(files)],
     ['npm-prepare',npmPrepareExecutor(files.inspect)],
-    ['npm-publish',npmPublishExecutor(nativeShellRunner,localPublishToken)]
+    ['npm-publish',npmPublishExecutor(nativeShellRunner,localPublishToken)],
+    ['npm-verify',npmVerifyExecutor(nativeShellRunner)]
 ]),nativeCommandCapacity(process.platform)));
 
 export {npmPrepareExecutor} from './publication';

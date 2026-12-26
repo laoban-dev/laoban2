@@ -30,7 +30,8 @@ test('preparation checks the full workspace once, then prepares manifests; publi
     const verify=planFor('verifyPublish','--build');
     assert.deepEqual(verify.nodes.map(n=>n.target.module).sort(),pub.map(n=>n.target.module).sort());
     for(const n of verify.nodes){
-        assert.equal(n.action.command,'npm view "'+n.target.module+'@'+version+'" _id --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000');
+        assert.equal(n.action.executor,'npm-verify');
+        assert.equal(n.action.command,'npm view "'+n.target.module+'@'+version+'" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000');
         assert.equal(n.action.status,true);assert.equal(n.action.stopOnError,true);
     }
     const cleanup=planFor('cleanupRelease','--build');
@@ -119,4 +120,27 @@ test('native pnpm uses the managed workspace release tag for child-module public
         assert.deepEqual(received.at(-1),{[tag]:version});
     }
     assert.equal(received.length,2);
+});
+
+test('verification report stays short for 270 packages while full and JSON retain every result',()=>{
+    const {renderVerificationReport}=createRequire(import.meta.url)('../src/verification-report');
+    const nodes=new Map(),results=[];
+    for(let i=0;i<270;i++){
+        const id=String(i),module='@fixture/pkg-'+id;
+        nodes.set(id,{target:{module},action:{directory:'modules/'+id}});
+        results.push(i===268?{id,kind:'failed',outcome:{errors:['Not visible (E404)'],reference:'npm:E404'}}:
+            i===269?{id,kind:'failed',outcome:{errors:['Registry lookup failed (E503)']}}:
+            {id,kind:'success',outcome:{value:{kind:'completed'}}});
+    }
+    const result={results,skipped:0,succeeded:false},plan={graph:{nodes}},session='2026-12-26-001-verifyPublish';
+    const compact=renderVerificationReport(result,plan,'2.1.0',session,[],{});
+    assert.match(compact,/270 checked: 268 published, 1 not visible, 1 unknown/);
+    assert.doesNotMatch(compact,/@fixture\/pkg-0\s/);
+    assert.equal(compact.split('\n').filter(line=>line.startsWith('@fixture/')).length,2);
+    const full=renderVerificationReport(result,plan,'2.1.0',session,[],{full:true});
+    assert.equal(full.split('\n').filter(line=>line.startsWith('@fixture/')).length,270);
+    const json=JSON.parse(renderVerificationReport(result,plan,'2.1.0',session,[],{json:true}));
+    assert.equal(json.rows.length,270);
+    assert.deepEqual(json.summary,{total:270,published:268,notVisible:1,unknown:1});
+    assert.equal(json.session,session);
 });

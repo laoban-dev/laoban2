@@ -48,7 +48,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
         {flags:'--links-order <order>',description:'Override module and partitionable workspace step ordering (forward, reverse or none)'},
         {flags:'--failing',description:'Retry only modules with a latest failed status for this script or its composed scripts'},
         {flags:'-d, --dry-run',description:'Show resolved commands without executing (summarise repeated module commands)'},
-        {flags:'--full',description:'Show every resolved command in a dry run'},
+        {flags:'--full',description:'Show every resolved command in a dry run, or all verification results'},
         {flags:'--dryRun',description:'Alias for --dry-run'},
         {flags:'--plan <stage>',description:'Inspect expanded or normalised execution graph'},
         {flags:'-g, --generational-plan',description:'Show prerequisite-first generations'},

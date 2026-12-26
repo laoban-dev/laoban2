@@ -10,16 +10,17 @@ import {root as workspace} from '../../script/test-support/publication-fixture.m
 
 test('real npm view checks fresh registry data, records status and honours publication guards', {timeout:60000},async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-verify-release-'));t.after(()=>rm(root,{recursive:true,force:true}));
-    const names=['@fixture/visible','@fixture/missing','@fixture/disabled'];
+    const names=['@fixture/visible','@fixture/missing','@fixture/unknown','@fixture/disabled'];
     const version='2.0.0-alpha.2',old='2.0.0-alpha.1';
     const queried=new Map();
     const server=createServer((req,res)=>{
         const name=decodeURIComponent(req.url.slice(1));
         const count=(queried.get(name)??0)+1;queried.set(name,count);
         const versions={[old]:{name,version:old,_id:name+'@'+old}};
-        if(name===names[0]&&count>=2)versions[version]={name,version,_id:name+'@'+version};
+        if(name===names[0]||name===names[1]&&count>=4)versions[version]={name,version,_id:name+'@'+version};
         res.setHeader('Content-Type','application/json');
         res.setHeader('Cache-Control','no-store');
+        if(name===names[2]){res.statusCode=503;res.end(JSON.stringify({error:'unavailable'}));return;}
         res.end(JSON.stringify({name,'dist-tags':{latest:old},versions}));
     });
     server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -32,33 +33,62 @@ test('real npm view checks fresh registry data, records status and honours publi
     await write('.laoban/laoban.yaml','name: fixture\nparents: [bundles/typescript]\n');
     await write('.laoban/components.yaml','{}\n');
     await write('.laoban/version.yaml','version: "'+version+'"\nalpha: 2\nbeta: 0\nrc: 0\n');
-    for(const name of names)await write(name.split('/')[1]+'/module.laoban.yaml','name: '+JSON.stringify(name)+'\nlanguage: typescript\n'+(name===names[2]?'publish: false\n':''));
+    for(const name of names)await write(name.split('/')[1]+'/module.laoban.yaml','name: '+JSON.stringify(name)+'\nlanguage: typescript\n'+(name===names[3]?'publish: false\n':''));
     const preview=await runCli(root,['verifyPublish','--build','--dry-run','--json']);
     assert.equal(preview.status,0,preview.stderr);
     const plan=JSON.parse(preview.stdout);
-    assert.deepEqual(plan.nodes.map(n=>n.target.module).sort(),names.slice(0,2).sort());
+    assert.deepEqual(plan.nodes.map(n=>n.target.module).sort(),names.slice(0,3).sort());
     assert.ok(plan.nodes.every(n=>n.action.command.includes(registry)));
     assert.equal(queried.size,0);
     const result=await runCli(root,['verifyPublish','--build','-w','1']);
     assert.notEqual(result.status,0,result.stdout);
-    assert.equal(queried.get(names[0]),1);
-    assert.equal(queried.get(names[1]),1);
-    assert.equal(queried.has(names[2]),false);
+    assert.doesNotMatch(result.stdout,/\b@fixture\/visible\b/);
+    assert.match(result.stdout,/@fixture\/missing\s+NOT-VISIBLE.*E404/);
+    assert.match(result.stdout,/@fixture\/unknown\s+UNKNOWN/);
+    assert.match(result.stdout,/3 checked: 1 published, 1 not visible, 1 unknown/);
+    assert.match(result.stdout,/Session: /);
+    assert.doesNotMatch(result.stdout+result.stderr,/@fixture\/disabled/);
+    assert.doesNotMatch(result.stderr,/laoban log -p/);
+    for(const name of names.slice(0,3))assert.equal(queried.get(name),1);
+    assert.equal(queried.has(names[3]),false);
     const status=await runCli(root,['admin','status','--script','verifyPublish','--full','--json']);
     assert.equal(status.status,0,status.stderr);
     const records=JSON.parse(status.stdout).records;
-    assert.equal(records.length,2,JSON.stringify(records));
-    assert.equal(records.find(r=>r.directory==='visible').succeeded,false);
+    assert.equal(records.length,3,JSON.stringify(records));
+    assert.equal(records.find(r=>r.directory==='visible').succeeded,true);
     assert.equal(records.find(r=>r.directory==='missing').succeeded,false);
-    // Independent verification can be rerun without publishing or mutating Git.
-    const second=await runCli(root,['verifyPublish','--build','--module','^@fixture/visible$']);
+    assert.equal(records.find(r=>r.directory==='unknown').succeeded,false);
+    // Same fresh queries, different presentation. Full includes successful rows.
+    const full=await runCli(root,['verifyPublish','--build','--full']);
+    assert.notEqual(full.status,0);
+    assert.match(full.stdout,/@fixture\/visible\s+PUBLISHED/);
+    assert.match(full.stdout,/@fixture\/missing\s+NOT-VISIBLE/);
+    assert.match(full.stdout,/@fixture\/unknown\s+UNKNOWN/);
+    const json=await runCli(root,['verifyPublish','--build','--json']);
+    assert.notEqual(json.status,0);
+    const document=JSON.parse(json.stdout);
+    assert.equal(document.version,version);
+    assert.ok(document.session);
+    assert.deepEqual(document.summary,{total:3,published:1,notVisible:1,unknown:1});
+    assert.deepEqual(Object.fromEntries(document.rows.map(r=>[r.module,r.status])),{
+        [names[0]]:'published',[names[1]]:'not-visible',[names[2]]:'unknown'});
+    assert.match(document.rows.find(r=>r.module===names[1]).errors.join(' '),/E404/);
+    assert.deepEqual(document.recordingErrors,[]);
+    for(const name of names.slice(0,3))assert.equal(queried.get(name),3);
+    assert.equal(queried.has(names[3]),false);
+    // Fresh visibility on a later run; no Git changes or dist required.
+    const second=await runCli(root,['verifyPublish','--build','--module','^@fixture/missing$']);
     assert.equal(second.status,0,second.stderr+'\n'+second.stdout);
-    const packageLines=text=>text.trim().split(/\r?\n/).filter(line=>!line.startsWith('npm warn '));
-    assert.deepEqual(packageLines(second.stdout),[names[0]+'@'+version]);
-    assert.equal(queried.get(names[0]),2);assert.equal(queried.get(names[1]),1);
+    assert.match(second.stdout,/1 checked: 1 published, 0 not visible, 0 unknown/);
+    assert.doesNotMatch(second.stdout,/@fixture\/missing/);
+    assert.equal(queried.get(names[1]),4);
     const next=await runCli(root,['admin','status','--script','verifyPublish','--full','--json']);
-    const visible=JSON.parse(next.stdout).records.find(r=>r.directory==='visible');
+    const visible=JSON.parse(next.stdout).records.find(r=>r.directory==='missing');
     assert.equal(visible.succeeded,true);
     const log=await readFile(join(root,'.laoban/sessions',visible.session,visible.logPath),'utf8');
-    assert.deepEqual(packageLines(log),[names[0]+'@'+version]);
+    assert.ok(log.includes(JSON.stringify(names[1]+'@'+version)));
+    const empty=await runCli(root,['verifyPublish','--build','--module','^@fixture/disabled$','--json']);
+    assert.equal(empty.status,0,empty.stderr+'\n'+empty.stdout);
+    assert.deepEqual(JSON.parse(empty.stdout).summary,{total:0,published:0,notVisible:0,unknown:0});
+    assert.equal(queried.has(names[3]),false);
 });
