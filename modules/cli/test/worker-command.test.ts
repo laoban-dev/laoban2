@@ -3,15 +3,16 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import type {WorkerRegistration,WorkerTiming} from '@laoban/worker';
 import {runCli} from '../test-support/cli-fixture.mjs';
 test('admin worker commands use configured directory; list and stop are filesystem operations',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-worker-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));await writeFile(join(root,'.laoban','laoban.yaml'),'name: worker-test\n');
     const missing=await runCli(root,['admin','worker','list']);assert.notEqual(missing.status,0);assert.match(missing.stderr,/workers.directory/);
     await writeFile(join(root,'.laoban','config.yaml'),'workers:\n  directory: communication\n');
-    const calls=[];
+    const calls:(WorkerRegistration|WorkerTiming)[]=[];
     const started=await runCli(root,['admin','worker','start','--name','test worker'],{
-        workerRegistration:name=>({id:'worker-one',name}),
+        workerRegistration:name=>{assert.ok(name);return {id:'worker-one',name};},
         startWorker:async(store,reg,config,onStart)=>{
             calls.push(reg,config);await store.publish(reg,{timestamp:Date.now(),status:'idle'});onStart();
         }

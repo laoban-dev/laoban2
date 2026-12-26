@@ -5,14 +5,18 @@ import {writeFile,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 (async()=>{
-    const store=await localWorkerStore(process.argv[2],files);
+    const directory=process.argv[2];
+    if(!directory)throw Error('Expected worker communication directory');
+    const store=await localWorkerStore(directory,files);
     const identity=newWorkerRegistration();
     await startLocalWorker(store,identity,{heartbeatMs:30,pollMs:15,expiryMs:400},()=>console.log(identity.id),async(jcl,dir)=>{
-        await writeFile(join(dir,'evidence.log'),jcl.args[0]);
-        if(jcl.args[0]==='hold'){
-            for(;;){try{await readFile(join(dir,'release'));break;}catch(e){if(e.code!=='ENOENT')throw e;}await delay(15);}
+        const arg=jcl.args[0];
+        if(arg===undefined)throw Error('Expected a job argument');
+        await writeFile(join(dir,'evidence.log'),arg);
+        if(arg==='hold'){
+            for(;;){try{await readFile(join(dir,'release'));break;}catch(e){if(!(e instanceof Error&&'code' in e&&e.code==='ENOENT'))throw e;}await delay(15);}
         }
-        if(jcl.args[0]==='throw')throw Error('injected exception');
-        return jcl.args[0]==='fail'?{status:'failed',reason:'injected failure'}:{status:'succeeded'};
+        if(arg==='throw')throw Error('injected exception');
+        return arg==='fail'?{status:'failed',reason:'injected failure'}:{status:'succeeded'};
     });
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,9 +1,11 @@
 import {test} from 'node:test';
+import type {TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
+import type {ChildProcess} from 'node:child_process';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
@@ -11,15 +13,15 @@ const files={paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryE
 import {localWorkerStore,nativeWorkerClock} from '../src/index';
 import {awaitJob,discoverWorkers,parseJcl} from '@laoban/worker';
 const timing={heartbeatMs:30,pollMs:15,expiryMs:1200};
-const jcl=(workerId,sessionId,args=['ok'])=>({workerId,sessionId,project:'@test/project',sha:'a'.repeat(40),args});
-async function until(f,ms=10000){
+const jcl=(workerId:string,sessionId:string,args=['ok'])=>({workerId,sessionId,project:'@test/project',sha:'a'.repeat(40),args});
+async function until<T>(f:()=>T|undefined|Promise<T|undefined>,ms=10000):Promise<T>{
     const end=Date.now()+ms;
     do{const value=await f();if(value)return value;await delay(20);}while(Date.now()<end);
     throw Error('Timed out waiting for worker observation');
 }
-async function fixture(t){
+async function fixture(t:TestContext){
     const root=await mkdtemp(join(tmpdir(),'laoban-workers-'));
-    const store=await localWorkerStore(root,files);const children=[];
+    const store=await localWorkerStore(root,files);const children:ChildProcess[]=[];
     // Ensure child processes exit before removing the communication directory.
     t.after(async()=>{for(const c of children)if(c.exitCode===null&&c.signalCode===null){c.kill('SIGKILL');await once(c,'exit');}await rm(root,{recursive:true,force:true});});
     async function start(){
@@ -39,8 +41,8 @@ test('two worker processes, independent registration, immutable JCL, busy reject
     const job=jcl(a.id,'session-A',['hold']),other=jcl(a.id,'session-B'),second=jcl(b.id,'session-C');
     await store.submit(job);
     await until(async()=> (await store.state(job.sessionId)).admission?.status==='accepted');
-    await until(async()=> (await store.workers()).find(w=>w.registration.id===a.id&&w.heartbeat.status==='busy'));
-    const hb=(await store.workers()).find(w=>w.registration.id===a.id).heartbeat;
+    const busy=await until(async()=> (await store.workers()).find(w=>w.registration.id===a.id&&w.heartbeat.status==='busy'));
+    const hb=busy.heartbeat;
     await store.submit(other);await store.submit(second);
     assert.deepEqual(await awaitJob(store,other,nativeWorkerClock,timing,hb),{status:'rejected',reason:'Worker busy'});
     assert.deepEqual(await awaitJob(store,second,nativeWorkerClock,timing,b.view.heartbeat),{status:'succeeded'});
@@ -62,7 +64,7 @@ test('two worker processes, independent registration, immutable JCL, busy reject
 test('worker loss after acceptance preserves evidence and fails, stale cleanup never deletes JCL', {timeout:20000},async t=>{
     const {store,start}=await fixture(t),a=await start();
     const job=jcl(a.id,'lost',['hold']);await store.submit(job);
-    await until(async()=>{try{return await readFile(join(store.jobDirectory(job.sessionId),'evidence.log'),'utf8');}catch(e){if(e.code!=='ENOENT')throw e;}});
+    await until(async()=>{try{return await readFile(join(store.jobDirectory(job.sessionId),'evidence.log'),'utf8');}catch(e){if(!(e instanceof Error&&'code' in e&&e.code==='ENOENT'))throw e;}});
     a.c.kill('SIGKILL');await once(a.c,'exit');
     assert.deepEqual(await awaitJob(store,job,nativeWorkerClock,timing,a.view.heartbeat),{status:'failed',reason:'Worker heartbeat expired: '+a.id});
     assert.deepEqual(await discoverWorkers(store,Date.now(),timing.expiryMs),[]);
@@ -72,11 +74,11 @@ test('worker loss after acceptance preserves evidence and fails, stale cleanup n
 test('failure and exceptions become explicit results; incomplete publication ignored; duplicate submissions cannot replace', {timeout:20000},async t=>{
     const {root,store,start}=await fixture(t),a=await start();
     const partial=join(root,'jcl','.offer-test');await mkdir(partial);await writeFile(join(partial,'jcl.json'),'{');
-    for(const [args,expected] of [[['fail'],{status:'failed',reason:'injected failure'}],[['throw'],{status:'failed',reason:'injected exception'}]]){
-        const job=jcl(a.id,args[0],args);
+    for(const [arg,reason] of [['fail','injected failure'],['throw','injected exception']] as const){
+        const job=jcl(a.id,arg,[arg]);
         const submissions=await Promise.allSettled([store.submit(job),store.submit(job)]);
         assert.deepEqual(submissions.map(s=>s.status).sort(),['fulfilled','rejected']);
-        assert.deepEqual(await awaitJob(store,job,nativeWorkerClock,timing,a.view.heartbeat),expected);
+        assert.deepEqual(await awaitJob(store,job,nativeWorkerClock,timing,a.view.heartbeat),{status:'failed',reason});
     }
     await store.requestStop(a.id);await until(()=>a.c.exitCode===0);
     const dead=jcl(a.id,'not-accepted');await store.submit(dead);
