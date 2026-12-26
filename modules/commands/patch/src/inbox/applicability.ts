@@ -1,0 +1,67 @@
+import {subject} from '../delivery/commit-trailers';
+import {sameLogicalChange} from '../delivery/manifest';
+import {parseReceipt} from '../delivery/receipt';
+import {reason} from '../diagnostics';
+import type {Scope} from '../project-scope';
+import {threadViews} from '../threads/registry';
+import type {ThreadReader,ThreadView} from '../threads/registry';
+import {discover} from './discovery';
+import type {DiscoveryAccess,DiscoveryServices,Discovered} from './discovery';
+import type {Candidate,GitEntry,ThreeWayPatch} from './candidate';
+import {matchHistory,matchLegacySubject,mergeCandidate,preferLatestAttempts} from './decisions';
+
+export interface InboxAccess extends DiscoveryAccess,ThreadReader {
+    readReceipt(root:string):Promise<unknown>;
+    status(root:string):Promise<string>;
+    recent(root:string,depth:number):Promise<readonly GitEntry[]>;
+    history(root:string,id:string,thread?:string):Promise<readonly GitEntry[]>;
+    patchId(root:string,patch:Uint8Array):Promise<string|undefined>;
+    recentPatchIds(root:string,depth:number):Promise<readonly {patchId:string;revision:string}[]>;
+    applyCheck(root:string,patch:Uint8Array,reverse?:boolean):Promise<string|null>;
+    mergePatch(root:string,revision:string,patch:Uint8Array):Promise<ThreeWayPatch>;
+}
+export interface InboxServices extends DiscoveryServices {readonly patchAccess:InboxAccess}
+export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:readonly Discovered[]):Promise<Candidate[]>{
+    const a=s.patchAccess,raw=await a.readReceipt(q.root),pending=parseReceipt(raw);
+    // Only acquire repository state when a recognised, relevant delivery
+    // exists. An empty inbox should not walk the whole working tree.
+    let status:string|undefined,recent:readonly GitEntry[]|undefined,threads:ThreadView[]|undefined,patchIds:readonly {patchId:string;revision:string}[]|undefined;
+    const candidates:Candidate[]=[];
+    for(const {path,pkg:p,reason:invalid} of found??await discover(s,q,o)){
+        try{
+            if(!p){candidates.push({path,state:'invalid',reason:invalid??'Invalid delivery'});continue;}
+            const m=p.manifest,base={path,manifest:m,pkg:p,subject:subject(p.message)};
+            if(m.project!==q.project){candidates.push({...base,state:'wrong-project'});continue;}
+            recent??=await a.recent(q.root,q.depth);
+            const historical=matchHistory(base,recent)??matchHistory(base,await a.history(q.root,m.change.id,m.thread.id));
+            if(historical){candidates.push(historical);continue;}
+            threads??=await threadViews(a,q.root);
+            const threadState:NonNullable<Candidate['threadState']>=threads.find(t=>t.id===m.thread.id)?.state??'unknown';
+            const delivery={...base,threadState};
+            if(threadState==='closed'){candidates.push({...delivery,state:'closed-thread',reason:'Thread is closed; use patch thread reopen '+m.thread.id});continue;}
+            if(pending){candidates.push({...delivery,state:sameLogicalChange(pending.manifest,m)&&pending.manifest.change.attempt===m.change.attempt?'applied':'blocked',
+                reason:'An interrupted delivery is pending; use patch receive to recover' });continue;}
+            status??=await a.status(q.root);
+            if(status){candidates.push({...delivery,state:'blocked',reason:'Working tree or index is not clean'});continue;}
+            const problem=await a.applyCheck(q.root,p.patch);
+            if(!problem){candidates.push({...delivery,state:'new'});continue;}
+            // Legacy/manual commits have no delivery trailers. A stable patch ID
+            // is stronger than a subject; matching a subject alone is a diagnosis,
+            // not proof that precisely the same change was integrated.
+            let matched:GitEntry|undefined;
+            try{
+                const fingerprint=await a.patchId(q.root,p.patch);
+                if(fingerprint){patchIds??=await a.recentPatchIds(q.root,q.depth);const hit=patchIds.find(x=>x.patchId===fingerprint&&recent!.some(r=>r.revision===x.revision));matched=recent.find(r=>r.revision===hit?.revision);}
+            }catch{/* History fingerprint is optional; applicability still decides. */}
+            if(matched){candidates.push({...delivery,state:'already-applied',matchedCommit:{revision:matched.revision,subject:subject(matched.message),evidence:'patch-id'}});continue;}
+            const entry=matchLegacySubject(p.message,recent);
+            if(entry){candidates.push({...delivery,state:'likely-applied',matchedCommit:{revision:entry.revision,subject:subject(entry.message),evidence:'subject'},reason:'Recent commit has the same subject; inspect before requesting a rebase\n'+problem});continue;}
+            if(!await a.applyCheck(q.root,p.patch,true))candidates.push({...delivery,state:'present',reason:'Changes appear present without delivery metadata; inspect manually'});
+            else {
+                const merged=await a.mergePatch(q.root,q.head,p.patch);
+                candidates.push(mergeCandidate(delivery,merged,problem));
+            }
+        }catch(e){candidates.push({path,state:'invalid',reason:reason(e)});}
+    }
+    return preferLatestAttempts(candidates);
+}

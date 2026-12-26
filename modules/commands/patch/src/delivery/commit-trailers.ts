@@ -37,3 +37,5 @@ export function containsSupersession(messages:readonly string[],m:ChangeManifest
             logicalKey({thread:{id:thread},change:{id:change}})!==logicalKey(m)&&footer.includes('Supersedes: '+logicalKey(m));
     });
 }
+
+export const subject=(text:string)=>text.trim().split(/\r?\n/)[0]??'';

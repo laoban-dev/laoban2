@@ -2,9 +2,7 @@ import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {runWithObservability,reportOutcome} from '@laoban/command-support';
 import type {GlobalOptions,ClipboardWriter} from '@laoban/command-support';
-import {readLocalDocument,isDocumentObject} from '@laoban/config-discovery';
-import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {loadRuntimeConfig} from '@laoban/runtime-config';
+import {isDocumentObject} from '@laoban/config-discovery';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import type {ScriptInvocationEvidence} from '@laoban/command-script';
 import type {SessionHistoryRecord} from '@laoban/session';
@@ -19,12 +17,25 @@ import {recentRecoveries,recoveryStatus} from './recent-recoveries';
 
 import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
 import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
-import {sha,id,nonblank,exact,positive} from './delivery/validation';
-import {commitMessage,commitTrailers,containsChange,containsSupersession} from './delivery/commit-trailers';
-import {parsePackage,decodeUtf8} from './delivery/package';
+import {sha,id,nonblank,positive} from './delivery/validation';
+import {commitMessage,commitTrailers,containsChange,containsSupersession,subject} from './delivery/commit-trailers';
+import {decodeUtf8} from './delivery/package';
 import type {Package,Member,Handover} from './delivery/package';
 import {parseReceipt} from './delivery/receipt';
 import type {Receipt} from './delivery/receipt';
+
+import {scope} from './project-scope';
+import type {Scope,ScopeAccess,ScopeServices} from './project-scope';
+import {threadViews,saveThread} from './threads/registry';
+import type {ThreadWriter,ThreadRecord,CheckState} from './threads/registry';
+import {changeThread} from './threads/lifecycle';
+import {discover} from './inbox/discovery';
+import type {Discovered} from './inbox/discovery';
+import {scan} from './inbox/applicability';
+import type {InboxAccess,InboxServices} from './inbox/applicability';
+import {relevant,eligibleDeliveries,selectDelivery,groupArrivals} from './inbox/decisions';
+import {show} from './inbox/presentation';
+import {reason,errorDetails} from './diagnostics';
 
 export {parseManifest} from './delivery/manifest';
 export type {ChangeManifest} from './delivery/manifest';
@@ -32,28 +43,18 @@ export {commitMessage,containsChange,containsSupersession} from './delivery/comm
 export {parsePackage} from './delivery/package';
 export type {Handover} from './delivery/package';
 
-export type ThreeWayPatch = {readonly alreadyPresent?:readonly string[]} & (
-    | {readonly kind:'merged';readonly patch:Uint8Array;readonly tree:string}
-    | {readonly kind:'unchanged'}
-    | {readonly kind:'failed';readonly problem:string;readonly conflicts:readonly string[]});
-interface GitEntry {readonly revision:string;readonly message:string}
-export interface PatchAccess {
-    root(directory:string):Promise<string>;fileName(path:string):string;defaultDirectory():string;directory(root:string,path:string):string;
-    read(path:string):Promise<Uint8Array>;list(directory:string,scanLimit:number):Promise<readonly string[]>;
-    head(root:string):Promise<string>;status(root:string):Promise<string>;tree(root:string):Promise<string>;idle(root:string):Promise<void>;
-    recent(root:string,depth:number):Promise<readonly GitEntry[]>;history(root:string,id:string,thread?:string):Promise<readonly GitEntry[]>;
-    patchId(root:string,patch:Uint8Array):Promise<string|undefined>;recentPatchIds(root:string,depth:number):Promise<readonly {patchId:string;revision:string}[]>;
-    applyCheck(root:string,patch:Uint8Array,reverse?:boolean):Promise<string|null>;apply(root:string,patch:Uint8Array):Promise<void>;
-    mergePatch(root:string,revision:string,patch:Uint8Array):Promise<ThreeWayPatch>;
-    readThreads(root:string):Promise<unknown>;writeThreads(root:string,data:ThreadRegistry):Promise<void>;
-    readReceipt(root:string):Promise<unknown>;writeReceipt(root:string,receipt:Receipt):Promise<void>;clearReceipt(root:string):Promise<void>;
+export type {ThreeWayPatch} from './inbox/candidate';
+export interface PatchAccess extends ScopeAccess,InboxAccess,ThreadWriter {
+    fileName(path:string):string;
+    tree(root:string):Promise<string>;idle(root:string):Promise<void>;
+    apply(root:string,patch:Uint8Array):Promise<void>;
+    writeReceipt(root:string,receipt:Receipt):Promise<void>;clearReceipt(root:string):Promise<void>;
     lock<T>(root:string,work:()=>Promise<T>):Promise<T>;
     recordCheck(root:string,revision:string,state:CheckState):Promise<void>;
-    verificationState(root:string,revision:string):Promise<CheckState|undefined>;
     isAncestor(root:string,ancestor:string,descendant:string):Promise<boolean>;
     commitInfo(root:string,sha:string):Promise<{parents:readonly string[];message:string}>;
     threadDelta(root:string,thread:string):Promise<{revision:string;head:string;commits:string;files:string}>;
-    commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;threads(root:string):Promise<readonly string[]>;
+    commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;
 }
 export type DeliveryPhase='integrating'|'rebase handover'|'check queued'|'check running'|'check offered'|'check failed — handover';
 export interface DeliveryResult {
@@ -64,10 +65,8 @@ export interface DeliveryResult {
 export type DeliveryAction='receive'|'verify'|'commit';
 export interface DeliverySession {readonly id:string;readonly rootCommand:string;update?():Promise<void>}
 export interface DeliveryHistoryRecord extends SessionHistoryRecord {readonly liveDelivery?:Record<string,unknown>}
-export interface PatchServices {
-    readonly patchAccess:PatchAccess;readonly hasDeliveryManifest:(file:string)=>Promise<boolean>;readonly decodeDelivery:(bytes:Uint8Array)=>readonly Member[];
-    readonly configFiles:LocalFileAccess;readonly formats:StructuredFileFormats;readonly defaultWorkers:number;
-    readonly cwd:()=>string;readonly output:Output;readonly error:Output;
+export interface PatchServices extends ScopeServices,InboxServices {
+    readonly patchAccess:PatchAccess;readonly output:Output;
     readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession,failureContext?:ScriptInvocationEvidence,forceWorker?:boolean)=>Promise<void>;
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
     readonly copyToClipboard?:ClipboardWriter;
@@ -77,156 +76,7 @@ export interface PatchServices {
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }
 type Options={directory?:string;file?:string;json?:boolean;all?:boolean;full?:boolean;last?:string;failed?:boolean};
-type Candidate={readonly path:string;readonly state:'new'|'conflict'|'committed'|'applied'|'wrong-project'|'blocked'|'present'|'invalid'|'superseded'|'closed-thread'|'already-applied'|'likely-applied';readonly subject?:string;readonly matchedCommit?:{readonly revision:string;readonly subject:string;readonly evidence:'delivery-id'|'patch-id'|'subject'|'supersedes'};readonly threadState?:'active'|'unknown'|'closed';readonly manifest?:ChangeManifest;readonly reason?:string;readonly pkg?:Package;readonly merged?:Extract<ThreeWayPatch,{kind:'merged'}>;readonly conflicts?:readonly string[];readonly alreadyPresent?:readonly string[]};
-interface Scope {root:string;project:string;incoming:string;depth:number;scanLimit:number;head:string;dispatch:boolean}
-async function scope(s:PatchServices,o:Options):Promise<Scope>{
-    const root=await s.patchAccess.root(o.directory??s.cwd());
-    const file=s.patchAccess.directory(root,'.laoban/laoban.yaml');
-    const doc=reportOutcome(await readLocalDocument(s.configFiles.paths,s.configFiles.readBytes,file,s.formats),s.error);
-    if(!isDocumentObject(doc)||!nonblank(doc.name))throw Error('Delivery intake requires an explicit project name in '+file);
-    const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,root,s.formats,s.defaultWorkers),s.error),config=runtime.patches;
-    return {root,project:doc.name,incoming:config.directory?s.patchAccess.directory(root,config.directory):s.patchAccess.defaultDirectory(),
-        depth:config.gitHistoryDepth,scanLimit:config.scanLimit,head:await s.patchAccess.head(root),dispatch:runtime.workers.dispatch};
-}
-type CheckState='pending'|'passed'|'failed'|'inconclusive';
-interface ThreadRecord {readonly id:string;readonly title:string;readonly state:'active'|'closed';readonly deliveryFile?:string;readonly check?:{readonly revision:string;readonly state:CheckState}}
-interface ThreadRegistry {readonly version:1;readonly threads:readonly ThreadRecord[]}
-interface ThreadView extends ThreadRecord {readonly revision?:string}
-function parseThreads(raw:unknown):ThreadRegistry {
-    if(raw===undefined)return {version:1,threads:[]};
-    if(!exact(raw,['version','threads'])||raw.version!==1||!Array.isArray(raw.threads))throw Error('Invalid local development-thread registry');
-    const entries:ThreadRecord[]=[],seen=new Set<string>();
-    for(const t of raw.threads){
-        if(!exact(t,['id','title','state','check','deliveryFile'])||!id(t.id)||!nonblank(t.title)||(t.deliveryFile!==undefined&&!nonblank(t.deliveryFile))||(t.state!=='active'&&t.state!=='closed')||seen.has(t.id))throw Error('Invalid local development-thread record');
-        const check=t.check;
-        if(check!==undefined&&(!exact(check,['revision','state'])||!sha(check.revision)||!['pending','passed','failed','inconclusive'].includes(check.state as string)))throw Error('Invalid thread verification record');
-        seen.add(t.id);entries.push({id:t.id,title:t.title,state:t.state,...(typeof t.deliveryFile==='string'?{deliveryFile:t.deliveryFile}:{}),...(check?{check:check as NonNullable<ThreadRecord['check']>}:{})});
-    }
-    return {version:1,threads:entries};
-}
-async function threadViews(a:PatchAccess,root:string):Promise<ThreadView[]> {
-    const registry=parseThreads(await a.readThreads(root)),tags=await a.threads(root),views=new Map<string,ThreadView>();
-    for(const line of tags){const [thread,revision]=line.split('\t');if(id(thread)&&sha(revision))views.set(thread,{id:thread,title:thread,state:'active',revision});}
-    for(const t of registry.threads)views.set(t.id,{...t,...(views.get(t.id)?.revision?{revision:views.get(t.id)!.revision}:{})});
-    return Promise.all([...views.values()].sort((a,b)=>a.id.localeCompare(b.id)).map(async t=>{
-        if(!t.check)return t;
-        const state=await a.verificationState(root,t.check.revision);
-        return state?{...t,check:{revision:t.check.revision,state}}:t;
-    }));
-}
-async function saveThread(a:PatchAccess,root:string,record:ThreadRecord){
-    const registry=parseThreads(await a.readThreads(root));
-    await a.writeThreads(root,{version:1,threads:[...registry.threads.filter(t=>t.id!==record.id),record]});
-}
-async function changeThread(s:PatchServices,q:Scope,thread:string,action:'start'|'close'|'reopen',title?:string){
-    if(!id(thread)||title!==undefined&&!nonblank(title))throw Error('Invalid development thread ID or title');
-    const a=s.patchAccess,existing=(await threadViews(a,q.root)).find(t=>t.id===thread);
-    if(action==='start'&&existing)throw Error('Thread already exists; use patch thread reopen if closed');
-    if(action!=='start'&&!existing)throw Error('Unknown development thread: '+thread);
-    const next:ThreadRecord={id:thread,title:title??existing?.title??thread,state:action==='close'?'closed':'active',...(existing?.check?{check:existing.check}:{}),...(existing?.deliveryFile?{deliveryFile:existing.deliveryFile}:{})};
-    await saveThread(a,q.root,next);s.output('Thread '+thread+': '+next.state+'\n');
-}
-const subject=(text:string)=>text.trim().split(/\r?\n/)[0]??'';
-const normalSubject=(text:string)=>subject(text).toLowerCase().replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/, '').replace(/\s+/g,' ').trim();
-const hasDeliveryTrailers=(text:string)=>/^Development-Thread:/im.test(text)||/^Change-Id:/im.test(text);
-const reason=(e:unknown)=>e instanceof Error?e.message:String(e);
 const changedOnlyInIndex=(status:string)=>status.split('\0').filter(Boolean).every(e=>/^[AMDRCT]  /.test(e));
-async function packageAt(s:PatchServices,path:string):Promise<Package|undefined>{
-    const format=s.formats.get('yaml');if(!format)throw Error('No YAML format registered');
-    return parsePackage(path,s.decodeDelivery(await s.patchAccess.read(path)),(file,b)=>reportOutcome(format.parse(file,b),()=>{}));
-}
-type Discovered={readonly path:string;readonly pkg?:Package;readonly reason?:string};
-async function discover(s:PatchServices,q:Scope,o:Options):Promise<Discovered[]>{
-    const a=s.patchAccess,paths=o.file?[a.directory(s.cwd(),o.file)]:await a.list(q.incoming,q.scanLimit);
-    const found:Discovered[]=[];
-    for(const path of paths){
-        try{
-            if(!o.file&&!await s.hasDeliveryManifest(path))continue;
-            const pkg=await packageAt(s,path);
-            if(pkg)found.push({path,pkg});else if(o.file)found.push({path,reason:'Not a delivery ZIP'});
-        }catch(e){found.push({path,reason:reason(e)});}
-    }
-    return found;
-}
-async function scan(s:PatchServices,q:Scope,o:Options,found?:readonly Discovered[]):Promise<Candidate[]>{
-    const a=s.patchAccess,raw=await a.readReceipt(q.root),pending=parseReceipt(raw);
-    // Only acquire repository state when a recognised, relevant delivery
-    // exists. An empty inbox should not walk the whole working tree.
-    let status:string|undefined,recent:readonly GitEntry[]|undefined,threads:ThreadView[]|undefined,patchIds:readonly {patchId:string;revision:string}[]|undefined;
-    const candidates:Candidate[]=[];
-    for(const {path,pkg:p,reason:invalid} of found??await discover(s,q,o)){
-        try{
-            if(!p){candidates.push({path,state:'invalid',reason:invalid??'Invalid delivery'});continue;}
-            const m=p.manifest,base={path,manifest:m,pkg:p,subject:subject(p.message)};
-            if(m.project!==q.project){candidates.push({...base,state:'wrong-project'});continue;}
-            recent??=await a.recent(q.root,q.depth);
-            const match=(entries:readonly GitEntry[])=>{
-                const integrated=entries.find(entry=>containsChange([entry.message],m));
-                if(integrated)return {...base,state:'committed' as const,matchedCommit:{revision:integrated.revision,subject:subject(integrated.message),evidence:'delivery-id' as const}};
-                const replacement=entries.find(entry=>containsSupersession([entry.message],m));
-                if(replacement)return {...base,state:'superseded' as const,reason:'Superseded by an integrated delivery',matchedCommit:{revision:replacement.revision,subject:subject(replacement.message),evidence:'supersedes' as const}};
-                return undefined;
-            };
-            const historical=match(recent)??match(await a.history(q.root,m.change.id,m.thread.id));
-            if(historical){candidates.push(historical);continue;}
-            threads??=await threadViews(a,q.root);
-            const threadState:NonNullable<Candidate['threadState']>=threads.find(t=>t.id===m.thread.id)?.state??'unknown';
-            const delivery={...base,threadState};
-            if(threadState==='closed'){candidates.push({...delivery,state:'closed-thread',reason:'Thread is closed; use patch thread reopen '+m.thread.id});continue;}
-            if(pending){candidates.push({...delivery,state:sameLogicalChange(pending.manifest,m)&&pending.manifest.change.attempt===m.change.attempt?'applied':'blocked',
-                reason:'An interrupted delivery is pending; use patch receive to recover' });continue;}
-            status??=await a.status(q.root);
-            if(status){candidates.push({...delivery,state:'blocked',reason:'Working tree or index is not clean'});continue;}
-            const problem=await a.applyCheck(q.root,p.patch);
-            if(!problem){candidates.push({...delivery,state:'new'});continue;}
-            // Legacy/manual commits have no delivery trailers. A stable patch ID
-            // is stronger than a subject; matching a subject alone is a diagnosis,
-            // not proof that precisely the same change was integrated.
-            let matched:GitEntry|undefined;
-            try{
-                const fingerprint=await a.patchId(q.root,p.patch);
-                if(fingerprint){patchIds??=await a.recentPatchIds(q.root,q.depth);const hit=patchIds.find(x=>x.patchId===fingerprint&&recent!.some(r=>r.revision===x.revision));matched=recent.find(r=>r.revision===hit?.revision);}
-            }catch{/* History fingerprint is optional; applicability still decides. */}
-            if(matched){candidates.push({...delivery,state:'already-applied',matchedCommit:{revision:matched.revision,subject:subject(matched.message),evidence:'patch-id'}});continue;}
-            const intendedSubject=normalSubject(p.message);
-            const named=recent.filter(entry=>intendedSubject&&!hasDeliveryTrailers(entry.message)&&normalSubject(entry.message)===intendedSubject);
-            if(named.length===1){const entry=named[0]!;candidates.push({...delivery,state:'likely-applied',matchedCommit:{revision:entry.revision,subject:subject(entry.message),evidence:'subject'},reason:'Recent commit has the same subject; inspect before requesting a rebase\n'+problem});continue;}
-            if(!await a.applyCheck(q.root,p.patch,true))candidates.push({...delivery,state:'present',reason:'Changes appear present without delivery metadata; inspect manually'});
-            else {
-                const merged=await a.mergePatch(q.root,q.head,p.patch);
-                const evidence=merged.alreadyPresent?.length?{alreadyPresent:merged.alreadyPresent}:{};
-                if(merged.kind==='merged')candidates.push({...delivery,...evidence,state:'new',merged,reason:'Concurrent changes can be merged automatically'});
-                else if(merged.kind==='unchanged')candidates.push({...delivery,...evidence,state:'present',reason:'Three-way merge produces no change; inspect manually'});
-                else candidates.push({...delivery,...evidence,state:'conflict',conflicts:merged.conflicts,reason:(merged.alreadyPresent?.length?'':problem+'\n')+'Three-way merge: '+merged.problem+
-                    (merged.alreadyPresent?.length?'\nAlready present (not conflicts): '+merged.alreadyPresent.join(', '):'')});
-            }
-        }catch(e){candidates.push({path,state:'invalid',reason:reason(e)});}
-    }
-    // A rebase supersedes earlier attempts, but never choose between two
-    // different packages with the same highest attempt automatically.
-    return candidates.map(c=>c.manifest&&['new','conflict'].includes(c.state)&&candidates.some(other=>
-        other.manifest&&sameLogicalChange(c.manifest!,other.manifest)&&other.manifest.change.attempt>c.manifest!.change.attempt&&['new','conflict','present','already-applied','likely-applied'].includes(other.state))
-        ?{...c,state:'superseded'}:c);
-}
-function relevant(rows:readonly Candidate[],o:Options){
-    return o.file||o.all?rows:rows.filter(r=>!['committed','wrong-project','superseded'].includes(r.state));
-}
-function show(s:PatchServices,rows:readonly Candidate[],o:Options){
-    if(!rows.length)s.output('No actionable delivery packages found\n');
-    for(const row of rows){
-        const label=row.state==='already-applied'?'ALREADY APPLIED':row.state==='likely-applied'?'LIKELY ALREADY APPLIED':row.state.toUpperCase();
-        s.output(label+'  '+s.patchAccess.fileName(row.path)+'\n');
-        if(row.subject)s.output('  Commit: '+row.subject+'\n');
-        if(row.alreadyPresent?.length)s.output('  Already present: '+row.alreadyPresent.length+' file(s)\n');
-        if(row.matchedCommit)s.output('  Existing commit: '+row.matchedCommit.revision.slice(0,12)+' '+row.matchedCommit.subject+(row.matchedCommit.evidence==='subject'?' (subject match; not proven)':'')+'\n');
-        if(o.full){
-            s.output('  File: '+row.path+'\n');
-            if(row.manifest){s.output('  Thread: '+row.manifest.thread.id+'/'+row.manifest.change.id+' #'+row.manifest.change.attempt+'\n');if(row.manifest.supersedes?.length)s.output('  Supersedes: '+row.manifest.supersedes.join(', ')+'\n');}
-            if(row.alreadyPresent?.length)s.output('  '+row.alreadyPresent.join('\n  ')+'\n');
-            if(row.reason)s.output('  '+row.reason.replace(/\n/g,'\n  ')+'\n');
-        }else if(row.reason&&row.state!=='conflict'&&row.state!=='likely-applied')s.output('  '+row.reason.split(/\r?\n/)[0]+'\n');
-    }
-}
 async function assertPending(s:PatchServices,q:Scope,r:Receipt){
     const a=s.patchAccess;await a.idle(q.root);
     if(r.manifest.project!==q.project||r.head!==await a.head(q.root)||r.tree!==await a.tree(q.root)||
@@ -236,7 +86,6 @@ type VerificationJob={readonly kind:'verify';readonly revision:string;readonly f
 type RebaseJob={readonly kind:'rebase';readonly revision:string;readonly pkg:Package;readonly problem?:string;readonly conflicts?:readonly string[]};
 type AfterTransaction=VerificationJob|RebaseJob|undefined;
 const handoverMember=(name:string,text:string):Member=>({path:'.laoban/handover/'+name,bytes:new TextEncoder().encode(text)});
-const errorDetails=(e:unknown)=>Array.isArray((e as {errors?:unknown}|null)?.errors)?(e as {errors:string[]}).errors.join('\n'):reason(e);
 // Legacy receipts predate the stored filename. Recover it only from a
 // uniquely matching delivery (including the commit's change/attempt trailers).
 async function verificationFilename(s:PatchServices,q:Scope,commit:string,filename?:string){
@@ -341,14 +190,11 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const interrupted=parseReceipt(await a.readReceipt(q.root));
     if(interrupted){if(o.file)throw Error('Interrupted delivery pending; run patch receive without --file to recover');s.output('Recovering interrupted delivery\n');return integrate(s,c,q,interrupted,result,o.full);}
     if(await a.status(q.root))throw Error('Working tree or index is not clean; no delivery applied');
-    const rows=await scan(s,q,o,found),eligible=rows.filter(r=>r.state==='new'||r.state==='conflict');
+    const rows=await scan(s,q,o,found),eligible=eligibleDeliveries(rows);
     const historical=rows.filter(r=>['already-applied','likely-applied'].includes(r.state));
     if(historical.length)show(s,historical,o);
     if(!eligible.length){const remaining=relevant(rows,o).filter(r=>!['already-applied','likely-applied'].includes(r.state));if(remaining.length||!historical.length)show(s,remaining,o);if(rows.some(r=>!['committed','wrong-project','superseded','already-applied','likely-applied'].includes(r.state))||o.file&&!rows.some(r=>['committed','superseded','already-applied','likely-applied'].includes(r.state)))throw Error('No eligible delivery');return;}
-    // Scan order is newest first. Superseded attempts are excluded by scan.
-    const row=eligible[0]!,p=row.pkg!;
-    if(!o.file&&eligible.some(other=>other!==row&&other.manifest&&sameLogicalChange(p.manifest,other.manifest)&&other.manifest.change.attempt===p.manifest.change.attempt&&
-        (JSON.stringify(other.manifest.supersedes??[])!==JSON.stringify(p.manifest.supersedes??[])||JSON.stringify(other.manifest.resolves??[])!==JSON.stringify(p.manifest.resolves??[])||other.pkg!.message!==p.message||other.pkg!.patch.length!==p.patch.length||other.pkg!.patch.some((byte,i)=>byte!==p.patch[i]))))throw Error('Different packages claim the same change and attempt; select one with --file');
+    const row=selectDelivery(eligible,o.file)!,p=row.pkg!;
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.phase='integrating';await session?.update?.();
     if(session){
         const known=taskPatches(await s.readDeliverySessions(q.root),parseManifest,q.project).find(r=>r.key===logicalKey(p.manifest));
@@ -381,17 +227,8 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
     const a=s.patchAccess;
     const records=await s.readDeliverySessions(q.root);
     const rebases=rebaseEvidence(records,parseManifest);
-    const groups=new Map<string,Discovered[]>();
-    // Group by logical change, retaining all highest-attempt payloads so the
-    // existing ambiguity guard can refuse conflicting duplicate downloads.
-    for(const entry of [...found].reverse()){
-        const m=entry.pkg?.manifest;
-        if(!m){show(s,[{path:entry.path,state:'invalid',reason:entry.reason??'Invalid delivery'}],o);continue;}
-        if(m.project!==q.project)continue;
-        const key=logicalKey(m),group=groups.get(key),attempt=group?.[0]?.pkg?.manifest.change.attempt??0;
-        if(m.change.attempt>attempt){groups.delete(key);groups.set(key,[entry]);}
-        else if(m.change.attempt===attempt)group!.push(entry);
-    }
+    const {groups,invalid}=groupArrivals(found,q.project);
+    for(const entry of invalid)show(s,[entry],o);
     const scheduled:Promise<void>[]=[];
     const failures:unknown[]=[];
     let closeIntake!:()=>void;
@@ -788,7 +625,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             // A failed context acquisition or ZIP must not create a thread.
             // Archive outside the transaction lock; only registry mutation is serialised.
             const archive=await s.rebaseArchive(context,q.root,handover);
-            await a.lock(q.root,()=>changeThread(s,q,thread,'start',title));
+            await a.lock(q.root,()=>changeThread(a,q.root,s.output,thread,'start',title));
             s.output('Task: '+title+' ('+thread+')\nStarter ZIP: '+archive+'\n\n'+prompt);
         })});
     registerCommand(cli,task,{name:'status',description:'Show activity for the last received task or matching tasks',
@@ -828,7 +665,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         registerCommand(cli,threadCommand,{name:action,description:action+' a development thread',arguments:[{syntax:'<id>',description:'Development thread ID'}],
             options:[{flags:'--directory <path>',description:'Directory within the target Git project'},...(action==='start'?[{flags:'--title <title>',description:'Human-readable thread title'}]:[])],
             action:async([thread]:[string],o:Options&{title?:string})=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
-                const q=await scope(s,o);await s.patchAccess.lock(q.root,()=>changeThread(s,q,thread,action,o.title));
+                const q=await scope(s,o);await s.patchAccess.lock(q.root,()=>changeThread(s.patchAccess,q.root,s.output,thread,action,o.title));
             })});
     }
     for(const name of ['status','inbox','receive','verify','commit','discard','threads'] as const){
