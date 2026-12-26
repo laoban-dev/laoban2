@@ -38,7 +38,7 @@ test('make filters history changes to history and its consumers; unrelated work 
     const changed='modules/commands/history/src/history-command.ts';
     const profiles=[
         ['@laoban/command-history','modules/commands/history',1830],
-        ['@laoban/cli','modules/cli',65970]
+        ['laoban','modules/cli',65970]
     ].map(([module,directory,ms])=>({schemaVersion:1,session:'2026-12-25-001-test',instance:module,
         invocation:'test',script:'test',step:2,directory,finishedAt:'2026-12-25T00:00:00Z',durationNs:ms*1e6,
         attribution:{project:'@laoban/laoban2',module,component:null}}));
@@ -47,7 +47,7 @@ test('make filters history changes to history and its consumers; unrelated work 
     const combined=await plan(changed),split=await plan(changed,profiles);
     for(const history of [combined,split]){
         assert.deepEqual(history.impact.changed,['@laoban/command-history']);
-        assert.deepEqual(history.impact.affected,['@laoban/cli','@laoban/command-history','@laoban/command-patch','@laoban/command-workflows']);
+        assert.deepEqual(history.impact.affected,['@laoban/command-history','@laoban/command-patch','@laoban/command-workflows','laoban']);
         const builds=history.nodes.filter(n=>/pnpm .*run build/.test(n.action.command));
         const tests=history.nodes.filter(n=>/pnpm .*run test/.test(n.action.command));
         assert.equal(builds.length,1);
@@ -61,7 +61,7 @@ test('make filters history changes to history and its consumers; unrelated work 
     assert.deepEqual(testCommands(split).map(filters),[['./modules/cli'],['./modules/commands/history','./modules/commands/patch','./modules/commands/workflows']]);
     const zip=await plan('modules/capabilities/zip/src/index.ts');
     assert.ok(zip.impact.affected.includes('@laoban/zip'));
-    assert.ok(zip.impact.affected.includes('@laoban/cli'));
+    assert.ok(zip.impact.affected.includes('laoban'));
     assert.ok(!zip.impact.affected.includes('@laoban/command-history'));
     assert.ok(!zip.impact.affected.includes('@laoban/command-support'));
     assert.ok(zip.impact.affected.includes('@laoban/command-zip'));
@@ -70,14 +70,14 @@ test('make filters history changes to history and its consumers; unrelated work 
     assert.deepEqual(workflows.impact.affected,['@laoban/command-workflows']);
     const inspect=await plan('modules/commands/inspect/src/module-graph.ts');
     assert.ok(inspect.impact.affected.includes('@laoban/command-inspect'));
-    assert.ok(inspect.impact.affected.includes('@laoban/cli'));
+    assert.ok(inspect.impact.affected.includes('laoban'));
     assert.ok(!inspect.impact.affected.includes('@laoban/command-script'));
     const migration=await plan('modules/commands/migration/src/migration-project.ts');
-    assert.deepEqual(migration.impact.affected,['@laoban/cli','@laoban/command-migration']);
+    assert.deepEqual(migration.impact.affected,['@laoban/command-migration','laoban']);
     assert.ok(!migration.impact.affected.includes('@laoban/command-inspect'));
     const session=await plan('modules/capabilities/session/src/session.ts');
     assert.ok(session.impact.affected.includes('@laoban/command-history'));
-    assert.ok(session.impact.affected.includes('@laoban/cli'));
+    assert.ok(session.impact.affected.includes('laoban'));
     assert.ok(!session.impact.affected.includes('@laoban/command-support'));
 });
 
@@ -91,8 +91,10 @@ test('shared command support runtime and test dependencies stay at the CLI found
         [...commandNames,'support'].map(n=>'@laoban/command-'+n).sort());
     for(const name of [...commandNames,'workflows']){
         const pkg=require('../../commands/'+name+'/package.json');
-        assert.ok(!Object.hasOwn(pkg.dependencies,'@laoban/cli'),name);
-        assert.ok(!Object.hasOwn(pkg.devDependencies,'@laoban/cli'),name);
+        for(const cliName of ['laoban','@laoban/cli']){
+            assert.ok(!Object.hasOwn(pkg.dependencies,cliName),name);
+            assert.ok(!Object.hasOwn(pkg.devDependencies,cliName),name);
+        }
         assert.ok(!Object.hasOwn(pkg.dependencies,'@laoban/command-workflows'),name);
         assert.equal(pkg.private,name==='workflows',name);
     }
@@ -100,8 +102,10 @@ test('shared command support runtime and test dependencies stay at the CLI found
     assert.deepEqual(Object.keys(script.dependencies).filter(n=>n.startsWith('@laoban/command-')),['@laoban/command-support']);
     assert.deepEqual(Object.keys(require('../../commands/workflows/package.json').dependencies),[]);
     const history=require('../../commands/history/package.json');
-    assert.ok(!Object.hasOwn(history.dependencies,'@laoban/cli'));
-    assert.ok(!Object.hasOwn(history.devDependencies,'@laoban/cli'));
+    for(const cliName of ['laoban','@laoban/cli']){
+        assert.ok(!Object.hasOwn(history.dependencies,cliName));
+        assert.ok(!Object.hasOwn(history.devDependencies,cliName));
+    }
 });
 
 test('root CLI passes the clipboard service to the history command',async t=>{
