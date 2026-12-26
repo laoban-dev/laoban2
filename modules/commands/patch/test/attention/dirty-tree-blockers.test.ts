@@ -1,0 +1,39 @@
+import {deliveryFixture,runCli} from '../../test-support/typed-fixture';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {rm} from 'node:fs/promises';
+import {state,statusRow} from '../../test-support/attention-support';
+
+test('status table identifies each dirty-tree blocker without changing Git or duplicating the diagnostic',async t=>{
+    const f=await deliveryFixture(runCli,t),head=f.sha();
+    await f.make('one.zip');
+    await f.make('two.zip',{change:{id:'second',attempt:1}},'other.txt');
+    const reason='Working tree or index is not clean';
+    const assertBlocked=async()=>{
+        const before=f.git('status','--porcelain');
+        const output=await f.ok('status');
+        assert.match(output,/^HEAD .* INCONCLUSIVE \(working tree dirty\)$/m);
+        for(const name of ['one.zip','two.zip']){
+            assert.match(statusRow(output,name),/\s+blocked\s+Working tree or index is not clean$/);
+        }
+        assert.equal(output.split(reason).length-1,2);
+        const json=await state(f);
+        assert.equal(json.dirty,true);
+        assert.equal(json.items.length,2);
+        assert.ok(json.items.every(i=>i.state==='blocked'&&i.reason===reason));
+        assert.equal(f.sha(),head);
+        assert.equal(f.git('status','--porcelain'),before);
+    };
+    await f.put('source.txt','unstaged change\n');
+    await assertBlocked();
+    f.git('add','source.txt');
+    await assertBlocked();
+    f.git('restore','--staged','--worktree','source.txt');
+    await f.put('untracked.txt','untracked change\n');
+    await assertBlocked();
+    await rm(f.root+'/untracked.txt');
+    const clean=await f.ok('status');
+    for(const name of ['one.zip','two.zip'])assert.match(statusRow(clean,name),/\s+ready\s+patch receive$/);
+    assert.doesNotMatch(clean,/Working tree or index is not clean/);
+    assert.equal(f.git('status','--porcelain'),'');
+});

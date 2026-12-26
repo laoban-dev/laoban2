@@ -1,0 +1,30 @@
+import {deliveryFixture,runCli,assertCommittedCheck} from '../../test-support/typed-fixture';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {base,first,second,combined,commit} from '../../test-support/three-way-delivery-support';
+import type {Inbox} from '../../test-support/typed-fixture';
+
+test('two independent deliveries from the same starting revision merge and commit before ordinary checks',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    await f.put('source.txt',base);commit(f,'baseline');
+    const one=await f.make('first.zip',{},'source.txt',first);
+    const two=await f.make('second.zip',{change:{id:'second',attempt:1}},'source.txt',second);
+    await f.ok('receive','--file',one);const revision=f.sha();
+    const inbox=(JSON.parse(await f.ok('inbox','--json')) as Inbox);
+    assert.equal(inbox.deliveries[0]!.state,'new');assert.equal(inbox.deliveries[0]!.integration,'three-way');
+    assert.equal('patch' in inbox.deliveries[0]!,false);
+    const status=JSON.parse(await f.ok('status','--json'));
+    assert.equal(status.items[0].state,'ready');
+    assert.equal(f.sha(),revision);assert.equal(f.git('status','--porcelain'),'');
+    const out=await f.ok('receive','--file',two);
+    assert.match(out,/Concurrent changes merged automatically/);
+    await assertCommittedCheck(f,out);
+    assert.equal(f.git('rev-parse','HEAD^'),revision);
+    assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),combined);
+    assert.equal(f.git('status','--porcelain'),'');
+    assert.equal(JSON.parse(await f.ok('status','--all','--json')).rows[0].patchCheck,true);
+    assert.doesNotMatch(out,/REBASE REQUIRED/);
+    assert.equal((await readdir(join(f.root,'.git'))).filter(n=>n.startsWith('laoban-merge-')).length,0);
+});

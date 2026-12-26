@@ -1,9 +1,8 @@
+import {deliveryFixture,runCli} from '../test-support/typed-fixture';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {runCli} from '../test-support/cli-fixture.mjs';
-import {deliveryFixture} from '../test-support/delivery-fixture.mjs';
 
 test('inbox and receive agree on a delivery whose only baseline drift is CRLF to LF',async t=>{
     const f=await deliveryFixture(runCli,t);

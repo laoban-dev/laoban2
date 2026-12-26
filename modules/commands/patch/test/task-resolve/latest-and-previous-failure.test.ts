@@ -1,0 +1,35 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {utimes} from 'node:fs/promises';
+import {deliveryFixture,runCli} from '../../test-support/typed-fixture';
+import {status,taskStatus,resolve,other} from '../../test-support/task-resolve-support';
+
+test('resolve defaults to the latest failure, -1 selects the previous, failed clipboard remains actionable',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    const first=await f.make('first.zip'),second=await f.make('second.zip',other,'other.txt');
+    await utimes(first,1,1);await utimes(second,2,2);
+    await f.put('source.txt','human\n');await f.put('other.txt','human\n');f.git('add','.');f.git('commit','-qm','human');
+    await f.bad('receive');
+    const rows=(await status(f)).items,one=rows.find(r=>r.filename==='first.zip')!,two=rows.find(r=>r.filename==='second.zip')!;
+    assert.ok(one.number>0&&two.number>0);assert.notEqual(one.number,two.number);
+    assert.equal((await taskStatus(f))[0]?.id,'migration');
+    assert.equal((await taskStatus(f,'review|migration')).length,2);
+    const bad=await resolve(f,undefined,async()=>{throw Error('clipboard unavailable');});
+    assert.notEqual(bad.status,0);assert.match(bad.stderr,/clipboard unavailable/);
+    assert.equal((await status(f)).items.find(r=>r.number===two.number)?.resolution?.copied,false);
+    const prompts:string[]=[];
+    const copy=async(text:string)=>{prompts.push(text);};
+    const previous=await resolve(f,'-1',copy);
+    assert.equal(previous.status,0,previous.stdout+'\n'+previous.stderr);
+    assert.match(prompts[0]!,/Patch #\d+: first.zip/);
+    const latest=await resolve(f,undefined,copy);assert.equal(latest.status,0,latest.stderr);
+    assert.match(prompts[1]!,/Patch #\d+: second.zip/);
+    assert.match(latest.stdout,/Selected most recent outstanding failure/);
+    assert.match(latest.stdout,/Upload current source ZIP:/);
+    assert.match(await f.ok('status'),/Resolution requested \(clipboard prepared\)/);
+    const task=(await taskStatus(f,'migration'))[0]!;
+    assert.equal(task.resolutions.length,2);assert.equal(task.resolutions[0]?.copied,true);assert.equal(task.resolutions[1]?.copied,false);
+    assert.ok(task.resolutions.every(r=>r.session.endsWith('-task-resolve')));
+    assert.equal((await resolve(f,String(two.number),copy)).status,0);
+    assert.equal(f.git('status','--porcelain'),'');
+});

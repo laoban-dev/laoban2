@@ -1,35 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import type {TestContext} from 'node:test';
-import {readdir,readFile,mkdir,access} from 'node:fs/promises';
+import {readFile,mkdir,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {decodeArchive} from '@laoban/zip-io';
-import type {ChangeManifest,PatchServices} from '../src';
-
-// Existing shared fixtures remain JavaScript. Keep their boundary typed
-// until that independent fixture migration is completed.
-interface CliResult {status:number;stdout:string;stderr:string}
-type RunCli=(root:string,args:readonly string[],overrides?:Partial<PatchServices>)=>Promise<CliResult>;
-interface Fixture {
-    root:string;
-    git:(...args:string[])=>string;
-    put:(path:string,contents:string)=>Promise<void>;
-    sha:()=>string;
-    make:(name:string,overrides:Partial<ChangeManifest>)=>Promise<string>;
-    ok:(...args:string[])=>Promise<string>;
-}
-interface ThreadRow {id:string;title:string;state:string;revision?:string}
-const {deliveryFixture}=require('../test-support/delivery-fixture.mjs') as {
-    deliveryFixture:(run:RunCli,t:TestContext)=>Promise<Fixture>
-};
-const {runCli}=require('../test-support/cli-fixture.mjs') as {runCli:RunCli};
-const {nativeCommandServices}=require('../test-support/commands.cjs') as {
-    nativeCommandServices:(output:PatchServices['output'],error:PatchServices['error'])=>Pick<PatchServices,'rebaseArchive'>
-};
-const archives=async(f:Fixture)=>(await readdir(f.root)).filter(n=>n.startsWith('review-')&&n.endsWith('.zip'));
-const run=(f:Fixture,...args:string[])=>runCli(f.root,['task','start',...args]);
-const put=async(f:Fixture,doc:unknown)=>f.put('.laoban/init.yaml',JSON.stringify(doc));
-const threadList=async(f:Fixture):Promise<ThreadRow[]>=>JSON.parse(await f.ok('threads','--json')) as ThreadRow[];
+import {deliveryFixture,runCli} from '../../test-support/typed-fixture';
+import {nativeCommandServices,archives,put,threadList} from '../../test-support/task-start-support';
 
 test('task start inherits a diamond once, adds local context and gives subsequent deliveries the existing thread',async t=>{
     const f=await deliveryFixture(runCli,t);
@@ -76,36 +51,4 @@ test('task start inherits a diamond once, adds local context and gives subsequen
     await f.ok('receive','--file',file);
     assert.notEqual(f.sha(),before);assert.equal(f.git('rev-parse','laoban/thread/remote-workers'),f.sha());
     assert.equal((await threadList(f))[0]?.title,'Remote Workers');
-});
-
-test('invalid config, missing file, unsafe path, unknown variable and inheritance cycle create no thread or archive',async t=>{
-    const f=await deliveryFixture(runCli,t);
-    const scenarios=[
-        [{prompt:'hi',context:[{type:'file',path:'../outside.txt'}]},/project-relative path/],
-        [{prompt:'hi',context:[{type:'file',path:'missing.txt'}]},/not found/],
-        [{prompt:'hi',context:[{type:'google-doc',title:'Misleading',url:'https://example.com/not-a-doc'}]},/Google Docs URL/],
-        [{prompt:'${unknown}'},/Unknown init.yaml prompt variable/],
-        [{context:[]},/prompt is required/],
-        [{prompt:'hi',parents:['init']},/cycle/i],
-        [{prompt:'hi',context:[{type:'text',text:'ok',typo:true}]},/expected file/]
-    ] as const;
-    for(const [doc,expected] of scenarios){
-        await put(f,doc);
-        const r=await run(f,'Task');assert.notEqual(r.status,0,r.stdout);assert.match(r.stderr,expected);
-        assert.deepEqual(await threadList(f),[]);assert.deepEqual(await archives(f),[]);
-    }
-});
-
-test('duplicate titles do not create another archive; explicit ID allows separate tasks',async t=>{
-    const f=await deliveryFixture(runCli,t);await put(f,{prompt:'${task}'});
-    let r=await run(f,'My task');assert.equal(r.status,0,r.stderr);
-    r=await run(f,'My task');assert.notEqual(r.status,0);assert.match(r.stderr,/already exists/);assert.equal((await archives(f)).length,1);
-    r=await run(f,'My task','--id','other-task');assert.equal(r.status,0,r.stderr);
-    assert.deepEqual((await threadList(f)).map(x=>x.id),['my-task','other-task']);assert.equal((await archives(f)).length,2);
-});
-
-test('an archive failure does not register the task',async t=>{
-    const f=await deliveryFixture(runCli,t);await put(f,{prompt:'${task}'});
-    const r=await runCli(f.root,['task','start','No archive'],{rebaseArchive:async()=>{throw Error('archive unavailable');}});
-    assert.notEqual(r.status,0);assert.match(r.stderr,/archive unavailable/);assert.deepEqual(await threadList(f),[]);
 });

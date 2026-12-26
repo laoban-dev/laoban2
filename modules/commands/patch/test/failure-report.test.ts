@@ -1,8 +1,8 @@
+import {deliveryFixture,runCli} from '../test-support/typed-fixture';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {runCli} from '../test-support/cli-fixture.mjs';
-import {deliveryFixture} from '../test-support/delivery-fixture.mjs';
+
 test('receive emits a small uploadable report in its nested check session, after committing',async t=>{
     const f=await deliveryFixture(runCli,t,{fail:true}),before=f.sha();
     await f.make('failed-check.zip');

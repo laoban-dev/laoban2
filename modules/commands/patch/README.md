@@ -357,3 +357,22 @@ references are displayed as unmatched, never used to close an item. A response
 can fail without erasing the original failure. History depends on retained
 sessions, not a separate task tracker. A verified response is evidence of a
 passing check, not a guarantee of semantic correctness.
+
+## Test organisation
+
+Keep each independent Git/filesystem integration scenario in its own
+`.test.ts` file, grouped by capability under `test/`. The root test files
+group fast unit tests and retain the two standalone integration scenarios.
+Shared fixture operations belong in `test-support/`, not in discovered test
+files. This lets Node schedule scenarios independently without changing
+their assertions or introducing a custom runner.
+
+Run the package's full suite with an explicit native concurrency override:
+
+```powershell
+pnpm --filter @laoban/command-patch test --test-concurrency=8
+```
+
+Compare runs at different concurrency levels on the same machine and revision.
+The ordinary Laoban workflow still takes its native concurrency from the
+machine-local runtime configuration.
