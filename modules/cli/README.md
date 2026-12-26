@@ -648,7 +648,7 @@ for the preparePublish and publish commands and credential handling.
 
 ## CLI integration tests
 
-Use `test-support/cli-fixture.mjs`'s async `runCli(cwd,args)` for
+Use `test-support/cli-fixture.ts`'s async `runCli(cwd,args)` for
 command-behaviour tests. It registers the real commands through the Commander
 adapter with fresh native services and captures output and exit status. It
 uses the existing temporary-directory fixtures and real filesystem, Git and

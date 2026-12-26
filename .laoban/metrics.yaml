@@ -18,7 +18,7 @@ architecture:
     enforcement: ratchet
     values:
       "@workspace": 0
-      cli: 136
+      cli: 134
       configuration: 18
       execution: 19
       foundation: 0

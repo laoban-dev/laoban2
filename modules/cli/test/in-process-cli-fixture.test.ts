@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {runCli} from '../test-support/cli-fixture.mjs';
+import {isDocumentObject} from '@laoban/config-discovery';
+import {runCli,runCliProcess} from '../test-support/cli-fixture';
 
 test('native in-process CLI fixture isolates working directory, options, output and failures',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-cli-fixture-'));
     t.after(()=>rm(root,{recursive:true,force:true}));
-    const dirs=['first','second'].map(name=>join(root,name));
+    const dirs=[join(root,'first'),join(root,'second')] as const;
     for(const [i,directory] of dirs.entries()){
         await mkdir(join(directory,'.laoban'),{recursive:true});
         await writeFile(join(directory,'module.laoban.yaml'),JSON.stringify({name:'module-'+i}));
@@ -23,16 +24,23 @@ test('native in-process CLI fixture isolates working directory, options, output 
     for(const [i,result] of [first,second].entries()){
         assert.equal(result.status,0,result.stderr);
         assert.equal(result.stderr,'');
-        const plan=JSON.parse(result.stdout);
-        assert.equal(plan.nodes[0].action.command,'echo '+i);
+        const plan:unknown=JSON.parse(result.stdout);
+        assert.ok(isDocumentObject(plan) && Array.isArray(plan.nodes));
+        const node:unknown=plan.nodes[0];
+        assert.ok(isDocumentObject(node) && isDocumentObject(node.action));
+        assert.equal(node.action.command,'echo '+i);
     }
-    assert.notEqual(bad.status,0);
+    assert.equal(bad.status,1);
     assert.equal(bad.stdout,'');
-    assert.match(bad.stderr,/--typo/);
+    assert.equal(bad.stderr,"error: unknown option '--typo'\n");
     assert.equal(process.cwd(),cwd);
     assert.equal(process.exitCode,exitCode);
     const next=await runCli(dirs[0],['probe','--dry-run']);
     assert.equal(next.status,0,next.stderr);
-    assert.match(next.stdout,/echo 0/);
-    assert.doesNotMatch(next.stdout,/^\{/);
+    assert.equal(next.stdout,'.> echo 0\n');
+    assert.equal(next.stderr,'');
+    const child=runCliProcess(dirs[0],['probe','--dry-run']);
+    assert.equal(child.status,next.status,child.stderr);
+    assert.equal(child.stdout,next.stdout);
+    assert.equal(child.stderr,next.stderr);
 });

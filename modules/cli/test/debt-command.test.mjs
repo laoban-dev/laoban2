@@ -1,11 +1,12 @@
+import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {runCli} from '../test-support/cli-fixture.mjs';
 
 import {debtFixture} from '../../commands/inspect/test-support/debt-fixture.mjs';
+const {runCli}=createRequire(import.meta.url)('../test-support/cli-fixture');
 const fixture=t=>debtFixture(runCli,t);
 test('debt command reports invalid authored debt before filters; invalid debt does not affect ordinary scripts',async t=>{
     const {run,put,root}=await fixture(t);

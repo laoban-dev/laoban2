@@ -46,7 +46,7 @@ test('two worker processes, independent registration, immutable JCL, busy reject
     await store.submit(other);await store.submit(second);
     assert.deepEqual(await awaitJob(store,other,nativeWorkerClock,timing,hb),{status:'rejected',reason:'Worker busy'});
     assert.deepEqual(await awaitJob(store,second,nativeWorkerClock,timing,b.view.heartbeat),{status:'succeeded'});
-    await assert.rejects(store.submit(job));assert.deepEqual(JSON.parse(await readFile(join(store.jobDirectory(job.sessionId),'jcl.json'),'utf8')),job);
+    await assert.rejects(store.submit(job),{message:'JCL already exists: '+job.sessionId});assert.deepEqual(JSON.parse(await readFile(join(store.jobDirectory(job.sessionId),'jcl.json'),'utf8')),job);
     await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.timestamp>hb.timestamp));
     await rm(join(root,'workers',a.id),{recursive:true,force:true});
     await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.sessionId===job.sessionId));
@@ -89,5 +89,5 @@ test('JCL validation blocks path escape and non-exact revision',()=>{
     const j=jcl('worker-1','session-1');
     assert.deepEqual(parseJcl(j),j);
     for(const bad of [{sessionId:'../escape'},{workerId:'CON'},{sha:'HEAD'},{args:'check'},{args:[]},{args:['x\0']}])
-        assert.throws(()=>parseJcl({...j,...bad}),/Invalid JCL/);
+        assert.throws(()=>parseJcl({...j,...bad}),{message:'Invalid JCL: expected sessionId, workerId, project, full Git SHA and arguments'});
 });

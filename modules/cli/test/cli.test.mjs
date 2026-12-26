@@ -1,9 +1,10 @@
+import {createRequire} from 'node:module';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {join, basename} from 'node:path';
-import {sourcePreload,runCli} from '../test-support/cli-fixture.mjs';
+const {sourcePreload,runCli}=createRequire(import.meta.url)('../test-support/cli-fixture');
 
 test("source CLI starts", () => {
   const cli = fileURLToPath(new URL("../src/index.ts", import.meta.url));

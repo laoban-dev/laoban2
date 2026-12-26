@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {runCli} from '../test-support/cli-fixture.mjs';
+const {runCli}=createRequire(import.meta.url)('../test-support/cli-fixture');
 
 const {decodeArchive}=createRequire(import.meta.url)('@laoban/zip-io');
 const fixture=async t=>{

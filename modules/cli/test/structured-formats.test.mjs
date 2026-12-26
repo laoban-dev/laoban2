@@ -4,8 +4,8 @@ import {createRequire} from 'node:module';
 import {mkdtemp,mkdir,writeFile,readFile,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {runCli} from '../test-support/cli-fixture.mjs';
 const require=createRequire(import.meta.url);
+const {runCli}=require('../test-support/cli-fixture');
 const {value,errors}=require('@laoban/errors');
 const {standardFileFormats}=require('@laoban/config-discovery');
 

@@ -5,8 +5,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,writeFile,readFile,rm,readdir,utimes,truncate,access,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,basename} from 'node:path';
-import {runCli} from '../test-support/cli-fixture.mjs';
 import {deliveryFixture} from '../../commands/patch/test-support/delivery-fixture.mjs';
+const {runCli}=createRequire(import.meta.url)('../test-support/cli-fixture');
 const fixture=(t,options)=>deliveryFixture(runCli,t,options);
 const {encodeArchive,decodeArchive}=createRequire(import.meta.url)('@laoban/zip-io');
 
