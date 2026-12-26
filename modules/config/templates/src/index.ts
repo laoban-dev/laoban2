@@ -17,6 +17,7 @@ export interface TemplateFile {
     readonly target: string;
     readonly template?: 'dollarsBrace';
     readonly parse?: StructuredFormat;
+    readonly preserveFormatting?: boolean;
     readonly ownership: Ownership;
     readonly inject: readonly Injection[];
 }
@@ -79,16 +80,18 @@ function parseInjection(v:DocumentValue):ErrorsOr<Injection>{
 function parseFile(paths:Pick<PathOperations,'join'|'dirname'>,declaration:string, item:DocumentValue, formats:StructuredFileFormats, initial=false):ErrorsOr<TemplateFile>{
     const f=typeof item==='string'?{file:item}:item;
     if(!isDocumentObject(f)||!nonBlank(f.file))return errors('files: expected file name or object containing file');
-    const {file,target=file,template,parse,ownership=initial?'create-if-missing':'managed',inject=[]}=f;
+    const {file,target=file,template,parse,ownership=initial?'create-if-missing':'managed',inject=[],preserveFormatting}=f;
     if(!nonBlank(target)|| (template!==undefined&&template!=='dollarsBrace') ||
         (parse!==undefined&&(typeof parse!=='string'||!formats.has(parse))) ||
         (ownership!=='managed'&&ownership!=='create-if-missing') || (initial&&ownership!=='create-if-missing') ||
-        !Array.isArray(inject) || (inject.length>0&&parse===undefined))
+        !Array.isArray(inject) || (inject.length>0&&parse===undefined) ||
+        (preserveFormatting!==undefined&&typeof preserveFormatting!=='boolean') ||
+        (preserveFormatting===true&&(typeof parse!=='string'||!formats.get(parse)?.editFields)))
         return errors('Invalid file definition: '+file);
     return flatMapErrorsOr(flattenArrayOfErrorsOr<unknown>([portablePath(file),targetSyntax(target)]),()=>
         mapErrorsOr(flattenArrayOfErrorsOr(inject.map(parseInjection)),injections=>({
             source:paths.join(paths.dirname(declaration),...file.split('/')),sourceBase:paths.dirname(declaration),sourcePath:file,target,ownership,inject:injections,
-            ...(template===undefined?{}:{template}),...(parse===undefined?{}:{parse})
+            ...(template===undefined?{}:{template}),...(parse===undefined?{}:{parse}),...(preserveFormatting===undefined?{}:{preserveFormatting})
         })));
 }
 function parseFiles(paths:Pick<PathOperations,'join'|'dirname'>,declaration:string, input:DocumentValue|undefined,formats:StructuredFileFormats,initial=false):ErrorsOr<TemplateFile[]>{

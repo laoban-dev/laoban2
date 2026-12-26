@@ -56,6 +56,12 @@ Use the existing deepCombineTwoObject semantics: nested object merge, arrays
 concatenate, null is missing, later scalar wins. This merge is associative for
 shape-compatible inputs but not generally associative when a field changes type,
 so declared order is part of the contract. Structured roots must be objects.
+
+For single-source structured files without language or module contributions,
+`preserveFormatting: true` uses the registered codec's scoped field-editing
+port instead of whole-document serialization. It retains comments outside
+edited fields while checking that the resulting document equals the ordinary
+merge. Unsupported codecs or mixed-source targets fail explicitly.
 Plain copies retain binary bytes, with the last inherited file winning.
 Conflicting ownership or parse formats, undeclared module contribution targets,
 unsafe/reserved targets, case aliases, file/parent conflicts, missing sources and

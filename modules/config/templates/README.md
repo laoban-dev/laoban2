@@ -114,3 +114,10 @@ root shares its registry with generation; the standard named codecs are
 required `StructuredFileFormats` registry from `@laoban/config-discovery`.
 Unregistered names fail validation, including in initialisation groups and
 module-specific catalogues. Descriptor decoding uses the same registry, selecting by file extension with legacy YAML fallback.
+
+A structured file can opt into `preserveFormatting: true` when its codec
+supports scoped field edits (the built-in YAML codec does). This requires
+a single source with no language or module file contribution. The ordinary
+injection merge still determines the result; only changed top-level fields
+are edited in the authored bytes, preserving comments outside edited fields.
+Generation fails if the edited bytes do not reproduce the merged document.

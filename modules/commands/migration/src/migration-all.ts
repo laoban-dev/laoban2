@@ -15,6 +15,7 @@ import {createMigrationAllPlan} from './migration-all-plan';
 import type {MigrationCommandServices} from './index';
 import {pnpmVersionSourceLabel} from './migration-pnpm-version';
 import {renderMigrationBuildPermissions} from './migration-build-permissions';
+import {renderMigrationExoticDependencies} from './migration-exotic-dependencies';
 
 export interface MigrationAllOptions extends MigrationProjectOptions,PackageManagerMigrationOptions {}
 
@@ -97,6 +98,7 @@ export async function migrationAll(context:ExecutionContext,services:MigrationCo
         if(s.name==='Migrate package manager and root template'){
             lines.push('  Package manager: '+packageManager.packageManager,'  Version source: '+pnpmVersionSourceLabel(packageManager.versionSource));
             lines.push(...renderMigrationBuildPermissions(packageManager.buildPermissionsAdded).map(line=>'  '+line));
+            lines.push(...renderMigrationExoticDependencies(packageManager.exoticSubdepsAllowed).map(line=>'  '+line));
         }
         for(const w of s.warnings)lines.push('  Warning: '+w);
     }

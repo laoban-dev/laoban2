@@ -126,3 +126,26 @@ test('registered third codec participates in template layers, injections and ini
     fail(parseTemplate(testPaths,'a','a.yaml',{files:[{file:'a',parse:'custom'}]},testFormats),/Invalid/);
     fail(parseTemplate(testPaths,'a','a.yaml',{files:[{file:'a',parse:'json'}]},new Map([['custom',codec]])),/Invalid/);
 });
+
+test('opt-in scoped structured edits preserve comments while retaining exact merge semantics',()=>{
+    const spec={file:'settings.yaml',parse:'yaml',preserveFormatting:true,inject:[{from:'tag',to:'tag'}]};
+    const file='# rationale\nkeep: "literal" # inline\ntag: old\n';
+    const src=sources([['a','settings.yaml',file]]);
+    const ctx=context({}, {tag:'next'});
+    const plan=ok(generateModule(ctx,effective(def('a',{language:'typescript',files:[spec]})),src,{formats:testFormats}));
+    const result=Buffer.from(plan.files[0].bytes).toString();
+    assert.match(result,/# rationale/);
+    assert.match(result,/keep: "literal" # inline/);
+    assert.deepEqual(ok(decodeDocument(testPaths,'settings.yaml',plan.files[0].bytes,testFormats)),{keep:'literal',tag:'next'});
+    assert.equal(Buffer.from(src.values().next().value).toString(),file);
+    const ordinary=ok(generateModule(ctx,effective(def('a',{language:'typescript',files:[{...spec,preserveFormatting:false}]})),src,{formats:testFormats}));
+    assert.doesNotMatch(Buffer.from(ordinary.files[0].bytes).toString(),/# rationale/);
+    const duplicate=effective(def('a',{language:'typescript',files:[spec,spec]}));
+    fail(generateModule(ctx,duplicate,src,{formats:testFormats}),/preserveFormatting requires a single source/);
+    const local=context({contributions:{'settings.yaml':{local:true}}},{tag:'next'});
+    fail(generateModule(local,effective(def('a',{language:'typescript',files:[spec]})),src,{formats:testFormats}),/preserveFormatting requires a single source/);
+    fail(parseTemplate(testPaths,'a','a.yaml',{files:[{...spec,parse:'json'}]},testFormats),/Invalid file definition/);
+    fail(parseTemplate(testPaths,'a','a.yaml',{files:[{...spec,preserveFormatting:'true'}]},testFormats),/Invalid file definition/);
+    const badCodec=new Map(testFormats);badCodec.set('yaml',{...testFormats.get('yaml'),editFields:(_s,b)=>value(b)});
+    fail(generateModule(ctx,effective(def('a',{language:'typescript',files:[spec]})),src,{formats:badCodec}),/edit changed the merged document/);
+});

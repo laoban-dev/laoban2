@@ -299,6 +299,23 @@ template is previewed even before changes are generated; otherwise the
 existing workspace file is used. Missing
 or unverified settings retain the warnings.
 
+During package-manager migration (including `migration all`), a verified
+URL/Git subdependency finding automatically adds `blockExoticSubdeps: false`
+when no explicit project policy is present. This is a workspace-wide security
+exception to preserve the legacy project's dependency behaviour, not an
+allowlist for individual packages. Explicit settings in the workspace YAML,
+root manifest pnpm settings and project npmrc are not overridden. Incomplete
+manifest previews alone do not justify relaxing the policy. Local dependencies
+and unsupported protocols still receive diagnostics.
+
+The migration report (including dry-run and JSON) lists the affected modules,
+dependency fields/names and redacted sources. The managed workspace source
+contains the same rationale as YAML comments; ordinary update and release-tag
+injection preserve them. Root-only URL/Git choices and registry-only projects
+do not introduce the setting. Review the annotated sources and security
+exception before installation.
+
+
 Once V2 configuration is available, the normal update planner previews
 effective manifests with their resolved template inheritance, properties,
 module contributions and file ownership. Existing sample files that update

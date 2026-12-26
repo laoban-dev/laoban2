@@ -68,7 +68,8 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.ok(!plan.stages.project.warnings.some(w=>w.includes('Run admin migration package-manager')));
     assert.ok(!plan.stages.packageManager.warnings.some(w=>w.includes('run Laoban 2 update')));
     assert.equal(plan.stages.status.packageManager.rootFiles.manifest,'managed');
-    assert.ok(plan.stages.status.diagnostics.some(d=>d.code==='package-manager-incompatibility'));
+    assert.ok(!plan.stages.status.diagnostics.some(d=>d.code==='package-manager-incompatibility'));
+    assert.deepEqual(plan.stages.packageManager.exoticSubdepsAllowed.map(d=>d.dependency),['xlsx']);
     const full=await success(f.run([...options,'--dryRun','--full','--clip'],{copyToClipboard:async s=>{copied=s;}}));
     assert.equal(copied,full.stdout);assert.match(full.stdout,/no files written/);assert.match(full.stdout,/modules\/b\/package.json/);
     assert.match(full.stdout,/Legacy scripts: 1 migrated, 1 omitted/);assert.match(full.stdout,/omit script other/);
@@ -76,6 +77,7 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.match(full.stdout,/Version source: --pnpm-version/);
     assert.match(full.stdout,/allow @parcel\/watcher \(migration default\)/);
     assert.match(full.stdout,/allow esbuild \(migration default\)/);
+    assert.match(full.stdout,/Exotic dependency compatibility: blockExoticSubdeps: false/);
     assert.doesNotMatch(full.stdout,/Run admin migration package-manager|run Laoban 2 update|Run with --diagnostics/);
     assert.deepEqual(await snapshot(f.root),before);
     const applied=JSON.parse((await success(f.run([...options,'--json']))).stdout);
@@ -193,7 +195,8 @@ test('all discovers the installed version once per attempt and reports it withou
     const applied=await success(f.run([],overrides));assert.equal(probes,2);
     assert.match(applied.stdout,/Version source: locally installed pnpm/);
     assert.doesNotMatch(applied.stdout,/Run admin migration package-manager|run Laoban 2 update|Run with --diagnostics/);
-    assert.match(applied.stdout,/package-manager-incompatibility/);
+    assert.match(applied.stdout,/Exotic dependency compatibility: blockExoticSubdeps: false/);
+    assert.match(applied.stdout,/modules\/b: dependencies.xlsx = https:\/\/example.org\/xlsx.tgz/);
     assert.equal((await f.doc('package.json')).packageManager,'pnpm@12.30.1');
 });
 test('readiness follows the filesystem, including stale generation, missing metadata and version conflicts',async t=>{
@@ -228,4 +231,18 @@ test('readiness follows the filesystem, including stale generation, missing meta
     for(const path of ['laoban.json','version.txt','yarn.lock','modules/a/package.details.json','modules/b/package.details.json','templates'])
         await rm(join(f.root,path),{recursive:true});
     s=await status();assert.equal(s.status,'new-only');assert.equal(s.readiness.state,'not-applicable');assert.equal(s.legacyCleanup,'not-detected');
+});
+
+test('all preserves explicit blocking policy and reports unresolved exotic dependencies',async t=>{
+    const f=await fixture(t);
+    await f.put('pnpm-workspace.yaml',{packages:['modules/*'],blockExoticSubdeps:true});
+    const before=await snapshot(f.root);
+    const preview=JSON.parse((await success(f.run([...options,'--dry-run','--json']))).stdout);
+    assert.deepEqual(preview.stages.packageManager.exoticSubdepsAllowed,[]);
+    assert.ok(preview.stages.status.diagnostics.some(d=>d.code==='package-manager-incompatibility'&&d.dependency==='xlsx'));
+    assert.deepEqual(await snapshot(f.root),before);
+    await success(f.run(options));
+    assert.equal((await f.doc('pnpm-workspace.yaml')).blockExoticSubdeps,true);
+    assert.equal((await f.doc('.laoban/templates/workspace/pnpm-workspace.yaml')).blockExoticSubdeps,true);
+    assert.doesNotMatch(await readFile(join(f.root,'pnpm-workspace.yaml'),'utf8'),/# Added by Laoban migration/);
 });

@@ -70,31 +70,53 @@ function readFile(spec:TemplateFile,sources:SourceFiles,dictionary:DocumentObjec
     try{return flatMapErrorsOr(compileTextTemplate(decoder.decode(bytes),functions),evaluate=>mapErrorsOr(evaluate(dictionary),s=>encoder.encode(s)));}
     catch(e){return makeErrorFromException('Decode template '+spec.source,e);}
 }
-function layer(spec:TemplateFile,format:StructuredFileFormat,sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>):ErrorsOr<readonly DocumentObject[]>{
+function layer(spec:TemplateFile,format:StructuredFileFormat,sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>):ErrorsOr<{bytes:Uint8Array;documents:readonly DocumentObject[]}>{
     return flatMapErrorsOr(readFile(spec,sources,dictionary,functions),bytes=>
         flatMapErrorsOr(format.parse(spec.source,bytes),doc=>flatMapErrorsOr(object(doc),base=>
             mapErrorsOr(flattenArrayOfErrorsOr(spec.inject.map(injection=>
                 flatMapErrorsOr(compileValueTemplate('${'+injection.from+'}',functions),evaluate=>
                     flatMapErrorsOr(evaluate(dictionary),v=>v===undefined?errors('Missing injection source '+injection.from):injectAt(injection.to,v))))),
-                injections=>[base,...injections]))));
+                injections=>({bytes,documents:[base,...injections]})))));
+}
+/** Use the codec's scoped edit capability for a single authored document.
+ * Compute the ordinary merge first, then modify only changed top-level fields.
+ * Reject any codec edit that fails to reproduce that same document. */
+function renderPreservingFormatting(spec:TemplateFile,codec:StructuredFileFormat,bytes:Uint8Array,base:DocumentObject,merged:DocumentObject):ErrorsOr<Uint8Array>{
+    const edit=codec.editFields;
+    if(!edit)return errors('Structured format does not support preserving formatting');
+    const comparable=(doc:DocumentValue)=>JSON.stringify(doc,(_,v:unknown)=>isDocumentObject(v)?
+        Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+    if(Object.keys(base).some(k=>!Object.hasOwn(merged,k)))return errors('preserveFormatting cannot remove fields');
+    const edits=Object.entries(merged).filter(([k,v])=>!Object.hasOwn(base,k)||comparable(base[k]!)!==comparable(v))
+        .map(([k,v])=>({path:[k],value:v}));
+    return flatMapErrorsOr(edits.length?edit(spec.source,bytes,edits):value(bytes),edited=>
+        flatMapErrorsOr(codec.parse(spec.source,edited),doc=>comparable(doc)===comparable(merged)?value(edited):
+            errors('preserveFormatting edit changed the merged document')));
 }
 function renderGroup(target:string,specs:readonly TemplateFile[],sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>,language:DocumentObject|undefined,local:DocumentValue|undefined,registry:StructuredFileFormats):ErrorsOr<GeneratedFile>{
     const last=specs.at(-1)!;
     if(specs.some(s=>s.ownership!==last.ownership))return errors('Conflicting ownership for '+target);
     const formats=new Set(specs.map(s=>s.parse));
     if(formats.size!==1)return errors('Conflicting parse formats for '+target);
-    const format=last.parse;
+    const format=last.parse,preserve=specs.some(s=>s.preserveFormatting);
     const output=(bytes:Uint8Array):GeneratedFile=>({target,bytes,ownership:last.ownership,sources:specs.map(s=>s.source)});
     if(format===undefined){
+        if(preserve)return errors('preserveFormatting requires a structured format');
         if(local!==undefined)return errors('Module contribution requires a structured target: '+target);
         return mapErrorsOr(readFile(last,sources,dictionary,functions),output);
     }
     const codec=registry.get(format);
     if(!codec)return errors('Unknown structured file format: '+format);
+    if(preserve&&(specs.length!==1||language!==undefined||local!==undefined))
+        return errors('preserveFormatting requires a single source without language or module file contributions');
     const prefix=language===undefined?value({}):object(language);
     const suffix=local===undefined?value({}):object(local);
     return flatMapErrorsOr(prefix,p=>flatMapErrorsOr(flattenArrayOfErrorsOr(specs.map(s=>at(s.source,layer(s,codec,sources,dictionary,functions)))),layers=>
-        flatMapErrorsOr(suffix,s=>mapErrorsOr(codec.serialise(combineLayers([p,...layers.flat(),s])),output))));
+        flatMapErrorsOr(suffix,s=>{
+            const merged=combineLayers([p,...layers.flatMap(layer=>layer.documents),s]);
+            return mapErrorsOr(preserve?renderPreservingFormatting(last,codec,layers[0]!.bytes,layers[0]!.documents[0]!,merged):
+                codec.serialise(merged),output);
+        })));
 }
 function renderFiles(specs:readonly TemplateFile[],sources:SourceFiles,dictionary:DocumentObject,functions:ReadonlyMap<string,TemplateFunction>,language:ReadonlyMap<string,DocumentObject>,local:DocumentObject,formats:StructuredFileFormats):ErrorsOr<GeneratedFile[]>{
     return flatMapErrorsOr(flattenArrayOfErrorsOr(specs.map(spec=>mapErrorsOr(renderPath(spec.target,dictionary,functions),target=>({target,spec} as ResolvedFile)))),resolved=>{

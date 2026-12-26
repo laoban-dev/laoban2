@@ -17,6 +17,7 @@ import type {MigrationCommandServices} from './index';
 import {selectPnpmVersion,pnpmVersionSourceLabel} from './migration-pnpm-version';
 import {defaultMigrationCatalogue} from './migration-catalogue';
 import {migrationBuildPermissions,renderMigrationBuildPermissions} from './migration-build-permissions';
+import {migrationExoticDependencies,exoticDependencyComment,leadingWorkspaceComments,renderMigrationExoticDependencies} from './migration-exotic-dependencies';
 
 const manifestPath='package.json',workspacePath='pnpm-workspace.yaml',projectPath='.laoban/laoban.yaml';
 export type PackageManagerMigrationFile=typeof manifestPath|typeof workspacePath|typeof projectPath|`.laoban/${string}/workspace/${'template.yaml'|typeof manifestPath|typeof workspacePath}`;
@@ -118,9 +119,23 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     if(rest.pnpm!==undefined)warnings.push('Other package.json pnpm settings retained; review compatibility with the selected pnpm version.');
     const buildPermissions=migrationBuildPermissions(manager,workspace,pnpm,manifest);
     warnings.push(...buildPermissions.warnings);
+    // A project-local npmrc may also author a security decision. Never echo
+    // its contents, and treat unreadable/nonordinary configuration as explicit.
+    const npmrcPath=paths.join(root,'.npmrc');
+    const npmrcKind=await (files.inspectEntry??files.inspect)(npmrcPath);
+    let explicitNpmrc=npmrcKind!==undefined;
+    if(npmrcKind==='file'){
+        try{
+            explicitNpmrc=/^\s*block(?:[-_]exotic[-_]subdeps|ExoticSubdeps)\s*(?:=|$)/im.test(new TextDecoder('utf-8',{fatal:true}).decode(await files.readBytes(npmrcPath)));
+        }catch{/* Preserve unknown policy rather than relaxing it. */}
+    }
+    const compatibility=migrationExoticDependencies(buildPermissions.workspace,pnpm,packageCompatibilityDiagnostics(inventory.diagnostics),explicitNpmrc);
+    warnings.push(...compatibility.warnings);
+    const rationale=exoticDependencyComment(compatibility.allowed);
+    const workspaceComments=(workspaceBefore.kind==='file'?leadingWorkspaceComments(workspaceBefore.bytes):'')+rationale;
     const version=inventory.version.current.version;
     const nextManifest:DocumentObject={...rest,packageManager:manager,...(version===undefined?{}:{version})};
-    const nextWorkspace:DocumentObject={...buildPermissions.workspace,packages:patterns,...(Object.keys(overrides).length?{overrides}:{}),
+    const nextWorkspace:DocumentObject={...compatibility.workspace,packages:patterns,...(Object.keys(overrides).length?{overrides}:{}),
         ...(version===undefined?{}:{tag:releaseTag(version)})};
     // Root files are not TypeScript modules. Use a neutral language so generation
     // cannot inject module identity or dependency defaults. Only the version/tag
@@ -128,7 +143,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     // must never be interpreted as Laoban templates.
     const rootTemplate:DocumentObject={language:'workspace',files:version===undefined?[manifestPath,workspacePath]:[
         {file:manifestPath,parse:'json',inject:[{from:'version',to:'version'}]},
-        {file:workspacePath,parse:'yaml',inject:[{from:'releaseTag',to:'tag'}]}
+        {file:workspacePath,parse:'yaml',...(workspaceComments?{preserveFormatting:true}:{}),inject:[{from:'releaseTag',to:'tag'}]}
     ]};
     const sourceManifest={...nextManifest},sourceWorkspace={...nextWorkspace};
     if(version!==undefined){delete sourceManifest.version;delete sourceWorkspace.tag;}
@@ -166,7 +181,9 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     ];
     const prepared=plan.map(p=>{
         const unchanged=p.before.kind==='file'&&sameDocument(p.doc,read(p.path,p.before));
-        const bytes=unchanged&&p.before.kind==='file'?p.before.bytes:valueOrThrow(encodeDocument(files.paths,p.path,p.doc,formats));
+        const encoded=unchanged&&p.before.kind==='file'?p.before.bytes:valueOrThrow(encodeDocument(files.paths,p.path,p.doc,formats));
+        const bytes=p.path===templateWorkspace&&!unchanged&&workspaceComments?
+            new TextEncoder().encode(workspaceComments+new TextDecoder('utf-8',{fatal:true}).decode(encoded)):encoded;
         if(!sameDocument(p.doc,valueOrThrow(decodeDocument(files.paths,p.path,bytes,formats))))throw Error('Serialisation changed '+p.path);
         return {...p,bytes,action:unchanged?'unchanged':p.before.kind==='missing'?'create':'update'};
     });
@@ -182,6 +199,11 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         const output=generated.files.find(f=>f.target===p.path&&f.ownership==='managed');
         if(!output||!sameDocument(p.doc,valueOrThrow(decodeDocument(files.paths,p.path,output.bytes,formats))))
             throw Error('Root template does not reproduce migrated '+p.path+'; review metadata manually');
+        if(p.path===workspacePath&&rationale){
+            const lines=new Set(new TextDecoder('utf-8',{fatal:true}).decode(output.bytes).split(/\r?\n/));
+            if(rationale.split('\n').filter(line=>line.startsWith('#')).some(line=>!lines.has(line)))
+                throw Error('Root template did not preserve the exotic dependency rationale; no files written');
+        }
         // Store exactly the bytes which the normal update command will generate.
         if(p.before.kind!=='file'||!sameObservation(p.before,{kind:'file',bytes:output.bytes})){
             p.bytes=output.bytes;p.action=p.before.kind==='missing'?'create':'update';
@@ -191,14 +213,14 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         for(const p of prepared)if(!sameObservation(p.before,await access.observe(p.path)))throw Error('Package manager migration target changed: '+p.path);
         for(const p of prepared)if(p.action!=='unchanged')await access.write(p.path,p.bytes,p.before);
     }
-    const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,versionSource,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,diagnostics:packageCompatibilityDiagnostics(inventory.diagnostics),
+    const result={root:inventory.root,dryRun:!!options.dryRun,packageManager:manager,versionSource,packages:patterns,moduleCount:inventory.modules.length,overrides:Object.keys(overrides).sort(),reviewScripts:scriptNames,warnings,diagnostics:compatibility.diagnostics,exoticSubdepsAllowed:compatibility.allowed,
         buildPermissionsAdded:buildPermissions.added,rootTemplate:templateDir,files:prepared.map(p=>({target:p.path,action:p.action}))};
     const count=(action:string)=>result.files.filter(p=>p.action===action).length;
     const text=options.json?JSON.stringify(result)+'\n':'Package manager migration'+(options.dryRun?' (dry run)':'')+': '+result.root+'\n'+
         'Package manager: '+manager+'\nVersion source: '+pnpmVersionSourceLabel(versionSource)+'\nRoot template: '+templateDir+'\nFiles: '+count('create')+(options.dryRun?' to create':' created')+', '+count('update')+(options.dryRun?' to update':' updated')+', '+count('unchanged')+' unchanged\n'+
         'Workspace patterns: '+patterns.length+'; module descriptors: '+result.moduleCount+'; overrides: '+result.overrides.length+'\n'+
         (options.full?result.files.map(f=>'  '+f.action+' '+f.target+'\n').join('')+patterns.map(p=>'  package '+p+'\n').join('')+result.overrides.map(k=>'  override '+k+'\n').join(''):'')+
-        renderMigrationBuildPermissions(result.buildPermissionsAdded).join('\n')+'\n'+renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');
+        renderMigrationBuildPermissions(result.buildPermissionsAdded).join('\n')+'\n'+renderMigrationExoticDependencies(result.exoticSubdepsAllowed).map(line=>line+'\n').join('')+renderPackageCompatibility(result.diagnostics,true)+warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);
     return result;
 }
