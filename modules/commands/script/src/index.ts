@@ -29,6 +29,7 @@ export interface ScriptRuntimeServices {
 export interface ScriptInvocationEvidence {
     readonly delivery?:{filename:string;revision:string;subject:string;thread?:string;change?:string;attempt?:number};
     readonly onWorkerDispatch?:()=>void;
+    readonly onWorkerAssigned?:(worker:string)=>Promise<void>;
     readonly onWorkerRevision?:(sha:string)=>void;
     readonly onReport?:(path:string)=>void;
 }

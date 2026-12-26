@@ -85,6 +85,7 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
                 const job=await store.submitNew({workerId:w.registration.id,project,sha,args:scriptArguments(name,args,options),sync:plan.mode,
                     script:{name,directory:relative(start),workspace:relative(workspace),session,rootCommand}},
                     plan.mode==='none'?undefined:plan.writeBundle);
+                await failure?.onWorkerAssigned?.(w.registration.name);
                 context.output('Offered '+name+' '+sha+' to '+w.registration.name+' ('+plan.mode+'; '+job.sessionId+')\n');
                 return job;
             },poll,message=>context.output(message+'\n'));

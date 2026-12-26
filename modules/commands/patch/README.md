@@ -64,6 +64,8 @@ patches:
   directory: C:/Users/you/Downloads # default: home directory / Downloads
   gitHistoryDepth: 10              # recent commits inspected first
   scanLimit: 20                    # newest ZIPs inspected
+workers:
+  dispatch: true                   # send checks to environment workers
 ```
 
 Automatic discovery considers ordinary ZIP files (case-insensitive extension),
@@ -95,8 +97,9 @@ laoban patch thread reopen my-thread
 
 `status` is the attention list: the current HEAD verification state, incoming
 deliveries ready to receive, rebase requests, interrupted receipts and unresolved
-verification evidence. It combines the existing inbox, session history and Git
-history without a separate state store. Rows include the thread, filename, commit,
+verification evidence, including active integration, queued checks and offered
+worker checks. It combines the existing inbox, session history and Git
+history without a separate state store. Rows include the task title and thread ID, filename, commit,
 session and handover ZIP where available. The attention table includes a
 reason column, so blocked, closed or conflicting deliveries have their available
 diagnostic on the same row; absent reasons display as —. A rebase request
@@ -136,9 +139,14 @@ applied; a matching subject alone is shown as likely already applied, not proof.
 Neither is automatically rebased. A clean applicable patch is never suppressed
 solely by a subject match. The default text displays filename and commit subject
 first; `--full` adds manifest, path and applicability details. Completed receives repeat the delivery filename and commit subject after the check or rebase report. The latest delivered filename is recorded in the local thread registry, so `patch verify` repeats it even after the downloaded ZIP is removed. Older receipts fall back to a unique exact commit-message match in the configured scan window; if unavailable, the filename is explicitly unknown. An ordinary review ZIP is not
-a delivery. `receive` chooses the newest eligible delivery, ignoring superseded
-attempts; `--file` selects a specific one. Different payloads claiming the same
-change and attempt require explicit selection.
+a delivery. `receive` takes a snapshot of the configured scan window and integrates
+all outstanding deliveries oldest modification time first (arrival order). It
+retains only the highest attempt for each logical change. Previously requested
+rebases are not repeatedly generated for the same attempt; use `--file` to retry
+explicitly. `--file` selects a specific delivery. Different payloads claiming the
+same change and attempt require explicit selection. Conflicts do not stop
+independent deliveries; a dirty tree or interrupted transaction may require
+recovery before further integration.
 
 `receive` requires a clean working tree and index, a checked-out branch and no
 Git operation underway. It validates the package and first checks ordinary Git
@@ -165,16 +173,23 @@ the real index, branch or working tree.
 The transaction stages only the resulting patch and **commits it immediately**, adding delivery
 trailers and updating the local thread tag. It releases the repository transaction lock after committing and updating
 receipt/thread metadata. It then invokes the ordinary project `check` script
-in the **original working directory**, in the foreground. No alternative checkout,
-dependency installation, background mode or prerequisite validation is added.
+in the **original working directory** when worker dispatch is disabled. Local
+batch checks are serial to avoid checking a moving HEAD. With `workers.dispatch: true`,
+it offers each committed SHA to the existing environment worker dispatcher
+and immediately continues intake; multiple checks can be outstanding. The
+command waits for all launched checks before returning one aggregate exit status.
+No alternative local checkout, dependency installation, or prerequisite validation
+is added. Each delivery has its own session, visible from another terminal with
+`patch status`; `--all` includes completed sessions.
 Other terminals can receive and commit while a check runs. Concurrent Git
 transactions wait briefly (up to 30 seconds) for the lock. Inbox discovery, ZIP
 reading, verification and archive creation are outside it.
 
-The check sees the live working tree; it is not an isolated revision proof.
+A local check sees the live working tree; it is not an isolated revision proof.
+A worker check instead verifies the requested revision with definitive SHA evidence.
 If HEAD changes before or during the check, its recorded state is inconclusive
 even if the check command passes. An older check cannot overwrite the state of
-a newer delivery. Existing session recording is unchanged.
+a newer delivery. Live progress is recorded as events in the existing delivery session.
 
 A failed check returns a failure status but retains the commit and thread tag:
 fix forward with a new change ID. It automatically creates a normal review ZIP

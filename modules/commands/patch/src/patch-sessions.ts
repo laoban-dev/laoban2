@@ -2,7 +2,7 @@ import {reportOutcome} from '@laoban/command-support';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {value,makeErrorFromException} from '@laoban/errors';
 import {compileSessionQuery,historyTable} from '@laoban/command-history';
-import type {PatchServices} from './index';
+import type {PatchServices,DeliveryHistoryRecord} from './index';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHistory} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
@@ -15,8 +15,24 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
     };
     const readDeliverySessions=async(root:string)=>{
         const files=services.configFiles,paths=files.paths;
-        return reportOutcome(await readSessionHistory({paths,inspect:files.inspectEntry??files.inspect,
+        const records=reportOutcome(await readSessionHistory({paths,inspect:files.inspectEntry??files.inspect,
             readBytes:files.readBytes,list:directory=>services.cleanup.list(directory)},root),services.error);
+        const inspect=files.inspectEntry??files.inspect;
+        return Promise.all(records.map(async(record):Promise<DeliveryHistoryRecord>=>{
+            if(record.completed!==null)return record;
+            const directory=paths.join(root,'.laoban','sessions',record.session);
+            try{
+                if(await inspect(paths.join(directory,'.active'))!=='file')return record;
+                const eventFile=paths.join(directory,'events.jsonl');
+                if(await inspect(eventFile)!=='file')return record;
+                let live:Record<string,unknown>|undefined;
+                for(const line of new TextDecoder().decode(await files.readBytes(eventFile)).split('\n')){
+                    try{const e:unknown=JSON.parse(line);if(isDocumentObject(e)&&e.kind==='delivery-progress'&&isDocumentObject(e.delivery))live=e.delivery;}
+                    catch{/* An incomplete trailing event is not evidence. */}
+                }
+                return live?{...record,liveDelivery:live}:record;
+            }catch{return record;}
+        }));
     };
     return {
         readDeliverySessions,
@@ -24,10 +40,10 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);
             let failure:unknown,failed=false;
-            const session=reportOutcome(await runSession(store,defaultSessionRecording,
+            const session=reportOutcome(await runSession(store,{...defaultSessionRecording,events:true},
                 {request:{name:'patch'},args:[action],metadata:{command:'patch',git}},undefined,
                 async session=>{
-                    try{await work({id:session.id,rootCommand:session.rootCommand??'patch-'+action});}
+                    try{const update=()=>session.event({kind:'delivery-progress',delivery:{...result}});await update();await work({id:session.id,rootCommand:session.rootCommand??'patch-'+action,update});}
                     catch(e){failed=true;failure=e;}
                     return {commands:failed?makeErrorFromException('Patch '+action,failure):value({succeeded:true}),evidence:[]};
                 },undefined,'patch-'+action,{completionMetadata:async()=>({git:await snapshot(root),delivery:result})}),services.error);
@@ -35,28 +51,30 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
             if(failed)throw failure;
             if(!session.succeeded)throw Error('Delivery session evidence could not be recorded');
         },
-        verifyPatch:async(context,directory,onSession,parentSession,failureContext)=>{
+        verifyPatch:async(context,directory,onSession,parentSession,failureContext,forceWorker)=>{
             const root=await services.configFiles.canonicalPath(directory);
             // Parent membership is invocation-local; no process-global state or alternate checkout.
             await services.scriptExecutor(context,{...services,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
-                {name:'check'},[],{directory,all:true},onSession,failureContext);
+                {name:'check'},[],{directory,all:true,...(forceWorker?{worker:true}:{local:true})},onSession,failureContext);
         },
         deliveryHistory:async(root,options)=>{
             const query=reportOutcome(compileSessionQuery(options),services.error);
             const records=await readDeliverySessions(root);
             const rows=selectSessionHistory(records,r=>{
-                const d=isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined;
+                const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
                 return isDocumentObject(d)&&typeof d.filename==='string'&&(!options.failed||r.succeeded===false);
             },query.count).map(r=>{
-                const d=(r.completionMetadata as {delivery:Record<string,unknown>}).delivery;
+                const d=r.liveDelivery??(r.completionMetadata as {delivery:Record<string,unknown>}).delivery;
+                const manifest=isDocumentObject(d.manifest)?d.manifest:undefined,thread=isDocumentObject(manifest?.thread)?manifest.thread:undefined;
                 return {session:r.session,filename:d.filename as string,revision:typeof d.revision==='string'?d.revision:null,
                     patchCheck:typeof d.patchCheck==='boolean'?d.patchCheck:null,check:typeof d.check==='boolean'?d.check:null,
-                    headMoved:d.headMoved===true};
+                    headMoved:d.headMoved===true,task:typeof thread?.title==='string'?thread.title:null,thread:typeof thread?.id==='string'?thread.id:null,
+                    phase:r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
             });
             const yesNo=(v:boolean|null)=>v===null?'—':v?'yes':'no';
             if(options.json)return JSON.stringify({root,rows},null,2)+'\n';
-            return rows.length?historyTable([['PATCH FILE','GIT COMMIT','PATCH CHECK','LAOBAN CHECK','SESSION'],...rows.map(r=>[
-                r.filename,r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),yesNo(r.check)+(r.headMoved?' (HEAD moved)':''),r.session
+            return rows.length?historyTable([['PATCH FILE','TASK','GIT COMMIT','PATCH CHECK','LAOBAN CHECK','SESSION'],...rows.map(r=>[
+                r.filename,r.task??r.thread??'—',r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),(r.phase??yesNo(r.check))+(r.headMoved?' (HEAD moved)':'')+(r.phase&&r.worker?' ('+r.worker+')':''),r.session
             ])]):'No recorded deliveries\n';
         }
     };

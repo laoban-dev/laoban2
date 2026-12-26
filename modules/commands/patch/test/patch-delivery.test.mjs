@@ -31,22 +31,22 @@ test('receive commits before verification, advances thread, finds older integrat
     assert.match(await f.ok('inbox','--all'),/COMMITTED  one-patch\.zip/);
     assert.match(await f.ok('receive'),/No actionable/);
 });
-test('newest outstanding delivery wins; superseded attempts and other projects are ignored',async t=>{
+test('batch integrates outstanding deliveries in arrival order; superseded attempts are ignored',async t=>{
     const f=await fixture(t);const old=await f.make('first-patch.zip');
     const latest=await f.make('second-patch.zip',{change:{id:'first',attempt:2}});
     const independent=await f.make('independent-patch.zip',{change:{id:'independent',attempt:1}},'other.txt');
     for(const [path,n] of [[old,3],[latest,2],[independent,4]])await utimes(path,n,n);
     assert.match(await f.ok('inbox','--all'),/SUPERSEDED  first-patch\.zip/);
     await f.ok('receive');assert.match(f.git('log','-1','--format=%B'),/Change-Id: independent/);
-    await f.ok('receive');assert.match(f.git('log','-1','--format=%B'),/Change-Attempt: 2/);
+    assert.match(f.git('log','-2','--format=%B'),/Change-Attempt: 2/);assert.match(f.git('log','-1','--format=%B','HEAD~1'),/Change-Attempt: 2/);assert.match(await f.ok('receive'),/No actionable/);
     assert.equal(f.git('status','--porcelain'),'');
 });
-test('newest conflicting delivery produces rebase request instead of integrating an older applicable one',async t=>{
+test('conflicting delivery produces rebase request and later independent delivery integrates',async t=>{
     const f=await fixture(t);const older=await f.make('older.zip',{change:{id:'older',attempt:1}},'other.txt');const newer=await f.make('newer.zip');
-    await utimes(older,1,1);await utimes(newer,2,2);
+    await utimes(older,2,2);await utimes(newer,1,1);
     await f.put('source.txt','changed elsewhere\n');f.git('add','.');f.git('commit','-qm','intervening');const sha=f.sha();
     const r=await f.bad('receive');assert.match(r.stdout,/Request rebase: review\/first/);assert.match(r.stdout,/increment attempt to 2/);assert.doesNotMatch(r.stdout,/Applicability errors|Current Git SHA|Package valid/);assert.match(r.stdout,/Receiving newer\.zip\nCommit: fix: verified change/);
-    assert.equal(f.sha(),sha);assert.equal(f.git('status','--porcelain'),'');
+    assert.notEqual(f.sha(),sha);assert.match(f.git('log','-1','--format=%B'),/Change-Id: older/);assert.equal(f.git('status','--porcelain'),'');
 });
 test('retry recovers exact committed delivery if the thread tag update was interrupted',async t=>{
     const f=await fixture(t);await f.make();f.git('tag','laoban/thread',f.sha());
@@ -100,7 +100,7 @@ test('inbox scans newest ZIPs without a filename restriction, ignores unrelated 
     assert.match(await f.ok('inbox','--file',old),/NEW  old-patch\.zip/);
     assert.match(await f.ok('inbox','--file',notNamed),/NEW  ordinary-delivery\.zip/);
     assert.match(await f.ok('inbox','--file',irrelevant),/INVALID/);
-    await f.ok('receive');assert.match(f.git('log','-1','--format=%B'),/Change-Id: not-named/);assert.equal(f.git('status','--porcelain'),'');
+    await f.ok('receive','--file',notNamed);assert.match(f.git('log','-1','--format=%B'),/Change-Id: not-named/);assert.equal(f.git('status','--porcelain'),'');
 });
 
 test('recognised but malformed delivery is diagnosed, and ignored archives do not block receive',async t=>{
