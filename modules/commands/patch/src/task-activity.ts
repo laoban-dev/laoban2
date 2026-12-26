@@ -59,3 +59,50 @@ export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):R
             archive:str(d.archive),failureReport:str(d.failureReport),copied:d.copied===true&&r.succeeded===true}];
     });
 }
+
+/** A short number is for the human; the session and logical key identify the
+ * exact failure even when a number is reused after history retention. */
+export interface ResolutionReference {readonly number:number;readonly session:string;readonly key:string}
+interface ResponseDelivery {
+    manifest:ChangeManifest;filename:string;state:string;number?:number|undefined;session?:string|undefined;revision?:string|undefined;
+}
+export interface ResolutionLink {target:ResolutionReference;response:ResponseDelivery;state:string}
+
+/** Correlate evidence, never merely the patch number. A declaration is only
+ * a response until its integrated revision has definitive successful evidence. */
+export async function resolutionLinks(history:readonly TaskPatch[],requests:readonly ResolutionActivity[],
+    incoming:readonly ResponseDelivery[],evidence:readonly import('./attention').Verification[],
+    reachable:(revision:string)=>Promise<boolean>):Promise<ResolutionLink[]>{
+    const recorded=history.flatMap(p=>p.manifest?[{...p,manifest:p.manifest}]:[]);
+    const sources=[...incoming.filter(p=>!recorded.some(r=>r.manifest&&logicalKey(r.manifest)===logicalKey(p.manifest)&&r.manifest.change.attempt===p.manifest.change.attempt)),...recorded];
+    const links:ResolutionLink[]=[];
+    const reach=new Map<string,Promise<boolean>>();
+    for(const response of sources){
+        for(const target of response.manifest.resolves??[]){
+            const original=history.find(r=>r.session===target.session&&r.key===target.key&&r.number===target.number&&
+                ['rebase required','check failed','check inconclusive'].includes(r.state));
+            const request=requests.find(r=>r.targetSession===target.session&&r.key===target.key&&r.number===target.number);
+            // No forward/self references. For standalone check failures the
+            // original request supplies the exact session identity.
+            const responseRow=history.find(r=>r.session===response.session);
+            const originalStart=original?.started??request?.started;
+            const before=target.session!==response.session&&(!responseRow?.started||!originalStart||originalStart<=responseRow.started);
+            const known=before&&!!(original||request);
+            let state='received — '+response.state;
+            if(!known)state='unmatched reference';
+            else if(response.revision){
+                const definitive=evidence.find(e=>e.revision===response.revision&&(e.state==='passed'||e.state==='failed'));
+                if(definitive?.state==='passed'){
+                    let valid=reach.get(response.revision);
+                    if(!valid){valid=reachable(response.revision);reach.set(response.revision,valid);}
+                    state=await valid?'verified':'revision not reachable';
+                }else if(definitive?.state==='failed')state='received — check failed';
+                else if(response.state==='verified')state='received — verification inconclusive';
+            }
+            links.push({target,response,state});
+        }
+    }
+    return links;
+}
+export const resolutionSummary=(links:readonly ResolutionLink[])=>links.map(l=>
+    (l.response.number?'#'+l.response.number:l.response.filename)+' '+l.state).join('; ');

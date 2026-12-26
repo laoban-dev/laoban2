@@ -4,8 +4,9 @@ import type {TestContext} from 'node:test';
 import {rm,readFile,readdir,utimes} from 'node:fs/promises';
 import {join} from 'node:path';
 import {decodeArchive} from '@laoban/zip-io';
-import {taskPatches} from '../src/task-activity';
-import {parseManifest} from '../src';
+import {taskPatches,resolutionLinks} from '../src/task-activity';
+import type {TaskPatch} from '../src/task-activity';
+import {parseManifest,commitMessage} from '../src';
 import type {ChangeManifest,PatchServices,DeliveryHistoryRecord} from '../src';
 
 interface CliResult {status:number;stdout:string;stderr:string}
@@ -105,4 +106,94 @@ test('numbers survive midnight, subsequent attempts and input order using only s
     assert.equal(rows.find(r=>r.session===a.session)?.number,64);assert.equal(rows.find(r=>r.session===c.session)?.number,64);
     assert.notEqual(rows.find(r=>r.session===b.session)?.number,64);
     assert.deepEqual(taskPatches([a,b,c],parseManifest,'@test/project'),rows);
+});
+
+interface Link {target:{number:number;session:string;key:string};response:{number?:number;filename:string};state:string}
+const linkedStatus=async(f:Fixture)=>JSON.parse(await f.ok('status','--json')) as {items:Item[];links:Link[]};
+const reference=(row:Item,key='review/first')=>({number:row.number,session:row.session,key});
+test('resolution request, incoming correction, failed correction and verified fix forward retain exact links',async t=>{
+    const f=await deliveryFixture(runCli,t,{fail:true});
+    await f.make('red.zip');await f.bad('receive');
+    const original=(await linkedStatus(f)).items[0]!,ref=reference(original);
+    let clipboard='';const requested=await resolve(f,String(original.number),async text=>{clipboard=text;});
+    assert.equal(requested.status,0,requested.stderr);
+    assert.ok(clipboard.includes('resolves:\n  - number: '+ref.number+'\n    session: '+ref.session+'\n    key: '+ref.key));
+    assert.equal((await linkedStatus(f)).links.length,0);
+    const correction=await f.make('correction.zip',{change:{id:'repair',attempt:1},resolves:[ref]},'other.txt');
+    let view=await linkedStatus(f);
+    assert.equal(view.links[0]?.state,'received — new');assert.equal(view.links[0]?.target.number,ref.number);
+    assert.ok(view.items.some(i=>i.session===ref.session));
+    assert.match(await f.ok('status'),/Resolution deliveries/);
+    await f.bad('receive','--file',correction);
+    view=await linkedStatus(f);
+    assert.equal(view.links[0]?.state,'received — check failed');
+    const failed=view.items.find(i=>i.filename==='correction.zip')!;
+    assert.ok(failed.number);assert.notEqual(failed.number,ref.number);
+    assert.ok(view.items.some(i=>i.session===ref.session));
+    await f.make('fixed.zip',{change:{id:'finish-repair',attempt:1},resolves:[ref,reference(failed,'review/repair')]},'source.txt','fixed\n');
+    await f.ok('receive');
+    view=await linkedStatus(f);
+    assert.equal(view.items.length,0);
+    assert.equal(view.links.filter(l=>l.state==='verified').length,2);
+    assert.ok(view.links.some(l=>l.state==='received — check failed'));
+    assert.match(f.git('log','-1','--format=%B'),new RegExp('Resolves: '+ref.number+' '+ref.session+' review/first'));
+    const task=await runCli(f.root,['task','status','review','--json']);
+    const data=JSON.parse(task.stdout) as {tasks:{links:Link[]}[]};
+    assert.equal(data.tasks[0]?.links.filter(l=>l.state==='verified').length,2);
+    assert.match(await f.ok('status','--full'),/Resolution deliveries/);
+    assert.match(await f.ok('status','--all'),/RESOLVES/);
+});
+test('a rebased attempt can resolve its own earlier failed session; unknown or incorrect references cannot close another failure',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    await f.make('conflicted.zip');await f.put('source.txt','human\n');f.git('add','.');f.git('commit','-qm','human');
+    await f.bad('receive');const original=(await linkedStatus(f)).items[0]!,ref=reference(original);
+    const r=await resolve(f,String(ref.number),async()=>{});assert.equal(r.status,0,r.stderr);
+    const wrong=await f.make('wrong-ref.zip',{change:{id:'wrong',attempt:1},resolves:[{...ref,number:ref.number+1}]},'other.txt');
+    await f.ok('receive','--file',wrong);
+    let view=await linkedStatus(f);
+    assert.ok(view.items.some(i=>i.session===ref.session));
+    assert.equal(view.links[0]?.state,'unmatched reference');
+    const rebased=await f.make('rebased.zip',{change:{id:'first',attempt:2},resolves:[ref]});
+    view=await linkedStatus(f);
+    assert.ok(view.links.some(l=>l.state==='received — new'));
+    await f.ok('receive','--file',rebased);view=await linkedStatus(f);
+    assert.equal(view.items.length,0);
+    const verified=view.links.find(l=>l.state==='verified');
+    assert.equal(verified?.response.number,ref.number);
+    assert.equal(verified?.target.session,ref.session);
+});
+test('verified cross-change response closes a rebase failure only after successful check',async t=>{
+    const f=await deliveryFixture(runCli,t,{fail:true});
+    await f.make('conflicted.zip');await f.put('source.txt','human\n');f.git('add','.');f.git('commit','-qm','human');
+    await f.bad('receive');const ref=reference((await linkedStatus(f)).items[0]!);
+    const correction=await f.make('correction.zip',{change:{id:'new-fix',attempt:1},resolves:[ref]},'source.txt','fixed\n');
+    assert.ok((await linkedStatus(f)).items.some(i=>i.session===ref.session));
+    await f.ok('receive','--file',correction);const view=await linkedStatus(f);
+    assert.equal(view.items.length,0);assert.equal(view.links[0]?.state,'verified');
+});
+
+test('resolution references identify exact failure sessions and are reserved commit trailers',()=>{
+    const base={version:1,project:'@test/project',baseRevision:'a'.repeat(40),thread:{id:'technical-debt',title:'Technical debt'},change:{id:'fix-archive',attempt:1}};
+    const r={number:64,session:'2026-12-26-064-patch-receive',key:'technical-debt/fix-archive'};
+    const m=parseManifest({...base,resolves:[r]});
+    assert.deepEqual(m.resolves,[r]);
+    assert.match(commitMessage({manifest:m,message:'fix: correction'}),/Resolves: 64 2026-12-26-064-patch-receive technical-debt\/fix-archive\n$/);
+    for(const resolves of [[64],null,[r,r],[{...r,number:0}],[{...r,session:'../bad'}],[{...r,key:'x/y\nResolves: bad'}],[{...r,unexpected:true}]])
+        assert.throws(()=>parseManifest({...base,resolves}),/resolves/);
+    assert.throws(()=>commitMessage({manifest:m,message:'fix: forged\n\nResolves: 64'}),/reserved/);
+});
+
+test('a stale passing response, inconclusive check or later definitive failure never verifies a resolution',async()=>{
+    const target={number:64,session:'2026-12-26-064-patch-receive',key:'review/first'};
+    const baseline=parseManifest({version:1,project:'@test/project',baseRevision:'a'.repeat(40),thread:{id:'review',title:'Review'},change:{id:'first',attempt:1}});
+    const original:TaskPatch={...target,filename:'first.zip',manifest:baseline,state:'rebase required',started:'2026-12-26T12:00:00Z',completed:'2026-12-26T12:01:00Z'};
+    const response:TaskPatch={key:'review/repair',number:65,session:'2026-12-26-065-patch-receive',manifest:{...baseline,change:{id:'repair',attempt:1},resolves:[target]},
+        filename:'repair.zip',revision:'b'.repeat(40),state:'verified',started:'2026-12-26T12:02:00Z',completed:'2026-12-26T12:03:00Z'};
+    const revision=response.revision!;
+    const passed={revision,state:'passed' as const},failed={revision,state:'failed' as const};
+    assert.equal((await resolutionLinks([response,original],[],[],[passed],async()=>false))[0]?.state,'revision not reachable');
+    assert.equal((await resolutionLinks([response,original],[],[],[],async()=>true))[0]?.state,'received — verification inconclusive');
+    assert.equal((await resolutionLinks([response,original],[],[],[failed,passed],async()=>true))[0]?.state,'received — check failed');
+    assert.equal((await resolutionLinks([response,original],[],[],[passed],async()=>true))[0]?.state,'verified');
+    assert.equal((await resolutionLinks([response],[],[],[passed],async()=>true))[0]?.state,'unmatched reference');
 });

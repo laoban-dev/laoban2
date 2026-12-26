@@ -46,7 +46,7 @@ change:
 ```
 
 When a genuine revision is known, set `baseRevision` to that SHA instead;
-`baseSnapshot` is then optional. Use only the fields shown and the optional `supersedes` field below. Thread and change
+`baseSnapshot` is then optional. Use only the fields shown and the optional `supersedes` and `resolves` fields below. Thread and change
 IDs are 1–80 lowercase letters, digits and internal hyphens; the title is
 non-empty. A change attempt is a positive integer.
 
@@ -58,7 +58,7 @@ The task is the existing development thread, not another delivery identifier.
 Reuse its ID for related changes, but give every distinct change a new change
 ID and start at attempt 1. On a rebase, keep the same thread and change IDs,
 increment the attempt and use the newly supplied source revision or snapshot.
-Keep the supersession list on a rebase unless the user's intent has changed.
+Keep the supersession and resolution lists on a rebase unless the user's intent has changed.
 
 If this delivery replaces or incorporates other distinct changes, declare the
 optional `supersedes` list using their exact thread/change IDs (all attempts),
@@ -81,6 +81,27 @@ If a delivery has already been committed but fails the project check, fix
 forward with a new change ID in the same thread, starting at attempt 1.
 Do not create a development-thread branch or tag; Laoban maintains the local
 thread tag during integration.
+
+## Respond to a resolution request
+
+If the `task resolve` prompt provides a `resolves` block, copy the exact
+references into `change.yaml`. For example (illustrative values only):
+
+```yaml
+resolves:
+  - number: 64
+    session: 2026-12-26-064-patch-receive
+    key: delivery-integration/batch-receive
+```
+
+The number is for the developer; the session and key identify the exact failed
+delivery. Several references may be listed, one per failed session. Do not
+invent references, change their values, or confuse them with supersession.
+Preserve references on rebase (including a response to the same logical change).
+When fixing forward, retain earlier references only if still addressing them.
+Laoban records the relationship when the response arrives, and distinguishes
+received, failed and verified responses using its actual check evidence.
+The reference alone does not establish that a failure is fixed.
 
 ## Preserve line endings
 

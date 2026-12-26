@@ -311,3 +311,22 @@ The CLI is the local integration and verification boundary; running receive auth
 ## Compact failure reports
 
 On a failed verification, the normal check writes a compact Markdown report containing the delivery filename, thread/change identity when available, integrated commit, check session and failure evidence. Its path is printed and retained in the existing delivery session for `patch status`. Upload this report first; the existing handover ZIP remains available if the AI needs source or full logs. Use `task resolve` to prepare a concise clipboard prompt from this evidence.
+
+## Close the resolution feedback loop
+
+The clipboard prompt from `task resolve` includes an exact `resolves` block
+to copy into the returned delivery's `change.yaml` (number, original failure
+session, logical key). A rebase can refer to an earlier attempt of the same
+change; a fix forward uses a new change ID. Keep references on rebase. Multiple
+references can identify multiple failures. The reserved `Resolves` Git trailer
+records the declaration for audit, and the normal session records its outcome.
+
+Both `patch status` and `task status` display resolution deliveries, including
+incoming responses, running checks, failed checks and verified responses.
+`patch status --full` retains older relationships. Only a reachable integrated
+revision with definitive positive check evidence is marked verified; the
+original failure is then removed from outstanding attention. Unknown/stale
+references are displayed as unmatched, never used to close an item. A response
+can fail without erasing the original failure. History depends on retained
+sessions, not a separate task tracker. A verified response is evidence of a
+passing check, not a guarantee of semantic correctness.

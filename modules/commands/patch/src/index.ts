@@ -12,14 +12,15 @@ import {historyTable} from '@laoban/command-history';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
 import type {VerificationState} from './attention';
 import {loadTaskInit,taskHandover,taskId} from './task-init';
-import {taskPatches,resolutionActivities,logicalKey} from './task-activity';
-import type {ResolutionResult,ResolutionActivity} from './task-activity';
+import {taskPatches,resolutionActivities,logicalKey,resolutionLinks,resolutionSummary} from './task-activity';
+import type {ResolutionResult,ResolutionActivity,ResolutionReference,ResolutionLink} from './task-activity';
 
 export interface ChangeManifest {
     readonly version:1;readonly project:string;readonly baseRevision:string|null;readonly baseSnapshot?:string;
     readonly thread:{readonly id:string;readonly title:string};
     readonly change:{readonly id:string;readonly attempt:number};
     readonly supersedes?:readonly string[];
+    readonly resolves?:readonly ResolutionReference[];
 }
 interface Package {readonly path:string;readonly manifest:ChangeManifest;readonly patch:Uint8Array;readonly message:string}
 interface Receipt {readonly version:1;readonly manifest:ChangeManifest;readonly path:string;readonly message:string;
@@ -32,7 +33,7 @@ const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeIntege
 const changeKey=(m:ChangeManifest)=>m.thread.id+'/'+m.change.id;
 const validChangeKey=(key:unknown):key is string=>typeof key==='string'&&key.split('/').length===2&&key.split('/').every(id);
 export function parseManifest(raw:unknown):ChangeManifest {
-    if(!exact(raw,['version','project','baseRevision','baseSnapshot','thread','change','supersedes'])||raw.version!==1||!nonblank(raw.project)||
+    if(!exact(raw,['version','project','baseRevision','baseSnapshot','thread','change','supersedes','resolves'])||raw.version!==1||!nonblank(raw.project)||
        !(sha(raw.baseRevision)||raw.baseRevision===null&&nonblank(raw.baseSnapshot))||
        (raw.baseSnapshot!==undefined&&!nonblank(raw.baseSnapshot))||
        !exact(raw.thread,['id','title'])||!id(raw.thread.id)||!nonblank(raw.thread.title)||
@@ -42,23 +43,31 @@ export function parseManifest(raw:unknown):ChangeManifest {
     if(supersedes!==undefined&&(!Array.isArray(supersedes)||!supersedes.every(validChangeKey)||
         new Set(supersedes).size!==supersedes.length||supersedes.includes(raw.thread.id+'/'+raw.change.id)))
         throw Error('Invalid change.yaml supersedes: expected unique thread/change IDs, excluding this change');
+    const sessionId=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}-\d+-[a-z0-9-]+$/.test(x);
+    const reference=(x:unknown):x is ResolutionReference=>exact(x,['number','session','key'])&&positive(x.number)&&sessionId(x.session)&&
+        (validChangeKey(x.key)||typeof x.key==='string'&&x.key.startsWith('session:')&&sessionId(x.key.slice(8)));
+    const resolves=raw.resolves;
+    if(resolves!==undefined&&(!Array.isArray(resolves)||!resolves.every(reference)||new Set(resolves.map(r=>r.session)).size!==resolves.length))
+        throw Error('Invalid change.yaml resolves: expected unique failed-session references with number, session and key');
     return {version:1,project:raw.project,baseRevision:raw.baseRevision as string|null,
         ...(typeof raw.baseSnapshot==='string'?{baseSnapshot:raw.baseSnapshot}:{}),
         thread:{id:raw.thread.id,title:raw.thread.title},change:{id:raw.change.id,attempt:raw.change.attempt},
-        ...(Array.isArray(supersedes)?{supersedes:[...supersedes].sort()}: {})};
+        ...(Array.isArray(supersedes)?{supersedes:[...supersedes].sort()}: {}),
+        ...(Array.isArray(resolves)?{resolves:[...resolves].sort((a,b)=>a.session.localeCompare(b.session)).map(r=>({number:r.number,session:r.session,key:r.key}))}:{})};
 }
 const decode=(bytes:Uint8Array)=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 function message(raw:string):string {
     const result=raw.replace(/\r\n/g,'\n').trim();
     if(!result||result.length>32768||/[\x00-\x08\x0b-\x1f\x7f]/.test(result)||
-       /^[ \t]*(Development-Thread|Change-Id|Change-Attempt|Supersedes):/im.test(result))
+       /^[ \t]*(Development-Thread|Change-Id|Change-Attempt|Supersedes|Resolves):/im.test(result))
         throw Error('Invalid commit.txt: supply a non-empty commit message without reserved delivery trailers');
     return result;
 }
 export function commitMessage(pkg:Pick<Package,'manifest'|'message'>):string{
     const {thread,change}=pkg.manifest;
     return message(pkg.message)+'\n\nDevelopment-Thread: '+thread.id+'\nChange-Id: '+change.id+'\nChange-Attempt: '+change.attempt+'\n'+
-        (pkg.manifest.supersedes??[]).map(key=>'Supersedes: '+key+'\n').join('');
+        (pkg.manifest.supersedes??[]).map(key=>'Supersedes: '+key+'\n').join('')+
+        (pkg.manifest.resolves??[]).map(r=>'Resolves: '+r.number+' '+r.session+' '+r.key+'\n').join('');
 }
 const commitTrailers=(raw:string)=>raw.trim().split(/\r?\n\s*\r?\n/).at(-1)?.split(/\r?\n/)??[];
 export function containsChange(messages:readonly string[],m:ChangeManifest):boolean {
@@ -366,7 +375,7 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
     const {pkg:p,revision,problem,conflicts}=job;
     // Package the live tree after releasing the transaction lock.
     const handover:Handover={members:[
-        handoverMember('FOR_AI.md','Patch does not apply. Rebase against the source in this review archive. Keep project, thread and change IDs and the supersedes list; increment attempt.\nPatch: '+s.patchAccess.fileName(p.path)+'\nSession: '+session.id+'\nRevision at applicability failure: '+revision+(conflicts?.length?'\nUnresolved files:\n'+conflicts.join('\n'):'')+'\nApplicability and merge errors:\n'+problem+'\n'),
+        handoverMember('FOR_AI.md','Patch does not apply. Rebase against the source in this review archive. Keep project, thread and change IDs and the supersedes and resolves lists; increment attempt.\nPatch: '+s.patchAccess.fileName(p.path)+'\nSession: '+session.id+'\nRevision at applicability failure: '+revision+(conflicts?.length?'\nUnresolved files:\n'+conflicts.join('\n'):'')+'\nApplicability and merge errors:\n'+problem+'\n'),
         handoverMember('change.yaml',JSON.stringify(p.manifest,null,2)+'\n'),handoverMember('commit.txt',p.message),
         {path:'.laoban/handover/change.patch',bytes:p.patch}
     ]};
@@ -417,7 +426,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     // Scan order is newest first. Superseded attempts are excluded by scan.
     const row=eligible[0]!,p=row.pkg!;
     if(!o.file&&eligible.some(other=>other!==row&&other.manifest&&same(p.manifest,other.manifest)&&other.manifest.change.attempt===p.manifest.change.attempt&&
-        (JSON.stringify(other.manifest.supersedes??[])!==JSON.stringify(p.manifest.supersedes??[])||other.pkg!.message!==p.message||other.pkg!.patch.length!==p.patch.length||other.pkg!.patch.some((byte,i)=>byte!==p.patch[i]))))throw Error('Different packages claim the same change and attempt; select one with --file');
+        (JSON.stringify(other.manifest.supersedes??[])!==JSON.stringify(p.manifest.supersedes??[])||JSON.stringify(other.manifest.resolves??[])!==JSON.stringify(p.manifest.resolves??[])||other.pkg!.message!==p.message||other.pkg!.patch.length!==p.patch.length||other.pkg!.patch.some((byte,i)=>byte!==p.patch[i]))))throw Error('Different packages claim the same change and attempt; select one with --file');
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.phase='integrating';await session?.update?.();
     if(session){
         const known=taskPatches(await s.readDeliverySessions(q.root),parseManifest,q.project).find(r=>r.key===logicalKey(p.manifest));
@@ -532,7 +541,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
 interface AttentionItem {
     thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number|undefined;filename:string;state:string;
     revision?:string|undefined;session?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;subject?:string|undefined;reason?:string|undefined;
-    number?:number|undefined;key?:string|undefined;resolution?:ResolutionActivity|undefined;
+    number?:number|undefined;key?:string|undefined;resolution?:ResolutionActivity|undefined;responses?:ResolutionLink[]|undefined;
 }
 async function attention(s:PatchServices,q:Scope){
     const a=s.patchAccess;
@@ -613,10 +622,18 @@ async function attention(s:PatchServices,q:Scope){
         // or a later failed check is new evidence and must demand attention again.
         i.resolution=resolutions.find(r=>r.targetSession===i.session&&r.key===i.key);
     }
-    return {project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items,threads,history,resolutions};
+    const links=await resolutionLinks(history,resolutions,candidates.flatMap(c=>c.manifest&&c.manifest.project===q.project&&
+        !['committed','superseded','wrong-project','already-applied','applied','invalid'].includes(c.state)?
+        [{manifest:c.manifest,filename:a.fileName(c.path),state:c.state}]:[]),evidence,revision=>a.isAncestor(q.root,revision,q.head));
+    for(const i of items)i.responses=links.filter(l=>l.target.session===i.session&&l.target.key===i.key);
+    // Only explicit, verified corrective deliveries close historical failures.
+    // A received or failed correction must never conceal an unresolved conflict.
+    const outstanding=items.filter(i=>!i.responses?.some(l=>l.state==='verified'));
+    return {project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items:outstanding,threads,history,resolutions,links};
 }
 const canResolve=(i:AttentionItem)=>!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
-const nextAction=(i:AttentionItem)=>canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
+const nextAction=(i:AttentionItem)=>i.responses?.some(l=>l.state==='received — new')?'patch receive':
+    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
     ['check required','check inconclusive','check pending'].includes(i.state)?'laoban check --all':
     i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover'?'Wait / check status':
     i.state==='closed-thread'?'Reopen task':i.state.startsWith('interrupted')?'patch receive':i.reason??'Inspect';
@@ -629,16 +646,16 @@ async function showAttention(s:PatchServices,q:Scope,o:Options){
     s.output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
     if(!view.items.length)s.output('No outstanding deliveries\n');
     const groups=[
-        ['Needs your attention',view.items.filter(i=>!i.resolution?.copied&&i.state!=='ready'&&!['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
+        ['Needs your attention',view.items.filter(i=>(!i.resolution?.copied||!!i.responses?.length)&&i.state!=='ready'&&!['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
         ['Incoming',view.items.filter(i=>i.state==='ready')],
         ['In progress',view.items.filter(i=>['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
-        ['Resolution requested (clipboard prepared)',view.items.filter(i=>i.resolution?.copied)]
+        ['Resolution requested (clipboard prepared)',view.items.filter(i=>i.resolution?.copied&&!i.responses?.length)]
     ] as const;
     for(const [title,rows] of groups){
         if(!rows.length)continue;
         s.output('\n'+title+'\n');
         s.output(historyTable([['PATCH FILE','#','TASK','CHANGE','STATUS','NEXT ACTION'],...rows.map(i=>[
-            i.filename,String(i.number??'—'),itemTask(i),i.subject??'—',i.state,nextAction(i)])]));
+            i.filename,String(i.number??'—'),itemTask(i),i.subject??'—',i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.state,nextAction(i)])]));
         if(o.full)for(const i of rows){
             s.output('  '+i.filename+(i.revision?' @ '+i.revision:'')+(i.session?' ('+i.session+')':'')+'\n');
             if(i.reason)s.output('  Reason: '+i.reason+'\n');
@@ -646,9 +663,16 @@ async function showAttention(s:PatchServices,q:Scope,o:Options){
             if(i.archive)s.output('  AI handover ZIP: '+i.archive+'\n');
         }
     }
+    const verifiedTargets=new Set(view.links.filter(l=>l.state==='verified').map(l=>l.target.session));
+    const links=o.full?view.links:view.links.filter(l=>l.state==='verified'?recent.some(r=>r.session===l.response.session):!verifiedTargets.has(l.target.session)&&
+        (view.items.some(i=>i.session===l.target.session||i.session===l.response.session||i.filename===l.response.filename)||!l.response.session));
+    if(links.length)s.output('\nResolution deliveries\n'+resolutionTable(links));
     if(recent.length)s.output('\nRecently verified\n'+historyTable([['#','TASK','CHANGE','COMMIT'],...recent.map(r=>[
         String(r.number),r.manifest?.thread.title??'—',r.subject??r.filename,r.revision?.slice(0,12)??'—'])]));
 }
+const resolutionTable=(links:readonly ResolutionLink[])=>historyTable([['RESOLVES','RESPONSE','STATUS','TASK'],...links.map(l=>[
+    '#'+l.target.number+' '+l.target.key,(l.response.number?'#'+l.response.number+' ':'')+l.response.filename,l.state,l.response.manifest.thread.title
+])]);
 async function showThreads(s:PatchServices,q:Scope,o:Options){
     const view=await attention(s,q);
     const existing=new Map(view.threads.map(t=>[t.id,{...t,state:t.state as string}]));
@@ -681,19 +705,20 @@ async function showTaskStatus(s:PatchServices,q:Scope,pattern:string|undefined,o
     const rows=selected.map(id=>{
         const keys=new Set(view.history.filter(r=>r.manifest?.thread.id===id).map(r=>r.key));
         const history=view.history.filter(r=>keys.has(r.key));
-        return {id,title:tasks.get(id)??id,history,attention:view.items.filter(i=>i.thread===id),resolutions:view.resolutions.filter(r=>r.task===id)};
+        return {id,title:tasks.get(id)??id,history,attention:view.items.filter(i=>i.thread===id),resolutions:view.resolutions.filter(r=>r.task===id),links:view.links.filter(l=>l.target.key.startsWith(id+'/')||l.response.manifest.thread.id===id||view.resolutions.some(r=>r.task===id&&r.targetSession===l.target.session))};
     });
     if(o.json){s.output(JSON.stringify({selectedFrom:pattern===undefined?latest?.session:undefined,tasks:rows},null,2)+'\n');return;}
     if(pattern===undefined)s.output('Selected task from last patch reception: '+latest?.session+'\n');
     for(const t of rows){
         s.output('\nTask: '+t.title+' ('+t.id+')\n');
         if(t.attention.length)s.output(historyTable([['#','CHANGE','STATUS','NEXT ACTION'],...t.attention.map(i=>[
-            String(i.number??'—'),i.subject??i.filename,i.resolution?.copied?'resolution requested — '+i.state:i.state,nextAction(i)])]));
+            String(i.number??'—'),i.subject??i.filename,i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.resolution?.copied?'resolution requested — '+i.state:i.state,nextAction(i)])]));
         if(t.history.length)s.output('\nDelivery history\n'+historyTable([['#','ATTEMPT','CHANGE','RESULT','COMMIT','SESSION'],...t.history.map(r=>[
             String(r.number),String(r.manifest?.change.attempt??'—'),r.subject??r.filename,r.state,r.revision?.slice(0,12)??'—',r.session])]));
         else s.output('No recorded deliveries.\n');
         if(t.resolutions.length)s.output('\nResolution history\n'+historyTable([['#','PATCH','RESULT','SESSION'],...t.resolutions.map(r=>[
             String(r.number),r.filename,r.copied?'clipboard prepared':'requested — clipboard not confirmed',r.session])]));
+        if(t.links.length)s.output('\nResolution deliveries\n'+resolutionTable(t.links));
     }
 }
 async function readEvidence(s:PatchServices,path:string|undefined):Promise<Uint8Array|undefined>{
@@ -725,6 +750,9 @@ async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:s
         const rebase=i.state==='rebase required';
         const report=await readEvidence(s,i.failureReport);
         if(report)result.failureReport=i.failureReport;
+        const ref:ResolutionReference={number,session:targetSession,key};
+        const refs=[...(manifest?.resolves??[]).filter(r=>r.session!==targetSession),ref];
+        const resolutionYaml='resolves:\n'+refs.map(r=>'  - number: '+r.number+'\n    session: '+r.session+'\n    key: '+r.key+'\n').join('');
         const prompt='Laoban task: '+itemTask(i)+'\nProject: '+q.project+'\nPatch #'+number+': '+i.filename+'\n'+
             'Development thread: '+(i.thread??'unknown')+'\nChange: '+(i.change??manifest?.change.id??'unknown')+'\n'+
             'Original session: '+targetSession+'\nCurrent Git SHA: '+head+'\n'+
@@ -732,7 +760,8 @@ async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:s
             (rebase?'Rebase the original delivery against the attached current source. Keep the project, thread and change IDs and supersedes list; increment attempt to '+((i.attempt??manifest?.change.attempt??1)+1)+'.\n':
                 i.state==='check inconclusive'?'Verification is inconclusive, not proof of a software defect. Investigate the evidence and establish a definitive check before proposing a code fix. The original commit is retained.\n':
                 'Investigate the reported verification failure. This does not establish that this patch caused the failure. The original commit is retained; fix forward with a new change ID in the same development thread.\n')+
-            'Return a Laoban delivery ZIP following the project AI_DELIVERY.md instructions.\n';
+            'Return a Laoban delivery ZIP following the project AI_DELIVERY.md instructions.\n'+
+            'Include the following in change.yaml to link this response to the exact failed delivery. Preserve inherited references on rebase; for a fix forward retain earlier references only if still addressed. Do not change reference values.\n'+resolutionYaml;
         let extra='';
         let optionalArchive:string|undefined;
         if(!rebase&&report){
@@ -756,7 +785,7 @@ async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:s
                         const originalManifest=parseManifest(JSON.parse(decode(source.find(m=>m.path.endsWith('/change.yaml'))!.bytes)));
                         if(!manifest||!same(originalManifest,manifest)||originalManifest.change.attempt!==manifest.change.attempt)continue;
                         members=source;
-                        if(isDocumentObject(meta)&&meta.commitSha===head&&meta.dirty===false&&!await a.status(q.root)){reusable=path;break;}
+                        if(isDocumentObject(meta)&&meta.commitSha===head&&meta.dirty===false&&!await a.status(q.root)&&old.some(m=>m.path==='.laoban/handover/FOR_AI.md'&&decode(m.bytes).includes(resolutionYaml))){reusable=path;break;}
                     }catch{/* Unavailable, stale or oversized earlier archive: rebuild using the download if possible. */}
                 }
                 const found=members.length?[]:await discover(s,q,{});
