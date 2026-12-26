@@ -205,6 +205,25 @@ The timeline reports recorded workspace command start/finish offsets, elapsed
 time, observed module membership and peak concurrent groups. Unlike the
 dependency-chain estimate, it measures overlap directly. See [history commands](modules/commands/history/README.md#workspace-execution-timeline).
 
+## Strict test compilation
+
+The Laoban repository opts into a single workspace-wide test type check through
+`testTypecheckCommand` in its project configuration. `check` runs it after
+production compilation and before executing tests. Projects that do not
+configure this variable skip the step.
+
+```powershell
+pnpm laoban testTypecheck
+pnpm exec tsc -p tsconfig.tests.json --pretty false
+```
+
+The shared `tsconfig.tests.json` inherits the production strict compiler options,
+checks TypeScript tests and test support across modules, and emits no JavaScript.
+It uses a single ignored incremental cache. Native Node still runs tests from
+source with the existing transpile-only loader; the separate type check makes
+type errors fail verification rather than silently bypassing them. Existing
+JavaScript tests remain runnable during the language-conformance ratchet migration.
+
 ## Profile-guided test parallelism
 
 Run `pnpm install` once after changing workspace dependencies, then use

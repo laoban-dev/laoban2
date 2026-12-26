@@ -1,0 +1,31 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "tsBuildInfoFile": ".laoban/test-typecheck.tsbuildinfo"
+  },
+  "include": [
+    "modules/**/test/**/*",
+    "modules/**/tests/**/*",
+    "modules/**/__tests__/**/*",
+    "modules/**/test-support/**/*",
+    "modules/**/*.test.ts",
+    "modules/**/*.test.tsx",
+    "modules/**/*.test.mts",
+    "modules/**/*.test.cts",
+    "modules/**/*.spec.ts",
+    "modules/**/*.spec.tsx",
+    "modules/**/*.spec.mts",
+    "modules/**/*.spec.cts"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/fixtures/**",
+    "**/__fixtures__/**"
+  ]
+}
