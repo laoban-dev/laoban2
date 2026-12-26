@@ -7,10 +7,10 @@ import {runCli} from '../test-support/cli-fixture.mjs';
 import {createRequire} from 'node:module';
 
 const reportPath=r=>r.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
-async function fixture(t,script){
+async function fixture(t,script,name='check'){
     const root=await mkdtemp(join(tmpdir(),'laoban-failure-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));
-    await writeFile(join(root,'.laoban','laoban.yaml'),JSON.stringify({name:'sample',scripts:{check:{description:'check',script}}}));
+    await writeFile(join(root,'.laoban','laoban.yaml'),JSON.stringify({name:'sample',scripts:{[name]:{description:name,script}}}));
     for(const m of ['a','b','c']){
         await mkdir(join(root,m));await writeFile(join(root,m,'module.laoban.yaml'),JSON.stringify({name:m}));
     }
@@ -120,3 +120,45 @@ test('compact successful check keeps a bounded set of structured warnings visibl
     assert.equal(r.stdout.match(/^Warning:/gm)?.length,5);assert.match(r.stdout,/4 additional warning\(s\); see session evidence/);
     assert.doesNotMatch(r.stdout,/result.json: passed/);
 });
+
+
+for(const [name,metrics,healthy,failed,summary,successSummary] of [
+    ['compile',{compileErrors:2},{compileErrors:0},{compileErrors:2},'Observed compilation (2 report(s)): 1 passed, 1 failed, 2 compiler error(s).','Observed compilation (3 report(s)): 3 passed, 0 failed, 0 compiler error(s).'],
+    ['test',{tests:3,passed:1,failed:2},{tests:3,passed:3,failed:0},{tests:3,passed:1,failed:2},'Observed tests (2 report(s)): 4 passed, 2 failed, 6 total.','Observed tests (3 report(s)): 9 passed, 0 failed, 9 total.']
+]){
+    test(name+' shares compact console, failure evidence, verbose output and successful reporting',async t=>{
+        const root=await fixture(t,{command:'global:node producer.cjs',result:[{scope:'modules',file:'result.json',extractor:'jq',extract:'{status: .success, errors: .errors, metrics: .metrics}'}]},name);
+        const producer=join(root,'producer.cjs'),label=name[0].toUpperCase()+name.slice(1);
+        await writeFile(producer,"const fs=require('node:fs');console.log('RAW PRODUCER LOG');fs.writeFileSync('a/result.json',"+JSON.stringify(JSON.stringify({success:false,errors:['SPECIFIC DIAGNOSTIC'],metrics:failed}))+");fs.writeFileSync('b/result.json',"+JSON.stringify(JSON.stringify({success:true,errors:[],metrics:healthy}))+");process.exit(7)");
+        const r=await runCli(root,[name,'--all']);assert.equal(r.status,1,r.stderr);
+        const path=reportPath(r);assert.ok(path,r.stdout+r.stderr);
+        const report=await readFile(path,'utf8');
+        assert.ok(report.startsWith('# Laoban '+name+' failure\n'));
+        assert.match(report,new RegExp('Session: .*-'+name+'\n'));
+        assert.match(report,new RegExp('Git at '+name+' start:'));
+        assert.match(report,/SPECIFIC DIAGNOSTIC/);assert.match(report,/Exit code 7/);
+        assert.match(report,/Missing or incomplete evidence/);assert.match(report,/c\/result.json/);
+        for(const [key,value] of Object.entries(metrics))assert.ok(report.includes(key+'='+value));
+        assert.ok(r.stdout.includes(summary),r.stdout);assert.ok(r.stderr.includes(label+' FAILED'));
+        assert.match(r.stdout,/Full logs .*laoban log --session/);
+        assert.doesNotMatch(r.stdout+r.stderr,/RAW PRODUCER LOG|SPECIFIC DIAGNOSTIC|report missing/);
+        const log=await readFile(join(root,'.log'),'utf8');assert.match(log,/RAW PRODUCER LOG/);assert.match(log,/SPECIFIC DIAGNOSTIC/);assert.match(log,/c\/result.json: report missing/);
+        const verbose=await runCli(root,['script',name,'--verbose','--all']);assert.equal(verbose.status,1);
+        assert.ok(reportPath(verbose));assert.match(verbose.stdout,/RAW PRODUCER LOG/);assert.match(verbose.stdout,/SPECIFIC DIAGNOSTIC/);
+        const dry=await runCli(root,[name,'--dry-run','--json']);assert.equal(dry.status,0,dry.stderr);assert.equal(reportPath(dry),undefined);assert.ok(JSON.parse(dry.stdout).nodes.length);
+        await writeFile(producer,"const fs=require('node:fs');console.log('RAW SUCCESS LOG');for(const m of ['a','b','c'])fs.writeFileSync(m+'/result.json',"+JSON.stringify(JSON.stringify({success:true,errors:[],metrics:healthy}))+")");
+        const ok=await runCli(root,[name,'--all','--show-command']);
+        assert.equal(ok.status,0,ok.stderr);assert.equal(reportPath(ok),undefined);assert.ok(ok.stdout.includes(label+' PASSED'));assert.ok(ok.stdout.includes(successSummary),ok.stdout);assert.match(ok.stdout,/node producer.cjs/);assert.doesNotMatch(ok.stdout,/RAW SUCCESS LOG/);
+        assert.equal((await readdir(join(root,'.laoban','sessions'))).length,3);
+    });
+    test(name+' preflight failure and report-only failure have the correct identity',async t=>{
+        const root=await fixture(t,{command:'global:node producer.cjs',result:[{scope:'modules',file:'result.json',extractor:'jq',extract:'{status: .success, errors: .errors}'}]},name);
+        const label=name[0].toUpperCase()+name.slice(1);
+        const preflight=await runCli(root,[name,'--workers','invalid']);assert.equal(preflight.status,1);
+        const preflightReport=await readFile(reportPath(preflight),'utf8');assert.ok(preflightReport.startsWith('# Laoban '+name+' failure'));
+        assert.ok(preflightReport.includes('## '+label+' error'));assert.match(preflightReport,new RegExp('Session: .*-'+name+'\n'));
+        await writeFile(join(root,'producer.cjs'),"const fs=require('node:fs');for(const m of ['a','b','c'])fs.writeFileSync(m+'/result.json',JSON.stringify({success:m!=='a',errors:m==='a'?['report-only failure']:[]}))");
+        const r=await runCli(root,[name,'--all']);assert.equal(r.status,1);
+        const report=await readFile(reportPath(r),'utf8');assert.match(report,/report-only failure/);assert.doesNotMatch(report,/## Failed commands/);assert.match(r.stderr,new RegExp(label+' FAILED.*recording/reporting error'));
+    });
+}

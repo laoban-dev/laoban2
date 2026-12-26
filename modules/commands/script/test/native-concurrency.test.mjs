@@ -36,7 +36,7 @@ test('exclusive',async()=>{const lock='../../active';const h=await open(lock,'wx
     await writeFile(join(local,'config.yaml'),'localWorkers: 20\npnpmWorkspaceConcurrency: 1\nnodeTestConcurrency: 1\n');
     assert.deepEqual(await plan(),['pnpm --workspace-concurrency=1 -r run build','rmFile(.node-test-state.json)','rmFile(.node-test-state.json)','pnpm --workspace-concurrency=1 -r --if-present run test --test-concurrency=1 --test-rerun-failures=".node-test-state.json"','pnpm laoban admin metrics --script test --session current']);
     assert.deepEqual(await plan('-m','^a$'),['pnpm --workspace-concurrency=1 --filter "./modules/a" --fail-if-no-match -r run build','rmFile(.node-test-state.json)','pnpm --workspace-concurrency=1 --filter "./modules/a" --fail-if-no-match -r --if-present run test --test-concurrency=1 --test-rerun-failures=".node-test-state.json"','pnpm laoban admin metrics --script test --session current']);
-    const result=run('test','--build','--debug','--focus','scripts');assert.equal(result.status,0,result.stderr||result.stdout);
+    const result=run('test','--build','--debug','--focus','scripts','--show-command');assert.equal(result.status,0,result.stderr||result.stdout);
     assert.match(result.stdout,/pnpm workspace concurrency: 1/);
     assert.match(result.stdout,/Node test concurrency: 1/);
     assert.match(result.stdout,/--test-concurrency=1/);

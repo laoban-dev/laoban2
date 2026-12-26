@@ -183,9 +183,9 @@ From inside a module, the default selection is the innermost containing module. 
 - `--plan normalised`: inspect the executable graph after skip contraction and optional transitive reduction. `--no-reduction` retains redundant edges.
 - `--json`: structured plan output, including stable invocation-local IDs, nodes, edges and (for normalised plans) skipped candidates and generations.
 - `--show-command/-s`: print directory and resolved command before running it.
-- `--verbose`: show full live/replayed output during check; by default check prints a compact summary and keeps detailed output in the session logs.
+- `--verbose`: show full live/replayed output during check, compile or test; by default these scripts print a compact summary, keep detailed output in the session logs and write a Markdown failure report on failure.
 
-Planning finishes before execution. Real execution uses a local pull worker pool (available logical CPUs by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
+Planning finishes before execution. Real execution uses a local pull worker pool (available logical CPUs by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout for ordinary scripts and verbose validation. Output is streamed into logs; stdin is closed.
 
 Use `--metrics --profile --debug --focus scripts` to observe invocation stages. Omit observation flags for machine-readable JSON. Session logs are persisted (see below); commands with effective `status: true` also append durable status and profile records. Use the administrative status/profile queries below; recursive project composition is deferred. An active module-scoped `make: true` step skips unaffected modules in make mode; build bypasses impact filtering. Workspace-scoped steps must not use that shorthand.
 

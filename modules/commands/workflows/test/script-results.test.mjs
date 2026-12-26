@@ -44,7 +44,7 @@ test('workspace collection honours make selection, cleans before execution, reco
     const nodes=JSON.parse(dry.stdout).nodes;assert.equal(nodes.length,1);assert.deepEqual(nodes[0].action.validationMembers,['a','b']);
     assert.deepEqual(nodes[0].action.reports.map(r=>[r.module,r.definition.file,r.definition.archive]),['a','b'].map(m=>[m,file,'.laoban/results/'+m+'/'+file]));
     for(const m of ['a','b','c']){assert.equal(await readFile(join(root,m,file),'utf8'),'stale');assert.equal(await readFile(archive(m),'utf8'),'old archive');}
-    const failed=run('--make');assert.notEqual(failed.status,0);assert.match(failed.stderr,/exit code 9/);
+    const failed=run('--make','--verbose');assert.notEqual(failed.status,0);assert.match(failed.stderr,/exit code 9/);
     assert.match(failed.stdout,/error TS1234: bad/);
     assert.equal(await readFile(join(root,'producer-count'),'utf8'),'x');
     assert.equal(await readFile(archive('a'),'utf8'),'Time: 12\n');assert.equal(await readFile(archive('b'),'utf8'),'error TS1234: bad\nTime: 25\n');
