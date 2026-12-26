@@ -7,12 +7,16 @@ import {deliveryFixture} from '../test-support/delivery-fixture.mjs';
 const {verificationEvidence,unresolvedVerification}=createRequire(import.meta.url)('../src/attention');
 const state=(f)=>f.ok('status','--json').then(JSON.parse);
 const threads=(f)=>f.ok('threads','--json').then(JSON.parse);
+const statusRow=(output,filename)=>output.split('\n').find(line=>line.startsWith(filename+' '));
 test('attention lists incoming thread and ready patch; completed delivery leaves only the historical record',async t=>{
     const f=await deliveryFixture(runCli,t);
     const zip=await f.make('ready.zip');
     let s=await state(f);
     assert.equal(s.check,'unverified');assert.deepEqual(s.items.map(i=>[i.filename,i.thread,i.state]),[['ready.zip','review','ready']]);
     assert.equal((await threads(f))[0].state,'incoming');
+    const table=await f.ok('status');
+    assert.match(table,/^PATCH FILE\s+THREAD\s+STATUS\s+GIT COMMIT\s+SESSION\s+REASON$/m);
+    assert.match(statusRow(table,'ready.zip'),/^ready\.zip\s+review\s+ready\s+—\s+—\s+—$/);
     assert.match(await f.ok('thread','review'),/No integrated deliveries yet/);
     await f.ok('receive','--file',zip);
     s=await state(f);assert.equal(s.check,'passed');assert.deepEqual(s.items,[]);
@@ -27,6 +31,8 @@ test('rebase survives deletion of download and disappears when a higher attempt 
     await f.bad('receive','--file',zip);
     let s=await state(f);assert.equal(s.items.length,1);assert.equal(s.items[0].state,'rebase required');
     assert.match(s.items[0].archive,/\.zip$/);assert.match(s.items[0].session,/-patch-receive$/);
+    assert.ok(s.items[0].reason);
+    assert.ok(statusRow(await f.ok('status'),'conflict.zip').endsWith(s.items[0].reason));
     await rm(zip);
     s=await state(f);assert.equal(s.items[0].filename,'conflict.zip');assert.match((await threads(f))[0].summary,/rebase required/);
     const next=await f.make('rebased.zip',{change:{id:'first',attempt:2}});
@@ -113,4 +119,57 @@ test('worker revision evidence remains definitive after the developer HEAD moves
         session('lost',{revision:a,check:false,headMoved:true,workerDispatch:true})
     ]);
     assert.deepEqual(records.map(r=>[r.session,r.state]).sort(),[['lost','inconclusive'],['verified','passed']]);
+});
+
+test('status table identifies each dirty-tree blocker without changing Git or duplicating the diagnostic',async t=>{
+    const f=await deliveryFixture(runCli,t),head=f.sha();
+    await f.make('one.zip');
+    await f.make('two.zip',{change:{id:'second',attempt:1}},'other.txt');
+    const reason='Working tree or index is not clean';
+    const assertBlocked=async()=>{
+        const before=f.git('status','--porcelain');
+        const output=await f.ok('status');
+        assert.match(output,/^HEAD .* INCONCLUSIVE \(working tree dirty\)$/m);
+        for(const name of ['one.zip','two.zip']){
+            assert.match(statusRow(output,name),/\s+blocked\s+—\s+—\s+Working tree or index is not clean$/);
+        }
+        assert.equal(output.split(reason).length-1,2);
+        const json=await state(f);
+        assert.equal(json.dirty,true);
+        assert.equal(json.items.length,2);
+        assert.ok(json.items.every(i=>i.state==='blocked'&&i.reason===reason));
+        assert.equal(f.sha(),head);
+        assert.equal(f.git('status','--porcelain'),before);
+    };
+    await f.put('source.txt','unstaged change\n');
+    await assertBlocked();
+    f.git('add','source.txt');
+    await assertBlocked();
+    f.git('restore','--staged','--worktree','source.txt');
+    await f.put('untracked.txt','untracked change\n');
+    await assertBlocked();
+    await rm(f.root+'/untracked.txt');
+    const clean=await f.ok('status');
+    for(const name of ['one.zip','two.zip'])assert.match(statusRow(clean,name),/\s+ready\s+—\s+—\s+—$/);
+    assert.doesNotMatch(clean,/Working tree or index is not clean/);
+    assert.equal(f.git('status','--porcelain'),'');
+});
+
+test('status table distinguishes an interrupted receipt from a dirty working tree',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    await f.make('waiting.zip');
+    const incoming=await f.make('interrupted.zip',{change:{id:'second',attempt:1}},'other.txt');
+    const {nativeDeliveryAccess,gitProjectRoot}=createRequire(import.meta.url)('@laoban/node-git');
+    const adapter=nativeDeliveryAccess(gitProjectRoot);
+    const before=f.sha();
+    const interrupted=await runCli(f.root,['patch','receive','--file',incoming],{patchAccess:{...adapter,commit:async()=>{throw Error('interrupted');}}});
+    assert.notEqual(interrupted.status,0);
+    const reason='An interrupted delivery is pending; use patch receive to recover';
+    const table=await f.ok('status');
+    assert.match(statusRow(table,'interrupted.zip'),/interrupted — receive to recover/);
+    assert.ok(statusRow(table,'waiting.zip').endsWith(reason));
+    assert.equal(table.split(reason).length-1,1);
+    const json=await state(f);
+    assert.equal(json.items.find(i=>i.filename==='waiting.zip').reason,reason);
+    assert.equal(f.sha(),before);
 });

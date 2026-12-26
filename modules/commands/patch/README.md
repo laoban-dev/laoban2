@@ -49,8 +49,11 @@ laoban patch thread reopen my-thread
 deliveries ready to receive, rebase requests, interrupted receipts and unresolved
 verification evidence. It combines the existing inbox, session history and Git
 history without a separate state store. Rows include the thread, filename, commit,
-session and handover ZIP where available. A rebase request recorded with its
-logical identity remains visible even if its download disappears; a replacement
+session and handover ZIP where available. The attention table includes a
+reason column, so blocked, closed or conflicting deliveries have their available
+diagnostic on the same row; absent reasons display as —. A rebase request
+recorded with its logical identity remains visible even if its download
+disappears; a replacement
 attempt or a reachable integration/supersession removes the old request.
 Legacy sessions without identity are not guessed; their downloads remain visible
 if present.

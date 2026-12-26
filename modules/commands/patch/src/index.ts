@@ -504,13 +504,12 @@ async function showAttention(s:PatchServices,q:Scope,o:Options){
     if(o.json){s.output(JSON.stringify(view,null,2)+'\n');return;}
     s.output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
     if(!view.items.length){s.output('No outstanding deliveries\n');return;}
-    s.output(historyTable([['PATCH FILE','THREAD','STATUS','GIT COMMIT','SESSION'],...view.items.map(i=>[
-        i.filename,i.thread??'—',i.state,i.revision?.slice(0,12)??'—',i.session??'—'])]));
+    s.output(historyTable([['PATCH FILE','THREAD','STATUS','GIT COMMIT','SESSION','REASON'],...view.items.map(i=>[
+        i.filename,i.thread??'—',i.state,i.revision?.slice(0,12)??'—',i.session??'—',i.reason??'—'])]));
     for(const i of view.items){
         if(i.subject)s.output('  '+i.filename+': '+i.subject+'\n');
         if(i.failureReport)s.output('  Failure report: '+i.failureReport+'\n');
         if(i.archive)s.output('  AI handover ZIP: '+i.archive+'\n');
-        if(i.reason&&i.state!=='rebase required')s.output('  '+i.reason+'\n');
     }
 }
 async function showThreads(s:PatchServices,q:Scope,o:Options){
