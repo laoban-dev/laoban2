@@ -136,7 +136,10 @@ test('delivery history is a view of existing sessions; status and inbox show out
     assert.deepEqual({...rows[0],session:undefined},{session:undefined,filename:'conflict.zip',number:2,revision:null,patchCheck:false,check:null,headMoved:false,task:'Review',thread:'review',phase:null,worker:null});
     assert.deepEqual({...rows[1],session:undefined},{session:undefined,filename:'accepted.zip',number:1,revision:committed,patchCheck:true,check:true,headMoved:false,task:'Review',thread:'review',phase:null,worker:null});
     assert.notEqual(rows[1].revision,head);
-    assert.deepEqual(JSON.parse(await f.ok('status','--last','1','--json')).rows,[rows[0]]);
+    assert.deepEqual(JSON.parse(await f.ok('status','--all','--last','1','--json')).rows,[rows[0]]);
+    const compact=JSON.parse(await f.ok('status','--last','1','--json'));
+    assert.equal(compact.items[0].filename,'conflict.zip');
+    assert.equal(compact.recent[0].filename,'accepted.zip');
     assert.deepEqual(JSON.parse(await f.ok('status','--failed','--json')).rows,[rows[0]]);
     assert.equal(await f.ok('status','--all'),
         '#  PATCH FILE    TASK    GIT COMMIT    PATCH CHECK  LAOBAN CHECK  SESSION\n'+

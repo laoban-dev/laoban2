@@ -7,6 +7,9 @@ import {decodeArchive} from '@laoban/zip-io';
 import {taskPatches,resolutionLinks} from '../src/task-activity';
 import type {TaskPatch,ResolutionLink} from '../src/task-activity';
 import {attentionActions} from '../src/attention-actions';
+import {recentRecoveries,recoveryStatus} from '../src/recent-recoveries';
+import type {Recovery} from '../src/recent-recoveries';
+import type {Verification} from '../src/attention';
 import type {AttentionAction,AttentionStage} from '../src/attention-actions';
 import type {AttentionItem} from '../src';
 import {parseManifest,commitMessage} from '../src';
@@ -97,6 +100,9 @@ test('check failure handover copies compact report, retains commit and does not 
     await f.put('source.txt','fixed\n');f.git('add','.');f.git('commit','-qm','fixed');
     const verified=await runCli(f.root,['check','--all']);assert.equal(verified.status,0,verified.stderr);
     assert.equal((await status(f)).items.length,0);assert.equal((await taskStatus(f,'review'))[0]?.resolutions.length,2);
+    const recovered=(await linkedStatus(f)).recovered[0]!;
+    assert.equal(recovered.kind,'green');assert.equal(recovered.patch.number,row.number);assert.equal(recovered.proof.revision,f.sha());
+    assert.equal(recovered.proof.number,undefined);assert.match(await f.ok('status'),/check failed → green at /);
 });
 test('numbers survive midnight, subsequent attempts and input order using only session records',()=>{
     const manifest=(id:string,attempt=1)=>({version:1,project:'@test/project',baseRevision:null,baseSnapshot:'base.zip',thread:{id:'review',title:'Review'},change:{id,attempt}});
@@ -112,7 +118,7 @@ test('numbers survive midnight, subsequent attempts and input order using only s
 });
 
 interface Link {target:{number:number;session:string;key:string};response:{number?:number;filename:string};state:string}
-const linkedStatus=async(f:Fixture)=>JSON.parse(await f.ok('status','--json')) as {items:Item[];links:Link[];actions:Record<AttentionStage,AttentionAction[]>};
+const linkedStatus=async(f:Fixture)=>JSON.parse(await f.ok('status','--json')) as {items:Item[];links:Link[];actions:Record<AttentionStage,AttentionAction[]>;recovered:Recovery[]};
 const reference=(row:Item,key='review/first')=>({number:row.number,session:row.session,key});
 test('resolution request, incoming correction, failed correction and verified fix forward retain exact links',async t=>{
     const f=await deliveryFixture(runCli,t,{fail:true});
@@ -156,6 +162,11 @@ test('resolution request, incoming correction, failed correction and verified fi
     view=await linkedStatus(f);
     assert.equal(view.items.length,0);
     assert.equal(view.links.filter(l=>l.state==='verified').length,2);
+    assert.deepEqual(view.recovered.map(r=>r.patch.number).sort((a,b)=>a-b),[ref.number,failed.number].sort((a,b)=>a-b));
+    assert.ok(view.recovered.every(r=>r.kind==='resolved'&&r.proof.filename==='fixed.zip'));
+    const recoveredText=await f.ok('status');
+    assert.match(recoveredText,/Recently recovered/);
+    assert.match(recoveredText,/check failed → resolved by #/);
     assert.ok(view.links.some(l=>l.state==='received — check failed'));
     assert.match(f.git('log','-1','--format=%B'),new RegExp('Resolves: '+ref.number+' '+ref.session+' review/first'));
     const task=await runCli(f.root,['task','status','review','--json']);
@@ -275,4 +286,62 @@ test('action projection folds only exact current responses including running che
     assert.equal(attentionActions([original,response],[{...link,state:'unmatched reference'}]).needsResolution.length,1);
     assert.equal(attentionActions([original,response],[{...link,response:{...link.response,session:'stale'}}]).needsResolution.length,1);
     assert.equal(attentionActions([original],[link]).needsResolution.length,1);
+});
+
+
+test('bulk ignore validates all numbers before recording independent decisions',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    const first=await f.make('first.zip'),second=await f.make('second.zip',other,'other.txt');
+    await utimes(first,1,1);await utimes(second,2,2);
+    await f.put('source.txt','human\n');await f.put('other.txt','human\n');f.git('add','.');f.git('commit','-qm','human');
+    await f.bad('receive');
+    const rows=(await linkedStatus(f)).items;
+    const a=rows.find(r=>r.filename==='first.zip')!.number,b=rows.find(r=>r.filename==='second.zip')!.number;
+    for(const invalid of [a+',999999',a+',',a+','+a,a+',x']){
+        const result=await runCli(f.root,['task','ignore',invalid]);
+        assert.notEqual(result.status,0,invalid);
+        assert.equal((await linkedStatus(f)).actions.ignored.length,0);
+    }
+    const splitInvalid=await runCli(f.root,['task','ignore',String(a),'999999']);
+    assert.notEqual(splitInvalid.status,0);assert.equal((await linkedStatus(f)).actions.ignored.length,0);
+    const result=await runCli(f.root,['task','ignore',a+','+b]);
+    assert.equal(result.status,0,result.stderr);
+    assert.match(result.stdout,new RegExp('Ignored #'+a));assert.match(result.stdout,new RegExp('Ignored #'+b));
+    const view=await linkedStatus(f);assert.equal(view.actions.ignored.length,2);assert.equal(view.actions.needsResolution.length,0);
+    const tasks=await taskStatus(f,'review|migration');assert.equal(tasks.flatMap(x=>x.resolutions).length,2);
+});
+test('recovery uses exact explicit links or ancestry evidence and never marks a stale or unrelated pass as a fix',async()=>{
+    const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40),d='d'.repeat(40);
+    const patch=(number:number,revision:string,state:string):TaskPatch=>({key:'review/'+number,number,session:'s'+number,filename:number+'.zip',revision,state,started:null,completed:null});
+    const red=patch(65,a,'check failed'),green=patch(69,b,'verified'),unrelated=patch(70,c,'verified');
+    const ev=(revision:string,state:Verification['state'],session:string):Verification=>({revision,state,session});
+    const graph=new Set([a+b,a+d,b+d,c+d]),isAncestor=async(x:string,y:string)=>graph.has(x+y);
+    const evidence=[ev(c,'passed','s70'),ev(b,'passed','s69'),ev(a,'failed','s65')];
+    const recovered=await recentRecoveries([unrelated,green,red],evidence,[],d,isAncestor);
+    assert.equal(recovered.length,1);assert.equal(recoveryStatus(recovered[0]!), 'check failed → green at #69');
+    assert.equal((await recentRecoveries([unrelated,green,red],[ev(b,'failed','newer'),...evidence],[],d,isAncestor)).length,0);
+    assert.equal((await recentRecoveries([unrelated,green,red],evidence,[],c,isAncestor)).length,0);
+    const rechecked=await recentRecoveries([{...red,state:'verified'}],[ev(a,'passed','retry'),ev(a,'failed','s65')],[],a,isAncestor);
+    assert.equal(rechecked[0]?.proof.session,'retry');assert.equal(rechecked[0]?.failureSession,'s65');
+    const parallel=await recentRecoveries([green,red],[ev(a,'failed','s65'),ev(b,'passed','s69')],[],d,isAncestor);
+    assert.equal(parallel[0]?.proof.number,69);
+});
+
+
+test('last only limits recent outcomes; all outstanding actions retain their normal projection',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    await f.make('one.zip');await f.ok('receive');
+    await f.make('two.zip',other,'other.txt');await f.ok('receive');
+    await f.make('conflict.zip',{change:{id:'conflict',attempt:1}},'source.txt','delivered\n');
+    await f.put('source.txt','human\n');f.git('add','.');f.git('commit','-qm','human');
+    await f.bad('receive');
+    const normal=JSON.parse(await f.ok('status','--json')) as {items:Item[];recent:TaskPatch[]};
+    const limited=JSON.parse(await f.ok('status','--last','1','--json')) as typeof normal;
+    assert.deepEqual(limited.items,normal.items);
+    assert.equal(normal.recent.length,2);assert.equal(limited.recent.length,1);
+    assert.equal(limited.recent[0]?.filename,'two.zip');
+    const text=await f.ok('status','--last','1');assert.match(text,/Needs resolution/);assert.match(text,/Recently verified/);
+    const raw=JSON.parse(await f.ok('status','--all','--last','1','--json')) as {rows:Item[]};
+    assert.equal(raw.rows.length,1);assert.equal(raw.rows[0]?.filename,'conflict.zip');
+    for(const value of ['0','-1','1.5','no'])assert.notEqual((await f.bad('status','--last',value)).status,0);
 });

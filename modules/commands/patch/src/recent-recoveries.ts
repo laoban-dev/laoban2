@@ -1,0 +1,75 @@
+import type {Verification} from './attention';
+import type {ResolutionLink,TaskPatch} from './task-activity';
+
+export interface Recovery {
+    patch:TaskPatch;
+    failureSession:string;
+    failure:string;
+    kind:'resolved'|'green'|'rebased';
+    proof:{session?:string|undefined;revision:string;number?:number|undefined;filename?:string|undefined;attempt?:number|undefined};
+}
+
+/** Report positive evidence, not guessed causality. Prefer the earliest later completed passing evidence; a descendant
+ * can also have completed before the original failure on parallel workers. */
+export async function recentRecoveries(history:readonly TaskPatch[],evidence:readonly Verification[],
+    links:readonly ResolutionLink[],head:string,isAncestor:(a:string,b:string)=>Promise<boolean>,limit=5):Promise<Recovery[]>{
+    const latest=new Map<string,Verification>();
+    for(const e of evidence)if((e.state==='passed'||e.state==='failed')&&!latest.has(e.revision))latest.set(e.revision,e);
+    const passes=[...latest.values()].filter(e=>e.state==='passed').reverse();
+    const cache=new Map<string,Promise<boolean>>();
+    const ancestor=(a:string,b:string)=>{
+        if(a===b)return Promise.resolve(true);
+        const key=a+'/'+b;
+        let result=cache.get(key);
+        if(!result){result=isAncestor(a,b);cache.set(key,result);}
+        return result;
+    };
+    const byRevision=(revision:string)=>history.find(p=>p.revision===revision);
+    const proof=(e:Verification)=>{
+        const p=history.find(p=>p.session===e.session)??byRevision(e.revision);
+        return {session:e.session,revision:e.revision,number:p?.number,filename:p?.filename,attempt:p?.manifest?.change.attempt};
+    };
+    // Retain failures from standalone checks of a delivery as well as its
+    // original receive session; a subsequent pass never rewrites that evidence.
+    const candidates=history.flatMap<{patch:TaskPatch;failureSession:string;failure:string;e:Verification|undefined}>(p=>{
+        if(p.state==='rebase required')return [{patch:p,failureSession:p.session,failure:p.state,e:undefined}];
+        const e=evidence.find(e=>e.revision===p.revision&&e.state==='failed');
+        return e?[{patch:p,failureSession:e.session??p.session,failure:'check failed',e}]:[];
+    });
+    const rows:Recovery[]=[],seen=new Set<string>();
+    for(const {patch,failureSession,failure,e} of candidates){
+        if(rows.length>=limit)break;
+        if(seen.has(patch.key))continue;
+        seen.add(patch.key);
+        const link=links.find(l=>l.state==='verified'&&l.target.session===failureSession&&l.target.key===patch.key&&l.target.number===patch.number);
+        if(link?.response.revision){
+            rows.push({patch,failureSession,failure,kind:'resolved',proof:{session:link.response.session,revision:link.response.revision,
+                number:link.response.number,filename:link.response.filename,attempt:link.response.manifest.change.attempt}});
+            continue;
+        }
+        if(failure==='rebase required'){
+            const replacement=history.find(p=>p.key===patch.key&&p.revision&&
+                (p.manifest?.change.attempt??0)>(patch.manifest?.change.attempt??0)&&latest.get(p.revision)?.state==='passed');
+            if(replacement?.revision&&await ancestor(replacement.revision,head)){
+                rows.push({patch,failureSession,failure,kind:'rebased',proof:proof(latest.get(replacement.revision)!)});
+            }
+            continue;
+        }
+        if(!e||!passes.length||!await ancestor(e.revision,head))continue;
+        const failureIndex=evidence.indexOf(e);
+        const later=passes.filter(p=>evidence.indexOf(p)<failureIndex);
+        const earlier=passes.filter(p=>evidence.indexOf(p)>=failureIndex);
+        for(const pass of [...later,...earlier]){
+            if(pass.revision===e.revision&&evidence.indexOf(pass)>=failureIndex)continue;
+            if(!await ancestor(e.revision,pass.revision)||!await ancestor(pass.revision,head))continue;
+            rows.push({patch,failureSession,failure,kind:'green',proof:proof(pass)});
+            break;
+        }
+    }
+    return rows;
+}
+export function recoveryStatus(r:Recovery):string{
+    const p=r.proof,at=p.number!==undefined?'#'+p.number+(r.kind==='rebased'&&p.attempt?' attempt '+p.attempt:''):
+        p.session??p.revision.slice(0,12);
+    return r.failure+' → '+(r.kind==='resolved'?'resolved by ':r.kind==='rebased'?'rebased by ':'green at ')+at;
+}

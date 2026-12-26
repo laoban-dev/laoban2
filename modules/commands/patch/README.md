@@ -335,6 +335,20 @@ do not intend to address that exact session. It disappears from the action
 list, remains in history, and does not turn a failed check into a pass.
 A new failed attempt or check is a new decision, even with the same patch
 number. Ignoring a failure changes only session evidence, not source or Git.
+Use `laoban task ignore 44,15,53` to accept several failures; all selectors
+are validated before recording individual ignore sessions.
+
+**Recently recovered** preserves the failed patch and identifies the verified
+response (`resolved by #69`) or the first available later passing check of a
+reachable revision (`green at #69` or a standalone check session). A descendant
+pass is evidence of recovery, not attribution of the cause to a particular patch.
+A successfully rebased attempt is identified separately. Full and JSON output
+retain the failure and verification session identities.
+
+`patch status --last 20` keeps the attention view and increases each recent
+outcome section to at most 20 entries. Outstanding work is never truncated by
+this option. `patch status --all --last 20` selects the raw session history;
+`--failed` likewise selects historical failed sessions.
 
 Only a reachable integrated
 revision with definitive positive check evidence is marked verified; the

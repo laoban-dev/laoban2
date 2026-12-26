@@ -76,7 +76,7 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
                 {name:'check'},[],{directory,all:true,...(forceWorker?{worker:true}:{local:true})},onSession,failureContext);
         },
         deliveryHistory:async(root,options,project)=>{
-            const query=reportOutcome(compileSessionQuery(options),services.error);
+            const query=reportOutcome(compileSessionQuery(options.last===undefined?options:{...options,all:false}),services.error);
             const records=await readDeliverySessions(root);
             const numbers=new Map(taskPatches(records,parseManifest,project).map(p=>[p.session,p.number]));
             const rows=selectSessionHistory(records,r=>{
