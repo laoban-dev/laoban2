@@ -1,17 +1,35 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
-import {readdir,readFile,mkdir,writeFile,access} from 'node:fs/promises';
+import type {TestContext} from 'node:test';
+import {readdir,readFile,mkdir,access} from 'node:fs/promises';
 import {join} from 'node:path';
-import {deliveryFixture} from '../test-support/delivery-fixture.mjs';
-import {runCli} from '../test-support/cli-fixture.mjs';
+import {decodeArchive} from '@laoban/zip-io';
+import type {ChangeManifest,PatchServices} from '../src';
 
-const require=createRequire(import.meta.url);
-const {decodeArchive}=require('@laoban/zip-io');
-const archives=async f=>(await readdir(f.root)).filter(n=>n.startsWith('review-')&&n.endsWith('.zip'));
-const run=(f,...args)=>runCli(f.root,['task','start',...args]);
-const put=async(f,doc)=>f.put('.laoban/init.yaml',JSON.stringify(doc));
-const threadList=f=>f.ok('threads','--json').then(JSON.parse);
+// Existing shared fixtures remain JavaScript. Keep their boundary typed
+// until that independent fixture migration is completed.
+interface CliResult {status:number;stdout:string;stderr:string}
+type RunCli=(root:string,args:readonly string[],overrides?:Partial<PatchServices>)=>Promise<CliResult>;
+interface Fixture {
+    root:string;
+    git:(...args:string[])=>string;
+    put:(path:string,contents:string)=>Promise<void>;
+    sha:()=>string;
+    make:(name:string,overrides:Partial<ChangeManifest>)=>Promise<string>;
+    ok:(...args:string[])=>Promise<string>;
+}
+interface ThreadRow {id:string;title:string;state:string;revision?:string}
+const {deliveryFixture}=require('../test-support/delivery-fixture.mjs') as {
+    deliveryFixture:(run:RunCli,t:TestContext)=>Promise<Fixture>
+};
+const {runCli}=require('../test-support/cli-fixture.mjs') as {runCli:RunCli};
+const {nativeCommandServices}=require('../test-support/commands.cjs') as {
+    nativeCommandServices:(output:PatchServices['output'],error:PatchServices['error'])=>Pick<PatchServices,'rebaseArchive'>
+};
+const archives=async(f:Fixture)=>(await readdir(f.root)).filter(n=>n.startsWith('review-')&&n.endsWith('.zip'));
+const run=(f:Fixture,...args:string[])=>runCli(f.root,['task','start',...args]);
+const put=async(f:Fixture,doc:unknown)=>f.put('.laoban/init.yaml',JSON.stringify(doc));
+const threadList=async(f:Fixture):Promise<ThreadRow[]>=>JSON.parse(await f.ok('threads','--json')) as ThreadRow[];
 
 test('task start inherits a diamond once, adds local context and gives subsequent deliveries the existing thread',async t=>{
     const f=await deliveryFixture(runCli,t);
@@ -26,19 +44,20 @@ test('task start inherits a diamond once, adds local context and gives subsequen
         guidelines:[{type:'text',text:'Local guidance'}],productDescription:[{type:'google-doc',title:'Product vision',url:'https://docs.google.com/document/d/example-id/edit'}],
         deliveryInstructions:[{type:'file',path:'.laoban/AI_DELIVERY.md'},{type:'file',path:'ignored-note.txt'}]});
     f.git('add','.');f.git('commit','-qm','task context');const before=f.sha();
-    const native=require('../test-support/commands.cjs').nativeCommandServices(()=>{},()=>{});
+    const native=nativeCommandServices(()=>{},()=>{});
     const r=await runCli(f.root,['task','start','Remote Workers'],{rebaseArchive:async(...args)=>{
-        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),e=>e.code==='ENOENT');
+        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),e=>e instanceof Error&&'code' in e&&e.code==='ENOENT');
         return native.rebaseArchive(...args);
     }});
     assert.equal(r.status,0,r.stderr+'\n'+r.stdout);assert.match(r.stdout,/Project @test\/project: Remote Workers \(remote-workers\)/);
     assert.match(r.stdout,/Starter ZIP:/);assert.equal(f.sha(),before);
     assert.equal((await archives(f)).length,1);assert.equal(f.git('status','--porcelain'),'');
-    const entries=decodeArchive(await readFile(join(f.root,(await archives(f))[0])));
-    const get=path=>new TextDecoder().decode(entries.find(x=>x.path===path).bytes);
+    const archive=(await archives(f))[0];assert.ok(archive);
+    const entries=decodeArchive(await readFile(join(f.root,archive)));
+    const get=(path:string)=>{const entry=entries.find(x=>x.path===path);assert.ok(entry,'Missing archive entry: '+path);return new TextDecoder().decode(entry.bytes);};
     const prompt=get('.laoban/handover/FOR_AI.md');
     assert.ok(r.stdout.endsWith(prompt));
-    assert.equal(prompt.match(/Shared engineering principles/g).length,1);
+    assert.equal(prompt.match(/Shared engineering principles/g)?.length,1);
     assert.ok(prompt.indexOf('Shared engineering principles')<prompt.indexOf('Left guidance'));
     assert.ok(prompt.indexOf('Left guidance')<prompt.indexOf('Right guidance'));
     assert.ok(prompt.indexOf('Right guidance')<prompt.indexOf('Local guidance'));
@@ -56,7 +75,7 @@ test('task start inherits a diamond once, adds local context and gives subsequen
     assert.match(await f.ok('status'),/remote-workers — Remote Workers/);
     await f.ok('receive','--file',file);
     assert.notEqual(f.sha(),before);assert.equal(f.git('rev-parse','laoban/thread/remote-workers'),f.sha());
-    assert.equal((await threadList(f))[0].title,'Remote Workers');
+    assert.equal((await threadList(f))[0]?.title,'Remote Workers');
 });
 
 test('invalid config, missing file, unsafe path, unknown variable and inheritance cycle create no thread or archive',async t=>{
@@ -69,7 +88,7 @@ test('invalid config, missing file, unsafe path, unknown variable and inheritanc
         [{context:[]},/prompt is required/],
         [{prompt:'hi',parents:['init']},/cycle/i],
         [{prompt:'hi',context:[{type:'text',text:'ok',typo:true}]},/expected file/]
-    ];
+    ] as const;
     for(const [doc,expected] of scenarios){
         await put(f,doc);
         const r=await run(f,'Task');assert.notEqual(r.status,0,r.stdout);assert.match(r.stderr,expected);

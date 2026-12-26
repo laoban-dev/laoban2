@@ -119,6 +119,13 @@ thread tag during integration.
   rather than bypassing their generated outputs. Follow project conventions.
 - Keep the patch focused; exclude local configuration, secrets, logs,
   dependencies and temporary/build artifacts unless explicitly required.
+- New source and tests must conform to the module's declared language. In
+  TypeScript modules, write new tests in TypeScript, using typed boundaries
+  with existing JavaScript fixtures when necessary. Do not increase an
+  architecture or other quality ratchet to make a delivery pass.
+- For Laoban's own repository, run `pnpm laoban admin metrics check` before
+  packaging and include the result in verification; targeted tests alone do
+  not establish that the project's quality gate passes.
 - Check the diff against an unchanged copy of the supplied baseline. Run the
   relevant tests and compilation/check when available. Report the commands,
   actual results and any checks you could not run. Do not claim verification
