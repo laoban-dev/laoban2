@@ -32,21 +32,22 @@ test('publication manifest is pure, repeatable, and replaces only release-specif
         bin:{pkg:'./dist/index.js'},files:['dist/**/*.js','dist/**/*.d.ts'],scripts:{build:'tsc'},
         dependencies:{a:'workspace:*',external:'^5.0.0'},peerDependencies:{b:'workspace:^'},
         optionalDependencies:{c:'workspace:~'},devDependencies:{d:'workspace:*'},
-        publishConfig:{directory:'dist',linkDirectory:false,access:'public',tag:'next'}};
+        publishConfig:{directory:'dist',linkDirectory:false,access:'public'}};
     const before=JSON.stringify(source);
-    for(const version of ['1.2.3','2.0.0-rc.1']){
+    for(const [version,tag] of [['1.2.3','latest'],['2.0.0-alpha.1','next'],['2.0.0-beta.2','next'],['2.0.0-rc.1','next'],['2.0.0+build-with-dashes','latest']]){
         const result=valueOrThrow(publicationManifest(source,version));
         assert.equal(result.version,version);assert.equal(result.main,'./index.js');assert.equal(result.types,'./index.d.ts');
         assert.deepEqual(result.exports,{'.':{types:'./index.d.ts',default:'./index.js'},'./local':'./local.js'});
         assert.deepEqual(result.bin,{pkg:'./index.js'});
         assert.deepEqual(result.files,['**/*.js','**/*.d.ts']);
-        assert.equal(result.scripts,undefined);assert.deepEqual(result.publishConfig,{access:'public',tag:'next'});
+        assert.equal(result.scripts,undefined);assert.deepEqual(result.publishConfig,{access:'public',tag});
         assert.deepEqual(result.dependencies,{a:version,external:'^5.0.0'});
         assert.deepEqual(result.peerDependencies,{b:'^'+version});assert.deepEqual(result.optionalDependencies,{c:'~'+version});
         assert.deepEqual(result.devDependencies,{d:version});
         assert.deepEqual(publicationManifest(source,version),publicationManifest(source,version));
         assert.equal(JSON.stringify(source),before);
     }
+    assert.equal(valueOrThrow(publicationManifest({...source,publishConfig:{...source.publishConfig,tag:'custom'}},'1.2.3')).publishConfig.tag,'custom');
     for(const overrides of [{private:true},{main:'src/index.ts'},{main:'./dist/../secret'},{main:'/dist/index.js'},{files:['.env']},{dependencies:{x:'workspace:../x'}},{exports:{development:'./src/index.ts'}}]){
         assert.ok(publicationManifest({...source,...overrides},'1.2.3').errors,JSON.stringify(overrides));
     }

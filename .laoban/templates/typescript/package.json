@@ -21,7 +21,6 @@
   ],
   "publishConfig": {
     "access": "public",
-    "tag": "${releaseTag}",
     "registry": "https://registry.npmjs.org/",
     "directory": "dist",
     "linkDirectory": false

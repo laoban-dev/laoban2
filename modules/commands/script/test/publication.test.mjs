@@ -16,7 +16,7 @@ test('publication manifests retain development exports but package only producti
     const names=new Set(packages.map(p=>p.name));
     for(const pkg of packages){
         assert.equal(pkg.private,pkg.name==='@laoban/command-workflows',pkg.name);assert.equal(pkg.version,'0.0.0');
-        assert.equal(pkg.publishConfig.access,'public');assert.equal(pkg.publishConfig.tag,master.version.split('+')[0].includes('-')?'next':'latest');
+        assert.equal(pkg.publishConfig.access,'public');assert.equal(pkg.publishConfig.tag,undefined);
         assert.equal(pkg.publishConfig.registry,'https://registry.npmjs.org/');
         assert.equal(pkg.publishConfig.directory,'dist');assert.equal(pkg.publishConfig.linkDirectory,false);
         for(const [key,entry] of Object.entries(pkg.exports)){

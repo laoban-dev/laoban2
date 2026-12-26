@@ -37,13 +37,14 @@ test('initialised demos contain their actual templates and can regenerate manage
         if(demo!=='java'){
             const manifest=join(dir,folder,'package.json');
             const workspaceConfig=join(demo==='typescript'?dir:join(dir,folder),'pnpm-workspace.yaml');
-            assert.equal(JSON.parse(await readFile(manifest,'utf8')).publishConfig.tag,'latest');
+            assert.equal(JSON.parse(await readFile(manifest,'utf8')).publishConfig.tag,undefined);
             assert.match(await readFile(workspaceConfig,'utf8'),/^tag: latest\r?$/m);
+            const originalManifest=await readFile(manifest,'utf8');
             await success('update','--directory',dir,'--alpha');
-            assert.equal(JSON.parse(await readFile(manifest,'utf8')).publishConfig.tag,'next');
+            assert.equal(await readFile(manifest,'utf8'),originalManifest);
             assert.match(await readFile(workspaceConfig,'utf8'),/^tag: next\r?$/m);
             await success('update','--directory',dir,'--release');
-            assert.equal(JSON.parse(await readFile(manifest,'utf8')).publishConfig.tag,'latest');
+            assert.equal(await readFile(manifest,'utf8'),originalManifest);
             assert.match(await readFile(workspaceConfig,'utf8'),/^tag: latest\r?$/m);
             const env=join(dir,folder,'.env');assert.match(await readFile(env,'utf8'),/^NPM_TOKEN=\r?$/m);
             await writeFile(env,'NPM_TOKEN=fixture-placeholder\n');

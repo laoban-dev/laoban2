@@ -57,11 +57,13 @@ test('self-hosted templates regenerate every manifest and compiler config, prese
     assert.deepEqual(repair.modules.flatMap(m=>m.files.filter(f=>f.action==='replace').map(f=>join(m.directory,f.target))),[join(example,'package.json')]);
     everyUnchanged(await update('--dry-run'));
     const versionBefore=await readFile(join(root,'.laoban/version.yaml'),'utf8');
-    const currentTag=(await read(join(root,example,'package.json'))).publishConfig.tag;
+    const sourceBefore=new Map(await Promise.all(folders.map(async directory=>{
+        const path=join(directory,'package.json');return [path,await readFile(join(root,path),'utf8')];
+    })));
     const versionPreview=await update('--set-version','3.0.0','--dry-run');
     assert.equal(versionPreview.version.to,'3.0.0');
     assert.equal(await readFile(join(root,'.laoban/version.yaml'),'utf8'),versionBefore);
-    assert.equal((await read(join(root,example,'package.json'))).publishConfig.tag,currentTag);
+    for(const [path,bytes] of sourceBefore)assert.equal(await readFile(join(root,path),'utf8'),bytes,path);
     for(const [version,tag] of [['3.0.0','latest'],['3.0.0-alpha.1','next'],['3.0.0-beta.1','next'],['3.0.0-rc.1','next'],['3.0.0+build-with-dashes','latest']]){
         await update('--set-version',version);
         assert.equal((await read(join(root,'package.json'))).version,version);
@@ -69,8 +71,10 @@ test('self-hosted templates regenerate every manifest and compiler config, prese
         for(const directory of folders){
             const path=join(directory,'package.json');
             const pkg=await read(join(root,path));
-            assert.deepEqual(pkg,{...expected.get(path),publishConfig:{...expected.get(path).publishConfig,tag}},path);
-            // The release artifact consumes the managed tag unchanged.
+            assert.deepEqual(pkg,expected.get(path),path);
+            assert.equal(await readFile(join(root,path),'utf8'),sourceBefore.get(path),path);
+            assert.equal(pkg.publishConfig.tag,undefined,path);
+            // The release artifact derives the tag without changing source files.
             const release=publicationManifest(pkg,version);
             if(pkg.private){assert.ok(release.errors, 'Private workflow package must not be publishable');continue;}
             assert.ok(!release.errors,release.errors?.join('\n'));

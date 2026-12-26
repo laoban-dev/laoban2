@@ -107,9 +107,10 @@ test('native preparation requires real output, writes manifest only in dist and 
     await mkdir(join(dir,'dist'));
     assert.ok((await run('1.0.0')).errors);
     await writeFile(join(dir,'dist','index.js'),'module.exports=42;');
-    for(const version of ['1.0.0','2.0.0']){
+    for(const [version,tag] of [['1.0.0','latest'],['2.0.0-alpha.1','next'],['2.0.0','latest']]){
         assert.ok((await run(version)).value);
-        assert.equal(JSON.parse(await readFile(join(dir,'dist/package.json'),'utf8')).version,version);
+        const prepared=JSON.parse(await readFile(join(dir,'dist/package.json'),'utf8'));
+        assert.equal(prepared.version,version);assert.equal(prepared.publishConfig.tag,tag);
         assert.equal(await readFile(join(dir,'dist/README.md'),'utf8'),'docs');
         assert.equal(await readFile(join(dir,'package.json'),'utf8'),source);
     }

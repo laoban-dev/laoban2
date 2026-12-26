@@ -15,7 +15,9 @@ and the Node test are authored separately. This demo uses ordinary Vite and
 TypeScript commands and has no dependency on Laoban's implementation.
 
 The managed pnpm-workspace.yaml explicitly disables the esbuild install script
-and sets the publication tag from the releaseTag variable.
+and sets the publication tag from the releaseTag variable. The development
+package.json has no release-specific tag; preparation derives the tag in
+dist/package.json.
 Vite uses esbuild's platform-specific optional dependency; no build-script
 approval prompt is necessary with pnpm 11.
 

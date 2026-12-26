@@ -132,8 +132,10 @@ ordinary development. Real publication is explicit.
 
 The private workspace root package.json is managed by the workspace template;
 its version follows .laoban/version.yaml. The managed pnpm-workspace.yaml
-and package publication manifests use the same releaseTag variable. Initialise without managed manifests,
-then run update to create them. Module manifests stay at 0.0.0 across bumps.
+uses the releaseTag variable; prepared dist/package.json files derive the same
+tag from the release version. Initialise without managed manifests, then run
+update to create them. Module development manifests stay at 0.0.0 without
+a version-specific publication tag across bumps.
 
 
 ### Release workflow

@@ -1,4 +1,4 @@
-import {releaseVersion} from '@laoban/script-config';
+import {releaseTag,releaseVersion} from '@laoban/script-config';
 import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 
@@ -30,7 +30,7 @@ export function publicationManifest(source:unknown,version:string):ErrorsOr<Mani
         delete result.scripts;
         const config=object(source.publishConfig)?source.publishConfig:{};
         const {directory:_directory,linkDirectory:_linkDirectory,exports:publishedExports,...publishConfig}=config;
-        result.publishConfig=publishConfig;
+        result.publishConfig={tag:releaseTag(version),...publishConfig};
         if(source.exports!==undefined||publishedExports!==undefined)result.exports=productionExports(publishedExports??source.exports);
         for(const key of ['main','types','typings','module'] as const)if(source[key]!==undefined){
             if(typeof source[key]!=='string')throw Error('Invalid '+key);

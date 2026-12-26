@@ -63,7 +63,7 @@ test('native pnpm pack consumes the prepared release manifest, not the developme
         files.set(name,bytes.subarray(offset+512,offset+512+size));offset+=512+Math.ceil(size/512)*512;
     }
     const packaged=JSON.parse(files.get('package/package.json').toString());
-    assert.equal(packaged.version,'1.2.3');assert.equal(packaged.main,'./index.js');
+    assert.equal(packaged.publishConfig.tag,'latest');assert.equal(packaged.version,'1.2.3');assert.equal(packaged.main,'./index.js');
     assert.ok(files.has('package/index.js'));assert.equal(JSON.parse(await readFile(join(dir,'package.json'),'utf8')).version,'0.0.0');
 });
 
@@ -96,12 +96,18 @@ test('native pnpm uses the managed workspace release tag for child-module public
     await writeFile(join(dir,'package.json'),'{"private":true}');
     await writeFile(join(dist,'index.js'),'module.exports=42;');
     const template=await readFile(join(root,'.laoban/templates/workspace/pnpm-workspace.yaml'),'utf8');
+    const name='laoban-local-tag-fixture';
+    const source=JSON.stringify({name,version:'0.0.0',main:'dist/index.js',files:['dist/**/*.js'],publishConfig:{directory:'dist',linkDirectory:false,registry}});
+    await writeFile(join(module,'package.json'),source);
+    const require=createRequire(import.meta.url);
+    const {npmPrepareExecutor}=require('@laoban/node-execution');
+    const {inspectLocalPath}=require('@laoban/filesystem-local');
     for(const [version,tag] of [['2.0.0-alpha.1','next'],['2.0.0','latest']]){
         await writeFile(join(dir,'pnpm-workspace.yaml'),template.replace('${releaseTag}',tag).replace('modules/capabilities/*','modules/*'));
-        const name='laoban-local-tag-fixture';
-        const publishConfig={directory:'dist',linkDirectory:false,tag,registry};
-        await writeFile(join(module,'package.json'),JSON.stringify({name,version:'0.0.0',publishConfig}));
-        await writeFile(join(dist,'package.json'),JSON.stringify({name,version,publishConfig:{tag,registry}}));
+        const result=await npmPrepareExecutor(inspectLocalPath)({directory:module,command:version},()=>{});
+        assert.ok(result.value,result.errors?.join('\n'));
+        assert.equal((await read(join(dist,'package.json'))).publishConfig.tag,tag);
+        assert.equal(await readFile(join(module,'package.json'),'utf8'),source);
         const child=spawn('pnpm',['publish','--ignore-scripts','--no-git-checks','--registry',registry],{
             cwd:module,shell:process.platform==='win32',
             env:{...process.env,NPM_CONFIG_USERCONFIG:userConfig,NPM_CONFIG_REGISTRY:registry,NPM_TOKEN:'fixture',NODE_AUTH_TOKEN:'fixture'},

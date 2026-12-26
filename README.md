@@ -495,9 +495,10 @@ the derived `${releaseTag}` is `next` for prereleases and `latest` otherwise.
 The workspace template manages `pnpm-workspace.yaml` as well as package.json.
 Its top-level `tag` uses the same variable because pnpm 11.25 uses that
 setting for publication rather than the manifest's `publishConfig.tag`.
-No additional publish arguments or executor logic are needed.
 The counters are internal. The private workspace root package.json displays
-that version; module development manifests retain `0.0.0` and `workspace:*`.
+that version; module development manifests retain `0.0.0` and `workspace:*`,
+without a release-specific publication tag. Preparation derives the tag in
+`dist/package.json` from the release version when no explicit tag is supplied.
 
 ```powershell
 pnpm laoban update --alpha --dry-run
@@ -612,8 +613,8 @@ and file allowlists are rebased to the artifact root. The root remains private.
 Native pnpm uses `publishConfig.directory: dist` and `linkDirectory: false`
 so the release artifact is independent of source-based development.
 For pnpm, module-level dependency ranges and the lockfile remain stable
-across release bumps. Managed manifests change their distribution tag only
-when transitioning between stable and prerelease releases.
+across release bumps, including transitions between stable and prerelease
+releases. Only the workspace's managed root files and version state change.
 
 `publishPackages` validates Git once at workspace scope (clean working tree,
 master/main, and HEAD equal to the remote branch), then invokes native
@@ -621,8 +622,8 @@ master/main, and HEAD equal to the remote branch), then invokes native
 `publish: true` in module metadata. Set `publish: false` for test-only or
 experimental modules; they still participate in full compilation and testing.
 Enabled packages must also be non-private. The init examples explicitly
-set `publish: false` and keep their manifests private. The npm distribution tag
-is derived from the release version through the ordinary package.json template. `preparePublish` does
+set `publish: false` and keep their manifests private. The default npm distribution tag
+is derived from the release version in the workspace configuration and prepared artifact, not in module development manifests. `preparePublish` does
 not publish or require credentials. Dry runs never read a token or contact
 the registry. Publication is explicit and may partially succeed. Rerun
 `publishPackages --build` with the original prepared artifacts to resume:
