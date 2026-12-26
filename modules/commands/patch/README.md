@@ -93,7 +93,14 @@ change and attempt require explicit selection.
 Git operation underway. It validates the package and first checks ordinary Git
 applicability against current HEAD. If the patch is not directly applicable and
 history does not identify an already integrated change, Git attempts a three-way
-merge in a temporary index seeded from the inspected HEAD. A clean merge is
+merge in a temporary index seeded from the inspected HEAD. Before merging,
+Laoban omits whole regular-file additions or modifications only when the
+current Git path, full destination blob ID and file mode match the delivery
+exactly, and Git confirms that those sections can be reversed in the temporary
+index. Abbreviated hashes, partial hunk matches, mode changes and ambiguous
+rename/copy operations are not evidence. The receive output counts already
+present files; `--full` lists them. The original delivery remains unchanged
+for history and any rebase archive. A clean merge is
 converted to a binary-safe delta, checked against the live workspace, and its
 staged tree verified before committing. Conflicts never enter the real index or
 working tree. A genuine unresolved conflict (or unavailable base blob that

@@ -28,10 +28,10 @@ function withHunkEndings(section:string,ending:string):string{
 }
 
 interface CheckedPatch {readonly bytes:Uint8Array;readonly problem:string|null}
-export type ThreeWayPatch =
+export type ThreeWayPatch = {readonly alreadyPresent?:readonly string[]} & (
     | {readonly kind:'merged';readonly patch:Uint8Array;readonly tree:string}
     | {readonly kind:'unchanged'}
-    | {readonly kind:'failed';readonly problem:string;readonly conflicts:readonly string[]};
+    | {readonly kind:'failed';readonly problem:string;readonly conflicts:readonly string[]});
 
 export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     const git=(root:string,...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
@@ -99,6 +99,61 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     const applyCheck=async(root:string,bytes:Uint8Array,reverse=false)=>
         (await checkedPatch(root,bytes,reverse)).problem;
+    // Only omit whole file changes whose destination blob AND mode exactly
+    // match the inspected revision. Git parses paths (including spaces/quotes)
+    // and validates patch syntax; no hunk matching or abbreviated hash guesses.
+    const remainingPatch=async(root:string,revision:string,bytes:Uint8Array,reverseCheck:(bytes:Uint8Array)=>Promise<void>)=>{
+        const original={bytes,alreadyPresent:[] as string[]};
+        const raw=Buffer.from(bytes).toString('latin1');
+        if(!raw.startsWith('diff --git '))return original;
+        const sections=raw.split(/(?<=\n)(?=diff --git )/);
+        const headers=sections.map(section=>section.split(/\n(?=@@ |GIT binary patch|Binary files )/,1)[0]!);
+        // A rename/copy has two endpoints and can interact with other sections.
+        // Keep such patches intact rather than reason about dependent paths.
+        if(headers.some(header=>/^(?:rename|copy) (?:from|to) /m.test(header)))return original;
+        const identities=headers.map(header=>{
+            if(/^(?:deleted file mode|old mode|new mode) /m.test(header))return undefined;
+            const matches=[...header.matchAll(/^index ([a-f0-9]+)\.\.([a-f0-9]+)(?: (100644|100755))?$/gm)];
+            if(matches.length!==1)return undefined;
+            const [,old,blob,mode]=matches[0]!;
+            const newMode=/^new file mode (100644|100755)$/m.exec(header)?.[1];
+            if(!blob||!old||!(/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(blob))||old.length!==blob.length||
+                (newMode?!/^0+$/.test(old)||!!mode:!mode||/^0+$/.test(old)))return undefined;
+            return {blob,mode:mode??newMode};
+        });
+        if(!identities.some(Boolean))return original;
+        const treeEntries=new Map<string,{mode:string;blob:string}>();
+        for(const entry of (await git(root,'ls-tree','-r','-z',revision)).split('\0')){
+            const match=/^(100644|100755) blob ([a-f0-9]+)\t([\s\S]+)$/.exec(entry);
+            if(match&&!match[3]!.includes('\uFFFD'))treeEntries.set(match[3]!,{mode:match[1]!,blob:match[2]!});
+        }
+        const matchingBlobs=new Set([...treeEntries.values()].map(({mode,blob})=>mode+' '+blob));
+        if(!identities.some(identity=>identity&&matchingBlobs.has(identity.mode+' '+identity.blob)))return original;
+        const paths=async(input:Uint8Array)=>withPatch(root,input,async file=>{
+            const records=(await git(root,'apply','--numstat','-z','--',file)).split('\0').filter(Boolean);
+            return records.map(record=>/^[-\d]+\t[-\d]+\t([\s\S]+)$/.exec(record)?.[1]);
+        });
+        try{
+            // Validate the entire patch before omitting anything. Reject repeated
+            // destinations: a later section may depend on an earlier section.
+            const allPaths=await paths(bytes);
+            if(allPaths.length!==sections.length||allPaths.some(path=>!path||path.includes('\uFFFD'))||
+                new Set(allPaths).size!==allPaths.length)return original;
+            const remaining:string[]=[],present:string[]=[],alreadyPresent:string[]=[];
+            for(let i=0;i<sections.length;i++){
+                const identity=identities[i],path=allPaths[i]!,entry=treeEntries.get(path);
+                if(identity&&entry&&identity.blob===entry.blob&&identity.mode===entry.mode){
+                    alreadyPresent.push(path);present.push(sections[i]!);
+                }else remaining.push(sections[i]!);
+            }
+            if(!alreadyPresent.length)return original;
+            // Also verify the declared postimages agree with the supplied hunks
+            // (a hand-edited patch may have stale index headers). One read-only
+            // reverse check in the private index is sufficient for the set.
+            await reverseCheck(Buffer.from(present.join(''),'latin1'));
+            return {bytes:Buffer.from(remaining.join(''),'latin1'),alreadyPresent};
+        }catch{return original;} // malformed patch: leave diagnosis to Git
+    };
     // Ask Git to merge into a private index seeded from the exact inspected HEAD.
     // No checkout, environment mutation, real-index writes or working-tree writes.
     const mergePatch=async(root:string,revision:string,bytes:Uint8Array):Promise<ThreeWayPatch>=>{
@@ -108,7 +163,13 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             const atIndex=(...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
                 {env,encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}).then(r=>r.stdout);
             await atIndex('read-tree',revision);
-            const path=join(dir,'change.patch');await writeFile(path,bytes,{flag:'wx'});
+            const remaining=await remainingPatch(root,revision,bytes,async present=>{
+                const file=join(dir,'present.patch');await writeFile(file,present,{flag:'wx'});
+                await atIndex('apply','--cached','--check','--reverse','--no-ignore-whitespace','--whitespace=warn','--',file);
+            }).catch(()=>({bytes,alreadyPresent:[] as string[]}));
+            const evidence=remaining.alreadyPresent.length?{alreadyPresent:remaining.alreadyPresent}:{};
+            if(!remaining.bytes.length)return {kind:'unchanged',...evidence};
+            const path=join(dir,'change.patch');await writeFile(path,remaining.bytes,{flag:'wx'});
             let problem:string|undefined;
             try{await atIndex('apply','--cached','--3way','--no-ignore-whitespace','--whitespace=warn','--',path);}
             catch(e){problem=(e as {stderr?:string}).stderr?.trim()||String(e);}
@@ -116,18 +177,18 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             // not permit a real apply. -z preserves spaces and unusual filenames.
             const unmerged=await atIndex('ls-files','--unmerged','-z');
             const conflicts=[...new Set(unmerged.split('\0').filter(Boolean).map(line=>line.slice(line.indexOf('\t')+1)))].sort();
-            if(problem||conflicts.length)return {kind:'failed',problem:problem??'Git left unresolved index entries',conflicts};
+            if(problem||conflicts.length)return {kind:'failed',problem:problem??'Git left unresolved index entries',conflicts,...evidence};
             const merged=(await atIndex('write-tree')).trim();
             const original=(await git(root,'rev-parse','--verify',revision+'^{tree}')).trim();
-            if(merged===original)return {kind:'unchanged'};
+            if(merged===original)return {kind:'unchanged',...evidence};
             // Materialise only a binary-safe Git delta from HEAD to the verified
             // tree. Keep the original patch untouched for history and handover.
             const {stdout:patch}=await execute('git',['--no-optional-locks','-C',root,'diff','--binary','--full-index',
                 '--no-ext-diff','--no-textconv','--no-color','--no-renames','--no-relative','--unified=3','--src-prefix=a/','--dst-prefix=b/',original,merged,'--'],
                 {encoding:'buffer',windowsHide:true,maxBuffer:limit});
             const checked=await checkedPatch(root,patch);
-            if(checked.problem)return {kind:'failed',problem:'Merged tree delta cannot be applied to the live workspace: '+checked.problem,conflicts:[]};
-            return {kind:'merged',patch:checked.bytes,tree:merged};
+            if(checked.problem)return {kind:'failed',problem:'Merged tree delta cannot be applied to the live workspace: '+checked.problem,conflicts:[],...evidence};
+            return {kind:'merged',patch:checked.bytes,tree:merged,...evidence};
         }finally{await rm(dir,{recursive:true,force:true});}
     };
     const readMetadata=async(root:string,name:string):Promise<unknown>=>{

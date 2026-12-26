@@ -90,10 +90,10 @@ export function parsePackage(path:string,files:readonly Member[],parse:(file:str
     return {path,manifest:parseManifest(parse(path+':change.yaml',bytes('change.yaml'))),patch,message:message(decode(bytes('commit.txt')))};
 }
 
-export type ThreeWayPatch =
+export type ThreeWayPatch = {readonly alreadyPresent?:readonly string[]} & (
     | {readonly kind:'merged';readonly patch:Uint8Array;readonly tree:string}
     | {readonly kind:'unchanged'}
-    | {readonly kind:'failed';readonly problem:string;readonly conflicts:readonly string[]};
+    | {readonly kind:'failed';readonly problem:string;readonly conflicts:readonly string[]});
 interface GitEntry {readonly revision:string;readonly message:string}
 export interface PatchAccess {
     root(directory:string):Promise<string>;fileName(path:string):string;defaultDirectory():string;directory(root:string,path:string):string;
@@ -130,7 +130,7 @@ export interface PatchServices {
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }
 type Options={directory?:string;file?:string;json?:boolean;all?:boolean;full?:boolean;last?:string;failed?:boolean};
-type Candidate={readonly path:string;readonly state:'new'|'conflict'|'committed'|'applied'|'wrong-project'|'blocked'|'present'|'invalid'|'superseded'|'closed-thread'|'already-applied'|'likely-applied';readonly subject?:string;readonly matchedCommit?:{readonly revision:string;readonly subject:string;readonly evidence:'delivery-id'|'patch-id'|'subject'|'supersedes'};readonly threadState?:'active'|'unknown'|'closed';readonly manifest?:ChangeManifest;readonly reason?:string;readonly pkg?:Package;readonly merged?:Extract<ThreeWayPatch,{kind:'merged'}>;readonly conflicts?:readonly string[]};
+type Candidate={readonly path:string;readonly state:'new'|'conflict'|'committed'|'applied'|'wrong-project'|'blocked'|'present'|'invalid'|'superseded'|'closed-thread'|'already-applied'|'likely-applied';readonly subject?:string;readonly matchedCommit?:{readonly revision:string;readonly subject:string;readonly evidence:'delivery-id'|'patch-id'|'subject'|'supersedes'};readonly threadState?:'active'|'unknown'|'closed';readonly manifest?:ChangeManifest;readonly reason?:string;readonly pkg?:Package;readonly merged?:Extract<ThreeWayPatch,{kind:'merged'}>;readonly conflicts?:readonly string[];readonly alreadyPresent?:readonly string[]};
 interface Scope {root:string;project:string;incoming:string;depth:number;scanLimit:number;head:string}
 async function scope(s:PatchServices,o:Options):Promise<Scope>{
     const root=await s.patchAccess.root(o.directory??s.cwd());
@@ -255,9 +255,11 @@ async function scan(s:PatchServices,q:Scope,o:Options,found?:readonly Discovered
             if(!await a.applyCheck(q.root,p.patch,true))candidates.push({...delivery,state:'present',reason:'Changes appear present without delivery metadata; inspect manually'});
             else {
                 const merged=await a.mergePatch(q.root,q.head,p.patch);
-                if(merged.kind==='merged')candidates.push({...delivery,state:'new',merged,reason:'Concurrent changes can be merged automatically'});
-                else if(merged.kind==='unchanged')candidates.push({...delivery,state:'present',reason:'Three-way merge produces no change; inspect manually'});
-                else candidates.push({...delivery,state:'conflict',conflicts:merged.conflicts,reason:problem+'\nThree-way merge: '+merged.problem});
+                const evidence=merged.alreadyPresent?.length?{alreadyPresent:merged.alreadyPresent}:{};
+                if(merged.kind==='merged')candidates.push({...delivery,...evidence,state:'new',merged,reason:'Concurrent changes can be merged automatically'});
+                else if(merged.kind==='unchanged')candidates.push({...delivery,...evidence,state:'present',reason:'Three-way merge produces no change; inspect manually'});
+                else candidates.push({...delivery,...evidence,state:'conflict',conflicts:merged.conflicts,reason:(merged.alreadyPresent?.length?'':problem+'\n')+'Three-way merge: '+merged.problem+
+                    (merged.alreadyPresent?.length?'\nAlready present (not conflicts): '+merged.alreadyPresent.join(', '):'')});
             }
         }catch(e){candidates.push({path,state:'invalid',reason:reason(e)});}
     }
@@ -276,10 +278,12 @@ function show(s:PatchServices,rows:readonly Candidate[],o:Options){
         const label=row.state==='already-applied'?'ALREADY APPLIED':row.state==='likely-applied'?'LIKELY ALREADY APPLIED':row.state.toUpperCase();
         s.output(label+'  '+s.patchAccess.fileName(row.path)+'\n');
         if(row.subject)s.output('  Commit: '+row.subject+'\n');
+        if(row.alreadyPresent?.length)s.output('  Already present: '+row.alreadyPresent.length+' file(s)\n');
         if(row.matchedCommit)s.output('  Existing commit: '+row.matchedCommit.revision.slice(0,12)+' '+row.matchedCommit.subject+(row.matchedCommit.evidence==='subject'?' (subject match; not proven)':'')+'\n');
         if(o.full){
             s.output('  File: '+row.path+'\n');
             if(row.manifest){s.output('  Thread: '+row.manifest.thread.id+'/'+row.manifest.change.id+' #'+row.manifest.change.attempt+'\n');if(row.manifest.supersedes?.length)s.output('  Supersedes: '+row.manifest.supersedes.join(', ')+'\n');}
+            if(row.alreadyPresent?.length)s.output('  '+row.alreadyPresent.join('\n  ')+'\n');
             if(row.reason)s.output('  '+row.reason.replace(/\n/g,'\n  ')+'\n');
         }else if(row.reason&&row.state!=='conflict'&&row.state!=='likely-applied')s.output('  '+row.reason.split(/\r?\n/)[0]+'\n');
     }
@@ -405,6 +409,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     s.output('Receiving '+a.fileName(p.path)+'\nCommit: '+subject(p.message)+'\n');
     if(o.full){s.output('File: '+p.path+'\nProject: '+p.manifest.project+'\nThread: '+p.manifest.thread.id+' ('+p.manifest.thread.title+')\nChange: '+p.manifest.change.id+' #'+p.manifest.change.attempt+'\nPackage valid\n');s.output(row.threadState==='unknown'?'New development thread; will register on successful commit\n':'Known active thread\n');}
     if(q.head!==await a.head(q.root)||await a.status(q.root))throw Error('Repository changed during delivery inspection');
+    if(row.alreadyPresent?.length){s.output('Already present: '+row.alreadyPresent.length+' file(s).\n');if(o.full)s.output(row.alreadyPresent.join('\n')+'\n');}
     if(row.state==='conflict')return {kind:'rebase',revision:q.head,pkg:p,...(row.reason?{problem:row.reason}:{}),...(row.conflicts?{conflicts:row.conflicts}:{})};
     if(o.full&&p.manifest.baseRevision!==q.head)s.output('Delivery baseline differs or is unknown; patch applicability checked against '+q.head+'\n');
     // Use the delta proven against this exact HEAD, not the original conflicting
