@@ -19,9 +19,18 @@ interface Fixture {
 const {deliveryFixture}=require('../test-support/delivery-fixture.mjs') as {deliveryFixture:(run:RunCli,t:TestContext)=>Promise<Fixture>};
 const {runCli}=require('../test-support/cli-fixture.mjs') as {runCli:RunCli};
 const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});return {promise,resolve};};
-async function until(condition:()=>boolean){
-    const deadline=Date.now()+15000;
-    while(!condition()){assert.ok(Date.now()<deadline,'Expected checks did not start');await new Promise(resolve=>setTimeout(resolve,20));}
+/** Synchronise on actual worker admission rather than wall-clock assumptions.
+ * A completed receive before the barrier is an immediate diagnostic failure,
+ * and the generous watchdog bounds a genuine deadlock on a loaded host. */
+async function waitForChecks(receiving:Promise<CliResult>,ready:Promise<void>,describe:()=>string,timeoutMs=120000){
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+        await Promise.race([
+            ready,
+            receiving.then(result=>{throw Error('Receive finished before expected checks started: '+describe()+'\n'+result.stdout+'\n'+result.stderr);}),
+            new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>reject(Error('Timed out waiting for checks: '+describe())),timeoutMs);})
+        ]);
+    }finally{if(timer!==undefined)clearTimeout(timer);}
 }
 interface StatusRow {number?:number;filename:string;state:string;title?:string;revision?:string;session?:string;reason?:string;archive?:string}
 const status=async(f:Fixture)=>JSON.parse(await f.ok('status','--json')) as {items:StatusRow[]};
@@ -38,17 +47,17 @@ test('batch commits oldest first, skips genuine conflicts, offers exact revision
     await arrival(await f.make('conflict.zip',identity('conflict'),'source.txt','conflicting\n'),2);
     await arrival(await f.make('last.zip',identity('last'),'third.txt','last\n'),3);
     await f.put('source.txt','human\n');f.git('add','source.txt');f.git('commit','-qm','human edit');
-    const held=deferred(),started=new Map<string,string>();
+    const held=deferred(),ready=deferred(),started=new Map<string,string>();
     const executor:ScriptExecutor=async(_c,_s,request,_args,options,_onSession,evidence)=>{
         assert.ok('name' in request);assert.equal(request.name,'check');assert.equal(options.worker,true);
         assert.ok(evidence?.delivery);const {revision,filename}=evidence.delivery;
         assert.match(f.git('show','-s','--format=%B',revision),/Development-Thread: remote-workers/);
         evidence.onWorkerDispatch?.();await evidence.onWorkerAssigned?.('worker-'+filename);
-        started.set(filename,revision);await held.promise;evidence.onWorkerRevision?.(revision);
+        started.set(filename,revision);if(started.size===2)ready.resolve();await held.promise;evidence.onWorkerRevision?.(revision);
     };
     const receiving=runCli(f.root,['patch','receive'],{scriptExecutor:executor});
     try{
-        await until(()=>started.size===2);
+        await waitForChecks(receiving,ready.promise,()=> 'expected first.zip and last.zip, started: '+[...started.keys()].join(', '));
         assert.equal(f.sha(),started.get('last.zip'));
         assert.equal(f.git('rev-parse','HEAD~1'),started.get('first.zip'));
         assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'human\n');
@@ -75,16 +84,16 @@ test('without worker dispatch, local checks finish before the next integration a
     const f=await deliveryFixture(runCli,t);await configure(f,false);
     await arrival(await f.make('first.zip',identity('first'),'other.txt'),1);
     await arrival(await f.make('last.zip',identity('last'),'third.txt'),2);
-    const held=deferred(),started:string[]=[];
+    const held=deferred(),ready=deferred(),started:string[]=[];
     const executor:ScriptExecutor=async(_c,_s,_r,_a,options,_onSession,evidence)=>{
         assert.equal(options.local,true);assert.ok(evidence?.delivery);
         const revision=evidence.delivery.revision;assert.equal(f.sha(),revision);
-        started.push(revision);if(started.length===1)await held.promise;
+        started.push(revision);if(started.length===1){ready.resolve();await held.promise;}
         assert.equal(f.sha(),revision);
     };
     const receiving=runCli(f.root,['patch','receive'],{scriptExecutor:executor});
     try{
-        await until(()=>started.length===1);
+        await waitForChecks(receiving,ready.promise,()=> 'expected first local check, started: '+started.length);
         const rows=(await status(f)).items;
         assert.ok(rows.some(r=>r.filename==='first.zip'&&r.state==='check running'));
         assert.ok(rows.some(r=>r.filename==='last.zip'&&r.state==='ready'));
@@ -125,15 +134,15 @@ test('a corrective delivery running on a worker is received but not verified unt
     const original=(await status(f)).items.find(i=>i.filename==='conflict.zip')!;assert.ok(original.number&&original.session);
     const ref={number:original.number,session:original.session,key:'remote-workers/conflict'};
     const correction=await f.make('correction.zip',{...identity('correction'),resolves:[ref]},'source.txt','fixed\n');
-    const held=deferred(),started=new Map<string,string>();
+    const held=deferred(),ready=deferred(),started=new Map<string,string>();
     const executor:ScriptExecutor=async(_c,_s,_request,_args,_options,_onSession,evidence)=>{
         assert.ok(evidence?.delivery);const {revision,filename}=evidence.delivery;
         evidence.onWorkerDispatch?.();await evidence.onWorkerAssigned?.('worker');
-        started.set(filename,revision);await held.promise;evidence.onWorkerRevision?.(revision);
+        started.set(filename,revision);ready.resolve();await held.promise;evidence.onWorkerRevision?.(revision);
     };
     const receiving=runCli(f.root,['patch','receive','--file',correction],{scriptExecutor:executor});
     try{
-        await until(()=>started.size===1);
+        await waitForChecks(receiving,ready.promise,()=> 'expected correction.zip, started: '+[...started.keys()].join(', '));
         const live=JSON.parse(await f.ok('status','--json')) as {items:StatusRow[];links:{state:string}[]};
         assert.ok(live.items.some(i=>i.session===original.session));
         assert.equal(live.links[0]?.state,'received — check offered');
@@ -145,4 +154,14 @@ test('a corrective delivery running on a worker is received but not verified unt
     const complete=JSON.parse(await f.ok('status','--json')) as {items:StatusRow[];links:{state:string}[]};
     assert.equal(complete.links[0]?.state,'verified');
     assert.ok(!complete.items.some(i=>i.session===original.session));
+});
+
+test('worker-start barrier reports an early receive failure and bounds a hung admission',async()=>{
+    const never=deferred();
+    await assert.rejects(waitForChecks(Promise.resolve({status:1,stdout:'integration failed',stderr:'diagnostic'}),never.promise,()=> 'no checks'),
+        /Receive finished before expected checks started: no checks[\s\S]*integration failed[\s\S]*diagnostic/);
+    const pending=new Promise<CliResult>(()=>{});
+    await assert.rejects(waitForChecks(pending,never.promise,()=> 'no checks',5),/Timed out waiting for checks: no checks/);
+    const ready=deferred();ready.resolve();
+    await waitForChecks(pending,ready.promise,()=> 'ready');
 });

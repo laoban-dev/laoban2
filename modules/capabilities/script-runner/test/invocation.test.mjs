@@ -284,54 +284,71 @@ test('workspace grouping actually uses the supplied comparison operation',()=>{
     assert.equal(expand(()=>false).candidates.length,2);
 });
 
+// Execution plans expose canonical slash-separated paths even when the injected
+// filesystem uses Windows separators. Exercise both contracts on every host.
+const canonical=path=>path.replaceAll('\\','/');
+const initialisationFixtures=[
+    {fixturePaths:paths,projectRoot:root,platform:process.platform},
+    {fixturePaths:{...nativePaths.win32,windowsIsAbsolute:nativePaths.win32.isAbsolute},projectRoot:'C:\\fixture',platform:'win32'}
+];
+
 test('environment initialisation is inherited through composition and occurs once per project per invocation',async()=>{
-    const scripts={
-        main:fragment(['script:compile','script:test','script:compile']),
-        compile:fragment('global:compile',{requiresInit:true}),
-        test:fragment('global:test',{requiresInit:true}),
-        initEnvironment:fragment('global:install')
-    };
-    const a=member('a',scripts),b={...member('b',scripts),contributionNames:['common','other']};
-    const other=resolve(root,'other'),c={...member('c',scripts),projectDirectory:other,directory:resolve(other,'c')};
-    const noInit={...member('d',{main:fragment('global:standalone')}),projectDirectory:resolve(root,'standalone')};
-    const expanded=()=>valueOrThrow(expandScriptComposition('main',[a,b,c,noInit],{paths,sameScriptData,platform:'linux'}));
-    for(let invocation=0;invocation<2;invocation++){
-        const p=valueOrThrow(normaliseExecutionPlan(paths,expanded()));
-        const nodes=[...p.graph.nodes.values()],initialisers=nodes.filter(n=>n.action.command==='install');
-        assert.equal(initialisers.length,2);
-        assert.deepEqual(initialisers.map(n=>n.action.directory).sort(),[root,other].sort());
-        const completed=new Set();
-        const result=valueOrThrow(await runExecutionPlan(p,async n=>{
-            if(n.action.command==='install')completed.add(n.action.directory);
-            else if(n.action.command!=='standalone')assert.ok(completed.has(n.action.directory));
-            return value({kind:'exited',code:0});
-        },4));
-        assert.equal(result.succeeded,true);
-        assert.equal(completed.size,2);
+    for(const {fixturePaths,projectRoot,platform} of initialisationFixtures){
+        const resolveProject=fixturePaths.resolve;
+        const projectMember=(name,scripts)=>({...member(name,scripts),projectDirectory:projectRoot,directory:resolveProject(projectRoot,name)});
+        const scripts={
+            main:fragment(['script:compile','script:test','script:compile']),
+            compile:fragment('global:compile',{requiresInit:true}),
+            test:fragment('global:test',{requiresInit:true}),
+            initEnvironment:fragment('global:install')
+        };
+        const a=projectMember('a',scripts),b={...projectMember('b',scripts),contributionNames:['common','other']};
+        const other=resolveProject(projectRoot,'other'),c={...projectMember('c',scripts),projectDirectory:other,directory:resolveProject(other,'c')};
+        const noInit={...projectMember('d',{main:fragment('global:standalone')}),projectDirectory:resolveProject(projectRoot,'standalone')};
+        const expanded=()=>valueOrThrow(expandScriptComposition('main',[a,b,c,noInit],{paths:fixturePaths,sameScriptData,platform}));
+        for(let invocation=0;invocation<2;invocation++){
+            const p=valueOrThrow(normaliseExecutionPlan(fixturePaths,expanded()));
+            const nodes=[...p.graph.nodes.values()],initialisers=nodes.filter(n=>n.action.command==='install');
+            assert.equal(initialisers.length,2);
+            assert.deepEqual(initialisers.map(n=>n.action.directory).sort(),[canonical(projectRoot),canonical(other)].sort());
+            const completed=new Set();
+            const result=valueOrThrow(await runExecutionPlan(p,async n=>{
+                if(n.action.command==='install')completed.add(n.action.directory);
+                else if(n.action.command!=='standalone')assert.ok(completed.has(n.action.directory));
+                return value({kind:'exited',code:0});
+            },4));
+            assert.equal(result.succeeded,true);
+            assert.equal(completed.size,2);
+        }
+        const manual=valueOrThrow(expandScriptComposition('initEnvironment',[a,b,c],{paths:fixturePaths,sameScriptData,platform}));
+        assert.equal(manual.candidates.filter(n=>n.action.kind==='ready').length,2);
     }
-    const manual=valueOrThrow(expandScriptComposition('initEnvironment',[a,b,c],{paths,sameScriptData,platform:'linux'}));
-    assert.equal(manual.candidates.filter(n=>n.action.kind==='ready').length,2);
 });
 
 test('initialisation failure blocks dependent work, while unrelated projects can execute',async()=>{
-    const scripts={
-        main:fragment(['script:compile','script:test']),
-        compile:fragment('global:compile',{requiresInit:true}),
-        test:fragment('global:test',{requiresInit:true}),
-        initEnvironment:fragment({command:'global:install',stopOnError:false})
-    };
-    const a=member('a',scripts),other=resolve(root,'other'),b={...member('b',scripts),projectDirectory:other,directory:resolve(other,'b')};
-    const p=valueOrThrow(normaliseExecutionPlan(paths,valueOrThrow(expandScriptComposition('main',[a,b],{paths,sameScriptData,platform:'linux'}))));
-    const visited=[];
-    const result=valueOrThrow(await runExecutionPlan(p,async n=>{
-        visited.push([n.action.directory,n.action.command]);
-        return value({kind:'exited',code:n.action.directory===root?9:0});
-    },4));
-    assert.equal(result.succeeded,false);
-    assert.deepEqual(visited.filter(([directory])=>directory===root),[[root,'install']]);
-    assert.deepEqual(visited.filter(([directory])=>directory===other).map(([,command])=>command),['install','compile','test']);
-    assert.equal(result.results.filter(r=>r.kind==='blocked').length,2);
+    for(const {fixturePaths,projectRoot,platform} of initialisationFixtures){
+        const resolveProject=fixturePaths.resolve;
+        const projectMember=(name,scripts)=>({...member(name,scripts),projectDirectory:projectRoot,directory:resolveProject(projectRoot,name)});
+        const scripts={
+            main:fragment(['script:compile','script:test']),
+            compile:fragment('global:compile',{requiresInit:true}),
+            test:fragment('global:test',{requiresInit:true}),
+            initEnvironment:fragment({command:'global:install',stopOnError:false})
+        };
+        const a=projectMember('a',scripts),other=resolveProject(projectRoot,'other'),b={...projectMember('b',scripts),projectDirectory:other,directory:resolveProject(other,'b')};
+        const p=valueOrThrow(normaliseExecutionPlan(fixturePaths,valueOrThrow(expandScriptComposition('main',[a,b],{paths:fixturePaths,sameScriptData,platform}))));
+        const visited=[];
+        const result=valueOrThrow(await runExecutionPlan(p,async n=>{
+            visited.push([n.action.directory,n.action.command]);
+            return value({kind:'exited',code:n.action.directory===canonical(projectRoot)?9:0});
+        },4));
+        assert.equal(result.succeeded,false);
+        assert.deepEqual(visited.filter(([directory])=>directory===canonical(projectRoot)),[[canonical(projectRoot),'install']]);
+        assert.deepEqual(visited.filter(([directory])=>directory===canonical(other)).map(([,command])=>command),['install','compile','test']);
+        assert.equal(result.results.filter(r=>r.kind==='blocked').length,2);
+    }
 });
+
 
 test('guarded or absent work does not initialise; missing or recursive initialisers are errors',()=>{
     const requires=fragment('global:compile',{requiresInit:true});
