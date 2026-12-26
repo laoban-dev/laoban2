@@ -109,6 +109,16 @@ export const defaultFunctions:ReadonlyMap<string,TemplateFunction>=new Map<strin
         if(args.length!==1||typeof args[0]!=='string')return errors('defaultFrom expects one variable path')
         const keys=path(args[0]);return value((d,v,state)=>v==null?lookup(d,keys,functions,state):value(v))
     }],
+    ['shorterFrom',(args,functions=defaultFunctions)=>{
+        if(args.length!==1||typeof args[0]!=='string')return errors('shorterFrom expects one variable path');
+        const keys=path(args[0]);return value((d,input,state)=>flatMapErrorsOr(lookup(d,keys,functions,state),other=>
+            typeof input==='string'&&typeof other==='string'?value(other.length<input.length?other:input):errors('shorterFrom expects strings')));
+    }],
+    ['matches',args=>{
+        if(args.length!==1||typeof args[0]!=='string')return errors('matches expects one regular expression string');
+        let pattern:RegExp;try{pattern=new RegExp(args[0]);}catch{return errors('Invalid matches regular expression');}
+        return value((_d,input)=>value(typeof input==='string'&&pattern.test(input)));
+    }],
     ['map',(args,functions=defaultFunctions)=>{
         if(args.length!==1||typeof args[0]!=='string')return errors('map expects one template string')
         return mapErrorsOr(compileValueTemplate(args[0],functions),evaluate=>(d,input,state)=>{

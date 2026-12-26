@@ -8,10 +8,18 @@ variables:
   testResults: test-results.json
   validationPaths: >-
     ${validationModuleDirectories|map('./${item|requireMatch("^(?!.*[.][.][.])(?!.*(^|/)[.][.](/|$))[A-Za-z0-9_. @+-]+(/[A-Za-z0-9_. @+-]+)*$")}')}
+  pnpmInclusions: >-
+    ${validationPaths|map('--filter ${item|shellArg}')|join(' ')}
+  pnpmExclusionsSafe: >-
+    ${excludedValidationModuleDirectories|map('${item|matches("^(?!.*[.][.][.])(?!.*(^|/)[.][.](/|$))[A-Za-z0-9_. @+-]+(/[A-Za-z0-9_. @+-]+)*$(?![^])")}')|join(',')|matches("^true(,true)*$")}
+  pnpmExclusions: >-
+    ${excludedValidationModuleDirectories|map('--filter "!./${item|requireMatch("^(?!.*[.][.][.])(?!.*(^|/)[.][.](/|$))[A-Za-z0-9_. @+-]+(/[A-Za-z0-9_. @+-]+)*$(?![^])")}"')|join(' ')}
+  pnpmUnfiltered: >-
+    ${allValidationModules ? workspaceSelectionKnown ? excludedValidationModuleDirectories|filter('${item|equals(".") ? false : true}')|join("")|equals("") : true : false}
   pnpmSelection: >-
-    ${allValidationModules ? "" : validationPaths|map('--filter ${item|shellArg}')|join(' ')}
+    ${pnpmUnfiltered ? "" : validationModuleDirectories.1 ? workspaceSelectionKnown ? pnpmExclusionsSafe ? pnpmInclusions|shorterFrom("pnpmExclusions") : pnpmInclusions : pnpmInclusions : pnpmInclusions}
   pnpmCommand: >-
-    pnpm${runtime.pnpmWorkspaceConcurrency ? " --workspace-concurrency=" : ""}${runtime.pnpmWorkspaceConcurrency ? runtime.pnpmWorkspaceConcurrency : ""}${allValidationModules ? "" : " "}${pnpmSelection}${allValidationModules ? "" : " --fail-if-no-match"}
+    pnpm${runtime.pnpmWorkspaceConcurrency ? " --workspace-concurrency=" : ""}${runtime.pnpmWorkspaceConcurrency ? runtime.pnpmWorkspaceConcurrency : ""}${pnpmUnfiltered ? "" : " "}${pnpmSelection}${pnpmUnfiltered ? "" : " --fail-if-no-match"}
 scripts:
   compile:
     status: true

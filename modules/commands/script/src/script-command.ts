@@ -104,8 +104,20 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
         nodeTestConcurrency:runtime.nodeTestConcurrency??null};
     debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
     debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
+    // The native adapter may report the complete command selection universe.
+    // No package-manager syntax, probing or guessing in the planner.
+    const workspaceSelectionDirectories=new Map<string,readonly string[]>();
+    if(selected.length>1&&services.workspaceSelectionDirectories)for(const project of workspace.projects){
+        try{
+            const directories=await services.workspaceSelectionDirectories(project.identity.directory);
+            if(directories!==undefined){
+                workspaceSelectionDirectories.set(project.identity.directory,directories);
+                debugMessage(context,'scripts',()=> 'Native workspace selection inventory: '+directories.length+' directories');
+            }
+        }catch{debugMessage(context,'scripts',()=> 'Native workspace inventory unavailable; using inclusion selection');}
+    }
     const expand=(predicate:ModulePredicate,knowledge:ModuleImpact,profileDurations?:ReadonlyMap<string,number>)=>expandWorkspaceRequest(workspace,request,args,predicate,
-        {paths,platform:services.platform(),...(services.executors.commandCapacity?{commandCapacity:services.executors.commandCapacity}:{}),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,impactedModules:new Set(knowledge.affected),
+        {paths,platform:services.platform(),...(services.executors.commandCapacity?{commandCapacity:services.executors.commandCapacity}:{}),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,workspaceSelectionDirectories,impactedModules:new Set(knowledge.affected),
             changedModules:knowledge.changed===null?null:new Set(knowledge.changed),...(profileDurations?{profileDurations}:{})} satisfies CompositionOptions);
     let expanded:Expansion;
     let finalPredicate=matches;

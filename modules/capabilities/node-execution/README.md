@@ -16,3 +16,5 @@ const executors = nativeExecutors(files, inspectLocalTarget)
 The adapter uses the native shell, streams and filesystem. It retains the
 existing token redaction and temporary-file cleanup. The tests exercise real
 local filesystem operations, native processes and npm manifest preparation.
+
+Native workspace selection discovery uses a bounded, read-only `pnpm -r list --depth -1 --json` probe only in a pnpm workspace. It returns normalized project-relative directory membership or no inventory on failure. The host probe disables automatic package-manager downloads/pinning and does not run project scripts. The planner is independent of this protocol.

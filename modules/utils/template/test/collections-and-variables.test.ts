@@ -195,3 +195,15 @@ test('filter identity, idempotence and distribution over concatenation for item 
         for(const ys of lists)assert.deepEqual(select([...xs,...ys]),[...select(xs),...select(ys)]);
     }
 });
+
+test('matches is a boolean predicate and shorterFrom compares rendered strings with stable ties',()=>{
+    assert.equal(run(marker('x|matches("^a+$")'),{x:'aaa'}),true);
+    assert.equal(run(marker('x|matches("^a+$")'),{x:'abc'}),false);
+    assert.equal(run(marker('x|matches("^a+$")'),{x:123}),false);
+    assert.equal(run(marker('a|shorterFrom("b")'),{a:'longer',b:'x'}),'x');
+    assert.equal(run(marker('a|shorterFrom("b")'),{a:'a',b:'b'}),'a');
+    assert.equal(run(marker('a|shorterFrom("b")'),{a:'x',variables:{b:marker('longer')},longer:'longer'}),'x');
+    for(const expr of ['x|matches("[")','x|matches(7)','a|shorterFrom()'])
+        assert.ok(errorsOrThrow(compileValueTemplate(marker(expr))),expr);
+    assert.ok(errorsOrThrow(ok(compileValueTemplate(marker('a|shorterFrom("b")')))({a:'a',b:42})));
+});

@@ -1,5 +1,5 @@
 import {spawn,exec} from 'node:child_process';
-import {join} from 'node:path';
+import {join,relative,isAbsolute,sep} from 'node:path';
 import {tmpdir,availableParallelism} from 'node:os';
 import {parseEnv,isDeepStrictEqual} from 'node:util';
 import {createReadStream,constants} from 'node:fs';
@@ -19,6 +19,32 @@ export const nativePnpmVersion=():Promise<string|undefined>=>new Promise(resolve
         npm_config_manage_package_manager_versions:'false',npm_config_package_manager_strict:'false'}},
     (error,stdout)=>resolve(error?undefined:stdout.trim()));
 });
+
+/** Native workspace membership, not an inference from Laoban markers.
+ * A failed or malformed read-only probe means inclusion filters only. */
+export async function nativeWorkspaceSelectionDirectories(directory:string):Promise<readonly string[]|undefined>{
+    try{await readFile(join(directory,'pnpm-workspace.yaml'));}catch{return undefined;}
+    return new Promise(resolve=>{
+        exec('pnpm -r list --depth -1 --json',{cwd:directory,timeout:10000,maxBuffer:4*1024*1024,windowsHide:true,
+            env:{...process.env,COREPACK_ENABLE_NETWORK:'0',COREPACK_ENABLE_AUTO_PIN:'0',COREPACK_ENABLE_PROJECT_SPEC:'0',
+                npm_config_offline:'true',npm_config_manage_package_manager_versions:'false',npm_config_package_manager_strict:'false'}},
+        (error,stdout)=>{
+            if(error){resolve(undefined);return;}
+            try{
+                const input:unknown=JSON.parse(stdout);
+                if(!Array.isArray(input)||!input.length){resolve(undefined);return;}
+                const directories:string[]=[];
+                for(const item of input as unknown[]){
+                    if(typeof item!=='object'||item===null||!('path' in item)||typeof item.path!=='string'||!isAbsolute(item.path)){resolve(undefined);return;}
+                    const path=relative(directory,item.path).split(sep).join('/')||'.';
+                    if(isAbsolute(path)||path==='..'||path.startsWith('../')){resolve(undefined);return;}
+                    directories.push(path);
+                }
+                resolve([...new Set(directories)].sort());
+            }catch{resolve(undefined);}
+        });
+    });
+}
 
 /** Use the host shell with explicit child cwd, closed stdin, both output
  * streams drained concurrently. No process-global cwd or command rewriting. */
@@ -186,5 +212,5 @@ export {npmPrepareExecutor} from './publication';
 
 /** Native execution and planning inputs, captured once for the CPU default. */
 export const nativeExecutionDefaults={
-    defaultWorkers:availableParallelism(),platform:()=>process.platform,sameScriptData:isDeepStrictEqual
+    defaultWorkers:availableParallelism(),platform:()=>process.platform,sameScriptData:isDeepStrictEqual,workspaceSelectionDirectories:nativeWorkspaceSelectionDirectories
 };

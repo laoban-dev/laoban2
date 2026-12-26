@@ -24,6 +24,10 @@ export function createGroupDictionary(options:CompositionOptions,intent:Invocati
         const projectModules=options.projectModuleNames?.get(member.projectDirectory);
         const allValidationModules=projectModules!==undefined&&validation.length>0&&
             validation.length===projectModules.size&&validation.every(m=>projectModules.has(m.name));
+        const validationDirectories=directories(validation),universe=options.workspaceSelectionDirectories?.get(member.projectDirectory);
+        const selection=new Set(validationDirectories),inventory=new Set(universe);
+        const exactUniverse=universe!==undefined&&validationDirectories.every(d=>inventory.has(d));
+        const excluded=exactUniverse?universe.filter(d=>!selection.has(d)):[];
         const workspaceModules=group.members.map(m=>({name:m.name,directory:directories([m])[0]!,module:m.variables.module??{}}));
         return mergeVariables(scope==='workspace'?member.programVariables:member.variables,{
             workspaceModules,
@@ -33,7 +37,8 @@ export function createGroupDictionary(options:CompositionOptions,intent:Invocati
             impactedModuleDirectories:directories(impacted),
             validationModuleNames:validation.map(m=>m.name),
             hasValidationModules:validation.length>0,allValidationModules,
-            validationModuleDirectories:directories(validation)
+            validationModuleDirectories:validationDirectories,
+            workspaceSelectionKnown:exactUniverse,excludedValidationModuleDirectories:excluded
         });
     };
     return dictionary;

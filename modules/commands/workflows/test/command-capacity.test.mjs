@@ -120,7 +120,7 @@ for(const name of names){
     assert.deepEqual(members(await dry('reverse','--build','-m','^a$','--links-order','none')),['a']);
 });
 
-test('standard bundles split real pnpm build and test commands without widening selection or duplicating reports', {timeout:60000},async t=>{
+test('standard bundles split real pnpm build and test commands when inventory is unavailable without widening selection or duplicating reports', {timeout:60000},async t=>{
     const {root,config,store,add}=await fixture(t);
     // Use the shipped bundle (also used by init and migration), regardless
     // of local self-host profiling experiments.
@@ -162,7 +162,8 @@ fs.writeFileSync('test-results.json',JSON.stringify({success:true,duration_ms:10
         if(!fits)rejected.push(request.command);
         return {value:fits};
     }};
-    const run=(...args)=>runCli(root,args,{executors,changes:async()=>changes});
+    // Exercise the inclusion-only fallback; the exclusion suite covers verified native inventories.
+    const run=(...args)=>runCli(root,args,{executors,changes:async()=>changes,workspaceSelectionDirectories:async()=>undefined});
     const dry=async(...args)=>{
         const result=await run(...args,'--dry-run','--json');assert.equal(result.code,0,result.stderr);
         return JSON.parse(result.stdout);
@@ -189,7 +190,8 @@ fs.writeFileSync('test-results.json',JSON.stringify({success:true,duration_ms:10
         if(script==='compile'){
             for(const [a,b] of [['b','a'],['c','b'],['d','c']]){
                 const from=commands.find(n=>n.action.validationMembers.includes(a)),to=commands.find(n=>n.action.validationMembers.includes(b));
-                assert.ok(plan.edges.some(e=>e.from===from.id&&e.to===to.id));
+                if(from.id===to.id)assert.equal(from.nativeLinksOrder,true);
+                else assert.ok(plan.edges.some(e=>e.from===from.id&&e.to===to.id));
             }
         }else assert.ok(commands.some(n=>n.action.validationMembers.join()==='e'),'slow group remains isolated');
     }

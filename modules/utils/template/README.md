@@ -68,6 +68,8 @@ global cache. Binding warnings are emitted once per compiled source within an
 evaluation, and runtime warnings propagate per use.
 
 Two generic helpers support safe command construction:
+- `matches(pattern)` returns a boolean for a string matching a regular expression (false for non-strings).
+- `shorterFrom(path)` compares the input string with another resolved string (including calculated variables), returning the shorter one and retaining the input on ties.
 - `requireMatch(pattern)` validates a string against a regular expression,
   retaining its value or returning an error. It does not escape text.
 - `shellArg()` wraps a conservative portable subset of strings in double

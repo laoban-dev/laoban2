@@ -17,6 +17,7 @@ export interface ScriptRuntimeServices {
     readonly platform:()=>string;
     readonly defaultWorkers:number;
     readonly sameScriptData:(a:unknown,b:unknown)=>boolean;
+    readonly workspaceSelectionDirectories?:(directory:string)=>Promise<readonly string[]|undefined>;
     readonly currentSession?:()=>string|undefined;
     readonly inheritedSession?:()=>InheritedSession|undefined;
     readonly logPaths:SessionLogPaths;

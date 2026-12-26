@@ -34,7 +34,7 @@ export function scriptMemberFromContext(paths:PathOperations,context:ModuleConte
 interface ResolvedMember {readonly member:ScriptMember;readonly script:Script;readonly name:string}
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
 // The actual child membership is derived after grouping, never a key.
-const derivedGroupKeys=new Set(['workspaceModules','selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules']);
+const derivedGroupKeys=new Set(['workspaceModules','selectedModuleNames','changedModuleNames','impactedModuleNames','impactedModuleDirectories','validationModuleNames','validationModuleDirectories','hasValidationModules','allValidationModules','workspaceSelectionKnown','excludedValidationModuleDirectories']);
 const programCompatibility=(variables:DocumentObject)=>Object.fromEntries(Object.entries(variables).filter(([key])=>!derivedGroupKeys.has(key)));
 function sameGroup(a:ResolvedMember,b:ResolvedMember,sameScriptData:CompositionOptions['sameScriptData']):boolean{
     return a.name===b.name && a.member.projectDirectory===b.member.projectDirectory &&
