@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
-import {join,isAbsolute} from 'node:path';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,realpath} from 'node:fs/promises';
+import {join,isAbsolute,normalize} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {nativeWorkerServices} from '../src/worker-command';
@@ -164,7 +164,7 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     let resolutions=0;
     const scriptExecutor=nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:1,
         workerCommunicationDirectory:(workspace,directory)=>{
-            assert.equal(workspace,project);assert.equal(directory,undefined);resolutions++;return shared;
+            assert.equal(normalize(workspace),normalize(project));assert.equal(directory,undefined);resolutions++;return shared;
         }
     },invokeScript);
     const ordinary=await runCli(project,['check','--all'],{scriptExecutor});
@@ -178,14 +178,14 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     assert.equal(resolutions,2);
     const localPwd=await runCli(project,['pwd','--local','--all'],{scriptExecutor});
     assert.equal(localPwd.status,0,localPwd.stderr);
-    assert.equal(localPwd.stdout.trim(),project);
+    assert.equal(await realpath(localPwd.stdout.trim()),await realpath(project));
     const remotePwd=await runCli(project,['pwd','--worker','--all'],{scriptExecutor});
     assert.equal(remotePwd.status,0,remotePwd.stdout+'\n'+remotePwd.stderr);
     assert.doesNotMatch(remotePwd.stdout,/environment-init-marker/);
     assert.match(remotePwd.stdout,/Worker pwd passed/);
     const workerDirectory=remotePwd.stdout.split(/\r?\n/).find(line=>isAbsolute(line));
     assert.ok(workerDirectory,'Worker must print its private checkout directory');
-    assert.notEqual(workerDirectory,project);
+    assert.notEqual(await realpath(workerDirectory),await realpath(project));
     assert.equal(JSON.parse(await readFile(join(workerDirectory,'module.laoban.yaml'),'utf8')).name,'module');
     const pwdJobs=(await readdir(join(shared,'jcl'))).sort();
     assert.deepEqual((await store.state(pwdJobs.at(-1)!)).result,{status:'succeeded',revision:third});
