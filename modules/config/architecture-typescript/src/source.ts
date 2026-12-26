@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import {localSymbols,nodeGlobals,nodeGlobalNames} from './node-globals';
 import {isBuiltin} from 'node:module';
-import type {ClassFact,ImportFact,SourceFacts,SourceText} from '@laoban/architecture';
+import type {ClassFact,ImportFact,SourceFacts,SourceText} from '@laoban/source-analysis';
 import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 

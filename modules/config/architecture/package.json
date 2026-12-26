@@ -5,6 +5,7 @@
     "@laoban/errors": "workspace:*",
     "@laoban/graph": "workspace:*",
     "@laoban/quality-metrics": "workspace:*",
+    "@laoban/source-analysis": "workspace:*",
     "@laoban/topological-sort": "workspace:*"
   },
   "devDependencies": {},

@@ -1,16 +1,10 @@
 import {isValue,makeErrorFromException} from '@laoban/errors';
-import type {ErrorsOr} from '@laoban/errors';
+import {acquireSourceEvidence,discoverModuleSources,readSourceFacts} from '@laoban/source-analysis';
+import type {SourceFiles} from '@laoban/source-analysis';
 import {evaluateArchitecture} from './policies';
-import type {ArchitectureModule,ArchitectureReport,PolicyConfig,LanguageAcquirer,LanguageFacts,Policy,Violation,DependencyFact,ClassFact,ImportFact,GlobalFact,SourceText} from './policies';
+import type {ArchitectureModule,ArchitectureReport,PolicyConfig,LanguageAcquirer,LanguageFacts,Policy,Violation,DependencyFact,ClassFact,ImportFact,GlobalFact} from './policies';
 
-export interface ArchitectureSources {
-    readonly list:(root:string)=>Promise<ErrorsOr<readonly string[]>>;
-    readonly read:(root:string,file:string)=>Promise<ErrorsOr<SourceText>>;
-}
-const owner=(file:string,modules:readonly ArchitectureModule[])=>modules.find(m=>m.directory==='.'||file.startsWith(m.directory+'/'));
-const acquire=async <T>(label:string,work:()=>ErrorsOr<T>|Promise<ErrorsOr<T>>):Promise<ErrorsOr<T>>=>{
-    try{return await work();}catch(e){return makeErrorFromException(label,e);}
-};
+export type ArchitectureSources=SourceFiles;
 /** Whole-project acquisition; language adapters only supply facts. Failed or
  * unsupported acquisition is visible even when other modules can be checked. */
 export async function acquireAndCheckArchitecture(config:PolicyConfig,root:string,modules:readonly ArchitectureModule[],
@@ -27,15 +21,9 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
             violations.push({policy,code:'acquisition-failed',message,...(module?{module:module.name,file:module.file}:{}),...(file?{file}:{})});
     }
     if(sourcePolicies.length){
-        const ordered=[...modules].sort((a,b)=>b.directory.length-a.directory.length);
-        const listed=await acquire('List architecture sources',()=>sources.list(root));
+        const listed=await discoverModuleSources(root,modules,sources,'List architecture sources');
         if(!isValue(listed))unavailable(sourcePolicies,listed.errors);
-        const byOwner=new Map<string,string[]>();
-        if(isValue(listed))for(const file of [...new Set(listed.value)].sort()){
-            const module=owner(file,ordered);
-            if(!module)continue;
-            const list=byOwner.get(module.name)??[];list.push(file);byOwner.set(module.name,list);
-        }
+        const byOwner=isValue(listed)?listed.value:undefined;
         for(const module of modules){
             const language=module.language===null?undefined:languages.get(module.language);
             if(!language){unavailable(sourcePolicies,['No architecture acquisition for language '+(module.language??'<unknown>')],module);continue;}
@@ -44,12 +32,11 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
             if(conformance&&!language.nonConformingSourceFile)
                 unavailable(['language-conformance'],['No language conformance acquisition for language '+module.language],module);
             if(hex){
-                const acquired=await acquire('Acquire dependencies for '+module.name,()=>language.dependencies(module,file=>sources.read(root,file)));
+                const acquired=await acquireSourceEvidence('Acquire dependencies for '+module.name,()=>language.dependencies(module,file=>sources.read(root,file)));
                 if(isValue(acquired))dependencies.push(...acquired.value);
                 else unavailable(['hexagonal'],acquired.errors,module);
             }
-            for(const file of byOwner.get(module.name)??[]){
-                const local=module.directory==='.'?file:file.slice(module.directory.length+1);
+            for(const {file,relativeFile:local} of byOwner?.get(module.name)??[]){
                 if(conformance&&language.nonConformingSourceFile){
                     try{if(language.nonConformingSourceFile(local))nonConformingFiles.push(file);}
                     catch(e){unavailable(['language-conformance'],makeErrorFromException('Classify language conformance '+file,e).errors,module,file);}
@@ -59,9 +46,7 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
                 try{eligible=language.sourceFile(local);}
                 catch(e){unavailable(contentPolicies,makeErrorFromException('Select architecture source '+file,e).errors,module,file);continue;}
                 if(!eligible)continue;
-                const read=await acquire('Read '+file,()=>sources.read(root,file));
-                if(!isValue(read)){unavailable(contentPolicies,read.errors,module,file);continue;}
-                const result=await acquire('Analyse '+file,()=>language.source(read.value));
+                const result=await readSourceFacts(root,file,sources,source=>language.source(source));
                 if(!isValue(result)){unavailable(contentPolicies,result.errors,module,file);continue;}
                 classes.push(...result.value.classes);imports.push(...result.value.imports);globals.push(...result.value.globals??[]);
             }

@@ -1,3 +1,5 @@
+import type {SourceFacts,SourceLocation,SourceText,LanguageSourceAnalyser} from '@laoban/source-analysis';
+export type {SourceFacts,SourceLocation,SourceText,ClassFact,ImportFact,GlobalFact} from '@laoban/source-analysis';
 import {errors, value, isValue} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {buildGraph} from '@laoban/graph';
@@ -9,17 +11,6 @@ export type Policy = typeof policies[number];
 export type Role = 'behaviour' | 'adapter' | 'composition';
 export type Scope = 'production' | 'peer' | 'development';
 export interface DependencyFact {readonly name:string; readonly scope:Scope}
-export interface SourceLocation {readonly file:string; readonly line:number}
-export interface ClassFact extends SourceLocation {readonly name:string|null; readonly extendsImplementation:boolean}
-export interface ImportFact extends SourceLocation {readonly name:string; readonly builtin:boolean}
-/** A technology-specific ambient dependency, even without an import. */
-export interface GlobalFact extends SourceLocation {readonly name:string}
-export interface SourceFacts {
-    readonly classes:readonly ClassFact[];
-    readonly imports:readonly ImportFact[];
-    /** Optional for languages which do not acquire ambient dependencies. */
-    readonly globals?:readonly GlobalFact[];
-}
 export interface LanguageFacts extends SourceFacts {readonly dependencies:readonly DependencyFact[]; readonly nonConformingFiles?:readonly string[]}
 export interface ArchitectureModule {
     readonly name:string;
@@ -31,14 +22,11 @@ export interface ArchitectureModule {
     readonly authored:unknown;
     readonly links:readonly DependencyFact[];
 }
-export interface SourceText {readonly file:string; readonly text:string}
-export interface LanguageAcquirer {
-    readonly sourceFile:(file:string)=>boolean;
+export interface LanguageAcquirer extends LanguageSourceAnalyser<SourceFacts> {
     /** Classify authored paths independently of production-only source analysis. */
     readonly nonConformingSourceFile?:(moduleRelativeFile:string)=>boolean;
     readonly dependencies:(module:ArchitectureModule,read:(workspaceFile:string)=>Promise<ErrorsOr<SourceText>>)=>
         ErrorsOr<readonly DependencyFact[]>|Promise<ErrorsOr<readonly DependencyFact[]>>;
-    readonly source:(source:SourceText)=>ErrorsOr<SourceFacts>;
 }
 export interface ClassException {readonly file:string; readonly name:string; readonly why:string}
 export interface PolicyConfig {

@@ -10,7 +10,10 @@ errors mean acquisition was incomplete, even if some values are known.
 `evaluateMetrics` produces per-scope decisions. Uninitialised ratchets,
 unavailable measurements and missing baseline scopes cannot pass gates or
 ratchets; a warning policy reports the problem without rejecting the invocation.
-An absent/ignored metric does not acquire evidence.
+An absent/ignored metric does not acquire evidence. A `monitor` policy acquires
+and publishes measurements without warning about deviations from its target;
+missing or incomplete evidence produces a warning, never a failed enforcement.
+Monitored values are not ratchet baselines.
 
 `updateRatchets` is a pure all-or-nothing transformation with an explicit
 change list. Initial fills missing baselines, tighten never relaxes, force

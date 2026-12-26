@@ -1157,6 +1157,9 @@ importers:
       '@laoban/quality-metrics':
         specifier: workspace:*
         version: link:../quality-metrics
+      '@laoban/source-analysis':
+        specifier: workspace:*
+        version: link:../source-analysis
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
@@ -1188,6 +1191,9 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
+      '@laoban/source-analysis':
+        specifier: workspace:*
+        version: link:../source-analysis
       typescript:
         specifier: 5.8.3
         version: 5.8.3
@@ -1317,6 +1323,14 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/config/source-analysis:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
     linkDirectory: false
     publishDirectory: dist
 

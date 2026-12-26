@@ -7,6 +7,7 @@ roles: [adapter]
 links:
 - '@laoban/architecture'
 - '@laoban/errors'
+- '@laoban/source-analysis'
 publish: true
 contributions:
   package.json:

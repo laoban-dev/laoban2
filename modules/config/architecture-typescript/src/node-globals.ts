@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type {GlobalFact} from '@laoban/architecture';
+import type {GlobalFact} from '@laoban/source-analysis';
 
 /** Node/CommonJS ambient names, not general ECMAScript or web-standard APIs.
  * NodeJS is included because type-only technology dependencies are also checked. */

@@ -240,7 +240,8 @@ architecture:
 
 Architecture is the first metric family. Counts are measured per policy and
 component, including clean components. An omitted policy or `ignore` is not
-acquired; `warning` reports debt without failing; `gate` requires the metric
+acquired; `monitor` acquires and publishes evidence without debt warnings or
+enforcement; `warning` reports debt without failing; `gate` requires the metric
 target (zero for architecture); `ratchet` errors on a regression and warns
 while debt remains within its baseline. Improvements in one component cannot
 offset regressions elsewhere. Workspace-level findings use the reserved
@@ -248,7 +249,7 @@ offset regressions elsewhere. Workspace-level findings use the reserved
 beginning with `@` are escaped with `@component:`. New scopes of an
 initialised ratchet start at the metric target. A removed baseline scope needs
 explicit removal from the config; missing observations are never treated as
-zero. Failed/incomplete acquisition fails gate/ratchet and warns for warning
+zero. Failed/incomplete acquisition fails gate/ratchet and warns for warning or monitor
 mode, even when the partial count is within budget.
 
 ```sh

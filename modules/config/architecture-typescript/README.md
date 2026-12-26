@@ -4,7 +4,7 @@ The TypeScript adapter translates the authoritative authored module contribution
 maps into production and peer dependency facts. The two paths are declared in
 `typescriptDependencyFields`; devDependencies and generated package.json are
 not consulted. Source selection excludes tests and generated declarations.
-TypeScript's syntax tree supplies class, implementation inheritance and literal
+The source analyser uses [language-independent source facts](../source-analysis/README.md) and supplies class, implementation inheritance and literal
 package import facts, including type imports, exports, require and dynamic
 imports with a literal argument. Node built-in imports are identified explicitly.
 
@@ -41,3 +41,5 @@ generated manifest from template contributions. Such checks can be added
 without changing the language-independent policy evaluation.
 
 The adapter loads the TypeScript parser and binder lazily, only when acquiring source facts. Dependency-only inspection and ordinary CLI startup do not load the source analyser.
+
+The original package continues to expose `typescriptSource` for direct source analysis without running architecture policies.

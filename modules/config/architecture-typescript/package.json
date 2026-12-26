@@ -4,6 +4,7 @@
   "dependencies": {
     "@laoban/architecture": "workspace:*",
     "@laoban/errors": "workspace:*",
+    "@laoban/source-analysis": "workspace:*",
     "typescript": "5.8.3"
   },
   "devDependencies": {},

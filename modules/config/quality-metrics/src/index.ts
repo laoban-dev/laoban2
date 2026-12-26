@@ -1,7 +1,7 @@
 import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 
-export const enforcementModes=['ignore','warning','ratchet','gate'] as const;
+export const enforcementModes=['ignore','monitor','warning','ratchet','gate'] as const;
 export type Enforcement=typeof enforcementModes[number];
 export type RatchetOperation='initial'|'tighten'|'force';
 export interface MetricDefinition {
@@ -96,11 +96,11 @@ export function evaluateMetrics(config:MetricsConfig,definitions:MetricDefinitio
         const problems=measurementProblems(def,setting,m);
         if(enforcement==='ratchet'&&setting.values===undefined)
             problems.push('ratchet uninitialised; run laoban admin metrics ratchet --initial');
-        if(problems.length)return problems.map(reason=>({...base,status:enforcement==='warning'?'warning':'error',reason}));
+        if(problems.length)return problems.map(reason=>({...base,status:enforcement==='warning'||enforcement==='monitor'?'warning':'error',reason}));
         return Object.entries(m!.values).map(([scope,actual])=>{
             // An unseen scope of an initialised ratchet starts at the target, not an unlimited budget.
             const limit=enforcement==='ratchet'?(own(setting.values,scope)??def.target):def.target;
-            const status=enforcement==='ratchet'&&!within(def,actual,limit)?'error':
+            const status=enforcement==='monitor'?'pass':enforcement==='ratchet'&&!within(def,actual,limit)?'error':
                 within(def,actual,def.target)?'pass':enforcement==='gate'?'error':'warning';
             return {...base,scope,actual,limit,status};
         });

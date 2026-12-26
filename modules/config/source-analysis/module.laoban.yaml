@@ -1,0 +1,8 @@
+name: '@laoban/source-analysis'
+description: Language-independent source discovery and fact acquisition
+language: typescript
+template: typescript
+component: configuration
+links:
+- '@laoban/errors'
+publish: true
