@@ -3,7 +3,7 @@ import {resolveProjectDirectory,findWorkspaceRoot} from '@laoban/config-discover
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
 import type {ModuleImpact,ModulePredicate} from '@laoban/module-discovery';
 import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent,profileDurationKey,occurrence} from '@laoban/script-runner';
-import type {Candidate,ScriptRequest,Expansion,CompositionOptions} from '@laoban/script-runner';
+import type {Candidate,ScriptRequest,Expansion,CompositionOptions,CommandVisitor} from '@laoban/script-runner';
 import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
@@ -24,6 +24,7 @@ import {dryRunLines, commandText} from './dry-run';
 import {isValidationScript,createFailureEvidence,renderFailureReport,exceptionDetails,renderValidationSummary,renderValidationObservations} from './failure-report';
 import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
+import {runWithValidationProgress} from './validation-progress';
 import {releaseVersion} from '@laoban/script-config';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
@@ -253,15 +254,10 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             const decoder=compact||services.scriptOutput?undefined:services.decodeOutput(context.output);
             const recorder=createInstanceRecorder(store.logs,compact?undefined:services.scriptOutput??decoder!.write);
             if(compactValidation)context.output('Session: '+session.id+' — '+({check:'checking',compile:'compiling',test:'testing'}[capture.script])+' '+workspace.projects.map(p=>p.identity.name).join(', ')+' ('+plan.graph.nodes.size+' command(s))\n');
-            const announced=new Set<string>();
             const evidence=new Map<string,readonly string[]>();
-            const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
-                if(compactValidation){
-                    const phase=candidate.path.at(-1)?.script??candidate.rootScript;
-                    const key=occurrence(candidate);
-                    if(!announced.has(key)){announced.add(key);context.output('  '+phase+'…\n');}
-                    if(options.showCommand)context.output(show(candidate)+'\n');
-                }else if(verification&&options.showCommand)services.error(show(candidate)+'\n');
+            const visit:CommandVisitor=async(candidate,_signal,task)=>{
+                if(compactValidation&&options.showCommand)context.output(show(candidate)+'\n');
+                else if(verification&&options.showCommand)services.error(show(candidate)+'\n');
                 const observations:string[]=[];
                 let tail='';const tailDecoder=capture?new TextDecoder():undefined;
                 let structured=false;
@@ -303,7 +299,9 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                 }
                 evidence.set(candidate.id,[...result.evidence,...observations]);
                 return result.command;
-            },workers);
+            };
+            const commands=compactValidation?await runWithValidationProgress(plan,visit,workers,context.clock,context.output)
+                :await runExecutionPlan(plan,visit,workers);
             decoder?.flush();
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
         },undefined,'name' in request?request.name:'run',{...(parent?{parent}:{}),planForSession,completionMetadata:async()=>({git:await snapshot()})}),outcome=>isValue(outcome)&&outcome.value.succeeded));

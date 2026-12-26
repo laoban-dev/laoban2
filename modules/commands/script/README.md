@@ -14,11 +14,12 @@ pnpm --filter @laoban/command-script test
 
 An actual failed `laoban check`, `laoban compile` or `laoban test` writes and prints a compact `laoban-failure-<session>.md` in its existing session directory. Upload this file first when asking an AI to diagnose the failure. It contains the validation invocation identity, Git start/end evidence, failed module reports, failed commands, missing evidence (not invented failures), bounded output tails when no structured details exist, and a reference to the full logs. Successful invocations and planning previews do not create a report. Nested validation invocations use their invocation directory. The original command outcome is unchanged.
 
-All three commands default to a compact console: session, work starting, observed compilation and test totals,
+All three commands default to a compact console: session, work starting and finishing with elapsed times, observed compilation and test totals,
 bounded warnings, outcome counts and the report path on failure. Full producer
 output, per-module report lines, missing evidence and the detailed test summary
 remain in the session logs and archived reports. Use `--verbose`
 for the old live output, `--show-command` to see resolved commands, or
 `laoban log --session <id>` from the selected project to inspect all output.
+Each logical script step is timed from its first command starting to its last command finishing, including concurrent producers and report collection. An execution elapsed line measures the full scheduled run, not planning or final session persistence. Start and completion use separate lines so concurrent output and redirected logs remain readable. Partially blocked steps report the measured span and blocked count; entirely blocked steps are not timed.
 Ad-hoc run and other configured scripts retain their usual
 output. Patch verification uses the same check presentation.

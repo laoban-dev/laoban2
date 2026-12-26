@@ -8,8 +8,8 @@ test('admin validate groups causes, honours the compile default and ignores unre
     const root=await mkdtemp(join(tmpdir(),'laoban-validate-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const put=async(path:string,contents:unknown)=>{const f=join(root,path);await mkdir(dirname(f),{recursive:true});await writeFile(f,typeof contents==='string'?contents:JSON.stringify(contents));};
     await put('.laoban/laoban.yaml',{name:'validate',parents:['common','typescript']});
-    await put('.laoban/common.yaml',{scripts:{compile:{description:'Compile'},test:{description:'Test'},removeArtifacts:{description:'Clean'}}});
-    await put('.laoban/typescript.yaml',await readFile(join(__dirname,'../../../../.laoban/bundles/typescript.yaml'),'utf8'));
+    for(const bundle of ['common','typescript'])
+        await put('.laoban/'+bundle+'.yaml',await readFile(join(__dirname,'../../../../.laoban/bundles',bundle+'.yaml'),'utf8'));
     for(const [name,compile,build] of [['default',undefined,undefined],['enabled',true,' '],['off',false,undefined],['ok',true,'tsc'],['custom',true,undefined]] as const){
         await put(name+'/module.laoban.yaml',{name,language:name==='custom'?'java':'typescript',...(compile===undefined?{}:{compile})});
         await put(name+'/package.json',{name,scripts:build===undefined?{}:{build}});
