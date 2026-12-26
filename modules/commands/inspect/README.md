@@ -11,3 +11,18 @@ pnpm --filter @laoban/command-inspect test
 ```
 
 Migration commands are documented in [command-migration](../migration/README.md).
+
+## Project validation
+
+`laoban admin validate` is read-only and validates the complete discovered
+workspace. It reports grouped causes; `--full` lists individual findings and
+`--json` returns the structured findings and groups. A failed validation exits
+non-zero. No install, build or tests are invoked.
+
+The first rule recognises the standard TypeScript bundle's resolved
+`pnpm -r run build` workflow and requires a non-empty `scripts.build` in the
+actual package manifest of each compile-enabled module, including the default
+when the flag is absent. Custom/non-TypeScript workflows and compile-disabled
+modules are not assumed to need that script. Migration readiness uses the
+same rule against the proposed generation plan, rather than stale generated
+files. This is a static contract check, not proof that a build will succeed.

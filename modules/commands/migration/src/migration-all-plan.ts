@@ -67,7 +67,12 @@ export function createMigrationAllPlan(root:string,paths:MigrationPaths,files:Lo
     const migrationAccess:MigrationAccess={
         observe:(dir,target)=>observe('migration',label(dir,target),()=>migration.observe(dir,target)),
         create:(dir,target,bytes)=>write('migration',label(dir,target),bytes,{kind:'missing'},()=>migration.observe(dir,target),
-            (b)=>migration.create(dir,target,b))
+            (b)=>migration.create(dir,target,b)),
+        ...(migration.replace?{replace:(dir:string,target:string,bytes:Uint8Array,expected:Extract<MigrationObservation,{kind:'file'}>)=>
+            write('migration',label(dir,target),bytes,expected,()=>migration.observe(dir,target),(b,e)=>{
+                if(e.kind!=='file')throw Error('Expected prior converted file');
+                return migration.replace!(dir,target,b,e);
+            })}:{})
     };
     const packageManagerMigrationAccess:PackageManagerMigrationAccess={
         observe:path=>observe('package-manager',path,()=>packageManager.observe(path)),

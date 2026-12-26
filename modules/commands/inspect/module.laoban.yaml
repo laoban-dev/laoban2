@@ -9,6 +9,7 @@ links:
 - '@laoban/command-support'
 - '@laoban/config-discovery'
 - '@laoban/errors'
+- '@laoban/generation'
 - '@laoban/graph'
 - '@laoban/module-discovery'
 - '@laoban/observability'
@@ -20,5 +21,6 @@ devLinks:
 - '@laoban/architecture-typescript'
 - '@laoban/directory-walker-local'
 - '@laoban/filesystem-local'
+- '@laoban/node-generation'
 - '@laoban/yaml-format'
 publish: true

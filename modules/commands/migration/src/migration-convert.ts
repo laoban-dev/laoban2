@@ -1,4 +1,4 @@
-import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
+import {decodeDocument,encodeDocument,editDocumentFields,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
 import {duplicateModuleNameErrors,encodeVersionState,nonBlank,parseModule} from '@laoban/module-discovery';
 import {parseVersionState,setVersionState} from '@laoban/script-config';
@@ -7,13 +7,15 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import {discoverMigration,findMigrationRoot} from './migration-inventory';
+import {migrateModuleBuild} from './migration-builds';
 import type {MigrationCommandServices} from './index';
 
 export type MigrationObservation = {readonly kind:'missing'|'directory'}|{readonly kind:'file';readonly bytes:Uint8Array};
-/** Create-only port. The native composition uses the existing guarded update adapter. */
+/** Create plus explicitly checked compilation repair. Native composition uses the guarded update adapter. */
 export interface MigrationAccess {
     observe(directory:string,filename:string):Promise<MigrationObservation>;
     create(directory:string,filename:string,bytes:Uint8Array):Promise<void>;
+    replace?(directory:string,filename:string,bytes:Uint8Array,expected:Extract<MigrationObservation,{kind:'file'}>):Promise<void>;
 }
 export interface MigrationConvertOptions {readonly directory?:string;readonly dryRun?:boolean;readonly full?:boolean;readonly json?:boolean}
 
@@ -47,7 +49,7 @@ interface Conversion {
     readonly source:string;
     readonly target:string;
     readonly kind:'module'|'version';
-    readonly action:'create'|'unchanged';
+    readonly action:'create'|'replace'|'unchanged';
     readonly sourceBefore:MigrationObservation;
     readonly targetBefore:MigrationObservation;
     readonly bytes:Uint8Array;
@@ -82,13 +84,27 @@ export async function migrationConvert(context:ExecutionContext,services:Migrati
             const sourceBefore=await access.observe(directory,source),targetBefore=await access.observe(directory,target);
             const input=fileBytes(sourceBefore,label);
             let bytes:Uint8Array;
+            let repair=false;
             if(kind==='module'){
-                const converted=valueOrThrow(convertLegacyModule(label,valueOrThrow(decodeDocument(services.configFiles.paths,label,input,services.formats))));
+                const previous=valueOrThrow(convertLegacyModule(label,valueOrThrow(decodeDocument(services.configFiles.paths,label,input,services.formats))));
+                const converted=migrateModuleBuild(previous);
                 bytes=valueOrThrow(encodeDocument(services.configFiles.paths,targetLabel,converted,services.formats));
                 // Verify serialisation before writing (including injected codecs).
                 if(!sameDocument(converted,valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,bytes,services.formats))))throw Error('Serialisation changed module contents');
-                if(targetBefore.kind==='file'&&!sameDocument(converted,valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,targetBefore.bytes,services.formats))))
-                    throw Error('Existing module differs from proposed conversion; leaving it untouched');
+                if(targetBefore.kind==='file'){
+                    const current=valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,targetBefore.bytes,services.formats));
+                    if(!sameDocument(converted,current)){
+                        if(!sameDocument(previous,current)||!access.replace)throw Error('Existing module differs from proposed conversion; leaving it untouched');
+                        const pkg=converted.packageJson;
+                        if(!isDocumentObject(pkg)||!isDocumentObject(pkg.scripts)||typeof pkg.scripts.build!=='string')
+                            throw Error('Invalid compilation repair');
+                        bytes=valueOrThrow(editDocumentFields(services.configFiles.paths,targetLabel,targetBefore.bytes,
+                            [{path:['packageJson','scripts','build'],value:pkg.scripts.build}],services.formats));
+                        if(!sameDocument(converted,valueOrThrow(decodeDocument(services.configFiles.paths,targetLabel,bytes,services.formats))))
+                            throw Error('Compilation repair modified unrelated module metadata');
+                        repair=true;
+                    }
+                }
             }else{
                 const state=valueOrThrow(setVersionState(new TextDecoder('utf-8',{fatal:true}).decode(input).trim()));
                 bytes=valueOrThrow(encodeVersionState(services.configFiles.paths,state,services.formats));
@@ -99,7 +115,7 @@ export async function migrationConvert(context:ExecutionContext,services:Migrati
                 }
             }
             if(targetBefore.kind==='directory')throw Error('Target is a directory');
-            plan.push({directory,source,target,kind,action:targetBefore.kind==='missing'?'create':'unchanged',sourceBefore,targetBefore,bytes});
+            plan.push({directory,source,target,kind,action:targetBefore.kind==='missing'?'create':repair?'replace':'unchanged',sourceBefore,targetBefore,bytes});
         }catch(e){problems.push(targetLabel+': '+String(e));}
     }
     for(const module of inventory.modules)if(module.legacy.state==='valid')
@@ -114,17 +130,18 @@ export async function migrationConvert(context:ExecutionContext,services:Migrati
     // exclusive creation protects individual destinations during application.
     if(!options.dryRun){
         for(const p of plan)await verify(p);
-        for(const p of plan)if(p.action==='create'){
+        for(const p of plan)if(p.action!=='unchanged'){
             await verify(p);
-            await access.create(p.directory,p.target,p.bytes);
+            if(p.action==='create')await access.create(p.directory,p.target,p.bytes);
+            else if(p.targetBefore.kind==='file')await access.replace!(p.directory,p.target,p.bytes,p.targetBefore);
         }
     }
     const files=plan.map(p=>({kind:p.kind,source:relativeName(p.directory,p.source),target:relativeName(p.directory,p.target),action:p.action}));
-    const counts=(kind:Conversion['kind'])=>({create:files.filter(f=>f.kind===kind&&f.action==='create').length,unchanged:files.filter(f=>f.kind===kind&&f.action==='unchanged').length});
+    const counts=(kind:Conversion['kind'])=>({create:files.filter(f=>f.kind===kind&&f.action==='create').length,unchanged:files.filter(f=>f.kind===kind&&f.action==='unchanged').length,...(files.some(f=>f.kind===kind&&f.action==='replace')?{replace:files.filter(f=>f.kind===kind&&f.action==='replace').length}:{})});
     const result={root:inventory.root,dryRun:!!options.dryRun,modules:counts('module'),version:counts('version'),files};
     const text=options.json?JSON.stringify(result)+'\n':
         'Migration conversion'+(options.dryRun?' (dry run)':'')+': '+inventory.root+'\n'+
-        'Module descriptors: '+result.modules.create+(options.dryRun?' to create':' created')+', '+result.modules.unchanged+' unchanged\n'+
+        'Module descriptors: '+result.modules.create+(options.dryRun?' to create':' created')+', '+result.modules.unchanged+' unchanged'+(result.modules.replace?', '+result.modules.replace+' repaired':'')+'\n'+
         'Version configuration: '+result.version.create+(options.dryRun?' to create':' created')+', '+result.version.unchanged+' unchanged\n'+
         (options.full?files.map(f=>'  '+f.action+' '+f.target+' (from '+f.source+')\n').join(''):'');
     context.output(text);

@@ -1,8 +1,8 @@
 import {buildModuleGraph,ownedModules,moduleContextsMatching,rootTemplateContext} from '@laoban/module-discovery';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
-import {prepareUpdates} from '@laoban/generation';
-import type {UpdateAccess} from '@laoban/generation';
+import {prepareUpdates,validateProjectFiles,standardCompileRule,validationGroups} from '@laoban/generation';
+import type {UpdateAccess,ValidationResult} from '@laoban/generation';
 import {isErrors} from '@laoban/errors';
 import type {MigrationInventory} from './migration-inventory';
 import {pinnedPnpm} from './migration-pnpm-version';
@@ -11,6 +11,7 @@ export interface MigrationReadiness {
     readonly state:'not-started'|'incomplete'|'blocked'|'ready-for-verification'|'not-applicable';
     readonly reasons:readonly string[];
     readonly pendingFiles:readonly string[];
+    readonly validation?:ValidationResult;
 }
 type Evidence=Omit<MigrationInventory,'readiness'>;
 
@@ -48,6 +49,17 @@ export async function assessMigrationReadiness(inventory:Evidence,files:LocalFil
         const included=new Set(plan.value.modules.filter(m=>m.template!==undefined).map(m=>m.directory));
         const omitted=inventory.modules.filter(m=>m.current.state==='valid'&&!included.has(m.directory));
         if(omitted.length)return result('blocked',['Modules excluded from generation or missing a template: '+omitted.map(m=>m.directory).join(', ')]);
+        const validation=await validateProjectFiles(files.paths,formats,contexts.value,async (context,file)=>{
+            const module=plan.value.modules.find(m=>m.name===context.module.name&&m.directory===context.module.directory);
+            const generated=module?.files.find(f=>f.target===file);
+            if(generated&&['create','replace','unchanged'].includes(generated.action))return generated.bytes;
+            const existing=await access.observe(context.module.directory,file);
+            if(existing.kind==='directory')throw Error('Expected ordinary file: '+file);
+            return existing.kind==='file'?existing.bytes:undefined;
+        },[standardCompileRule(files.paths)]);
+        if(validation.findings.length)return {...result('blocked',[
+            ...validationGroups(validation).map(g=>g.message+' ('+g.count+' affected).'),
+            'Run laoban admin migration status --full for proposed-manifest details.']),validation};
         const pending=plan.value.modules.flatMap(m=>m.files.filter(f=>f.action==='create'||f.action==='replace')
             .map(f=>m.directory==='.'?f.target:m.directory+'/'+f.target)).sort();
         if(pending.length)return result('incomplete',['Run laoban update to generate or refresh planned files.'],pending);

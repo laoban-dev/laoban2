@@ -721,6 +721,9 @@ importers:
       '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
+      '@laoban/generation':
+        specifier: workspace:*
+        version: link:../../capabilities/generation
       '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
@@ -752,6 +755,9 @@ importers:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
+      '@laoban/node-generation':
+        specifier: workspace:*
+        version: link:../../capabilities/node-generation
       '@laoban/yaml-format':
         specifier: workspace:*
         version: link:../../config/yaml-format

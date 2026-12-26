@@ -8,8 +8,9 @@ function registerCommands(cli,root,services){
     inspect.registerInspectAdminCommands(cli,root,admin,services);
 }
 function nativeCommandServices(output,error,scriptOutput,formats){
-    const {localFileAccess,walkProjectFilesWith,replaceLocalTextFile,createLocalTextFile,testFormats}=projectBindings(require,formats);
+    const {localFileAccess,walkProjectFilesWith,replaceLocalTextFile,createLocalTextFile,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries,testFormats}=projectBindings(require,formats);
     return {...inspectBindings(require,inspect,testFormats),
+        updateAccess:root=>require('@laoban/node-generation').localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),
         architectureSources:require('@laoban/architecture-local').nativeArchitectureSources(localFileAccess,walkProjectFilesWith),
         architectureLanguages:()=>new Map([['typescript',require('@laoban/architecture-typescript').typescriptArchitecture]]),
         replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,

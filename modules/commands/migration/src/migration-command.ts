@@ -11,7 +11,8 @@ const title=(status:MigrationInventory['status'])=>({
 })[status];
 const pairText=(pair:MigrationPair)=>pair.state+' (V1: '+pair.legacy.state+', V2: '+pair.current.state+')';
 const diagnosticCount=(inventory:MigrationInventory)=>
-    'Diagnostics: '+inventory.summary.errors+' error(s), '+inventory.summary.warnings+' warning(s)';
+    'Diagnostics: '+inventory.summary.errors+' error(s), '+inventory.summary.warnings+' warning(s)'+
+    (inventory.readiness.validation?'; '+inventory.readiness.validation.findings.length+' project validation finding(s)':'');
 
 function diagnosticAction(d:MigrationDiagnostic):string{
     switch(d.code){
@@ -65,7 +66,8 @@ function diagnosticLines(inventory:MigrationInventory):string[]{
     ]);
 }
 export function renderMigrationDiagnostics(inventory:MigrationInventory):string{
-    return ['Migration diagnostics: '+inventory.root,diagnosticCount(inventory),'',...diagnosticLines(inventory)].join('\n')+'\n';
+    return ['Migration diagnostics: '+inventory.root,diagnosticCount(inventory),'',...diagnosticLines(inventory),
+        ...(inventory.readiness.validation?['','Proposed project validation:',...inventory.readiness.reasons.map(r=>'  '+r)]:[])].join('\n')+'\n';
 }
 export function renderMigrationStatus(inventory:MigrationInventory,full=false,showHints=true):string{
     const {summary:s}=inventory;
@@ -77,6 +79,7 @@ export function renderMigrationStatus(inventory:MigrationInventory,full=false,sh
         'Migration status: '+statusTitle,'Project: '+inventory.root,
         ...(statusTitle===readinessTitle?[]:['Conversion readiness: '+readinessTitle]),'Legacy cleanup: '+(inventory.legacyCleanup==='pending'?'Pending (legacy files retained)':'No known legacy artifacts detected'),
         ...readiness.reasons.map(r=>'  '+r),
+        ...(full&&readiness.validation?readiness.validation.findings.map(f=>'    '+f.directory+'/'+f.file+': '+f.message):[]),
         ...(readiness.pendingFiles.length?['Files awaiting generation: '+readiness.pendingFiles.length,...(full?readiness.pendingFiles.map(p=>'  '+p):[])]:[]),'',
         ''.padEnd(25)+'  Laoban 1    Laoban 2',
         line('Project configuration',s.project),line('Module descriptors',s.modules),line('Templates (known)',s.templates),line('Version configuration',s.version),'',

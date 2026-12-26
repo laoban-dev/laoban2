@@ -1,6 +1,6 @@
 import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
-import {valueOrThrow,errors} from '@laoban/errors';
+import {valueOrThrow,errors,isErrors} from '@laoban/errors';
 import {portablePath,parseTemplate,resolveTemplates} from '@laoban/template-config';
 import type {TemplateDefinition} from '@laoban/template-config';
 import type {ExecutionContext} from '@laoban/observability';
@@ -9,6 +9,8 @@ import {discoverMigration,findMigrationRoot,bundledTarget} from './migration-inv
 import type {MigrationCommandServices} from './index';
 import type {MigrationConvertOptions} from './migration-convert';
 import {migrationCatalogue} from './migration-catalogue';
+import {defaultMigratedBuild,migrateBuildScript} from './migration-builds';
+import {sameObservation} from './migration-convert';
 import {isRetiredLegacyPostProcessor} from './migration-post-processors';
 
 const prefix='@laoban@/';
@@ -18,7 +20,7 @@ const nonEmpty=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0;
 interface Layer {readonly source:string;readonly templated:boolean;readonly parse?:string}
 interface LegacyFile {readonly target:string;readonly layers:readonly Layer[];readonly sample:boolean;readonly packageJson:boolean}
 interface LegacyTemplate {readonly files:ReadonlyMap<string,LegacyFile>;readonly parents:readonly string[];readonly own:ReadonlySet<string>;readonly deleted:boolean}
-interface PlannedFile {readonly target:string;readonly bytes:Uint8Array}
+interface PlannedFile {readonly target:string;readonly bytes:Uint8Array;readonly previous?:Uint8Array}
 
 /** V1's packageDetails dictionary is moduleDetails in V2. Project properties
  * are promoted into the V2 dictionary. Entire JSON string substitutions use
@@ -136,6 +138,9 @@ export async function migrationTemplates(context:ExecutionContext,services:Migra
             const result={files:effective,parents,own,deleted};cache.set(descriptor,result);return result;
         }finally{active.delete(descriptor);}
     }
+    const rootPackage=await inspect(paths.join(root,'package.json'))==='file'
+        ?valueOrThrow(decodeDocument(files.paths,'package.json',await read('package.json'),formats)):{};
+    const compilerPackage=isDocumentObject(rootPackage)?rootPackage:{};
     const definitions=new Map<string,TemplateDefinition>(),planned:PlannedFile[]=[];
     const registered=new Map(inventory.templates.legacy.map(t=>[t.path,t.name]));
     const templates=inventory.templates.legacy;
@@ -156,13 +161,33 @@ export async function migrationTemplates(context:ExecutionContext,services:Migra
             const specs:DocumentObject[]=[];
             const selected=[...legacy.files.values()].filter(f=>!parent||legacy.own.has(f.target));
             let index=0;
+            // Preserve no-emit semantics in differently named legacy React
+            // templates as well as the conventional react template.
+            let noEmit=name==='react';
+            for(const layer of legacy.files.get('tsconfig.json')?.layers??[]){
+                const config=decodeDocument(files.paths,'tsconfig.json',await read(layer.source),formats);
+                if(!isErrors(config)&&isDocumentObject(config.value)&&isDocumentObject(config.value.compilerOptions)&&
+                    typeof config.value.compilerOptions.noEmit==='boolean')noEmit=config.value.compilerOptions.noEmit;
+            }
             for(const f of selected){
+                // Only supply a default when the complete effective legacy
+                // manifest has no build declaration. Existing scripts win.
+                const manifests=f.packageJson?await Promise.all(f.layers.map(async l=>
+                    valueOrThrow(decodeDocument(files.paths,'package.json',await read(l.source),formats)))):[];
+                const hasBuild=manifests.some(d=>isDocumentObject(d)&&isDocumentObject(d.scripts)&&Object.hasOwn(d.scripts,'build'));
                 for(const [i,layer] of f.layers.entries()){
                     const bytes=await read(layer.source);
                     const filename=f.layers.length===1&&f.target.toLowerCase()!=='template.yaml'&&!f.target.toLowerCase().startsWith('layers/')?f.target:'layers/'+String(++index).padStart(3,'0')+'/'+f.target;
                     const target=folder+'/'+filename;
                     const templated=layer.templated;
-                    planned.push({target,bytes:templated?encoder.encode(migrateTemplateText(decoder.decode(bytes),layer.parse==='json')):bytes});
+                    const render=(source:Uint8Array)=>templated?encoder.encode(migrateTemplateText(decoder.decode(source),layer.parse==='json')):source;
+                    const old=render(bytes);
+                    const manifest=manifests[i];
+                    const upgraded=isDocumentObject(manifest)?migrateBuildScript(manifest,
+                        !hasBuild&&i===f.layers.length-1&&legacy.files.has('tsconfig.json')?defaultMigratedBuild(templated?compilerPackage:{},noEmit):undefined):manifest;
+                    const next=upgraded!==manifest&&isDocumentObject(upgraded)?
+                        render(valueOrThrow(encodeDocument(files.paths,'package.json',upgraded,formats))):old;
+                    planned.push({target,bytes:next,...(bytesEqual(old,next)?{}:{previous:old})});
                     specs.push({file:filename,...(filename===f.target?{}:{target:f.target}),
                         ...(templated?{template:'dollarsBrace'}:{}),...(layer.parse?{parse:layer.parse}:{}),
                         ...(f.sample?{ownership:'create-if-missing'}:{}),
@@ -199,8 +224,10 @@ export async function migrationTemplates(context:ExecutionContext,services:Migra
     const plan=[];
     for(const p of planned){
         const before=await access.observe('.',p.target);
-        if(before.kind!=='missing'&&(before.kind!=='file'||!bytesEqual(before.bytes,p.bytes)))throw Error('Existing template differs; leaving it untouched: '+p.target);
-        plan.push({...p,action:before.kind==='missing'?'create':'unchanged'});
+        const replacement=before.kind==='file'&&p.previous!==undefined&&bytesEqual(before.bytes,p.previous)&&!bytesEqual(before.bytes,p.bytes);
+        if(replacement&&!access.replace)throw Error('Migration repair access is unavailable: '+p.target);
+        if(before.kind!=='missing'&&!replacement&&(before.kind!=='file'||!bytesEqual(before.bytes,p.bytes)))throw Error('Existing template differs; leaving it untouched: '+p.target);
+        plan.push({...p,before,action:before.kind==='missing'?'create':replacement?'replace':'unchanged'});
     }
     for(const entry of templates)await checkExtras(cataloguePath+'/'+entry.name);
     if(!options.dryRun){
@@ -210,15 +237,18 @@ export async function migrationTemplates(context:ExecutionContext,services:Migra
         }
         for(const p of plan){
             const before=await access.observe('.',p.target);
-            if(p.action==='create'?before.kind!=='missing':before.kind!=='file'||!bytesEqual(before.bytes,p.bytes))
+            if(!sameObservation(before,p.before))
                 throw Error('Template target changed: '+p.target);
         }
-        for(const p of plan)if(p.action==='create')await access.create('.',p.target,p.bytes);
+        for(const p of plan){
+            if(p.action==='create')await access.create('.',p.target,p.bytes);
+            if(p.action==='replace'&&p.before.kind==='file')await access.replace!('.',p.target,p.bytes,p.before);
+        }
     }
     const result={root:inventory.root,dryRun:!!options.dryRun,templates:templates.map(t=>t.name),files:plan.map(({target,action})=>({target,action})),warnings:[...warnings]};
     const text=options.json?JSON.stringify(result)+'\n':
         'Template migration'+(options.dryRun?' (dry run)':'')+': '+inventory.root+'\n'+
-        'Templates: '+result.templates.length+'; files: '+plan.filter(p=>p.action==='create').length+(options.dryRun?' to create':' created')+', '+plan.filter(p=>p.action==='unchanged').length+' unchanged\n'+
+        'Templates: '+result.templates.length+'; files: '+plan.filter(p=>p.action==='create').length+(options.dryRun?' to create':' created')+', '+plan.filter(p=>p.action==='unchanged').length+' unchanged'+(plan.some(p=>p.action==='replace')?', '+plan.filter(p=>p.action==='replace').length+' repaired':'')+'\n'+
         (options.full?result.files.map(p=>'  '+p.action+' '+p.target+'\n').join(''):'')+
         result.warnings.map(w=>'Warning: '+w+'\n').join('');
     context.output(text);

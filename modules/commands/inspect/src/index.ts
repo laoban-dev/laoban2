@@ -1,3 +1,6 @@
+import {validateCommand} from './validate-command';
+import type {ValidateOptions} from './validate-command';
+import type {UpdateAccess} from '@laoban/generation';
 import {registerDebtCommands} from './debt-command';
 import {architectureCommand} from './architecture-command';
 import type {ArchitectureOptions} from './architecture-report';
@@ -23,6 +26,7 @@ import type {ExecutorSyntax} from '@laoban/script-config';
 import {standardExecutorSyntax} from '@laoban/script-config';
 
 export interface InspectCommandServices {
+    readonly updateAccess?:(root:string)=>UpdateAccess;
     readonly cwd:()=>string;
     readonly output:Output;
     readonly error:Output;
@@ -59,6 +63,13 @@ export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:I
     });
 }
 export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:InspectCommandServices):void{
+    registerCommand(cli,admin,{
+        name:'validate',description:'Validate project workflow requirements without executing commands',
+        options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
+            {flags:'--full',description:'Show individual findings'},{flags:'--json',description:'Emit structured validation findings'}],
+        action:async(_args:[],options:ValidateOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>validateCommand(context,services,options))
+    });
     registerCommand(cli, admin, {
         name:'architecture', description:'Check enabled workspace architecture policies',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},

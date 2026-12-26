@@ -7,6 +7,7 @@
     "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",
     "@laoban/errors": "workspace:*",
+    "@laoban/generation": "workspace:*",
     "@laoban/graph": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",
@@ -19,6 +20,7 @@
     "@laoban/architecture-typescript": "workspace:*",
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
+    "@laoban/node-generation": "workspace:*",
     "@laoban/yaml-format": "workspace:*"
   },
   "peerDependencies": {},

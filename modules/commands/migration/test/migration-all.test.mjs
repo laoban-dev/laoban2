@@ -246,3 +246,50 @@ test('all preserves explicit blocking policy and reports unresolved exotic depen
     assert.equal((await f.doc('.laoban/templates/workspace/pnpm-workspace.yaml')).blockExoticSubdeps,true);
     assert.doesNotMatch(await readFile(join(f.root,'pnpm-workspace.yaml'),'utf8'),/# Added by Laoban migration/);
 });
+
+test('migration installs compilation defaults, reports React and Vite, and safely repairs prior conversion',async t=>{
+    const f=await fixture(t);
+    const {migrateTemplateText}=require('../src/migration-templates.ts');
+    const {convertLegacyModule}=require('../src/migration-convert.ts');
+    const {valueOrThrow}=require('@laoban/errors');
+    await f.put('laoban.json',{name:'demo',templates:{node:'templates/node',react:'templates/react'}});
+    await f.put('package.json',{name:'demo',private:true,packageManager:'yarn@4.0.0',workspaces:['modules/*'],devDependencies:{'typescript-publish':'npm:typescript@5.9.3'}});
+    const sources={node:{name:'${packageDetails.name}',scripts:{test:'echo test'}},react:{name:'${packageDetails.name}',scripts:{test:'echo test'}}};
+    for(const name of Object.keys(sources)){
+        await f.put('templates/'+name+'/.template.json',{files:{'package.json':{templated:'${}',postProcess:'packageJson()'},'tsconfig.json':{}}});
+        await f.put('templates/'+name+'/package.json',sources[name]);
+        await f.put('templates/'+name+'/tsconfig.json',{compilerOptions:{noEmit:name==='react'}});
+    }
+    const app={name:'app',template:'react',packageJson:{scripts:{build:'tsc --noEmit && vite build'}}};
+    await f.put('modules/app/package.details.json',app);
+    await f.put('modules/react/package.details.json',{name:'react',template:'react'});
+    await f.put('modules/custom/package.details.json',{name:'custom',template:'react',packageJson:{scripts:{build:'custom build'}}});
+    const apply=async()=>success(f.run([...pin,'--json']));
+    await apply();
+    assert.match((await f.doc('modules/a/package.json')).scripts.build,/node "\.\.\/\.\.\/node_modules\/typescript-publish\/bin\/tsc".*--noEmitOnError.*tsc-results.txt/);
+    assert.equal((await f.doc('modules/react/package.json')).scripts.build,'tsc --noEmit --pretty false --diagnostics > tsc-results.txt 2>&1');
+    assert.equal((await f.doc('modules/app/package.json')).scripts.build,'tsc --noEmit --pretty false --diagnostics > tsc-results.txt 2>&1 && vite build');
+    assert.equal((await f.doc('modules/custom/package.json')).scripts.build,'custom build');
+    // Restore precisely the earlier converter's output, including an old
+    // module override. A stale generated manifest must not hide the defect.
+    await f.put('.laoban/templates/node/package.json',migrateTemplateText(JSON.stringify(sources.node),true));
+    await f.put('modules/app/module.laoban.yaml','# Keep this comment\n'+JSON.stringify(valueOrThrow(convertLegacyModule('app',app))));
+    const status=async()=>JSON.parse((await success(runCli(f.root,['admin','migration','status','--json']))).stdout);
+    const blocked=await status();assert.equal(blocked.readiness.state,'blocked');assert.match(blocked.readiness.reasons.join(' '),/build script/);
+    const repair=async(stage,...args)=>success(runCli(f.root,['admin','migration',stage,'--json',...args]));
+    for(const stage of ['convert','templates']){
+        const preview=JSON.parse((await repair(stage,'--dry-run')).stdout);
+        assert.ok(preview.files.some(x=>x.action==='replace'));
+        const repaired=JSON.parse((await repair(stage)).stdout);
+        assert.ok(repaired.files.some(x=>x.action==='replace'));
+        const repeat=JSON.parse((await repair(stage)).stdout);
+        assert.ok(repeat.files.every(x=>x.action==='unchanged'));
+    }
+    await success(runCli(f.root,['update']));
+    assert.equal((await status()).readiness.state,'ready-for-verification');
+    assert.match(await readFile(join(f.root,'modules/app/module.laoban.yaml'),'utf8'),/Keep this comment/);
+    // A user-modified template is neither the old conversion nor the new one.
+    await f.put('.laoban/templates/node/package.json','{"scripts":{"build":"my customised build"}}');
+    const rejected=await runCli(f.root,['admin','migration','templates']);assert.notEqual(rejected.status,0);assert.match(rejected.stderr,/leaving it untouched/);
+    assert.equal((await f.doc('.laoban/templates/node/package.json')).scripts.build,'my customised build');
+});

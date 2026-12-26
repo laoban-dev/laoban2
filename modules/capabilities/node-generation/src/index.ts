@@ -13,8 +13,9 @@ export function localUpdateAccess(workspaceRoot:string,inspectLocalPath:InspectP
     return localAccess(workspaceRoot,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries,false);
 }
 
-/** Migration may create only the explicitly named configuration files, never
- * replace them. Ordinary generated file targets remain restricted. */
+/** Migration creates only explicitly named configuration files. Compilation
+ * repair may replace verified prior module/manifest conversions through a
+ * separate, narrow operation. Ordinary generated targets remain restricted. */
 export function localMigrationAccess(root:string,inspect:InspectPath,read:ReadBinaryFile,list:ReadDirectoryEntries){
     const access=localAccess(root,inspect,read,list,true);
     const allowed=(directory:string,target:string,create:boolean)=>{
@@ -29,7 +30,14 @@ export function localMigrationAccess(root:string,inspect:InspectPath,read:ReadBi
         throw Error('Not a migration metadata path: '+target);
     };
     return {observe:(directory:string,target:string)=>{allowed(directory,target,false);return access.observe(directory,target);},
-        create:(directory:string,target:string,bytes:Uint8Array)=>{allowed(directory,target,true);return access.write(directory,target,bytes,{kind:'missing'});}};
+        create:(directory:string,target:string,bytes:Uint8Array)=>{allowed(directory,target,true);return access.write(directory,target,bytes,{kind:'missing'});},
+        replace:(directory:string,target:string,bytes:Uint8Array,expected:Extract<Observation,{kind:'file'}>)=>{
+            // Narrow repair port: only converted modules and template sources.
+            allowed(directory,target,true);
+            if(target!=='module.laoban.yaml'&&!/^\.laoban\/templates2?\/.+\/package\.json$/.test(target))
+                throw Error('Not an eligible compilation repair path: '+target);
+            return access.write(directory,target,bytes,expected);
+        }};
 }
 
 /** Package manager migration is the only migration operation that may replace

@@ -370,3 +370,41 @@ files and already-registered workspace root templates are not silently rewritten
 This command does **not** run pnpm install, build, tests, publish, other scripts,
 or remove legacy descriptors, templates or lockfiles. Review diagnostics and Git
 diffs before manually installing and testing. Legacy cleanup is separate.
+
+### Compilation contract and repair
+
+Migration of a TypeScript package template with a tsconfig supplies a default
+build script when none of its effective package layers defines one. A legacy
+React template or a template declaring noEmit defaults to no-emit type checking. Ordinary TypeScript builds
+use the template's tsconfig; if the root declares a single named npm alias of
+TypeScript, the migrated emitting build invokes that compiler explicitly.
+The standard commands produce `tsc-results.txt` with diagnostics and preserve
+the compiler's exit code. The recognised legacy module/template build commands
+`tsc`, `tsc -p tsconfig.json`, `tsc --noEmit` and `tsc --noEmit && vite build` gain the report redirection
+without changing the type-check-only or conditional Vite behaviour. Arbitrary
+custom build commands are retained verbatim; review their reporting contract
+manually. The migration does not attempt to translate arbitrary shell scripts.
+
+For a project whose workspace root is already managed, repair the earlier
+conversion using the individual stages (rather than repeating package-manager
+registration):
+
+```powershell
+laoban admin migration convert --dry-run --full
+laoban admin migration templates --dry-run --full
+laoban admin migration convert
+laoban admin migration templates
+laoban update
+laoban admin validate
+laoban admin migration status
+```
+
+Only template source bytes matching the prior conversion are automatically
+replaced. Existing module descriptors must have the same contents as the
+prior conversion, and only the build field is edited. Customised conversions
+are rejected without overwriting them; review and amend the authored files
+manually in that case. Legacy source files are never changed.
+Migration readiness checks the proposed package manifests using the same
+validator as `admin validate`, and refuses readiness if compile-enabled
+modules lack a build script. `status --full` and `--json` expose individual
+proposed-manifest findings.
