@@ -37,8 +37,10 @@ A tracked `.laoban/config.example.yaml` is supplied with the repository and init
 
 The scripts debug message includes provenance: `(CPU default)`, `(.laoban/config.yaml)` or `(--workers)`, including an explicit value equal to the CPU count.
 
-Environment workers use a distinct optional `workers` object. Set
-`directory` to the shared communication root and `workingDirectory` to
+Environment workers use a distinct optional `workers` object. The shared
+communication root defaults to `~/.laoban/worker-communication` for the current
+user, even without a configuration file. Set `directory` to override that root
+and `workingDirectory` to
 a persistent cache root for explicitly named workers. Unnamed workers use an
 OS temporary directory instead and remove it on graceful shutdown. `dispatch` selects the default named-script execution policy
 (false if omitted). Environment workers are independent of the local

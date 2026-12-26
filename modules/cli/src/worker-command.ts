@@ -7,7 +7,7 @@ import {loadRuntimeConfig} from '@laoban/runtime-config';
 import type {EnvironmentWorkerSettings,RuntimeConfig} from '@laoban/runtime-config';
 import type {InspectCommandServices} from '@laoban/command-inspect';
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
-import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,defaultWorkerWorkspace,openWorkerRepositoryCache,executeWorkerScript} from '@laoban/node-worker';
+import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,openWorkerRepositoryCache,executeWorkerScript} from '@laoban/node-worker';
 import {awaitJob,discoverWorkers} from '@laoban/worker';
 import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
 import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
@@ -27,7 +27,7 @@ export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(r
         },{repositories:cache.inventory,execution:true,accepts:jcl=>jcl.sync!==undefined});}
         finally{await cache.release();}
     },
-    workerClock:nativeWorkerClock,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle};
+    workerClock:nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle};
 export type WorkerCommandServices=typeof nativeWorkerServices & {readonly defaultWorkers:number};
 type Services=WorkerCommandServices & Pick<InspectCommandServices,'configFiles'|'formats'|'cwd'|'output'|'error'>;
 type Options={directory?:string;name?:string;json?:boolean};
@@ -37,8 +37,7 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
     const scope=async(o:Options)=>{
         const directory=reportOutcome(await findWorkspaceRoot(s.configFiles,o.directory??s.cwd()),s.error);
         const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers),s.error),config=runtime.workers;
-        if(!config)throw Error('Configure workers.directory in .laoban/config.yaml');
-        const shared=s.configFiles.paths.resolve(directory,config.directory);
+        const shared=s.workerCommunicationDirectory(directory,config.directory);
         return {directory,config,runtime,store:await s.workerStore(shared)};
     };
     registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and scripts)',

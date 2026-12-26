@@ -7,6 +7,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {nativeWorkerServices} from '../src/worker-command';
+import {nativeScriptExecutor} from '../src/worker-dispatch';
+import {invokeScript} from '@laoban/command-script';
 import {runCli} from '../test-support/cli-fixture';
 import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
 import {encodeArchive} from '@laoban/zip-io';
@@ -154,9 +156,24 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     assert.equal(customFailure.status,1,customFailure.stdout+'\n'+customFailure.stderr);
     const failureJobs=(await readdir(join(shared,'jcl'))).sort();
     assert.deepEqual((await store.state(failureJobs.at(-1)!)).result,{status:'failed',reason:'Worker customFailure exited 1',revision:third});
-    await writeFile(join(marker,'config.yaml'),JSON.stringify({localWorkers:1}));
-    const unavailable=await runCli(project,['check','--worker']);
-    assert.equal(unavailable.status,1);assert.match(unavailable.stderr,/Configure workers.directory/);
+    // Use the default communication path in the fixture, without touching a
+    // developer's actual home. Both explicit and default dispatch use it.
+    await rm(join(marker,'config.yaml'));
+    let resolutions=0;
+    const scriptExecutor=nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:1,
+        workerCommunicationDirectory:(workspace,directory)=>{
+            assert.equal(workspace,project);assert.equal(directory,undefined);resolutions++;return shared;
+        }
+    },invokeScript);
+    const ordinary=await runCli(project,['check','--all'],{scriptExecutor});
+    assert.equal(ordinary.status,0,ordinary.stderr);assert.equal(resolutions,0);
+    const forced=await runCli(project,['check','--worker','--all'],{scriptExecutor});
+    assert.equal(forced.status,0,forced.stdout+'\n'+forced.stderr);assert.match(forced.stdout,/Worker check passed/);
+    assert.equal(resolutions,1);
+    await writeFile(join(marker,'config.yaml'),JSON.stringify({localWorkers:1,workers:{dispatch:true}}));
+    const automatic=await runCli(project,['check','--all'],{scriptExecutor});
+    assert.equal(automatic.status,0,automatic.stdout+'\n'+automatic.stderr);assert.match(automatic.stdout,/Worker check passed/);
+    assert.equal(resolutions,2);
     const stopped=once(child,'exit');await store.requestStop(workerId);assert.equal((await stopped)[0],0);
 });
 

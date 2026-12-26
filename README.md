@@ -4,9 +4,11 @@ Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries
 
 ## Environment workers
 
-Set the shared communication directory in the machine-local `.laoban/config.yaml`
-(see `.laoban/config.example.yaml`). This is independent of `localWorkers`,
-which controls scheduler concurrency.
+The shared communication directory defaults to `~/.laoban/worker-communication`
+for the current user; no worker configuration is required. Override it in the
+machine-local `.laoban/config.yaml` (see `.laoban/config.example.yaml`) to share
+a pool across machines. This is independent of `localWorkers`, which controls
+scheduler concurrency. All settings below are optional.
 
 ```yaml
 workers:

@@ -46,8 +46,7 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
         if(isErrors(loaded)){if(options.worker)report(loaded);return executeLocal();}
         const runtime=loaded.value;
         const config=runtime.workers;
-        if(!options.worker&&!config?.dispatch)return executeLocal();
-        if(!config)throw Error('Configure workers.directory to use --worker');
+        if(!options.worker&&!config.dispatch)return executeLocal();
 
         const snapshot=await services.gitSnapshot?.(workspace);
         const sha=failure?.delivery?.revision??(snapshot?.kind==='repository'&&!snapshot.dirty?snapshot.commitSha:null);
@@ -65,7 +64,7 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
         if(!isDocumentObject(projectConfig)||typeof projectConfig.name!=='string'||!projectConfig.name.trim())
             throw Error('Expected explicit project name in committed .laoban/laoban.yaml');
         const project=projectConfig.name;
-        const store=await worker.workerStore(paths.resolve(workspace,config.directory));
+        const store=await worker.workerStore(worker.workerCommunicationDirectory(workspace,config.directory));
         const canonical=await services.configFiles.canonicalPath(workspace);
         const inherited=services.inheritedSession?.();
         const parent=inherited&&(services.platform()==='win32'?inherited.root.toLowerCase()===canonical.toLowerCase():inherited.root===canonical)?inherited:undefined;

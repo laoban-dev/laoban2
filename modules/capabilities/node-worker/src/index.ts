@@ -1,5 +1,7 @@
 import {mkdir,readFile,writeFile,rm,lstat} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {homedir} from 'node:os';
+import {join,resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import type {PathOperations,ReadDirectoryEntries,RenameFile} from '@laoban/filesystem';
@@ -176,6 +178,10 @@ export async function localWorkerStore(root:string,files:WorkerFilesystem,clock=
         state,jobDirectory:job
     };
 }
+/** Resolve the shared root once at the native boundary. Configured relative
+ * paths remain workspace-relative; the default is machine/user-local. */
+export const workerCommunicationDirectory=(workspace:string,directory?:string)=>
+    directory===undefined?join(homedir(),'.laoban','worker-communication'):resolve(workspace,directory);
 export const nativeWorkerClock={now:()=>Date.now(),sleep:(ms:number)=>sleep(ms)};
 export const newWorkerRegistration=(name?:string):WorkerRegistration=>{
     const id='worker-'+randomUUID();return {id,name:name??id};

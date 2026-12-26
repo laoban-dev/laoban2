@@ -1,15 +1,15 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {tmpdir,homedir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {workerCommunicationDirectory} from '@laoban/node-worker';
 import type {WorkerRegistration,WorkerTiming} from '@laoban/worker';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {runCli} from '../test-support/cli-fixture';
 test('admin worker commands use configured directory; list and stop are filesystem operations',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-worker-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));await writeFile(join(root,'.laoban','laoban.yaml'),'name: worker-test\n');
-    const missing=await runCli(root,['admin','worker','list']);assert.equal(missing.status,1);assert.equal(missing.stderr,'Configure workers.directory in .laoban/config.yaml\n');
     await writeFile(join(root,'.laoban','config.yaml'),'workers:\n  directory: communication\n');
     const calls:(WorkerRegistration|WorkerTiming)[]=[];
     const directories:(string|undefined)[]=[];
@@ -21,7 +21,7 @@ test('admin worker commands use configured directory; list and stop are filesyst
         }
     });
     assert.equal(started.status,0,started.stderr);assert.equal(started.stdout,'Worker test worker registered (ID: worker-one; persistent cache; Git synchronisation and scripts)\n');
-    assert.deepEqual(calls,[{id:'worker-one',name:'test worker'},{directory:'communication',heartbeatMs:2000,expiryMs:30000,pollMs:500}]);
+    assert.deepEqual(calls,[{id:'worker-one',name:'test worker'},{directory:'communication',dispatch:false,heartbeatMs:2000,expiryMs:30000,pollMs:500}]);
     assert.deepEqual(directories,[join(root,'default')]);
     const list=await runCli(root,['admin','worker','list','--json']);assert.equal(list.status,0,list.stderr);
     const workers:unknown=JSON.parse(list.stdout);assert.ok(Array.isArray(workers));assert.equal(workers.length,1);
@@ -53,4 +53,37 @@ test('unnamed startup uses a temporary cache even with a configured persistent r
     assert.equal(registrations[1]!.name,'stable');
     assert.notEqual(registrations[1]!.id,'stable');
     assert.deepEqual(directories,[undefined,join(root,'persistent')]);
+});
+
+test('worker communication defaults to the user home, and overrides resolve from the workspace',()=>{
+    const root=join(tmpdir(),'worker project');
+    assert.equal(workerCommunicationDirectory(root),join(homedir(),'.laoban','worker-communication'));
+    assert.equal(workerCommunicationDirectory(root,'communication'),resolve(root,'communication'));
+    const other=join(tmpdir(),'another communication root');
+    assert.equal(workerCommunicationDirectory(root,other),other);
+});
+test('start, list and stop use the same default communication root without configuration',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-worker-default-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    await mkdir(join(root,'.laoban'));await writeFile(join(root,'.laoban','laoban.yaml'),'name: worker-test\n');
+    const roots:string[]=[];
+    const overrides:NonNullable<Parameters<typeof runCli>[2]>={
+        workerCommunicationDirectory:(workspace,directory)=>{
+            assert.equal(workspace,root);assert.equal(directory,undefined);
+            const shared=join(root,'default-communication');roots.push(shared);return shared;
+        },
+        workerRegistration:()=>({id:'worker-default',name:'worker-default'}),
+        startWorker:async(store,reg,config,started,workingDirectory)=>{
+            assert.equal(config.dispatch,false);assert.equal(workingDirectory,undefined);
+            await store.publish(reg,{timestamp:Date.now(),status:'idle'});started();
+        }
+    };
+    const initial=await runCli(root,['admin','worker','list'],overrides);
+    assert.equal(initial.status,0,initial.stderr);assert.equal(initial.stdout,'No live workers\n');
+    const start=await runCli(root,['admin','worker','start'],overrides);
+    assert.equal(start.status,0,start.stderr);
+    const list=await runCli(root,['admin','worker','list'],overrides);
+    assert.equal(list.status,0,list.stderr);assert.match(list.stdout,/worker-default.*idle/);
+    const stop=await runCli(root,['admin','worker','stop','worker-default'],overrides);
+    assert.equal(stop.status,0,stop.stderr);
+    assert.deepEqual(roots,Array(4).fill(join(root,'default-communication')));
 });
