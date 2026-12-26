@@ -8,6 +8,7 @@
     "tsBuildInfoFile": ".laoban/test-typecheck.tsbuildinfo"
   },
   "include": [
+    ".laoban/tools/**/*.ts",
     "modules/**/test/**/*",
     "modules/**/tests/**/*",
     "modules/**/__tests__/**/*",

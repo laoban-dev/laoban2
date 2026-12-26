@@ -316,6 +316,34 @@ The timeline reports recorded workspace command start/finish offsets, elapsed
 time, observed module membership and peak concurrent groups. Unlike the
 dependency-chain estimate, it measures overlap directly. See [history commands](modules/commands/history/README.md#workspace-execution-timeline).
 
+## Profile native integration-test processes
+
+When a test module is slow, inspect the cost of its native Git, Node, pnpm
+and other subprocess calls without changing the normal test or scheduler
+configuration. From the repository root in PowerShell:
+
+```powershell
+$profile = (Resolve-Path .laoban/tools/profile-test-processes.ts).Path
+pnpm --filter @laoban/command-patch test --test-concurrency=10 --require $profile
+```
+
+The optional preload measures native child-process calls made by each test
+process, including synchronous fixture setup and asynchronous adapter calls.
+It prints the existing profiling summary (calls, total, mean, min, max in
+milliseconds), broken down by Git subcommand and process category, followed
+by per-test-file elapsed (from the preload starting) and cumulative Git/other process times. The test
+runner wall time is reported separately; the parent test-worker lifetimes
+are not counted again. Raw command arguments and environment values are
+not recorded. The ordinary test command, test results and session history
+are unchanged. For a single test file append its path after the flags.
+
+Completed process lifetimes are cumulative, not CPU time. Overlapping lifetimes may exceed elapsed time. A launched
+process that itself launches subprocesses is measured only at the launch
+boundary, unless the preload also runs in that child. In-process CLI
+computation and filesystem operations are not separate rows. Test processes
+that are forcibly terminated may not write a profile. Temporary per-process
+samples are combined at the end of the run and removed.
+
 ## Strict test compilation
 
 The Laoban repository opts into a single workspace-wide test type check through
