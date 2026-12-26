@@ -3,6 +3,7 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import {value,makeErrorFromException} from '@laoban/errors';
 import {compileSessionQuery,historyTable} from '@laoban/command-history';
 import type {PatchServices,DeliveryHistoryRecord} from './index';
+import {batchLabel,readVerificationBatch} from './delivery/verification-batch';
 import {parseManifest} from './delivery/manifest';
 import {taskPatches} from './task-activity';
 import type {GitSnapshot} from '@laoban/module-discovery';
@@ -89,13 +90,13 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
                     patchCheck:typeof d.patchCheck==='boolean'?d.patchCheck:null,check:typeof d.check==='boolean'?d.check:null,
                     headMoved:d.headMoved===true,task:typeof thread?.title==='string'?thread.title:null,thread:typeof thread?.id==='string'?thread.id:null,
                     ...(Array.isArray(manifest?.resolves)&&manifest.resolves.length?{resolves:manifest.resolves}:{}),
-                    phase:r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
+                    batch:readVerificationBatch(d.batch),phase:r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
             });
             const yesNo=(v:boolean|null)=>v===null?'—':v?'yes':'no';
             if(options.json)return JSON.stringify({root,rows},null,2)+'\n';
             const withResolutions=rows.some(r=>r.resolves?.length);
             return rows.length?historyTable([['#','PATCH FILE','TASK','GIT COMMIT','PATCH CHECK','LAOBAN CHECK','SESSION',...(withResolutions?['RESOLVES']:[])],...rows.map(r=>[
-                String(r.number??'—'),r.filename,r.task??r.thread??'—',r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),(r.phase??yesNo(r.check))+(r.headMoved?' (HEAD moved)':'')+(r.phase&&r.worker?' ('+r.worker+')':''),r.session,...(withResolutions?[r.resolves?.filter(isDocumentObject).map(x=>'#'+String(x.number)).join(', ')||'—']:[])
+                String(r.number??'—'),r.filename,r.task??r.thread??'—',r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),(r.phase??yesNo(r.check))+(r.batch?' ('+batchLabel(r.batch,r.session)+')':'')+(r.headMoved?' (HEAD moved)':'')+(r.phase&&r.worker?' ('+r.worker+')':''),r.session,...(withResolutions?[r.resolves?.filter(isDocumentObject).map(x=>'#'+String(x.number)).join(', ')||'—']:[])
             ])]):'No recorded deliveries\n';
         }
     };

@@ -1,3 +1,4 @@
+import {batchLabel} from './delivery/verification-batch';
 import type {AttentionItem} from './index';
 import type {ResolutionLink} from './task-activity';
 
@@ -41,7 +42,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
             i.resolution?.copied?'resolutionRequested':'needsResolution':
             resolves.length?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
-        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),status:i.state,resolves,
+        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),status:i.state+(i.batch?' ('+batchLabel(i.batch,i.session??'')+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});
     }
     return actions;

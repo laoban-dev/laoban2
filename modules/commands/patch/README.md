@@ -202,9 +202,13 @@ the real index, branch or working tree.
 
 The transaction stages only the resulting patch and **commits it immediately**, adding delivery
 trailers and updating the local thread tag. It releases the repository transaction lock after committing and updating
-receipt/thread metadata. It then invokes the ordinary project `check` script
-in the **original working directory** when worker dispatch is disabled. Local
-batch checks are serial to avoid checking a moving HEAD. With `workers.dispatch: true`,
+receipt/thread metadata. With worker dispatch disabled, Laoban integrates all
+eligible deliveries in the batch first, then invokes the ordinary project `check`
+script once against the final revision in the **original working directory**.
+Every integrated delivery retains its own commit and session, and status identifies
+which other deliveries were included in the shared check. A conflict is excluded;
+an interrupted receipt or dirty tree defers verification until recovery. With
+`workers.dispatch: true`,
 it offers each committed SHA to the existing environment worker dispatcher
 and immediately continues intake; multiple checks can be outstanding. The
 command waits for all launched checks before returning one aggregate exit status.
@@ -221,8 +225,12 @@ If HEAD changes before or during the check, its recorded state is inconclusive
 even if the check command passes. An older check cannot overwrite the state of
 a newer delivery. Live progress is recorded as events in the existing delivery session.
 
-A failed check returns a failure status but retains the commit and thread tag:
-fix forward with a new change ID. It automatically creates a normal review ZIP
+A failed check returns a failure status but retains the commits and thread tags:
+fix forward with a new change ID. A failed shared check marks its members as
+failed together without attributing the failure to any one patch; it produces
+one shared failure report and handover. Its evidence identifies the actual
+checked revision, not a claim that the intermediate commits passed or failed
+independently. It automatically creates a normal review ZIP
 of the current working tree, with `.laoban/handover/FOR_AI.md` and only this check's
 existing session evidence (up to 16 MiB; omitted paths listed). Review logs
 before sharing. `verify` invokes the same check on the current delivered HEAD.
@@ -238,6 +246,9 @@ and generates a normal review ZIP of the current working tree, with the
 original patch, manifest, commit message and rebase instructions.
 The rebased delivery retains
 its change ID and increases the attempt; a fix to committed software is a new change.
+A previously recorded rebase request is shown in inbox and receive as
+`REBASE ALREADY REQUESTED`; automatic receive waits for a newer attempt instead
+of repeatedly creating the same archive.
 The review ZIP contains rebase instructions, original manifest, patch and commit
 message inside `.laoban/handover/`, so it can be uploaded without copying terminal output.
 

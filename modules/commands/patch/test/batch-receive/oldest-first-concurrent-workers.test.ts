@@ -42,6 +42,6 @@ test('batch commits oldest first, skips genuine conflicts, offers exact revision
     assert.match(result.stdout,/2 integrated, 1 rebase required/);
     assert.equal((await status(f)).items.filter(r=>r.state==='check offered').length,0);
     const count=(await readdir(f.root)).filter(n=>n.startsWith('review-')).length;
-    assert.match(await f.ok('receive'),/No actionable/);
+    assert.match(await f.ok('receive'),/REBASE ALREADY REQUESTED  conflict.zip/);
     assert.equal((await readdir(f.root)).filter(n=>n.startsWith('review-')).length,count);
 });

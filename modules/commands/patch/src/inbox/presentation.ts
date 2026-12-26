@@ -1,4 +1,5 @@
 import type {Output} from '@laoban/observability';
+import {rebaseRequestMessage} from './recorded-rebases';
 import type {Candidate} from './candidate';
 
 export interface InboxPresentation {
@@ -8,8 +9,9 @@ export interface InboxPresentation {
 export function show(s:InboxPresentation,rows:readonly Candidate[],o:{full?:boolean}){
     if(!rows.length)s.output('No actionable delivery packages found\n');
     for(const row of rows){
-        const label=row.state==='already-applied'?'ALREADY APPLIED':row.state==='likely-applied'?'LIKELY ALREADY APPLIED':row.state.toUpperCase();
+        const label=row.rebaseRequested?'REBASE ALREADY REQUESTED':row.state==='already-applied'?'ALREADY APPLIED':row.state==='likely-applied'?'LIKELY ALREADY APPLIED':row.state.toUpperCase();
         s.output(label+'  '+s.patchAccess.fileName(row.path)+'\n');
+        if(row.rebaseRequested)s.output(rebaseRequestMessage(row.rebaseRequested));
         if(row.subject)s.output('  Commit: '+row.subject+'\n');
         if(row.alreadyPresent?.length)s.output('  Already present: '+row.alreadyPresent.length+' file(s)\n');
         if(row.matchedCommit)s.output('  Existing commit: '+row.matchedCommit.revision.slice(0,12)+' '+row.matchedCommit.subject+(row.matchedCommit.evidence==='subject'?' (subject match; not proven)':'')+'\n');

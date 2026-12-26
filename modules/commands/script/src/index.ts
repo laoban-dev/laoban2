@@ -27,7 +27,7 @@ export interface ScriptRuntimeServices {
 }
 /** Whole invocation boundary, independent of the task-level executor registry. */
 export interface ScriptInvocationEvidence {
-    readonly delivery?:{filename:string;revision:string;subject:string;thread?:string;change?:string;attempt?:number};
+    readonly delivery?:{filename:string;revision:string;subject:string;thread?:string;change?:string;attempt?:number;batch?:readonly {filename:string;revision:string}[]};
     readonly onWorkerDispatch?:()=>void;
     readonly onWorkerAssigned?:(worker:string)=>Promise<void>;
     readonly onWorkerRevision?:(sha:string)=>void;

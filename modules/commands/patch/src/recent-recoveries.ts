@@ -1,3 +1,4 @@
+import {checkedRevision} from './attention';
 import type {Verification} from './attention';
 import type {ResolutionLink,TaskPatch} from './task-activity';
 
@@ -15,7 +16,9 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
     links:readonly ResolutionLink[],head:string,isAncestor:(a:string,b:string)=>Promise<boolean>,limit=5):Promise<Recovery[]>{
     const latest=new Map<string,Verification>();
     for(const e of evidence)if((e.state==='passed'||e.state==='failed')&&!latest.has(e.revision))latest.set(e.revision,e);
-    const passes=[...latest.values()].filter(e=>e.state==='passed').reverse();
+    const proofByCheckedRevision=new Map<string,Verification>();
+    for(const e of evidence)if((e.state==='passed'||e.state==='failed')&&!proofByCheckedRevision.has(checkedRevision(e)))proofByCheckedRevision.set(checkedRevision(e),e);
+    const passes=[...proofByCheckedRevision.values()].filter(e=>e.state==='passed').reverse();
     const cache=new Map<string,Promise<boolean>>();
     const ancestor=(a:string,b:string)=>{
         if(a===b)return Promise.resolve(true);
@@ -26,8 +29,8 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
     };
     const byRevision=(revision:string)=>history.find(p=>p.revision===revision);
     const proof=(e:Verification)=>{
-        const p=history.find(p=>p.session===e.session)??byRevision(e.revision);
-        return {session:e.session,revision:e.revision,number:p?.number,filename:p?.filename,attempt:p?.manifest?.change.attempt};
+        const p=history.find(p=>p.session===(e.batch?.session??e.session))??byRevision(checkedRevision(e));
+        return {session:e.batch?.session??e.session,revision:checkedRevision(e),number:p?.number,filename:p?.filename,attempt:p?.manifest?.change.attempt};
     };
     // Retain failures from standalone checks of a delivery as well as its
     // original receive session; a subsequent pass never rewrites that evidence.
@@ -43,25 +46,25 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
         seen.add(patch.key);
         const link=links.find(l=>l.state==='verified'&&l.target.session===failureSession&&l.target.key===patch.key&&l.target.number===patch.number);
         if(link?.response.revision){
-            rows.push({patch,failureSession,failure,kind:'resolved',proof:{session:link.response.session,revision:link.response.revision,
+            rows.push({patch,failureSession,failure,kind:'resolved',proof:{session:link.response.batch?.session??link.response.session,revision:link.response.batch?.revision??link.response.revision,
                 number:link.response.number,filename:link.response.filename,attempt:link.response.manifest.change.attempt}});
             continue;
         }
         if(failure==='rebase required'){
             const replacement=history.find(p=>p.key===patch.key&&p.revision&&
-                (p.manifest?.change.attempt??0)>(patch.manifest?.change.attempt??0)&&latest.get(p.revision)?.state==='passed');
-            if(replacement?.revision&&await ancestor(replacement.revision,head)){
+                (p.manifest?.change.attempt??0)>(patch.manifest?.change.attempt??0)&&latest.get(p.revision)?.state==='passed'&&proofByCheckedRevision.get(checkedRevision(latest.get(p.revision)!))?.state==='passed');
+            if(replacement?.revision&&await ancestor(checkedRevision(latest.get(replacement.revision)!),head)){
                 rows.push({patch,failureSession,failure,kind:'rebased',proof:proof(latest.get(replacement.revision)!)});
             }
             continue;
         }
-        if(!e||!passes.length||!await ancestor(e.revision,head))continue;
+        if(!e||!passes.length||!await ancestor(checkedRevision(e),head))continue;
         const failureIndex=evidence.indexOf(e);
         const later=passes.filter(p=>evidence.indexOf(p)<failureIndex);
         const earlier=passes.filter(p=>evidence.indexOf(p)>=failureIndex);
         for(const pass of [...later,...earlier]){
-            if(pass.revision===e.revision&&evidence.indexOf(pass)>=failureIndex)continue;
-            if(!await ancestor(e.revision,pass.revision)||!await ancestor(pass.revision,head))continue;
+            if(checkedRevision(pass)===checkedRevision(e)&&evidence.indexOf(pass)>=failureIndex)continue;
+            if(!await ancestor(checkedRevision(e),checkedRevision(pass))||!await ancestor(checkedRevision(pass),head))continue;
             rows.push({patch,failureSession,failure,kind:'green',proof:proof(pass)});
             break;
         }

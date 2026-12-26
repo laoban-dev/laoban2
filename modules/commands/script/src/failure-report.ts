@@ -112,6 +112,7 @@ export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnaps
         'Git at '+e.script+' start: '+git(e.start),'Git at report creation: '+git(end)];
     if(delivery)lines.push('Patch: '+delivery.filename,'Integrated revision: '+delivery.revision,'Commit: '+delivery.subject,
         ...(delivery.thread?['Thread: '+delivery.thread+' / '+delivery.change+' (attempt '+delivery.attempt+')']:[]));
+    if(delivery?.batch?.length)lines.push('Shared local check includes:',...delivery.batch.map(m=>'- '+m.filename+' @ '+m.revision),'No individual patch is established as the cause.');
     if(e.start?.kind==='repository'&&end.kind==='repository'&&e.start.commitSha!==end.commitSha||
         delivery&&end.kind==='repository'&&delivery.revision!==end.commitSha)
         lines.push('HEAD changed; this result does not establish the quality of a single revision.');

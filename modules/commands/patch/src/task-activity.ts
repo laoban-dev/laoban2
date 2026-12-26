@@ -1,6 +1,9 @@
 import {isDocumentObject} from '@laoban/config-discovery';
 import {selectSessionHistory} from '@laoban/session';
 import type {DeliveryHistoryRecord} from './index';
+import {readVerificationBatch} from './delivery/verification-batch';
+import type {VerificationBatch} from './delivery/verification-batch';
+import {checkedRevision} from './attention';
 import {logicalKey} from './delivery/manifest';
 import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
 export {logicalKey} from './delivery/manifest';
@@ -11,7 +14,7 @@ const num=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&x>0?x:undef
 export interface TaskPatch {
     key:string;number:number;session:string;filename:string;manifest?:ChangeManifest|undefined;
     subject?:string|undefined;revision?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;
-    state:string;started:string|null;completed:string|null;
+    batch?:VerificationBatch|undefined;state:string;started:string|null;completed:string|null;
 }
 export interface ResolutionResult {
     targetSession:string;key:string;number:number;task?:string|undefined;title?:string|undefined;
@@ -51,7 +54,7 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
     }
     return keyed.map(({r,d,manifest,key})=>({key,number:numbers.get(key)!,session:r.session,filename:d.filename as string,manifest,
         subject:str(d.subject),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
-        state:deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
+        batch:readVerificationBatch(d.batch),state:deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
 }
 export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):ResolutionActivity[]{
     return selectSessionHistory(records,()=>true,null).flatMap(r=>{
@@ -64,7 +67,7 @@ export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):R
 }
 
 interface ResponseDelivery {
-    manifest:ChangeManifest;filename:string;state:string;number?:number|undefined;session?:string|undefined;revision?:string|undefined;
+    manifest:ChangeManifest;filename:string;state:string;batch?:VerificationBatch|undefined;number?:number|undefined;session?:string|undefined;revision?:string|undefined;
 }
 export interface ResolutionLink {target:ResolutionReference;response:ResponseDelivery;state:string}
 
@@ -91,10 +94,11 @@ export async function resolutionLinks(history:readonly TaskPatch[],requests:read
             let state='received — '+response.state;
             if(!known)state='unmatched reference';
             else if(response.revision){
-                const definitive=evidence.find(e=>e.revision===response.revision&&(e.state==='passed'||e.state==='failed'));
+                const definitive=evidence.find(e=>checkedRevision(e)===(response.batch?.revision??response.revision)&&(e.state==='passed'||e.state==='failed'));
                 if(definitive?.state==='passed'){
-                    let valid=reach.get(response.revision);
-                    if(!valid){valid=reachable(response.revision);reach.set(response.revision,valid);}
+                    const checked=checkedRevision(definitive);
+                    let valid=reach.get(checked);
+                    if(!valid){valid=reachable(checked);reach.set(checked,valid);}
                     state=await valid?'verified':'revision not reachable';
                 }else if(definitive?.state==='failed')state='received — check failed';
                 else if(response.state==='verified')state='received — verification inconclusive';

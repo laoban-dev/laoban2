@@ -2,11 +2,13 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import {sessionHistoryRow} from '@laoban/command-history';
 import {selectSessionHistory} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
+import {readVerificationBatch} from './delivery/verification-batch';
+import type {VerificationBatch} from './delivery/verification-batch';
 import type {ChangeManifest} from './delivery/manifest';
 
 export type VerificationState='passed'|'failed'|'inconclusive'|'pending'|'unverified';
 export interface Verification {
-    revision:string;state:VerificationState;session?:string|undefined;filename?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;thread?:string|undefined;subject?:string|undefined;
+    revision:string;state:VerificationState;batch?:VerificationBatch|undefined;session?:string|undefined;filename?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;thread?:string|undefined;subject?:string|undefined;
 }
 export interface RebaseEvidence {
     session:string;filename:string;manifest:ChangeManifest;archive?:string|undefined;subject?:string|undefined;
@@ -26,8 +28,11 @@ export function verificationEvidence(records:readonly SessionHistoryRecord[]):Ve
             if(d&&sha(d.revision)&&(typeof d.check==='boolean'||d.patchCheck===true)){
                 const manifest=isDocumentObject(d.manifest)?d.manifest:undefined;
                 const git=sessionHistoryRow(r).gitAtEnd;
-                return [{revision:d.revision,state:d.headMoved===true?'inconclusive':
-                    typeof d.check!=='boolean'?'unverified':d.workerRevision!==d.revision&&git?.kind==='repository'&&(git.dirty||git.commitSha!==d.revision)?'inconclusive':
+                const batch=readVerificationBatch(d.batch);
+                const validBatch=d.batch===undefined||!!batch?.members.some(m=>m.revision===d.revision&&m.session===r.session);
+                const checked=batch?.revision??d.revision;
+                return [{revision:d.revision,...(batch?{batch}:{}),state:d.headMoved===true||!validBatch?'inconclusive':
+                    typeof d.check!=='boolean'?'unverified':d.workerRevision!==checked&&git?.kind==='repository'&&(git.dirty||git.commitSha!==checked)?'inconclusive':
                     d.check?'passed':'failed',session:r.session,filename:str(d.filename),archive:str(d.archive),failureReport:str(d.failureReport),
                     thread:isDocumentObject(manifest?.thread)?str(manifest.thread.id):undefined,subject:str(d.subject)}];
             }
@@ -54,6 +59,7 @@ export function rebaseEvidence(records:readonly SessionHistoryRecord[],parse:(m:
         catch{return [];}
     }).sort((a,b)=>b.manifest.change.attempt-a.manifest.change.attempt);
 }
+export const checkedRevision=(e:Verification)=>e.batch?.revision??e.revision;
 export async function unresolvedVerification(evidence:readonly Verification[],head:string,
     isAncestor:(a:string,b:string)=>Promise<boolean>):Promise<{current:VerificationState;rows:Verification[];session?:string|undefined}>{
     const cache=new Map<string,Promise<boolean>>();
@@ -65,23 +71,29 @@ export async function unresolvedVerification(evidence:readonly Verification[],he
     };
     // Latest completed evidence per revision. An inconclusive check is not
     // allowed to erase a definitive result for the same revision.
+    const prefer=(previous:Verification|undefined,e:Verification)=>!previous||
+        (['inconclusive','unverified'].includes(previous.state)&&['passed','failed'].includes(e.state));
+    let current:Verification|undefined;
+    for(const e of evidence)if(checkedRevision(e)===head&&prefer(current,e))current=e;
+    // A full pass at HEAD covers every reachable delivery. Shared evidence
+    // is proof of the actual checked revision, not each intermediate tree.
+    if(current?.state==='passed')return {current:'passed',rows:[],session:current.batch?.session??current.session};
     const latest=new Map<string,Verification>();
+    const proofs=new Map<string,Verification>();
     for(const e of evidence){
-        const previous=latest.get(e.revision);
-        if(!previous||(['inconclusive','unverified'].includes(previous.state)&&['passed','failed'].includes(e.state)))latest.set(e.revision,e);
+        if(!await ancestor(checkedRevision(e),head))continue;
+        const checked=checkedRevision(e);
+        if(prefer(proofs.get(checked),e))proofs.set(checked,e);
+        const key=e.revision+'/'+checked;
+        if(prefer(latest.get(key),e))latest.set(key,e);
     }
-    const current=latest.get(head);
-    // A full pass at HEAD covers every reachable delivery. Avoid one Git
-    // process per historical revision on the normal green development path.
-    if(current?.state==='passed')return {current:'passed',rows:[],session:current.session};
-    const reachable:Verification[]=[];
-    for(const e of latest.values())if(await ancestor(e.revision,head))reachable.push(e);
-    const verified=reachable.filter(e=>e.state==='passed'),rows:Verification[]=[];
+    const reachable=[...latest.values()];
+    const verified=[...proofs.values()].filter(e=>e.state==='passed'),rows:Verification[]=[];
     for(const e of reachable){
         if(e.state==='passed')continue;
         let resolved=false;
-        for(const pass of verified)if(await ancestor(e.revision,pass.revision)){resolved=true;break;}
+        for(const pass of verified)if(await ancestor(checkedRevision(e),checkedRevision(pass))){resolved=true;break;}
         if(!resolved)rows.push(e);
     }
-    return {current:current?.state??'unverified',rows,...(current?{session:current.session}:{})};
+    return {current:current?.state??'unverified',rows,...(current?{session:current.batch?.session??current.session}:{})};
 }

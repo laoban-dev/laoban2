@@ -42,3 +42,22 @@ test('worker revision evidence remains definitive after the developer HEAD moves
     ]);
     assert.deepEqual(records.map(r=>[r.session,r.state]).sort(),[['lost','inconclusive'],['verified','passed']]);
 });
+
+
+test('shared batch check is proof at its actual checked revision, never at an intermediate commit',async()=>{
+    const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40);
+    const batch={revision:b,session:'last',members:[{revision:a,filename:'first.zip',session:'first'},{revision:b,filename:'last.zip',session:'last'}]};
+    const git={kind:'repository',commitSha:b,commitMessage:'batch',dirty:false,changedFiles:[]};
+    const session=(id:string,revision:string,check:boolean):SessionHistoryRecord=>({session:id,started:null,completed:'2026-12-26T00:00:00Z',succeeded:check,commandsSucceeded:null,evidenceSucceeded:null,
+        invocation:{metadata:{command:'patch',git}},completionMetadata:{git,delivery:{revision,check,batch}}});
+    const ancestors=new Set([a+b,a+c,b+c]);const ancestor=async(x:string,y:string)=>ancestors.has(x+y);
+    const evidence=verificationEvidence([session('first',a,true),session('last',b,true)]);
+    assert.deepEqual(evidence.map(e=>e.state),['passed','passed']);
+    assert.equal((await unresolvedVerification(evidence,a,ancestor)).current,'unverified');
+    assert.equal((await unresolvedVerification(evidence,b,ancestor)).current,'passed');
+    const laterFailure=await unresolvedVerification([{revision:b,state:'failed'},...evidence],b,ancestor);
+    assert.equal(laterFailure.current,'failed');assert.deepEqual(laterFailure.rows.map(e=>e.revision),[b]);
+    const failed=verificationEvidence([session('first',a,false),session('last',b,false)]);
+    assert.deepEqual((await unresolvedVerification(failed,b,ancestor)).rows.map(e=>e.revision).sort(),[a,b]);
+    assert.deepEqual((await unresolvedVerification([{revision:c,state:'passed'},...failed],c,ancestor)).rows,[]);
+});

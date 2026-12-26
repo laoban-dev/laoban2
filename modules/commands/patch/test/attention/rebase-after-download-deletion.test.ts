@@ -14,6 +14,8 @@ test('rebase survives deletion of download and disappears when a higher attempt 
     assert.ok(s.items[0]!.reason);
     assert.ok(statusRow(await f.ok('status'),'conflict.zip').endsWith('task resolve '+s.items[0]!.number));
     assert.ok((await f.ok('status','--full')).includes(s.items[0]!.reason));
+    assert.match(await f.ok('inbox'),/REBASE ALREADY REQUESTED  conflict.zip/);
+    assert.match(await f.ok('receive'),/REBASE ALREADY REQUESTED  conflict.zip/);
     await rm(zip);
     s=await state(f);assert.equal(s.items[0]!.filename,'conflict.zip');assert.match((await threads(f))[0]!.summary,/rebase required/);
     const next=await f.make('rebased.zip',{change:{id:'first',attempt:2}});

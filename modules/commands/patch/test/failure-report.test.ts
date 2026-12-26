@@ -20,3 +20,19 @@ test('receive emits a small uploadable report in its nested check session, after
     assert.equal(view.items[0].failureReport,path);
     assert.equal(f.git('status','--porcelain'),'');
 });
+
+test('shared local failure report names all member deliveries and the actual checked revision',async t=>{
+    const f=await deliveryFixture(runCli,t,{fail:true});
+    await f.make('first.zip');
+    await f.make('second.zip',{change:{id:'second',attempt:1}},'other.txt');
+    const failed=await f.bad('receive');
+    const path=failed.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
+    assert.ok(path,failed.stdout+failed.stderr);
+    const report=await readFile(path,'utf8');
+    assert.match(report,/Shared local check includes:/);
+    assert.match(report,/first.zip @ [a-f0-9]{40}/);
+    assert.match(report,/second.zip @ [a-f0-9]{40}/);
+    assert.match(report,/No individual patch is established as the cause/);
+    assert.ok(report.includes(f.sha()));
+    assert.equal(failed.stdout.match(/^Failure report: /gm)?.length,1);
+});
