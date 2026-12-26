@@ -1,0 +1,31 @@
+prompt: |
+  We are working on ${project}. Our development task is **${task}**.
+  Read the supplied materials before starting work.
+  We will develop the solution collaboratively and incrementally.
+  All deliveries must reference task ${taskId}.
+
+productDescription:
+  - type: google-doc
+    title: Laoban 2 — Product Description
+    url: https://docs.google.com/document/d/1iwtoSqhateTsdfZeZjDoqNbORKaL0YQVmIVSg0iohno/edit
+
+engineeringGuidelines:
+  - type: google-doc
+    title: Engineering Design Principles
+    url: https://docs.google.com/document/d/1J-wb33quaivAJaWxSowX9mfz4aFHu19MXfIYRpK618Y/edit
+  - type: file
+    path: .laoban/components.yaml
+
+deliveryInstructions:
+  - type: file
+    path: .laoban/AI_DELIVERY.md
+
+projectGuidelines:
+  - type: file
+    path: FOR_AI.md
+  - type: file
+    path: README.md
+  - type: text
+    text: |
+      Prefer extending existing mechanisms to introducing new ones.
+      Keep the solution simple and provide excellent regression tests.

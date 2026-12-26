@@ -1,0 +1,8 @@
+prompt: |
+  We are working on ${project}. Our development task is **${task}**.
+  We will develop the solution collaboratively and incrementally.
+  All deliveries must reference task ${taskId}.
+
+deliveryInstructions:
+  - type: file
+    path: .laoban/AI_DELIVERY.md

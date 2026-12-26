@@ -31,3 +31,6 @@
 /demos/*/.laoban/bundles/**
 
 /.laoban/tools/**
+
+/.laoban/init.yaml
+/demos/*/.laoban/init.yaml

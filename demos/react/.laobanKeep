@@ -8,3 +8,4 @@
 /.laoban/bundles/**
 
 /.laoban/version.yaml
+/.laoban/init.yaml

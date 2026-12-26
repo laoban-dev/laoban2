@@ -11,6 +11,7 @@ import type {SessionHistoryRecord} from '@laoban/session';
 import {historyTable} from '@laoban/command-history';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
 import type {VerificationState} from './attention';
+import {loadTaskInit,taskHandover,taskId} from './task-init';
 
 export interface ChangeManifest {
     readonly version:1;readonly project:string;readonly baseRevision:string|null;readonly baseSnapshot?:string;
@@ -482,7 +483,7 @@ async function attention(s:PatchServices,q:Scope){
         // exact integrated commit, not a subject match.
         const commit=await a.commitInfo(q.root,e.revision);
         const trailer=commitTrailers(commit.message).find(line=>line.startsWith('Development-Thread: '))?.slice('Development-Thread: '.length);
-        items.push({thread:e.thread??thread?.id??trailer,filename:e.filename??thread?.deliveryFile??'laoban check',
+        items.push({thread:e.thread??thread?.id??trailer,title:thread?.title??threads.find(t=>t.id===(e.thread??trailer))?.title,filename:e.filename??thread?.deliveryFile??'laoban check',
             revision:e.revision,state:e.state==='failed'?'check failed':e.state==='inconclusive'?'check inconclusive':'check required',
             session:e.session,archive:e.archive,failureReport:e.failureReport,subject:e.subject??subject(commit.message)});
     }
@@ -505,7 +506,7 @@ async function showAttention(s:PatchServices,q:Scope,o:Options){
     s.output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
     if(!view.items.length){s.output('No outstanding deliveries\n');return;}
     s.output(historyTable([['PATCH FILE','THREAD','STATUS','GIT COMMIT','SESSION','REASON'],...view.items.map(i=>[
-        i.filename,i.thread??'—',i.state,i.revision?.slice(0,12)??'—',i.session??'—',i.reason??'—'])]));
+        i.filename,i.thread?(i.title&&i.title!==i.thread?i.thread+' — '+i.title:i.thread):'—',i.state,i.revision?.slice(0,12)??'—',i.session??'—',i.reason??'—'])]));
     for(const i of view.items){
         if(i.subject)s.output('  '+i.filename+': '+i.subject+'\n');
         if(i.failureReport)s.output('  Failure report: '+i.failureReport+'\n');
@@ -530,6 +531,23 @@ async function showThreads(s:PatchServices,q:Scope,o:Options){
     }
 }
 export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServices){
+    const task=cli.command(root,'task');cli.description(task,'Start AI-assisted development tasks');
+    registerCommand(cli,task,{name:'start',description:'Create a development thread and an AI starter review ZIP',
+        arguments:[{syntax:'<title>',description:'Human-readable task title'}],
+        options:[{flags:'--id <id>',description:'Explicit development thread ID (default: derived from title)'},{flags:'--directory <path>',description:'Directory within the target Git project'}],
+        action:async([title]:[string],o:Options&{id?:string})=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async context=>{
+            const thread=o.id??taskId(title);
+            if(!nonblank(title)||!id(thread))throw Error('Invalid task title or ID; use --id with a valid development thread ID');
+            const q=await scope(s,o),a=s.patchAccess;
+            if((await threadViews(a,q.root)).some(t=>t.id===thread))throw Error('Thread already exists: '+thread+'; choose a distinct --id');
+            const init=await loadTaskInit(s.configFiles,q.root,s.formats);
+            const {prompt,handover}=await taskHandover(s.configFiles,q.root,init,{project:q.project,id:thread,title});
+            // A failed context acquisition or ZIP must not create a thread.
+            // Archive outside the transaction lock; only registry mutation is serialised.
+            const archive=await s.rebaseArchive(context,q.root,handover);
+            await a.lock(q.root,()=>changeThread(s,q,thread,'start',title));
+            s.output('Task: '+title+' ('+thread+')\nStarter ZIP: '+archive+'\n\n'+prompt);
+        })});
     const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
     cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
     const threadCommand=registerCommand(cli,parent,{name:'thread',description:'Inspect changes to integration history since the thread last delivered',

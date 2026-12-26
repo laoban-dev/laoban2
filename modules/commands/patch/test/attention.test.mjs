@@ -16,7 +16,7 @@ test('attention lists incoming thread and ready patch; completed delivery leaves
     assert.equal((await threads(f))[0].state,'incoming');
     const table=await f.ok('status');
     assert.match(table,/^PATCH FILE\s+THREAD\s+STATUS\s+GIT COMMIT\s+SESSION\s+REASON$/m);
-    assert.match(statusRow(table,'ready.zip'),/^ready\.zip\s+review\s+ready\s+—\s+—\s+—$/);
+    assert.match(statusRow(table,'ready.zip'),/^ready\.zip\s+review — Review\s+ready\s+—\s+—\s+—$/);
     assert.match(await f.ok('thread','review'),/No integrated deliveries yet/);
     await f.ok('receive','--file',zip);
     s=await state(f);assert.equal(s.check,'passed');assert.deepEqual(s.items,[]);

@@ -51,6 +51,10 @@ IDs are 1–80 lowercase letters, digits and internal hyphens; the title is
 non-empty. A change attempt is a positive integer.
 
 A development thread is continuing work on a subject, not a Git branch.
+If the review ZIP contains `.laoban/handover/task.json`, use its exact
+project and thread ID/title for every delivery in that development task.
+Read `.laoban/handover/FOR_AI.md` for the generated task prompt and context.
+The task is the existing development thread, not another delivery identifier.
 Reuse its ID for related changes, but give every distinct change a new change
 ID and start at attempt 1. On a rebase, keep the same thread and change IDs,
 increment the attempt and use the newly supplied source revision or snapshot.

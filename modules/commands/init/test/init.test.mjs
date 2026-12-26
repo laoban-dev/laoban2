@@ -12,11 +12,13 @@ test('packaged init: catalogue, TypeScript by default, demo aliases, missing par
     const standard=join(root,'new','standard');
     assert.ok((await stat(join(standard,'.laoban','laoban.yaml'))).isFile());
     assert.ok((await stat(join(standard,'.laoban','config.example.yaml'))).isFile());
+    assert.match(await readFile(join(standard,'.laoban','init.yaml'),'utf8'),/deliveryInstructions:/);
     await assert.rejects(stat(join(standard,'.laoban','config.yaml')));
     const delivery=await readFile(new URL('../../../../.laoban/AI_DELIVERY.md',import.meta.url),'utf8');
     assert.equal(await readFile(join(standard,'.laoban','AI_DELIVERY.md'),'utf8'),delivery);
     const target=join(root,'new','typescript');assert.match(await success('init','--demo-typescript','--directory',join(root,'new')),/Initialised typescript/);
     assert.equal(await readFile(join(target,'.laoban','AI_DELIVERY.md'),'utf8'),delivery);
+    assert.match(await readFile(join(target,'.laoban','init.yaml'),'utf8'),/\$\{taskId\}/);
     const plan=JSON.parse(await success('check','--directory',target,'--plan','normalised','--json'));assert.equal(plan.nodes.length,5);
     assert.deepEqual(plan.options,{mode:'make',clean:false});
     assert.deepEqual(plan.nodes.map(n=>n.action.command),['pnpm -r run build',...Array(3).fill('rmFile(.node-test-state.json)'),'pnpm -r --if-present run test --test-rerun-failures=".node-test-state.json"']);

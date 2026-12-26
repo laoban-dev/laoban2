@@ -12,3 +12,4 @@
 /.laoban/templates/**
 
 /.laoban/version.yaml
+/.laoban/init.yaml

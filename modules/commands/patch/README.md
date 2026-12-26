@@ -7,6 +7,54 @@ are integrated into the current checked-out branch before quality verification. 
 lightweight tags under `laoban/thread/` identify the last successfully delivered
 commit of each thread. They are mutable, not release tags; Laoban does not push them.
 
+## Start a development task
+
+```powershell
+laoban task start "Remote Workers" --clip
+```
+
+This creates an ordinary development thread and a review ZIP with
+`.laoban/review.json`, the current selected source, the generated task prompt
+(`.laoban/handover/FOR_AI.md`), and its exact project/thread identity
+(`.laoban/handover/task.json`). Upload the ZIP and use the printed prompt in
+the AI conversation. `--clip` uses Laoban's existing stdout clipboard option.
+No new task registry, Git branch or tag is created. The thread tag is set by
+the first integrated delivery. A duplicate derived ID is rejected; supply
+`--id another-id` to distinguish unrelated tasks with the same title.
+
+The project owns `.laoban/init.yaml`:
+
+```yaml
+parents:
+  - bundles/shared-init
+prompt: |
+  We are working on ${project}. Our task is ${task}.
+  Deliver changes in development thread ${taskId}.
+productDescription:
+  - type: google-doc
+    title: Product description
+    url: https://docs.google.com/document/d/EXAMPLE/edit
+deliveryInstructions:
+  - type: file
+    path: .laoban/AI_DELIVERY.md
+guidance:
+  - type: text
+    text: Prefer simple changes and regression tests.
+```
+
+Parents use the ordinary configuration discovery graph, including canonical
+identity, extension inference, parent order and cycle detection. The last
+defined prompt wins. Named context lists append in parent-first order; a
+diamond's common parent is included once. Section names are extensible.
+File paths are slash-separated and project-root-relative even in inherited
+fragments; selected ordinary files are copied into
+`.laoban/handover/context/` even if the normal review filter excludes them.
+Google Docs sources generate read instructions and links, not downloads;
+the receiving AI must have permission to read them. Unknown source types,
+missing local files and unknown prompt substitutions are errors. A failed
+context or archive acquisition does not register a thread. The archive is
+created outside the integration lock.
+
 ## Receive a delivery
 
 In machine-local `.laoban/config.yaml` (not committed):
