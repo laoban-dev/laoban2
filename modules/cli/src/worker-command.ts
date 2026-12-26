@@ -7,9 +7,9 @@ import {loadRuntimeConfig} from '@laoban/runtime-config';
 import type {EnvironmentWorkerSettings} from '@laoban/runtime-config';
 import type {InspectCommandServices} from '@laoban/command-inspect';
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
-import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,defaultWorkerWorkspace,openWorkerRepositoryCache,newWorkerSessionId} from '@laoban/node-worker';
+import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,defaultWorkerWorkspace,openWorkerRepositoryCache} from '@laoban/node-worker';
 import {awaitJob,discoverWorkers} from '@laoban/worker';
-import type {Jcl,WorkerStore,WorkerRegistration} from '@laoban/worker';
+import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
 import {workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
 
 export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
@@ -18,7 +18,7 @@ export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(r
         try{await startLocalWorker(store,reg,config,started,cache.synchronize,{repositories:cache.inventory,accepts:jcl=>jcl.sync!==undefined});}
         finally{await cache.release();}
     },
-    workerClock:nativeWorkerClock,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,newWorkerSessionId};
+    workerClock:nativeWorkerClock,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle};
 export type WorkerCommandServices=typeof nativeWorkerServices & {readonly defaultWorkers:number};
 type Services=WorkerCommandServices & Pick<InspectCommandServices,'configFiles'|'formats'|'cwd'|'output'|'error'>;
 type Options={directory?:string;name?:string;json?:boolean};
@@ -62,8 +62,8 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
             const advertised=worker.heartbeat.repositories;
             if(!advertised)throw Error('Worker does not support Git synchronisation: '+args[0]);
             const plan=await s.planLocalWorkerBundle(directory,sha,Object.hasOwn(advertised,project)?advertised[project]:undefined);
-            const jcl:Jcl={sessionId:s.newWorkerSessionId(),workerId:args[0],project,sha,args:[],sync:plan.mode};
-            await store.submit(jcl,plan.mode==='none'?undefined:plan.writeBundle);
+            const jcl=await store.submitNew({workerId:args[0],project,sha,args:[],sync:plan.mode},
+                plan.mode==='none'?undefined:plan.writeBundle);
             s.output('Synchronising '+project+' at '+sha+' ('+plan.mode+'; '+jcl.sessionId+')\n');
             const result=await awaitJob(store,jcl,s.workerClock,config,worker.heartbeat);
             if(result.status!=='succeeded')throw Error('Worker synchronisation '+result.status+': '+result.reason);

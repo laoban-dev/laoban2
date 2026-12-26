@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto';
-import {mkdir,lstat,readFile,writeFile,readdir,rm} from 'node:fs/promises';
+import {mkdir,lstat,readFile,writeFile,readdir,rm,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
+import {nextSequenceNumber} from '@laoban/filesystem';
 import {validSha} from '@laoban/worker';
 import type {Jcl,JobResult} from '@laoban/worker';
 
@@ -10,51 +11,91 @@ export interface WorkerGit {
     readonly initialise:(directory:string,sha:string)=>Promise<void>;
     readonly checkout:(directory:string,sha:string,bundle?:string)=>Promise<void>;
 }
-const key=(name:string)=>createHash('sha256').update(name).digest('hex');
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException)?.code==='ENOENT';
 const directoryExists=async(path:string)=>{
     try{return (await lstat(path)).isDirectory();}catch(e){if(missing(e))return false;throw e;}
 };
+const readName=async(path:string):Promise<string|undefined>=>{
+    try{
+        const raw:unknown=JSON.parse(await readFile(path,'utf8'));
+        if(typeof raw!=='string'||!raw.trim())throw Error('Invalid cache identity: '+path);
+        return raw;
+    }catch(e){if(missing(e))return undefined;throw e;}
+};
+async function writeName(path:string,name:string){
+    const temp=path+'.tmp';
+    try{
+        await writeFile(temp,JSON.stringify(name)+'\n',{flag:'wx'});
+        await rename(temp,path);
+    }finally{await rm(temp,{force:true});}
+}
+async function numberedDirectories(root:string,prefix:string):Promise<string[]>{
+    return (await readdir(root,{withFileTypes:true})).filter(e=>e.isDirectory()&&
+        e.name.startsWith(prefix)&&/^[0-9]{3,}$/.test(e.name.slice(prefix.length))).map(e=>e.name);
+}
+async function reserveDirectory(root:string,prefix:string):Promise<string>{
+    for(;;){
+        const id=prefix+nextSequenceNumber(prefix,await readdir(root),/^(?:\.json)?$/);
+        try{await mkdir(join(root,id));return id;}
+        catch(e){if((e as NodeJS.ErrnoException)?.code!=='EEXIST')throw e;}
+    }
+}
 export const defaultWorkerWorkspace=()=>join(homedir(),'.laoban','worker-workspaces');
 
-/** A named worker owns its local cache exclusively. Registration cleanup
- * never touches these repositories. Names are hashed, not used as path names. */
+/** A named worker owns its cache exclusively. Only the lock uses a digest:
+ * Git paths have short numeric components and identity metadata outside Git. */
 export async function openWorkerRepositoryCache(root:string,name:string,git:WorkerGit){
-    const cache=join(root,key(name)),lock=join(cache,'.active');
-    await mkdir(cache,{recursive:true});
+    if(!name.trim())throw Error('Worker cache name must not be empty');
+    await mkdir(root,{recursive:true});
+    const lock=join(root,'.active-'+createHash('sha256').update(name).digest('hex'));
     try{await mkdir(lock);}catch(e){
-        if((e as NodeJS.ErrnoException)?.code==='EEXIST')throw Error('Worker cache is already in use: '+cache+' (remove .active only after confirming the worker has stopped)');
+        if((e as NodeJS.ErrnoException)?.code==='EEXIST')throw Error('Worker cache is already in use: '+lock+' (remove this lock only after confirming the worker has stopped)');
         throw e;
     }
-    const projects=new Map<string,string>();
     const release=()=>rm(lock,{recursive:true,force:true});
-    const inventory=()=>Object.fromEntries(projects);
-    const refresh=async(project:string)=>{
-        const repository=join(cache,key(project),'repository');
-        projects.delete(project);
-        if(!await directoryExists(join(repository,'.git')))return;
-        try{const sha=await git.head(repository);if(validSha(sha))projects.set(project,sha);}catch{/* An unavailable checkout is not advertised. */}
-    };
     try{
+        const matches:string[]=[];
+        for(const id of await numberedDirectories(root,'w'))
+            if(await readName(join(root,id,'worker.json'))===name)matches.push(id);
+        if(matches.length>1)throw Error('Duplicate worker cache identity: '+name);
+        const workerId=matches[0]??await reserveDirectory(root,'w');
+        const cache=join(root,workerId);
+        if(!matches.length)await writeName(join(cache,'worker.json'),name);
+        const projects=new Map<string,string>(),locations=new Map<string,string>();
+        const inventory=()=>Object.fromEntries(projects);
+        const refresh=async(project:string,repository:string)=>{
+            projects.delete(project);
+            if(!await directoryExists(join(repository,'.git')))return;
+            try{const sha=await git.head(repository);if(validSha(sha))projects.set(project,sha);}catch{/* An unavailable checkout is not advertised. */}
+        };
+        // The metadata is authoritative even if a checkout was removed.
         for(const entry of await readdir(cache,{withFileTypes:true})){
-            if(!entry.isDirectory()||! /^[a-f0-9]{64}$/.test(entry.name))continue;
-            try{
-                const project=await readFile(join(cache,entry.name,'project.txt'),'utf8');
-                if(project.trim()&&key(project)===entry.name)await refresh(project);
-            }catch(e){if(!missing(e))throw e;}
+            if(!entry.isFile()||!/^p[0-9]{3,}\.json$/.test(entry.name))continue;
+            const id=entry.name.slice(0,-5);
+            const project=await readName(join(cache,entry.name));
+            if(project===undefined)continue;
+            if(locations.has(project))throw Error('Duplicate project cache identity: '+project);
+            const repo=join(cache,id);
+            locations.set(project,repo);
+            await refresh(project,repo);
         }
+        async function synchronize(jcl:Jcl,evidenceDirectory:string):Promise<JobResult>{
+            if(jcl.sync===undefined)throw Error('Production execution is not configured');
+            let repo=locations.get(jcl.project);
+            if(!repo){
+                const id=await reserveDirectory(cache,'p');
+                repo=join(cache,id);
+                await writeName(join(cache,id+'.json'),jcl.project);
+                locations.set(jcl.project,repo);
+            }
+            try{
+                await mkdir(repo,{recursive:true});
+                if(!await directoryExists(join(repo,'.git')))await git.initialise(repo,jcl.sha);
+                await git.checkout(repo,jcl.sha,jcl.sync==='none'?undefined:join(evidenceDirectory,'repository.bundle'));
+                if(await git.head(repo)!==jcl.sha)throw Error('Worker checkout does not match requested commit: '+jcl.sha);
+                return {status:'succeeded'};
+            }finally{await refresh(jcl.project,repo);}
+        }
+        return {inventory,synchronize,release};
     }catch(e){await release();throw e;}
-    async function synchronize(jcl:Jcl,evidenceDirectory:string):Promise<JobResult>{
-        if(jcl.sync===undefined)throw Error('Production execution is not configured');
-        const projectDirectory=join(cache,key(jcl.project)),repo=join(projectDirectory,'repository');
-        try{
-            await mkdir(repo,{recursive:true});
-            if(!await directoryExists(join(repo,'.git')))await git.initialise(repo,jcl.sha);
-            await writeFile(join(projectDirectory,'project.txt'),jcl.project);
-            await git.checkout(repo,jcl.sha,jcl.sync==='none'?undefined:join(evidenceDirectory,'repository.bundle'));
-            if(await git.head(repo)!==jcl.sha)throw Error('Worker checkout does not match requested commit: '+jcl.sha);
-            return {status:'succeeded'};
-        }finally{await refresh(jcl.project);}
-    }
-    return {inventory,synchronize,release};
 }

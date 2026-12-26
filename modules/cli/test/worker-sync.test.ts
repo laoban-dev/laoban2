@@ -78,6 +78,7 @@ test('native CLI sync: two projects, full/delta/none, persistent inventory after
     // Four JCLs, one of them no-transfer, and no filesystem command execution.
     const jobs=await readdir(join(communication,'jcl'));
     assert.equal(jobs.length,4);
+    assert.ok(jobs.every(id=>/^\d{4}-\d{2}-\d{2}-\d{3,}$/.test(id)),jobs.join(', '));
     let bundles=0;
     for(const job of jobs)if((await readdir(join(communication,'jcl',job))).includes('repository.bundle'))bundles++;
     assert.equal(bundles,3);
@@ -99,9 +100,9 @@ test('native CLI sync: two projects, full/delta/none, persistent inventory after
     assert.notEqual(duplicate.status,0);
     assert.match(duplicate.stderr,/already in use/);
     await stop(restarted.child,restarted.view);
-    const cacheNames=await readdir(cache);assert.equal(cacheNames.length,1);
-    const namedCache=join(cache,cacheNames[0]!);
-    const projects=await readdir(namedCache);assert.equal(projects.length,2);
-    const contents=await Promise.all(projects.map(p=>readFile(join(namedCache,p,'repository','contents.txt'),'utf8')));
+    assert.deepEqual(await readdir(cache),['w001']);
+    const namedCache=join(cache,'w001');
+    assert.deepEqual((await readdir(namedCache)).sort(),['p001','p001.json','p002','p002.json','worker.json']);
+    const contents=await Promise.all(['p001','p002'].map(p=>readFile(join(namedCache,p,'contents.txt'),'utf8')));
     assert.deepEqual(contents.sort(),['other','two']);
 });

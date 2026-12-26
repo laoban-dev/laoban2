@@ -12,6 +12,7 @@ export interface Heartbeat {
 export interface WorkerView {readonly registration:WorkerRegistration;readonly heartbeat:Heartbeat}
 export type GitTransfer='none'|'full'|'incremental';
 export interface Jcl {
+    /** Independent JCL directory ID; the historic wire field is not a Laoban session ID. */
     readonly sessionId:string;
     readonly workerId:string;
     readonly project:string;
@@ -30,6 +31,8 @@ export interface WorkerStore {
     unregister(id:string):Promise<void>;
     requestStop(id:string):Promise<void>;
     stopRequested(id:string):Promise<boolean>;
+    /** Allocate an independent JCL identifier and publish the offer atomically. */
+    submitNew(jcl:Omit<Jcl,'sessionId'>,writeBundle?:(destination:string)=>Promise<void>):Promise<Jcl>;
     submit(jcl:Jcl,writeBundle?:(destination:string)=>Promise<void>):Promise<void>;
     offers(workerId:string):Promise<readonly Jcl[]>;
     admit(sessionId:string,admission:Admission):Promise<void>;

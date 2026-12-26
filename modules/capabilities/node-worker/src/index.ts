@@ -1,6 +1,7 @@
 import {mkdir,readFile,writeFile,rm,lstat} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {nextSequenceNumber} from '@laoban/filesystem';
 import type {PathOperations,ReadDirectoryEntries,RenameFile} from '@laoban/filesystem';
 import {parseJcl,validId,validSha,runWorker} from '@laoban/worker';
 import type {Admission,Heartbeat,Jcl,JobResult,WorkerRegistration,WorkerStore,WorkerTiming,WorkerView,JobExecutor,WorkerCapabilities} from '@laoban/worker';
@@ -43,13 +44,49 @@ function result(raw:unknown):JobResult|undefined {
 /** Trusted filesystem adapter. No paths from project names or command arguments.
  * Each published JCL is installed as a nonempty directory in one rename. */
 export interface WorkerFilesystem {readonly paths:PathOperations;readonly readDirectoryEntries:ReadDirectoryEntries;readonly rename:RenameFile}
-export async function localWorkerStore(root:string,files:WorkerFilesystem):Promise<WorkerStore>{
+export async function localWorkerStore(root:string,files:WorkerFilesystem,clock=()=>new Date()):Promise<WorkerStore>{
     const {paths:{join},readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}=files;
     const write=atomicWriter(renameLocalFile);
     const workers=join(root,'workers'),jobs=join(root,'jcl');
     await mkdir(workers,{recursive:true});await mkdir(jobs,{recursive:true});
     const worker=(name:string)=>join(workers,id(name));
     const job=(name:string)=>join(jobs,id(name));
+    const entryExists=async(path:string)=>{
+        try{await lstat(path);return true;}catch(e){if(missing(e))return false;throw e;}
+    };
+    const duplicate=(name:string)=>Error('JCL already exists: '+name);
+    // The hidden directory is the reservation and the staging area. Its name
+    // also participates in sequence allocation until the atomic rename.
+    async function reserveOffer(name:string):Promise<string|undefined>{
+        const destination=job(name),temp=join(jobs,'.'+name);
+        if(await entryExists(destination))return undefined;
+        try{await mkdir(temp);}catch(e){if(exists(e))return undefined;throw e;}
+        // The previous reservation could have published after the initial check.
+        if(await entryExists(destination)){await rm(temp,{recursive:true,force:true});return undefined;}
+        return temp;
+    }
+    async function publishOffer(jcl:Jcl,temp:string,writeBundle?: (destination:string)=>Promise<void>){
+        const destination=job(jcl.sessionId);
+        try{
+            const needsBundle=jcl.sync==='full'||jcl.sync==='incremental';
+            if(needsBundle!==!!writeBundle)throw Error('JCL bundle does not match transfer mode');
+            if(writeBundle){
+                const bundle=join(temp,'repository.bundle');
+                await writeBundle(bundle);
+                const stat=await lstat(bundle);
+                if(!stat.isFile()||stat.size===0)throw Error('Expected non-empty Git bundle');
+            }
+            await writeFile(join(temp,'jcl.json'),JSON.stringify(jcl)+'\n',{flag:'wx'});
+            try{await renameLocalFile(temp,destination);}catch(e){
+                // Preserve the Windows duplicate-JCL fix: access denied is
+                // a collision only when we can confirm the destination.
+                const code=(e as NodeJS.ErrnoException)?.code;
+                if(exists(e)||((code==='EPERM'||code==='EACCES')&&await entryExists(destination).catch(()=>false)))
+                    throw duplicate(jcl.sessionId);
+                throw e;
+            }
+        }finally{await rm(temp,{recursive:true,force:true});}
+    }
     const readHeartbeat=async(name:string)=>heartbeat(await read(join(worker(name),'heartbeat.json')));
     const state=async(name:string)=>{
         const a=admission(await read(join(job(name),'acceptance.json')));
@@ -102,29 +139,21 @@ export async function localWorkerStore(root:string,files:WorkerFilesystem):Promi
         },
         async stopRequested(name){return (await read(join(worker(name),'stop.json')))!==undefined;},
         async submit(raw,writeBundle){
-            const jcl=parseJcl(raw),destination=job(jcl.sessionId),temp=join(jobs,'.offer-'+randomUUID());
-            const needsBundle=jcl.sync==='full'||jcl.sync==='incremental';
-            if(needsBundle!==!!writeBundle)throw Error('JCL bundle does not match transfer mode');
-            await mkdir(temp);
-            try{
-                if(writeBundle){
-                    const bundle=join(temp,'repository.bundle');
-                    await writeBundle(bundle);
-                    const stat=await lstat(bundle);
-                    if(!stat.isFile()||stat.size===0)throw Error('Expected non-empty Git bundle');
-                }
-                await writeFile(join(temp,'jcl.json'),JSON.stringify(jcl)+'\n',{flag:'wx'});
-                try{await renameLocalFile(temp,destination);}catch(e){
-                    // Windows can report access denied for an existing destination
-                    // directory, not EEXIST or ENOTEMPTY. Confirm the collision
-                    // after the atomic rename fails; otherwise preserve the error.
-                    const code=(e as NodeJS.ErrnoException)?.code;
-                    const accessDenied=code==='EPERM'||code==='EACCES';
-                    if(exists(e)||(accessDenied&&await lstat(destination).then(()=>true,()=>false)))
-                        throw Error('JCL already exists: '+jcl.sessionId);
-                    throw e;
-                }
-            }finally{await rm(temp,{recursive:true,force:true});}
+            const jcl=parseJcl(raw),temp=await reserveOffer(jcl.sessionId);
+            if(!temp)throw duplicate(jcl.sessionId);
+            await publishOffer(jcl,temp,writeBundle);
+        },
+        async submitNew(raw,writeBundle){
+            const prefix=clock().toISOString().slice(0,10)+'-';
+            for(;;){
+                const names=(await readLocalDirectoryEntries(jobs)).map(e=>e.name.replace(/^\./,''));
+                const sessionId=prefix+nextSequenceNumber(prefix,names,/^$/);
+                const jcl=parseJcl({...raw,sessionId});
+                const temp=await reserveOffer(sessionId);
+                if(!temp)continue;
+                await publishOffer(jcl,temp,writeBundle);
+                return jcl;
+            }
         },
         async offers(workerId){
             const pending:Jcl[]=[];
@@ -154,5 +183,4 @@ export async function startLocalWorker(store:WorkerStore,reg:WorkerRegistration,
     finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
 }
 
-export const newWorkerSessionId=()=> 'session-'+randomUUID();
 export * from './repository-cache';

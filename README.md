@@ -36,16 +36,21 @@ history, an incremental bundle for known common history, and no bundle if the
 worker is already at the requested SHA or has it in the advertised commit's
 ancestry. The sender does not fetch from or push to any remote.
 
-JCL and any bundle are published together under the JCL directory. The worker
+JCL and any bundle are published together under a date-and-sequence directory
+(e.g. `jcl/2026-12-26-001`), independent of sessions. The worker
 imports into its private persistent repository and checks out the exact SHA
 (detached HEAD). A bad bundle, missing prerequisite or checkout error fails
 the JCL; it is not silently retried. Separate project names have separate
 repositories. Set a unique stable `--name` for each worker to reuse its cache
 after restarting. `workingDirectory` is local to the worker (defaults to
 `~/.laoban/worker-workspaces`); do not share this directory between machines.
+Private repository paths use short numeric directories (e.g. `w001/p001`)
+with identity metadata beside the checkout. This preserves Windows path space.
 A named cache is exclusively owned while a worker runs. After an abrupt exit,
-remove its reported `.active` directory only after confirming that process
+remove its reported `.active-...` lock only after confirming that process
 has stopped. Registration cleanup does not remove repository caches or JCLs.
+Stop old workers before upgrading; older hash-named caches are left intact
+and new short caches are populated by full bundles on first use.
 
 This phase synchronises source only: ordinary command JCLs are still rejected.
 Submodule repositories, production execution, ordinary session integration

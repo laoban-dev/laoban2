@@ -10,7 +10,7 @@ const worker=(id:string,timestamp:number):WorkerView=>({registration:{id,name:id
 const unexpected=()=>assert.fail('Unexpected worker store operation');
 const storeWith=(overrides:Partial<WorkerStore>):WorkerStore=>({
     publish:unexpected,workers:unexpected,removeExpired:unexpected,unregister:unexpected,
-    requestStop:unexpected,stopRequested:unexpected,submit:unexpected,offers:unexpected,
+    requestStop:unexpected,stopRequested:unexpected,submit:unexpected,submitNew:unexpected,offers:unexpected,
     admit:unexpected,finish:unexpected,state:unexpected,jobDirectory:unexpected,...overrides
 });
 test('discovery expires only stale registrations and distinguishes expiry boundary',async()=>{

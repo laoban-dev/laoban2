@@ -48,7 +48,9 @@ test('two worker processes, independent registration, immutable JCL, busy reject
     assert.deepEqual(await awaitJob(store,second,nativeWorkerClock,timing,b.view.heartbeat),{status:'succeeded'});
     await assert.rejects(store.submit(job),{message:'JCL already exists: '+job.sessionId});assert.deepEqual(JSON.parse(await readFile(join(store.jobDirectory(job.sessionId),'jcl.json'),'utf8')),job);
     await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.timestamp>hb.timestamp));
-    await rm(join(root,'workers',a.id),{recursive:true,force:true});
+    // The heartbeat writer may race the simulated deletion. Retry ENOTEMPTY
+    // rather than failing before the republishing behaviour is exercised.
+    await rm(join(root,'workers',a.id),{recursive:true,force:true,maxRetries:5,retryDelay:10});
     await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.sessionId===job.sessionId));
     assert.equal(await readFile(join(store.jobDirectory(job.sessionId),'evidence.log'),'utf8'),'hold');
     await store.requestStop(a.id);
@@ -99,6 +101,16 @@ test('Windows rename access errors distinguish duplicate JCL from genuine failur
         await assert.rejects(failingStore.submit(jcl('worker-1','new-session')),actual=>actual===failure);
         assert.equal(await readFile(join(store.jobDirectory(original.sessionId),'jcl.json'),'utf8'),originalContents);
         assert.deepEqual((await readLocalDirectoryEntries(join(root,'jcl'))).map(entry=>entry.name),[original.sessionId]);
+        // Simulate a legacy producer winning between reservation and publication.
+        const raced=jcl('worker-1','race-'+code);
+        const racingStore=await localWorkerStore(root,{...files,rename:async(_from,to)=>{
+            await mkdir(to);await writeFile(join(to,'jcl.json'),JSON.stringify(raced));
+            throw failure;
+        }});
+        await assert.rejects(racingStore.submit({...raced,args:['replacement']}),{message:'JCL already exists: '+raced.sessionId});
+        assert.deepEqual(JSON.parse(await readFile(join(store.jobDirectory(raced.sessionId),'jcl.json'),'utf8')),raced);
+        await rm(store.jobDirectory(raced.sessionId),{recursive:true});
+
     }
 });
 test('JCL validation blocks path escape and non-exact revision',()=>{
