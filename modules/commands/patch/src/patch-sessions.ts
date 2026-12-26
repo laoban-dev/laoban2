@@ -2,7 +2,6 @@ import {reportOutcome} from '@laoban/command-support';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {value,makeErrorFromException} from '@laoban/errors';
 import {compileSessionQuery,historyTable} from '@laoban/command-history';
-import {invokeScript} from '@laoban/command-script';
 import type {PatchServices} from './index';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHistory} from '@laoban/session';
@@ -39,7 +38,7 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
         verifyPatch:async(context,directory,onSession,parentSession,failureContext)=>{
             const root=await services.configFiles.canonicalPath(directory);
             // Parent membership is invocation-local; no process-global state or alternate checkout.
-            await invokeScript(context,{...services,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
+            await services.scriptExecutor(context,{...services,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
                 {name:'check'},[],{directory,all:true},onSession,failureContext);
         },
         deliveryHistory:async(root,options)=>{

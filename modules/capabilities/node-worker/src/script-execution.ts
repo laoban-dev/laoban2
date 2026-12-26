@@ -67,12 +67,12 @@ async function publishObservations(root:string,target:string,offsets:Map<string,
 /** Start the same CLI in a fresh process. Its normal workspace histories and
  * nested invocations remain available while it runs. JCL retains independent
  * snapshots of evidence, and the final result is published only after copying. */
-export async function executeWorkerCheck(jcl:Jcl,job:string,repository:string,
-    runtime:unknown,head:(directory:string)=>Promise<string>,prepareCommand?:string,clean?:()=>Promise<boolean>):Promise<JobResult>{
-    const check=jcl.check;
-    if(!check)throw Error('Missing worker check invocation');
-    const root=await realpath(repository),workspace=await inside(root,check.workspace),cwd=await inside(root,check.directory);
-    const marker=join(workspace,'.laoban'),session=join(marker,'sessions',check.session);
+export async function executeWorkerScript(jcl:Jcl,job:string,repository:string,
+    runtime:unknown,head:(directory:string)=>Promise<string>,clean?:()=>Promise<boolean>):Promise<JobResult>{
+    const script=jcl.script;
+    if(!script)throw Error('Missing worker script invocation');
+    const root=await realpath(repository),workspace=await inside(root,script.workspace),cwd=await inside(root,script.directory);
+    const marker=join(workspace,'.laoban'),session=join(marker,'sessions',script.session);
     const output=join(job,'console.log'),evidence=join(job,'evidence'),config=join(job,'runtime.json');
     const entry=resolve(process.argv[1]??'');
     const source=entry.endsWith('.ts');
@@ -87,16 +87,11 @@ export async function executeWorkerCheck(jcl:Jcl,job:string,repository:string,
         const log=await open(output,'wx');
         let code:number|null;
         try{
-            if(prepareCommand){
-                const preparation=spawn(prepareCommand,{shell:true,cwd:workspace,windowsHide:true,stdio:['ignore',log.fd,log.fd]});
-                const status=await new Promise<number|null>((resolve,reject)=>{preparation.once('error',reject);preparation.once('close',resolve);});
-                if(status!==0)return {status:'failed',reason:'Worker preparation exited '+String(status)};
-            }
-            if(clean&&!await clean())throw Error('Worker checkout is not clean before check');
-            const child=spawn(process.execPath,[...launch,entry,'check','--local','--runtime-config',config,...jcl.args.slice(1)],{
+            if(clean&&!await clean())throw Error('Worker checkout is not clean before script');
+            const child=spawn(process.execPath,[...launch,entry,'script',script.name,'--local','--runtime-config',config,...jcl.args.slice(1)],{
                 cwd,windowsHide:true,stdio:['ignore',log.fd,log.fd],
                 env:{...process.env,
-                    LAOBAN_SESSION:check.session,LAOBAN_SESSION_ROOT:workspace,LAOBAN_SESSION_COMMAND:check.rootCommand,
+                    LAOBAN_SESSION:script.session,LAOBAN_SESSION_ROOT:workspace,LAOBAN_SESSION_COMMAND:script.rootCommand,
                     LAOBAN_PARENT_INSTANCE:'environment-worker'}
             });
             const exited=new Promise<number|null>((resolve,reject)=>{
@@ -116,13 +111,23 @@ export async function executeWorkerCheck(jcl:Jcl,job:string,repository:string,
         }finally{await log.close();}
         await copyTree(session,join(evidence,'session'),false);
         await publishObservations(marker,evidence,offsets);
-        if(await head(repository)!==jcl.sha||clean&&!await clean())throw Error('Worker Git source changed during check');
-        const resultPath=join(session,'invocations','001-check','result.json');
-        let recorded:unknown;
-        try{recorded=JSON.parse(await readFile(resultPath,'utf8'));}catch(e){if(!missing(e))throw e;}
-        if(!recorded||typeof recorded!=='object'||!('succeeded' in recorded)||recorded.succeeded!==(code===0))
-            return {status:'failed',reason:'Worker check did not record a matching invocation result (exit '+String(code)+')'};
-        return code===0?{status:'succeeded',revision:jcl.sha}:{status:'failed',reason:'Worker check exited '+String(code),revision:jcl.sha};
+        const unchanged=await head(repository)===jcl.sha&&(!clean||await clean());
+        // Locate the invocation by its parent membership and request, not a
+        // command-derived filename or an assumed allocation sequence.
+        const records=await Promise.all((await files(join(session,'invocations')))
+            .filter(path=>basename(path)==='invocation.json')
+            .map(async path=>{
+                const dir=join(session,'invocations',dirname(path));
+                const metadata=JSON.parse(await readFile(join(dir,'invocation.json'),'utf8')) as {parentInstance?:unknown;invocation?:{request?:{name?:unknown}}};
+                if(metadata.parentInstance!=='environment-worker'||metadata.invocation?.request?.name!==script.name)return undefined;
+                try{return JSON.parse(await readFile(join(dir,'result.json'),'utf8')) as {succeeded?:unknown};}
+                catch(e){if(!missing(e))throw e;return undefined;}
+            }));
+        const matching=records.filter(record=>record!==undefined);
+        if(matching.length!==1||matching[0]?.succeeded!==(code===0))
+            return {status:'failed',reason:'Worker '+script.name+' did not record a matching invocation result (exit '+String(code)+')'};
+        const proof=unchanged?{revision:jcl.sha}:{};
+        return code===0?{status:'succeeded',...proof}:{status:'failed',reason:'Worker '+script.name+' exited '+String(code),...proof};
     }finally{await rm(session,{recursive:true,force:true});}
 }
 

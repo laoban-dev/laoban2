@@ -6,7 +6,7 @@ import {readLocalDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {loadRuntimeConfig} from '@laoban/runtime-config';
 import type {ExecutionContext,Output} from '@laoban/observability';
-import type {CheckFailureContext} from '@laoban/command-script';
+import type {ScriptInvocationEvidence} from '@laoban/command-script';
 import type {SessionHistoryRecord} from '@laoban/session';
 import {historyTable} from '@laoban/command-history';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
@@ -123,7 +123,7 @@ export interface PatchServices {
     readonly patchAccess:PatchAccess;readonly hasDeliveryManifest:(file:string)=>Promise<boolean>;readonly decodeDelivery:(bytes:Uint8Array)=>readonly Member[];
     readonly configFiles:LocalFileAccess;readonly formats:StructuredFileFormats;readonly defaultWorkers:number;
     readonly cwd:()=>string;readonly output:Output;readonly error:Output;
-    readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession,failureContext?:CheckFailureContext)=>Promise<void>;
+    readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession,failureContext?:ScriptInvocationEvidence)=>Promise<void>;
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
     readonly readDeliverySessions:(root:string)=>Promise<readonly SessionHistoryRecord[]>;
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean})=>Promise<string>;

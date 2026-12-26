@@ -26,10 +26,9 @@ test('environment worker settings are optional, independent of local scheduler c
         assert.deepEqual(errorsOrThrow(parseRuntimeConfig({workers})),[expected],JSON.stringify(workers));
 });
 
-test('dispatch and worker-local preparation are opt-in and validated',()=>{
-    const configured=valueOrThrow(parseRuntimeConfig({workers:{directory:'shared',dispatch:true,prepareCommand:'pnpm install'}}));
+test('dispatch is opt-in; worker-specific preparation is not runtime configuration',()=>{
+    const configured=valueOrThrow(parseRuntimeConfig({workers:{directory:'shared',dispatch:true}}));
     assert.equal(configured.workers?.dispatch,true);
-    assert.equal(configured.workers?.prepareCommand,'pnpm install');
     assert.deepEqual(errorsOrThrow(parseRuntimeConfig({workers:{directory:'shared',dispatch:'true'}})),['workers.dispatch must be boolean']);
-    assert.deepEqual(errorsOrThrow(parseRuntimeConfig({workers:{directory:'shared',prepareCommand:''}})),['workers.prepareCommand must be a non-empty command']);
+    assert.deepEqual(errorsOrThrow(parseRuntimeConfig({workers:{directory:'shared',prepareCommand:'pnpm install'}})),['Unknown workers configuration field: prepareCommand']);
 });

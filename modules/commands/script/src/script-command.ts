@@ -14,7 +14,7 @@ import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {SelectionOptions} from '@laoban/module-discovery';
 import type {ListingPresentationOptions} from '@laoban/command-support';
-import type {ScriptCommandServices} from './index';
+import type {ScriptCommandServices,ScriptInvocationEvidence} from './index';
 import {prepareReports,collectReports} from './script-results';
 import type {ReportTarget} from './script-results';
 import {reportOutcome,failureLogHints} from '@laoban/command-support';
@@ -22,28 +22,21 @@ import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
 import {isValidationScript,createFailureEvidence,renderFailureReport,exceptionDetails,renderValidationSummary,renderValidationObservations} from './failure-report';
-import type {CheckFailureContext,FailureEvidence} from './failure-report';
+import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {releaseVersion} from '@laoban/script-config';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
     local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;
 }
-export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:CheckFailureContext):Promise<void>{
+export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:ScriptInvocationEvidence):Promise<void>{
     const name='name' in request?request.name:undefined;
     const capture=isValidationScript(name)&&!options.dryRun&&options.plan===undefined&&!options.generationalPlan?createFailureEvidence(name):undefined;
-    let workerSession=false;
     try{
-        if(options.local&&options.worker)throw Error('Choose --local or --worker, not both');
-        const dispatchable=name==='check'&&!options.local&&!options.dryRun&&options.plan===undefined&&
-            !options.generationalPlan&&!options.failing&&!options.json&&!options.full&&!options.runtimeConfig;
-        if(options.worker&&!dispatchable)throw Error('--worker requires an ordinary committed-source check');
-        if(dispatchable&&await services.dispatchCheck?.(context,services,args,options,id=>{workerSession=true;onSession?.(id);},failureContext))return;
-        if(options.worker)throw Error('Cannot dispatch check: environment worker execution is unavailable');
         await invokeScriptInternal(context,services,request,args,options,onSession,capture);
     }catch(error){
         let reportWritten=false;
-        if(capture&&!workerSession){
+        if(capture){
             try{
                 const paths=services.configFiles.paths;
                 const root=capture.root??reportOutcome(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()),()=>{});
@@ -80,7 +73,6 @@ async function validationSnapshot(services:ScriptCommandServices,root:string):Pr
 async function invokeScriptInternal(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,capture?:FailureEvidence):Promise<void>{
     const paths=services.configFiles.paths;
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
-    if(options.runtimeConfig&&!options.local)report(errors('--runtime-config requires --local'));
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     const verification='name' in request&&request.name==='verifyPublish';

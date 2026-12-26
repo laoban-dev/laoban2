@@ -189,4 +189,4 @@ export async function startLocalWorker(store:WorkerStore,reg:WorkerRegistration,
 
 export * from './repository-cache';
 
-export * from './check-execution';
+export * from './script-execution';

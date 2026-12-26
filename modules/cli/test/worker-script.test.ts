@@ -12,8 +12,8 @@ import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
 import {encodeArchive} from '@laoban/zip-io';
 
 const git=(root:string,...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8',windowsHide:true}).trim();
-test('ordinary check dispatches committed source and imports evidence; failure and local override', {timeout:90000},async t=>{
-    const root=await mkdtemp(join(tmpdir(),'laoban worker check ')),project=join(root,'project'),shared=join(root,'shared');
+test('named scripts share worker dispatch, evidence, overrides and pinned delivery verification', {timeout:120000},async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban worker script ')),project=join(root,'project'),shared=join(root,'shared');
     const marker=join(project,'.laoban');
     await mkdir(marker,{recursive:true});
     await writeFile(join(project,'.gitignore'),'.laoban/config.yaml\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.log\n');
@@ -23,7 +23,11 @@ test('ordinary check dispatches committed source and imports evidence; failure a
     await configure(false);
     git(project,'init','-q');git(project,'config','user.name','Test');git(project,'config','user.email','test@example.invalid');git(project,'config','commit.gpgsign','false');git(project,'config','core.autocrlf','false');
     async function commit(command:string){
-        await writeFile(join(marker,'laoban.yaml'),JSON.stringify({name:'check-project',scripts:{check:{description:'check',script:'global:'+command}}}));
+        await writeFile(join(marker,'laoban.yaml'),JSON.stringify({name:'check-project',scripts:{check:{description:'check',script:'global:'+command},
+            admin:{description:'custom named script',script:'global:echo custom-${args0}'},
+            compile:{description:'compile',script:'global:echo compile-marker'},test:{description:'test',script:'global:echo test-marker'},
+            mutate:{description:'change worker checkout',script:`global:node -e "require('node:fs').appendFileSync('module.laoban.yaml',' ')"`},
+            customFailure:{description:'fail ordinary script',script:'global:node -e "process.exit(7)"'}}}));
         git(project,'add','.');git(project,'commit','-qm',command);return git(project,'rev-parse','HEAD');
     }
     const first=await commit('echo worker-marker');
@@ -51,7 +55,7 @@ test('ordinary check dispatches committed source and imports evidence; failure a
     assert.match(received.stdout,/worker-marker/);assert.match(received.stdout,/Worker check passed/);
     const jobs=await readdir(join(shared,'jcl'));assert.equal(jobs.length,1);
     assert.deepEqual((await store.state(jobs[0]!)).result,{status:'succeeded',revision:first});
-    const session=JSON.parse(await readFile(join(shared,'jcl',jobs[0]!,'jcl.json'),'utf8')).check.session;
+    const session=JSON.parse(await readFile(join(shared,'jcl',jobs[0]!,'jcl.json'),'utf8')).script.session;
     await configure(true);
     assert.match(await readFile(join(marker,'sessions',session,'invocations','001-check','result.json'),'utf8'),/"succeeded": true/);
     const local=await runCli(project,['check','--local','--all']);
@@ -63,13 +67,40 @@ test('ordinary check dispatches committed source and imports evidence; failure a
     assert.equal((await readdir(join(shared,'jcl'))).length,1);
     const dirty=await runCli(project,['check','--all']);assert.equal(dirty.status,0,dirty.stderr);
     assert.match(dirty.stdout,/running check locally/);await rm(join(project,'dirty.txt'));
+    // Explicit script namespace prevents a configured name colliding with an
+    // administrative command on the worker. Template args are preserved.
+    await configure(false);
+    const custom=await runCli(project,['script','admin','--worker','--all','--','hello world']);
+    assert.equal(custom.status,0,custom.stdout+'\n'+custom.stderr);
+    assert.match(custom.stdout,/custom-hello world/);
+    assert.match(custom.stdout,/Worker admin passed/);
+    const customJobs=(await readdir(join(shared,'jcl'))).sort();
+    const customJcl=JSON.parse(await readFile(join(shared,'jcl',customJobs.at(-1)!,'jcl.json'),'utf8'));
+    assert.equal(customJcl.script.name,'admin');
+    assert.deepEqual(customJcl.args,['admin','--all','--','hello world']);
+    assert.deepEqual((await store.state(customJobs.at(-1)!)).result,{status:'succeeded',revision:first});
+    await configure(true);
+    const customLocal=await runCli(project,['script','admin','--local','--','local']);
+    assert.equal(customLocal.status,0,customLocal.stderr);assert.doesNotMatch(customLocal.stdout,/Offered admin/);
+    for(const name of ['compile','test']){
+        const remote=await runCli(project,[name,'--all','--verbose']);
+        assert.equal(remote.status,0,remote.stdout+'\n'+remote.stderr);
+        assert.match(remote.stdout,new RegExp('Worker '+name+' passed'));
+    }
+    const planning=await runCli(project,['compile','--worker','--dry-run']);
+    assert.equal(planning.status,1);assert.match(planning.stderr,/ordinary committed-source named script/);
+    const adHoc=await runCli(project,['run','echo hello','--worker']);
+    assert.equal(adHoc.status,1);assert.match(adHoc.stderr,/named script/);
+    const admin=await runCli(project,['admin','modules','--worker']);
+    assert.notEqual(admin.status,0);
+    assert.equal((await readdir(join(shared,'jcl'))).length,4);
     const second=await commit('node -e "process.exit(7)"');
     const failed=await runCli(project,['check','--all']);
     assert.equal(failed.status,1,failed.stdout+'\n'+failed.stderr);
     assert.match(failed.stdout,/Failure report:/);
     const allJobs=(await readdir(join(shared,'jcl'))).sort();
-    assert.equal(allJobs.length,2);
-    assert.deepEqual((await store.state(allJobs[1]!)).result,{status:'failed',reason:'Worker check exited 1',revision:second});
+    assert.equal(allJobs.length,5);
+    assert.deepEqual((await store.state(allJobs.at(-1)!)).result,{status:'failed',reason:'Worker check exited 1',revision:second});
     // A delivery changes the failing command back to a passing check. Advance
     // developer HEAD after integration but before verification is dispatched.
     const incoming=join(root,'incoming');await mkdir(incoming);
@@ -110,8 +141,37 @@ test('ordinary check dispatches committed source and imports evidence; failure a
     assert.equal(JSON.parse(await readFile(join(project,'.git','laoban-check-'+integrated+'.json'),'utf8')).state,'passed');
     const finalJobs=(await readdir(join(shared,'jcl'))).sort();
     assert.deepEqual((await store.state(finalJobs.at(-1)!)).result,{status:'succeeded',revision:integrated});
+    // Generic scripts may change their own checkout; changes are not copied
+    // back, and success must not be confused with unchanged-source proof.
+    const third=await commit('echo final-check');
+    const mutation=await runCli(project,['mutate']);
+    assert.equal(mutation.status,0,mutation.stdout+'\n'+mutation.stderr);
+    assert.match(mutation.stdout,/source changed or revision evidence unavailable/);
+    assert.equal(git(project,'status','--porcelain'),'');
+    const mutationJobs=(await readdir(join(shared,'jcl'))).sort();
+    assert.deepEqual((await store.state(mutationJobs.at(-1)!)).result,{status:'succeeded'});
+    const customFailure=await runCli(project,['customFailure']);
+    assert.equal(customFailure.status,1,customFailure.stdout+'\n'+customFailure.stderr);
+    const failureJobs=(await readdir(join(shared,'jcl'))).sort();
+    assert.deepEqual((await store.state(failureJobs.at(-1)!)).result,{status:'failed',reason:'Worker customFailure exited 1',revision:third});
     await writeFile(join(marker,'config.yaml'),JSON.stringify({localWorkers:1}));
     const unavailable=await runCli(project,['check','--worker']);
     assert.equal(unavailable.status,1);assert.match(unavailable.stderr,/Configure workers.directory/);
     const stopped=once(child,'exit');await store.requestStop(workerId);assert.equal((await stopped)[0],0);
+});
+
+test('script registration delegates every entry point to the injected whole-script executor',async()=>{
+    const calls:unknown[]=[];
+    const scriptExecutor:import('@laoban/command-script').ScriptExecutor=async(_context,_services,request,args,options)=>{
+        calls.push({request,args,worker:options.worker,local:options.local});
+    };
+    for(const args of [['check','--local'],['script','custom','--worker','--','two words'],['compile'],['run','echo hello']]){
+        const result=await runCli(process.cwd(),args,{scriptExecutor});
+        assert.equal(result.status,0,result.stderr);
+    }
+    assert.deepEqual(calls,[
+        {request:{name:'check'},args:[],worker:undefined,local:true},
+        {request:{name:'custom'},args:['two words'],worker:true,local:undefined},
+        {request:{name:'compile'},args:[],worker:undefined,local:undefined},
+        {request:{command:'echo hello'},args:[],worker:undefined,local:undefined}]);
 });

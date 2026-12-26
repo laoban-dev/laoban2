@@ -3,12 +3,8 @@ import type {RunResult} from '@laoban/script-runner';
 import {isErrors} from '@laoban/errors';
 import type {GitSnapshot} from '@laoban/module-discovery';
 
-export interface CheckFailureContext {
-    readonly delivery?:{filename:string;revision:string;subject:string;thread?:string;change?:string;attempt?:number};
-    readonly onWorkerDispatch?:()=>void;
-    readonly onWorkerRevision?:(sha:string)=>void;
-    readonly onReport?:(path:string)=>void;
-}
+import type {ScriptInvocationEvidence} from './index';
+
 const limit=30;
 const clean=(text:string,max=2000)=>text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').replace(/\r\n/g,'\n').trim().slice(0,max)+(text.length>max?' … [truncated]':'');
 const bullet=(text:string)=>'- '+clean(text).replace(/\n/g,'\n  ');
@@ -77,7 +73,7 @@ export function createFailureEvidence(script:ValidationScript):FailureEvidence {
     return evidence;
 }
 const git=(snapshot:GitSnapshot|undefined)=>snapshot?.kind==='repository'?(snapshot.commitSha??'(no commit)')+(snapshot.dirty?' [dirty]':''):'unavailable';
-export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnapshot,delivery?:CheckFailureContext['delivery']):string{
+export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnapshot,delivery?:ScriptInvocationEvidence['delivery']):string{
     const lines=['# Laoban '+e.script+' failure','','Session: '+e.session?.id,
         ...(e.project?['Project: '+e.project]:[]),...(e.selection?['Selection: '+e.selection]:[]),
         ...(e.session?.invocationId?['Invocation: '+e.session.invocationId]:[]),

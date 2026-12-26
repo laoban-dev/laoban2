@@ -12,7 +12,8 @@ export interface Heartbeat {
 }
 export interface WorkerView {readonly registration:WorkerRegistration;readonly heartbeat:Heartbeat}
 export type GitTransfer='none'|'full'|'incremental';
-export interface CheckInvocation {
+export interface ScriptInvocation {
+    readonly name:string;
     readonly directory:string;
     readonly workspace:string;
     readonly session:string;
@@ -27,7 +28,7 @@ export interface Jcl {
     readonly args:readonly string[];
     /** A synchronisation-only JCL has no command to execute. */
     readonly sync?:GitTransfer;
-    readonly check?:CheckInvocation;
+    readonly script?:ScriptInvocation;
 }
 export type Admission={readonly status:'accepted'}|{readonly status:'rejected';readonly reason:string};
 export type JobResult=({readonly status:'succeeded'}|{readonly status:'failed';readonly reason:string}) & {readonly revision?:string};
@@ -55,8 +56,9 @@ export const validId=(id:unknown):id is string=>typeof id==='string'&&/^[A-Za-z0
 export const validSha=(sha:unknown):sha is string=>typeof sha==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha);
 export const validRelativeDirectory=(path:unknown):path is string=>typeof path==='string'&&(path==='.'||
     path.split('/').every(part=>part.length>0&&part!=='.'&&part!=='..'&&!/[\\:\x00-\x1f]/.test(part)));
-function validCheckArguments(args:readonly string[]):boolean{
-    if(args[0]!=='check')return false;
+const validScriptName=(name:unknown):name is string=>typeof name==='string'&&!!name.trim()&&!name.includes('\0')&&!name.startsWith('-');
+function validScriptArguments(args:readonly string[],name:string):boolean{
+    if(args[0]!==name)return false;
     for(const arg of args.slice(1)){
         if(arg==='--')return true; // subsequent values are template arguments
         if(!/^--(?:all|build|make|show-command|verbose|no-reduction)$/.test(arg)&&
@@ -69,11 +71,11 @@ export function parseJcl(raw:unknown):Jcl {
     const j=raw as Partial<Jcl>;
     if(!validId(j.sessionId)||!validId(j.workerId)||typeof j.project!=='string'||!j.project.trim()||
         !validSha(j.sha)||!Array.isArray(j.args)||!j.args.every(a=>typeof a==='string'&&!a.includes('\0'))||
-        (j.sync===undefined?!j.args.length||j.check!==undefined:!['none','full','incremental'].includes(j.sync)||
-            (j.check===undefined?j.args.length!==0:!j.check||!validCheckArguments(j.args)||!validRelativeDirectory(j.check.directory)||
-                !validRelativeDirectory(j.check.workspace)||!validId(j.check.session)||!validId(j.check.rootCommand))))
+        (j.sync===undefined?!j.args.length||j.script!==undefined:!['none','full','incremental'].includes(j.sync)||
+            (j.script===undefined?j.args.length!==0:!j.script||!validScriptName(j.script.name)||!validScriptArguments(j.args,j.script.name)||!validRelativeDirectory(j.script.directory)||
+                !validRelativeDirectory(j.script.workspace)||!validId(j.script.session)||!validScriptName(j.script.rootCommand))))
         throw Error('Invalid JCL: expected sessionId, workerId, project, full Git SHA and arguments');
-    return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync}),...(j.check?{check:j.check}:{})};
+    return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync}),...(j.script?{script:j.script}:{})};
 }
 export const isLive=(heartbeat:Heartbeat,now:number,expiryMs:number)=>heartbeat.timestamp>now-expiryMs;
 export async function discoverWorkers(store:WorkerStore,now:number,expiryMs:number):Promise<readonly WorkerView[]> {

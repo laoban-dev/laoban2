@@ -39,10 +39,9 @@ The scripts debug message includes provenance: `(CPU default)`, `(.laoban/config
 
 Environment workers use a distinct optional `workers` object. Set
 `directory` to the shared communication root and `workingDirectory` to
-a private worker cache. `dispatch` selects the default check execution policy
-(false if omitted);
-`prepareCommand` is an optional command configured on the worker machine
-to provision its checkout before checking. Both are independent of the local
-scheduler's concurrency. Use `laoban check --worker` to override the default
-and force worker execution, or `laoban check --local` to force local execution.
+a private worker cache. `dispatch` selects the default named-script execution policy
+(false if omitted). Environment workers are independent of the local
+scheduler's concurrency. The worker executes the ordinary configured project script;
+there is no worker-specific preparation command. Use `laoban <script> --worker` to override the default
+and force worker execution, or `laoban <script> --local` to force local execution.
 The flags are mutually exclusive.

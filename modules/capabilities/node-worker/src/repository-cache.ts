@@ -96,6 +96,6 @@ export async function openWorkerRepositoryCache(root:string,name:string,git:Work
                 return repo;
             }finally{await refresh(jcl.project,repo);}
         }
-        return {inventory,prepare,synchronize:async(jcl:Jcl,evidenceDirectory:string):Promise<JobResult>=>{await prepare(jcl,evidenceDirectory);return {status:'succeeded'};},release};
+        return {inventory,prepare,refresh,synchronize:async(jcl:Jcl,evidenceDirectory:string):Promise<JobResult>=>{await prepare(jcl,evidenceDirectory);return {status:'succeeded'};},release};
     }catch(e){await release();throw e;}
 }

@@ -20,8 +20,7 @@ session:
 # workers:
 #   directory: C:/laoban/communication
 #   workingDirectory: C:/laoban/worker-workspaces
-#   dispatch: true # default for checks; --worker / --local override
-#   prepareCommand: pnpm install --frozen-lockfile # optional worker-side preparation
+#   dispatch: true # default for named scripts; --worker / --local override
 #   heartbeatMs: 2000
 #   expiryMs: 30000
 #   pollMs: 500

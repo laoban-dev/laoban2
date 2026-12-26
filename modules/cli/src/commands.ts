@@ -1,4 +1,4 @@
-import {nativeCheckDispatcher} from './worker-dispatch';
+import {nativeScriptExecutor} from './worker-dispatch';
 import {registerWorkerCommands,nativeWorkerServices} from './worker-command';
 import type {WorkerCommandServices} from './worker-command';
 import {localCwd} from '@laoban/cli-commander';
@@ -87,7 +87,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return {...nativeWorkerServices,dispatchCheck:nativeCheckDispatcher({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers}),patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
+    return {...nativeWorkerServices,patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:async(context,directory,handover)=>{
             const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
             if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){
@@ -129,7 +129,8 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         replaceQualityFile:replaceLocalTextFile,createQualityReport:createLocalTextFile,
         architectureLanguages:()=>new Map([['typescript',typescriptArchitecture]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
-        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,logPaths:localLogPaths,decodeOutput:decodeLocalOutput}),
+        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
+            nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
         ...nativeCleanServices(localFileAccess,cleanup),
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

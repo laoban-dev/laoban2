@@ -2,7 +2,8 @@ import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {runWithObservability,listingOptions,reportOutcome} from '@laoban/command-support';
 import type {GlobalOptions,ListingPresentationOptions} from '@laoban/command-support';
-import type {Output} from '@laoban/observability';
+import type {Output,ExecutionContext} from '@laoban/observability';
+import type {ScriptRequest} from '@laoban/script-runner';
 import {invokeScript} from './script-command';
 import {releaseVersion} from '@laoban/script-config';
 import type {ScriptOptions} from './script-command';
@@ -24,10 +25,18 @@ export interface ScriptRuntimeServices {
     readonly logPaths:SessionLogPaths;
     readonly decodeOutput:(output:Output)=>DecodedByteOutput;
 }
+/** Whole invocation boundary, independent of the task-level executor registry. */
+export interface ScriptInvocationEvidence {
+    readonly delivery?:{filename:string;revision:string;subject:string;thread?:string;change?:string;attempt?:number};
+    readonly onWorkerDispatch?:()=>void;
+    readonly onWorkerRevision?:(sha:string)=>void;
+    readonly onReport?:(path:string)=>void;
+}
+export type ScriptExecutor=(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,
+    args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:ScriptInvocationEvidence)=>Promise<void>;
+
 export interface ScriptCommandServices extends ScriptRuntimeServices {
-    readonly dispatchCheck?:(context:import('@laoban/observability').ExecutionContext,services:ScriptCommandServices,
-        args:readonly string[],options:ScriptOptions,onSession?: (id:string)=>void,
-        failureContext?:import('./failure-report').CheckFailureContext)=>Promise<boolean>;
+    readonly scriptExecutor:ScriptExecutor;
     readonly cwd:()=>string;
     readonly output:Output;
     readonly error:Output;
@@ -48,7 +57,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
     const scriptOptions = [...listingOptions,
         {flags:'-a, --all',description:'Select across the workspace even from inside a module'},
         {flags:'--local',description:'Force local execution, overriding workers.dispatch'},
-        {flags:'--worker',description:'Force check on an environment worker, overriding workers.dispatch'},
+        {flags:'--worker',description:'Force a configured script on an environment worker, overriding workers.dispatch'},
         {flags:'--runtime-config <path>',description:'Explicit machine runtime configuration (with --local)'},
         {flags:'--make',description:'Validate impacted modules (default; where configured)'},
         {flags:'--build',description:'Request full selected validation; retain native incremental state'},
@@ -73,18 +82,17 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
             runWithObservability(cli.options<GlobalOptions>(root),services.output,context=>{
                 const actualArgs=args??[];
                 const version=options.version===undefined?undefined:reportOutcome(releaseVersion(options.version),services.error);
-                return invokeScript(context,services,name==='run'?{command}:{name:command},version===undefined?actualArgs:[version,...actualArgs],options);
+                return services.scriptExecutor(context,services,name==='run'?{command}:{name:command},version===undefined?actualArgs:[version,...actualArgs],options);
             })
     });
     cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');}
 
-export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:ScriptCommandServices['loadWorkspace'],executors:ExecutorRegistry,cleanup:ReportAccess,sessionStores:ScriptCommandServices['sessionStores'],observationStore:(root:string)=>ObservationStore&ObservationSource,formats:StructuredFileFormats,changes:NonNullable<ScriptCommandServices['changes']>,gitSnapshot:NonNullable<ScriptCommandServices['gitSnapshot']>,runtime:ScriptRuntimeServices)=>({
-    executors,configFiles,cleanup,formats,
+export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:ScriptCommandServices['loadWorkspace'],executors:ExecutorRegistry,cleanup:ReportAccess,sessionStores:ScriptCommandServices['sessionStores'],observationStore:(root:string)=>ObservationStore&ObservationSource,formats:StructuredFileFormats,changes:NonNullable<ScriptCommandServices['changes']>,gitSnapshot:NonNullable<ScriptCommandServices['gitSnapshot']>,runtime:ScriptRuntimeServices,scriptExecutor:ScriptExecutor=invokeScript)=>({
+    scriptExecutor,executors,configFiles,cleanup,formats,
     changes,gitSnapshot,...runtime,
     sessionStores,
     observationStore,observationSource:observationStore,loadWorkspace
 });
 export * from './script-command';
-export type {CheckFailureContext} from './failure-report';
 export * from './script-results';
 export * from './dry-run';

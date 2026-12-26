@@ -13,7 +13,6 @@ workers:
   directory: C:/laoban/communication
   workingDirectory: C:/laoban/worker-workspaces
   dispatch: true
-  prepareCommand: pnpm install --frozen-lockfile # optional, on the worker
 ```
 
 Run `laoban admin worker start --name build-1` in one terminal; in another,
@@ -54,24 +53,31 @@ has stopped. Registration cleanup does not remove repository caches or JCLs.
 Stop old workers before upgrading; older hash-named caches are left intact
 and new short caches are populated by full bundles on first use.
 
-With `workers.dispatch: true` as the default policy, ordinary committed-source `laoban check` and
-post-delivery checks are offered to idle execution-capable workers. The
+With `workers.dispatch: true` as the default policy, ordinary committed-source
+configured scripts (including post-delivery checks) are offered to idle
+execution-capable workers. The
 developer's checkout is not used for execution. Patch receive still commits
 first; it offers that exact integrated commit even if a newer delivery has
 since advanced HEAD. Workers use their own configured concurrency limits and
-execute one invocation at a time. `laoban check --local` forces local execution; `laoban check --worker` forces
+execute one invocation at a time. `laoban <script> --local` forces local execution;
+`laoban <script> --worker` forces
 worker execution even when dispatch is false or omitted. The two flags are
 mutually exclusive. An explicit worker request requires a configured pool and
 clean committed source; it fails rather than silently running locally.
-Dirty direct checks, planning, and `check --failing` remain local; the latter
-depends on initiating-machine history. Dispatch is disabled by default.
+Dirty direct scripts, planning, JSON/full presentation, and `--failing` remain local; the latter
+depends on initiating-machine history. Administrative commands and ad-hoc `run` are local only.
+Dispatch is disabled by default. Use `--local` for scripts requiring developer-local
+state, credentials or side effects (such as publication).
 
-The worker runs the ordinary CLI in its private checkout, and can optionally
-run the worker operator's `prepareCommand` (for example dependency installation)
-before each check. Without it, the operator must provision dependencies and
-tools in the cache. The command is not transmitted by the sender. Git ignored
-build artifacts and dependencies remain cached. Projects must ignore their
-normal generated check output and machine-local configuration.
+The worker runs the ordinary CLI in its private checkout. It does not run
+an additional preparation or install command. Dependency setup required by
+a script is the responsibility of that project's ordinary script, just as it
+is in a developer checkout. Git ignored build artifacts and dependencies
+remain cached. Worker checkout modifications are not copied back to the developer;
+if a script modifies its source, the exit outcome is retained but no unchanged-source
+revision proof is issued. Patch verification requires that proof. Projects must
+ignore their normal generated script output and
+machine-local configuration.
 
 An explicit rejection permits another offer; an ambiguous or accepted offer
 whose heartbeat expires fails without reassignment or local fallback. With no

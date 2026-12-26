@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {awaitJob,discoverWorkers,isLive,dispatchJob} from '../src/index';
+import {awaitJob,discoverWorkers,isLive,dispatchJob,parseJcl} from '../src/index';
 import type {Heartbeat,WorkerView,WorkerStore,WorkerClock} from '../src/index';
 const timing={heartbeatMs:2,pollMs:1,expiryMs:5};
 const job={sessionId:'session-A',workerId:'worker-A',project:'test',sha:'a'.repeat(40),args:['check']};
@@ -48,4 +48,19 @@ test('dispatch rotates after explicit rejection; accepted heartbeat loss is term
     },async()=>{},()=>{});
     assert.deepEqual(offers,['a','b']);
     assert.deepEqual(result.result,{status:'failed',reason:'Worker heartbeat expired: b'});
+});
+
+test('script JCL round-trips arbitrary names and template arguments; rejects routing overrides',()=>{
+    const invocation={name:'custom-task',directory:'modules/example',workspace:'.',session:'2026-12-26-001-custom-task',rootCommand:'custom-task'};
+    const scriptJob={...job,sync:'none',script:invocation,args:['custom-task','--all','--module=example','--','two words','--worker']};
+    assert.deepEqual(parseJcl(scriptJob),scriptJob);
+    for(const bad of [
+        {...scriptJob,args:['another-script']},
+        {...scriptJob,args:['custom-task','--runtime-config=elsewhere']},
+        {...scriptJob,args:['custom-task','--worker']},
+        {...scriptJob,script:{...invocation,directory:'../outside'}},
+        {...scriptJob,script:{...invocation,name:'--help'},args:['--help']},
+        {...scriptJob,script:undefined}
+    ])assert.throws(()=>parseJcl(bad),/Invalid JCL/);
+    assert.deepEqual(parseJcl({...job,sync:'none',args:[]}),{...job,sync:'none',args:[]});
 });
