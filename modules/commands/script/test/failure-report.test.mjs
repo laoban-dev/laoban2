@@ -4,6 +4,7 @@ import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {runCli} from '../test-support/cli-fixture.mjs';
+import {createRequire} from 'node:module';
 
 const reportPath=r=>r.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
 async function fixture(t,script){
@@ -23,10 +24,19 @@ test('failed workspace check has structured errors, missing evidence and no succ
     const report=await readFile(path,'utf8');
     assert.match(report,/Reported failures/);assert.match(report,/precise failure/);assert.match(report,/failed=1/);
     assert.match(report,/Missing or incomplete evidence \(not test failures\)/);assert.match(report,/c\/result.json/);
-    assert.doesNotMatch(report,/IRRELEVANT_SUCCESS_LOG|failed=0/);
+    assert.doesNotMatch(report,/IRRELEVANT_SUCCESS_LOG|failed=0|delivered change/);
+    assert.doesNotMatch(r.stdout+r.stderr,/IRRELEVANT_SUCCESS_LOG|report missing|b\/result.json: passed|precise failure/);
+    assert.match(r.stderr,/Check FAILED: 0 command\(s\) passed, 1 failed, 0 blocked/);
+    assert.match(r.stdout,/Full logs .*laoban log --session/);
+    const log=await readFile(join(root,'.log'),'utf8');
+    assert.match(log,/IRRELEVANT_SUCCESS_LOG/);assert.match(log,/precise failure/);
+    assert.match(log,/b\/result.json: passed/);assert.match(log,/c\/result.json: report missing/);
+    const verbose=await runCli(root,['script','check','--verbose','--all']);
+    assert.equal(verbose.status,1);assert.ok(reportPath(verbose));assert.match(verbose.stdout,/IRRELEVANT_SUCCESS_LOG/);
+    assert.match(verbose.stdout,/c\/result.json: report missing/);assert.match(verbose.stdout,/precise failure/);
     const dry=await runCli(root,['check','--dry-run']);assert.equal(dry.status,0,dry.stderr);assert.equal(reportPath(dry),undefined);
     const success=await runCli(root,['check','--dry-run','--json']);assert.equal(success.status,0,success.stderr);
-    assert.equal((await readdir(join(root,'.laoban','sessions'))).length,1);
+    assert.equal((await readdir(join(root,'.laoban','sessions'))).length,2);
 });
 test('unstructured failure tail is bounded; separate checks have separate report files; success leaves none',async t=>{
     const root=await fixture(t,'global:node producer.cjs');
@@ -36,10 +46,12 @@ test('unstructured failure tail is bounded; separate checks have separate report
         assert.equal(r.status,1);const report=await readFile(reportPath(r),'utf8');
         assert.match(report,/Output tail \(unstructured\)/);assert.match(report,/ACTUAL_FAILURE/);assert.match(report,/Exit code 8/);
         assert.doesNotMatch(report,/BEGIN_SHOULD_NOT_APPEAR/);assert.ok(report.length<6000);
+        assert.ok((r.stdout+r.stderr).length<1200);assert.doesNotMatch(r.stdout+r.stderr,/ACTUAL_FAILURE|BEGIN_SHOULD_NOT_APPEAR/);
     }
     assert.notEqual(reportPath(one),reportPath(two));
     await writeFile(join(root,'producer.cjs'),"console.log('ok')");
-    const ok=await runCli(root,['check']);assert.equal(ok.status,0,ok.stderr);assert.equal(reportPath(ok),undefined);
+    const ok=await runCli(root,['check','--show-command']);assert.equal(ok.status,0,ok.stderr);assert.equal(reportPath(ok),undefined);
+    assert.match(ok.stdout,/node producer.cjs/);assert.match(ok.stdout,/Check PASSED/);assert.doesNotMatch(ok.stdout,/^ok$/m);
     const dirs=await readdir(join(root,'.laoban','sessions'));
     assert.equal(dirs.length,3);
     const files=await Promise.all(dirs.map(d=>readdir(join(root,'.laoban','sessions',d))));
@@ -60,6 +72,7 @@ test('report-only failure fails the check even with a zero exit code and no comm
     assert.equal(r.status,1);const report=await readFile(reportPath(r),'utf8');
     assert.match(report,/assertion failed/);assert.match(report,/report indicates failure despite successful command/);
     assert.doesNotMatch(report,/## Failed commands/);
+    assert.match(r.stderr,/Check FAILED.*recording\/reporting error/);
 });
 test('failure report is independent of optional session metadata and result settings',async t=>{
     const root=await fixture(t,'shell:exit 9');
@@ -67,4 +80,43 @@ test('failure report is independent of optional session metadata and result sett
     const r=await runCli(root,['check']);
     assert.equal(r.status,1);const path=reportPath(r);assert.ok(path);
     assert.match(await readFile(path,'utf8'),/Exit code 9/);
+});
+
+test('large failed check keeps the console bounded, preserves every raw report notification and points at the selected project',async t=>{
+    const root=await fixture(t,[{command:'global:node producer.cjs',result:[{scope:'modules',file:'result.json',extractor:'jq',extract:'{status: .success, errors: .errors}'}]},'global:node never.cjs']);
+    for(let n=0;n<260;n++){
+        const path=join(root,'module-'+n);await mkdir(path);await writeFile(join(path,'module.laoban.yaml'),JSON.stringify({name:'package-'+n}));
+    }
+    await writeFile(join(root,'producer.cjs'),"const fs=require('node:fs');console.log('PRODUCER OUTPUT');fs.writeFileSync('a/result.json',JSON.stringify({success:false,errors:['ACTUAL CAUSE']}));process.exit(1)");
+    const r=await runCli(tmpdir(),['check','--directory',root,'--build']);
+    assert.equal(r.status,1);assert.ok(r.stdout.includes(root));assert.ok((r.stdout+r.stderr).length<1500);
+    assert.doesNotMatch(r.stdout+r.stderr,/module-259|report missing|PRODUCER OUTPUT|ACTUAL CAUSE/);
+    assert.match(r.stderr,/1 failed, 1 blocked/);
+    const report=await readFile(reportPath(r),'utf8');
+    assert.match(report,/ACTUAL CAUSE/);assert.match(report,/Missing or incomplete evidence/);assert.match(report,/additional entries omitted/);
+    const log=await readFile(join(root,'.log'),'utf8');assert.match(log,/PRODUCER OUTPUT/);assert.match(log,/module-259\/result.json: report missing/);
+});
+
+test('write failure falls back to the original detailed command error and log hint',async t=>{
+    const root=await fixture(t,'global:node producer.cjs');
+    await writeFile(join(root,'producer.cjs'),"console.log('SAVED RAW LOG');process.exit(13)");
+    const require=createRequire(import.meta.url);
+    const {nativeCommandServices}=require('../test-support/commands.cjs');
+    const native=nativeCommandServices(()=>{},()=>{});
+    const r=await runCli(root,['check'],{sessionStores:directory=>{
+        const store=native.sessionStores(directory);
+        return {...store,sessions:{...store.sessions,writeFailureReport:async()=>{throw Error('disk full');}}};
+    }});
+    assert.equal(r.status,1);assert.equal(reportPath(r),undefined);
+    assert.match(r.stderr,/Could not write check failure report: Error: disk full/);
+    assert.match(r.stderr,/exit code 13/);assert.match(r.stderr,/Your task failed. To see the logs run/);
+    assert.match(await readFile(join(root,'.log'),'utf8'),/SAVED RAW LOG/);
+});
+test('compact successful check keeps a bounded set of structured warnings visible',async t=>{
+    const root=await fixture(t,{command:'global:node producer.cjs',result:[{scope:'modules',file:'result.json',extractor:'jq',extract:'{status: .success, warnings: .warnings}'}]});
+    await writeFile(join(root,'producer.cjs'),"const fs=require('node:fs');for(const m of ['a','b','c'])fs.writeFileSync(m+'/result.json',JSON.stringify({success:true,warnings:[m+' first',m+' second',m+' third']}))");
+    const r=await runCli(root,['check']);
+    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/Check PASSED/);assert.equal(reportPath(r),undefined);
+    assert.equal(r.stdout.match(/^Warning:/gm)?.length,5);assert.match(r.stdout,/4 additional warning\(s\); see session evidence/);
+    assert.doesNotMatch(r.stdout,/result.json: passed/);
 });

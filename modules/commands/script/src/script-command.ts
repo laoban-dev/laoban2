@@ -21,18 +21,19 @@ import {reportOutcome,failureLogHints} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
-import {createFailureEvidence,renderFailureReport,exceptionDetails} from './failure-report';
+import {createFailureEvidence,renderFailureReport,exceptionDetails,renderCheckSummary,renderCheckObservations} from './failure-report';
 import type {CheckFailureContext,FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {releaseVersion} from '@laoban/script-config';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
-    all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;
+    all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;
 }
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:CheckFailureContext):Promise<void>{
     const capture='name' in request&&request.name==='check'&&!options.dryRun&&options.plan===undefined&&!options.generationalPlan?createFailureEvidence():undefined;
     try{await invokeScriptInternal(context,services,request,args,options,onSession,capture);}
     catch(error){
+        let reportWritten=false;
         if(capture){
             try{
                 const paths=services.configFiles.paths;
@@ -53,8 +54,13 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 const path=await store.writeFailureReport(capture.session.id,capture.session.invocationId,renderFailureReport(capture,error,end,failureContext?.delivery));
                 failureContext?.onReport?.(path);
                 context.output('Failure report: '+path+'\n');
+                reportWritten=true;
+                if(!options.verbose)context.output('Full logs (from '+root+'): laoban log --session '+capture.session.id+'\n');
             }catch(problem){services.error('Could not write check failure report: '+String(problem)+'\n');}
         }
+        // Preserve the detailed exception until report persistence succeeds.
+        // The Markdown and session retain diagnosis; avoid printing every failed instance.
+        if(reportWritten&&!options.verbose&&capture?.summary)reportOutcome(errors(capture.summary),services.error);
         throw error;
     }
 }
@@ -68,6 +74,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     const verification='name' in request&&request.name==='verifyPublish';
+    const compactCheck=!!capture&&!options.verbose;
     const requestedVersion=verification&&args[0]!==undefined?report(releaseVersion(args[0])):undefined;
     if(options.full&&!options.dryRun&&!verification)report(errors('--full requires --dry-run'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun&&!verification)report(errors('--json requires a planning mode'));
@@ -237,13 +244,21 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             onSession?.(session.id);
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const logPath=(n:Candidate)=>services.logPaths.sessionLogPath(session,baseLogPath(n));
-            // Verification still acquires, writes and projects every ordinary
-            // session log; only its live console projection is replaced.
-            const decoder=verification||services.scriptOutput?undefined:services.decodeOutput(context.output);
-            const recorder=createInstanceRecorder(store.logs,verification?()=>{}:services.scriptOutput??decoder!.write);
+            // Quiet checks and registry verification still record and project all
+            // evidence. Do not read the closed log back just to discard it.
+            const compact=verification||compactCheck;
+            const decoder=compact||services.scriptOutput?undefined:services.decodeOutput(context.output);
+            const recorder=createInstanceRecorder(store.logs,compact?undefined:services.scriptOutput??decoder!.write);
+            if(compactCheck)context.output('Session: '+session.id+' — checking '+workspace.projects.map(p=>p.identity.name).join(', ')+' ('+plan.graph.nodes.size+' command(s))\n');
+            const announced=new Set<string>();
             const evidence=new Map<string,readonly string[]>();
             const commands=await runExecutionPlan(plan,async(candidate,_signal,task)=>{
-                if(verification&&options.showCommand)services.error(show(candidate)+'\n');
+                if(compactCheck){
+                    const phase=candidate.path.at(-1)?.script??candidate.rootScript;
+                    const key=occurrence(candidate);
+                    if(!announced.has(key)){announced.add(key);context.output('  '+phase+'…\n');}
+                    if(options.showCommand)context.output(show(candidate)+'\n');
+                }else if(verification&&options.showCommand)services.error(show(candidate)+'\n');
                 const observations:string[]=[];
                 let tail='';const tailDecoder=capture?new TextDecoder():undefined;
                 let structured=false;
@@ -264,7 +279,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                             ...(definition.archive?{archive:definition.archive}:{})}}};
                 });
                 const result=await recorder.run(session,{id:identity.instance,path:logPath(candidate),directory:candidate.action.directory,
-                    exclusive:task.exclusive,...(options.showCommand?{header:show(candidate)+'\n'}:{})},
+                    exclusive:task.exclusive,...(options.showCommand&&!compact?{header:show(candidate)+'\n'}:{})},
                     async sink=>{
                         const prepared=await prepareReports(services.cleanup,reports);
                         if(isErrors(prepared))return prepared;
@@ -276,7 +291,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                             displayDirectory(owner?moduleDirectoryAbsolute(paths,owner.project,owner.module):project.directory));
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{
                             if(!status.succeeded&&status.attribution?.module)failedPackages.add(status.attribution.module);
-                            if(!status.succeeded&&capture){capture.status(status);structured ||= status.errors.length>0;}
+                            if(capture){capture.status(status);if(!status.succeeded)structured ||= status.errors.length>0;}
                         },capture?message=>capture.incomplete(message):undefined));
                         return observed.command;
                     });
@@ -298,11 +313,16 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             report(errors('Publication verification incomplete. See laoban log --session '+recorded.session,...recordingErrors));
         return;
     }
+    if(capture){
+        capture.blocked=result.results.filter(r=>r.kind==='blocked').length;
+        const first=result.results.find(r=>r.kind==='failed'),node=first?plan.graph.nodes.get(first.id):undefined;
+        capture.summary=renderCheckSummary(result,capture,node?.path.at(-1)?.script??node?.rootScript);
+        if(compactCheck)context.output(renderCheckObservations(capture));
+    }
     if(!result.succeeded){
         const problems=result.results.flatMap(r=>r.kind!=='failed'?[]:isErrors(r.outcome)
             ?r.outcome.errors.map(e=>r.id+': '+e):[r.id+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')]);
         const blocked=result.results.filter(r=>r.kind==='blocked').length;
-        if(capture)capture.blocked=blocked;
         for(const r of result.results)if(r.kind==='failed'){
             const module=plan.graph.nodes.get(r.id)?.target.module;
             if(module)failedPackages.add(module);
@@ -310,4 +330,5 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
         report(errors(...problems,...(blocked?[blocked+' command(s) blocked by failed prerequisites']:[]),...recordingErrors,failureLogHints(recorded.session,failedPackages)));
     }
     if(recordingErrors.length)report(errors(...recordingErrors,failureLogHints(recorded.session,failedPackages,true)));
+    if(compactCheck&&capture?.summary)context.output(capture.summary+'\n');
 }

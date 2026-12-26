@@ -183,6 +183,7 @@ From inside a module, the default selection is the innermost containing module. 
 - `--plan normalised`: inspect the executable graph after skip contraction and optional transitive reduction. `--no-reduction` retains redundant edges.
 - `--json`: structured plan output, including stable invocation-local IDs, nodes, edges and (for normalised plans) skipped candidates and generations.
 - `--show-command/-s`: print directory and resolved command before running it.
+- `--verbose`: show full live/replayed output during check; by default check prints a compact summary and keeps detailed output in the session logs.
 
 Planning finishes before execution. Real execution uses a local pull worker pool (available logical CPUs by default). A hard failure blocks dependent instances; independent instances still run. A soft failure (`stopOnError: false`) releases dependants but still causes a nonzero invocation exit. Laoban diagnostics go to stderr. Child stdout and stderr are combined into each session log and presented on stdout. Output is streamed; stdin is closed.
 

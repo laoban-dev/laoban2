@@ -43,7 +43,7 @@ scripts:
     const plan=JSON.parse(dry.stdout);assert.equal(plan.nodes.length,4);assert.equal(plan.skipped.length,2);
     const {stat}=await import('node:fs/promises');
     await assert.rejects(stat(join(root,'a','out')));
-    const executed=runCliProcess(root,['check']);assert.equal(executed.status,0,executed.stderr);
+    const executed=runCliProcess(root,['check','--verbose']);assert.equal(executed.status,0,executed.stderr);
     assert.match(executed.stdout,/a/);assert.match(executed.stdout,/b/);
     assert.equal((await stat(join(root,'a','out'))).isDirectory(),true);
     await assert.rejects(stat(join(root,'a','never')));

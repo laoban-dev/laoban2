@@ -127,7 +127,7 @@ export interface RecordedInstance {
 export interface InstanceRecorder {
     run(session:Session,request:InstanceRequest,dispatch:(sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>):Promise<RecordedInstance>;
 }
-export function createInstanceRecorder(store:InstanceLogStore,output:ByteOutput):InstanceRecorder{
+export function createInstanceRecorder(store:InstanceLogStore,output?:ByteOutput):InstanceRecorder{
     const consoleQueue=createSerial();
     async function run(session:Session,request:InstanceRequest,dispatch:(sink:OutputSink)=>Promise<ErrorsOr<ExecutionResult>>):Promise<RecordedInstance>{
         const evidence:string[]=[];
@@ -140,7 +140,7 @@ export function createInstanceRecorder(store:InstanceLogStore,output:ByteOutput)
             evidence.push(...problem(request.id+': Acquire instance log',e));
             return {command:errors('Command not executed: mandatory instance log unavailable'),evidence};
         }
-        const header=async()=>{if(request.header)await output(new TextEncoder().encode(request.header));};
+        const header=async()=>{if(output&&request.header)await output(new TextEncoder().encode(request.header));};
         const event=(kind:string,extra={})=>attempt('Publish '+kind+' event',()=>session.event({kind,instance:request.id,time:new Date().toISOString(),...extra}));
         const execute=async()=>{
             await event('started');
@@ -150,7 +150,7 @@ export function createInstanceRecorder(store:InstanceLogStore,output:ByteOutput)
             try{
                 command=await dispatch(async chunk=>{
                     if(logOk)logOk=await attempt('Write instance log',()=>log.write(chunk.content));
-                    if(request.exclusive&&consoleOk)consoleOk=await attempt('Stream console',()=>output(chunk.content));
+                    if(output&&request.exclusive&&consoleOk)consoleOk=await attempt('Stream console',()=>output(chunk.content));
                 });
             }finally{await attempt('Close instance log',()=>log.close());}
             await event('completed',{command});
@@ -161,7 +161,7 @@ export function createInstanceRecorder(store:InstanceLogStore,output:ByteOutput)
         // independently, including for expected command failures.
         await Promise.all([
             attempt('Project directory log',()=>store.project(session.id,request.path,request.directory)),
-            ...(request.exclusive?[]:[consoleQueue.run(async()=>{
+            ...(request.exclusive||!output?[]:[consoleQueue.run(async()=>{
                 await attempt('Show command',header);
                 await attempt('Replay console',()=>log.replay(output));
             })])

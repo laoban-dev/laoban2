@@ -9,7 +9,7 @@ test('real CLI reads local worker count and CLI override; dependent process comp
     for(const [count,args] of [[2,[]],[1,['-w','2']]]){
         await writeFile(config,'localWorkers: '+count+'\n');
         for(const name of ['a','b','c'])await rm(join(root,name+'.done'),{force:true});
-        const r=run('check',...args);assert.equal(r.status,0,r.stderr||r.error?.message);assert.deepEqual(r.stdout.trim().split(/\r?\n/).sort(),['a','b','c']);
+        const r=run('check','--verbose',...args);assert.equal(r.status,0,r.stderr||r.error?.message);assert.deepEqual(r.stdout.trim().split(/\r?\n/).sort(),['a','b','c']);
         for(const name of ['a','b','c'])assert.equal(await readFile(join(root,name+'.done'),'utf8'),'done');
     }
 });

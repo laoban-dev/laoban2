@@ -218,3 +218,15 @@ test('text-only output keeps BOM, streams split characters and flushes incomplet
     assert.equal(chunks.join(''),'\ufeff🧪日本語�(�');
     assert.equal(other.join(''),'�');
 });
+
+test('record-only instance logs are still written and projected, without replaying or streaming console output',async()=>{
+    const attempts=[],chunks=[];
+    const recorder=createInstanceRecorder({acquire:async()=>({write:async bytes=>{chunks.push(Buffer.from(bytes));},close:async()=>{attempts.push('close');},replay:async()=>{assert.fail('no replay without console output');}}),
+        project:async()=>{attempts.push('project');}});
+    for(const exclusive of [true,false]){
+        const result=await recorder.run(session('id'),request('quiet','dir',exclusive),async sink=>{await payload(sink,'full evidence\n');return done;});
+        assert.deepEqual(result,{command:done,evidence:[]});
+    }
+    assert.equal(Buffer.concat(chunks).toString(),'full evidence\nfull evidence\n');
+    assert.deepEqual(attempts,['close','project','close','project']);
+});

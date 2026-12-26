@@ -15,7 +15,7 @@ test('receive emits a small uploadable report in its nested check session, after
     const report=await readFile(path,'utf8');
     assert.match(report,/Patch: failed-check.zip/);assert.ok(report.includes(f.sha()));
     assert.match(report,/Thread: review \/ first \(attempt 1\)/);
-    assert.match(report,/DELIVERY-CHECK/);
+    assert.match(report,/DELIVERY-CHECK/);assert.doesNotMatch(failed.stdout+failed.stderr,/DELIVERY-CHECK/);
     const view=JSON.parse(await f.ok('status','--json'));
     assert.equal(view.items[0].failureReport,path);
     assert.equal(f.git('status','--porcelain'),'');
