@@ -3,28 +3,33 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,lstat,rm,realpath,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,dirname,relative,sep} from 'node:path';
+import {join,dirname,relative,sep,isAbsolute} from 'node:path';
 const require=createRequire(import.meta.url);
 import {runCli} from '../test-support/cli-fixture.mjs';
 const {registerCommands}=require('../test-support/commands.cjs');
 const {planOperationalCleanup,planRetainedCleanup,planEmptyCleanup,applyCleanup}=require('../src/cleanup-command');
 const {findEmptyDirectories,noFilter,gitFilter,emptyRules}=require('@laoban/directory-walker');
 const {nativeFileAccess}=require('@laoban/node-execution');
-const {readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,inspectLocalPath,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
+const {readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,inspectLocalPath,readLocalDirectoryEntries,localFileAccess}=require('@laoban/filesystem-local');
 const {memoryCli,memoryCommand,invokeMemoryAction}=require('@laoban/cli-transport');
 const access={...nativeFileAccess(require('@laoban/filesystem-local').nativePathOperations,inspectLocalPath,readLocalDirectoryEntries),readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
 const portable=(root,p)=>relative(root,p).split(sep).join('/');
 const entry=(name,kind='directory')=>({name,kind});
 const exists=async p=>{try{await lstat(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
 async function setup(t){
-    const root=await realpath(await mkdtemp(join(tmpdir(),'laoban-clean-')));
-    t.after(()=>rm(root,{recursive:true,force:true}));
+    const sandbox=await realpath(await mkdtemp(join(tmpdir(),'laoban-clean-')));
+    t.after(()=>rm(sandbox,{recursive:true,force:true}));
+    const root=join(sandbox,'project');await mkdir(root);
     const at=p=>join(root,p);
     const dir=p=>mkdir(at(p),{recursive:true});
     const write=async(p,content='fixture')=>{await mkdir(dirname(at(p)),{recursive:true});await writeFile(at(p),content);};
     const forbidden=async()=>{throw Error('Must not load authored configuration');};
-    const run=(...args)=>runCli(root,args,{loadProject:forbidden,loadWorkspace:forbidden});
-    return {root,at,dir,write,run};
+    // The fixture models a complete filesystem tree. Do not discover a real
+    // ancestor workspace (notably the home .laoban used by environment workers).
+    const inside=p=>{const rel=relative(root,p);return !isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep);};
+    const configFiles={...localFileAccess,inspect:async p=>inside(p)?localFileAccess.inspect(p):undefined};
+    const run=(...args)=>runCli(root,args,{configFiles,loadProject:forbidden,loadWorkspace:forbidden});
+    return {sandbox,root,at,dir,write,run};
 }
 const ok=r=>assert.equal(r.code,0,r.stderr);
 const resultValue=r=>{assert.ok('value' in r,r.errors?.join('\n'));return r.value;};
@@ -58,8 +63,14 @@ test('clean preflights, previews, removes only reserved state, ignores .log file
     }
 });
 test('clean requires a workspace, uses nearest marker, accepts missing YAML and never creates history',async t=>{
-    const {at,dir,write,run}=await setup(t);
-    assert.notEqual((await run('clean')).code,0);
+    const {sandbox,at,dir,write,run}=await setup(t);
+    // Reproduce a worker-enabled home above the fixture, without ever
+    // inspecting or cleaning the developer's actual home directory.
+    await mkdir(join(sandbox,'.laoban','worker-communication'),{recursive:true});
+    const sentinel=join(sandbox,'.log');await writeFile(sentinel,'outside fixture');
+    const missing=await run('clean');assert.notEqual(missing.code,0);
+    assert.match(missing.stderr,/No \.laoban directory found/);
+    assert.equal(await readFile(sentinel,'utf8'),'outside fixture');
     await dir('.laoban');await dir('nested/.laoban');await write('.log');await write('nested/.log');
     ok(await run('clean','--full','--directory',at('nested')));
     assert.equal(await exists(at('nested/.log')),false);assert.equal(await exists(at('.log')),true);
