@@ -78,6 +78,33 @@ forward with a new change ID in the same thread, starting at attempt 1.
 Do not create a development-thread branch or tag; Laoban maintains the local
 thread tag during integration.
 
+## Preserve line endings
+
+- Follow the project's committed `.gitattributes`. Laoban's default policy is
+  LF for ordinary text files on every operating system; preserve binary files
+  and explicit file-specific exceptions.
+- When rebuilding a temporary Git baseline from a review archive, set local
+  `git config core.autocrlf false` before staging the source. Do not change
+  global Git configuration. Keep the supplied source unchanged as the baseline.
+- Read and write LF-policy text files with LF, including new files, YAML,
+  Markdown, source and tests. Avoid editors or shell commands that introduce
+  CRLF, mixed endings or encoding changes. Do not renormalise unrelated files
+  as part of a feature or fix.
+- Use `git ls-files --eol` to inspect the baseline and changed tracked files.
+  For LF-policy text with line endings, expect `i/lf` and `w/lf`. If a supplied
+  baseline has inconsistent endings, report that separately; do not silently
+  rewrite the baseline or obscure a real patch conflict.
+- Generate the Git patch without transcoding: use
+  `git diff --binary --full-index --output=change.patch` (or a byte-preserving
+  equivalent, with `--cached` when diffing staged changes). Do not convert line
+  endings in the completed patch or use shell redirection that changes its
+  encoding. Keep the full blob identities and binary patch payloads intact.
+- Verify with `git apply --check --index` against a clean, unchanged copy of
+  the supplied baseline, matching the repository's line-ending policy. If
+  it fails, investigate the reason rather than relaxing the check or
+  concealing a conflict. Do not claim a successful applicability check
+  unless it actually passed.
+
 ## Produce and verify the change
 
 - Preserve the original source as the patch baseline. Include new files and
