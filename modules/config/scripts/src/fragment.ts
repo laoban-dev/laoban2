@@ -13,7 +13,7 @@ export interface ProfilePartition {readonly slowFactor:number;readonly minimumMs
 export interface StepOptions {
     readonly commandPartition?:boolean;readonly selectModules?:string;readonly profilePartition?:ProfilePartition
     readonly guard?:Guard;readonly osGuard?:string;readonly scope?:Scope;readonly directory?:string
-    readonly linksOrder?:LinksOrder;readonly nativeLinksOrder?:LinksOrder;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean
+    readonly linksOrder?:LinksOrder;readonly nativeLinksOrder?:LinksOrder;readonly make?:boolean;readonly stopOnError?:boolean;readonly singleton?:boolean;readonly status?:boolean;readonly quiet?:boolean
 }
 export type ReportExtraction = {readonly extractor:"grep";readonly extract:GrepSpec} | {readonly extractor:"jq";readonly extract:string}
 export type FileResultDefinition = {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly archive?:string;readonly optional?:boolean} & ReportExtraction
@@ -47,7 +47,7 @@ function guard(v:JsonValue,path:string):Guard {
 }
 function parsed<T>(fn:()=>T):ErrorsOr<T>{try{return value(fn())}catch(e){if(isParseFailure(e))return errors(e.message);throw e}}
 export const parseGuard=(v:JsonValue,path='guard'):ErrorsOr<Guard>=>parsed(()=>guard(v,path))
-const boolKeys=['make','stopOnError','singleton','status','commandPartition'] as const
+const boolKeys=['make','stopOnError','singleton','status','commandPartition','quiet'] as const
 const optionKeys=['guard','osGuard','scope','directory','selectModules','profilePartition','linksOrder','nativeLinksOrder',...boolKeys]
 function options(o:Obj,path:string):StepOptions {
     const selectModules=optional(o,'selectModules',path,nonempty);

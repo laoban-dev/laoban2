@@ -16,7 +16,7 @@ export function executorSyntax(registered:readonly string[]=[]):ErrorsOr<Executo
 }
 export const standardExecutorSyntax:ExecutorSyntax=new Map([['shell',{scope:'module',executor:'shell'}],['file',{scope:'module',executor:'file'}],['global',{scope:'workspace',executor:'shell'}],['npm-prepare',{scope:'module',executor:'npm-prepare'}],['npm-publish',{scope:'module',executor:'npm-publish'}],['npm-verify',{scope:'module',executor:'npm-verify'}]])
 export type StepAction={scope:Scope;executor:string;command:string}|{script:string}
-export interface StepPolicy {nativeLinksOrder?:LinksOrder;commandPartition?:boolean;selectModules?:string;profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:LinksOrder;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
+export interface StepPolicy {nativeLinksOrder?:LinksOrder;commandPartition?:boolean;selectModules?:string;profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:LinksOrder;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean;quiet?:boolean}
 export interface Step {result?:readonly ResultDefinition[];id:number;name:string|null;action:StepAction;dependsOn:number[];policy:StepPolicy}
 export interface Script {description:string;requiresInit:boolean;steps:readonly [Step,...Step[]]}
 export type Scripts=Readonly<Record<string,Script>>
@@ -47,7 +47,7 @@ export function validateScriptFragments(syntax:ExecutorSyntax,fragments:ScriptFr
     return mapErrorsOr(flattenArrayOfErrorsOr(checks),()=>undefined)
 }
 function policy(o:StepOptions):StepPolicy{
-    return {guard:o.guard??{value:true},osGuard:o.osGuard??null,directory:o.directory??null,linksOrder:o.linksOrder??false,make:o.make??false,stopOnError:o.stopOnError??true,singleton:o.singleton??null,status:o.status??false,...(o.commandPartition===undefined?{}:{commandPartition:o.commandPartition}),...(o.nativeLinksOrder===undefined?{}:{nativeLinksOrder:o.nativeLinksOrder}),...(o.selectModules===undefined?{}:{selectModules:o.selectModules}),...(o.profilePartition?{profilePartition:o.profilePartition}:{})}
+    return {guard:o.guard??{value:true},osGuard:o.osGuard??null,directory:o.directory??null,linksOrder:o.linksOrder??false,make:o.make??false,stopOnError:o.stopOnError??true,singleton:o.singleton??null,status:o.status??false,...(o.quiet?{quiet:true}:{}),...(o.commandPartition===undefined?{}:{commandPartition:o.commandPartition}),...(o.nativeLinksOrder===undefined?{}:{nativeLinksOrder:o.nativeLinksOrder}),...(o.selectModules===undefined?{}:{selectModules:o.selectModules}),...(o.profilePartition?{profilePartition:o.profilePartition}:{})}
 }
 export function resolveScript(syntax:ExecutorSyntax,name:string,fragment:ScriptFragment):ErrorsOr<Script>{
     if(!fragment.description?.trim())return errors(name+'.description: expected a non-empty description')

@@ -31,6 +31,12 @@ For module commands and partitionable workspace commands, `linksOrder: true` exe
 
 Resolved defaults: guard true, linksOrder false, make false, stopOnError true, status false; singleton, directory and osGuard remain unset (null in the effective view). Scope override is separate from policy. Script references retain their names/templates; expansion and execution are later phases.
 
+A concrete step can set `quiet: true` (also available as a script default) to
+record output without displaying it when the command succeeds. The existing raw
+instance log is replayed on failure; `--verbose` restores normal streaming or
+replay. A step may override a quiet default with `quiet: false`. Neither the
+execution plan nor result collection depends on console presentation.
+
 ## Environment initialisation
 
 `requiresInit` is a script-level boolean, defaulting to false. A later

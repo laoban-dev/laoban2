@@ -259,3 +259,5 @@ works for any result extractor or observation adapter.
 ### Failure retry projection
 
 `failingModuleScripts(records)` returns the latest failed leaf-script identities grouped by authored project and module. It shares the ordinary session ordering and status aggregation rules, regardless of working directory or root invocation. Workspace-only and unattributed observations cannot identify a retry module. The projection is pure: it neither writes history nor clears failures.
+
+A quiet instance request records and projects exactly as usual, but does not stream or replay successful command output. Failed commands replay their closed log even if runtime-exclusive. An explicit command header is still presented. A recorder without a console sink never replays, including on failure.

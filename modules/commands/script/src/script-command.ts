@@ -30,7 +30,16 @@ import {releaseVersion} from '@laoban/script-config';
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
     local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;
 }
+const isPublicationScript=(name:string|undefined)=>name!==undefined&&['publish','preparePublish','publishPackages','cleanupRelease'].includes(name);
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:ScriptInvocationEvidence):Promise<void>{
+    const inherited=services.inheritedSession?.();
+    if(inherited?.verbose&&!options.verbose){
+        const root=await findWorkspaceRoot(services.configFiles,options.directory??services.cwd());
+        if(isValue(root)){
+            const canonical=await services.configFiles.canonicalPath(root.value);
+            if(services.platform()==='win32'?inherited.root.toLowerCase()===canonical.toLowerCase():inherited.root===canonical)options={...options,verbose:true};
+        }
+    }
     const name='name' in request?request.name:undefined;
     const capture=isValidationScript(name)&&!options.dryRun&&options.plan===undefined&&!options.generationalPlan?createFailureEvidence(name):undefined;
     try{
@@ -59,7 +68,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 failureContext?.onReport?.(path);
                 context.output('Failure report: '+path+'\n');
                 reportWritten=true;
-                if(!options.verbose)context.output('Full logs (from '+root+'): laoban log --session '+capture.session.id+'\n');
+                if(!options.verbose&&!isPublicationScript(capture.session.rootCommand))context.output('Full logs (from '+root+'): laoban log --session '+capture.session.id+'\n');
             }catch(problem){services.error('Could not write '+capture.script+' failure report: '+String(problem)+'\n');}
         }
         // Preserve the detailed exception until report persistence succeeds.
@@ -279,13 +288,13 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                             ...(definition.archive?{archive:definition.archive}:{})}}};
                 });
                 const result=await recorder.run(session,{id:identity.instance,path:logPath(candidate),directory:candidate.action.directory,
-                    exclusive:task.exclusive,...(options.showCommand&&!compact?{header:show(candidate)+'\n'}:{})},
+                    exclusive:task.exclusive,quiet:!options.verbose&&candidate.action.quiet===true,...(options.showCommand&&!compact?{header:show(candidate)+'\n'}:{})},
                     async sink=>{
                         const prepared=await prepareReports(services.cleanup,reports);
                         if(isErrors(prepared))return prepared;
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),
                             candidate.target.scope==='workspace'?{...identity,workspaceStep:occurrence(candidate)}:identity,
-                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance)},capture?async chunk=>{
+                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance,options.verbose)},capture?async chunk=>{
                                 tail=(tail+tailDecoder!.decode(chunk.content,{stream:true})).slice(-2400);await sink(chunk);
                             }:sink),
                             displayDirectory(owner?moduleDirectoryAbsolute(paths,owner.project,owner.module):project.directory));
@@ -321,6 +330,22 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
         capture.summary=renderValidationSummary(result,capture,node?.path.at(-1)?.script??node?.rootScript);
         if(compactValidation)context.output(renderValidationObservations(capture));
     }
+    const script='name' in request?request.name:undefined;
+    const publication=script!==undefined&&isPublicationScript(script)&&!options.verbose;
+    if(publication&&(!result.succeeded||recordingErrors.length)){
+        const problems=result.results.flatMap(r=>{
+            if(r.kind!=='failed')return [];
+            const node=plan.graph.nodes.get(r.id);
+            const label=(node?.path.at(-1)?.script??script)+' (step '+(node?.step??'?')+')'+(node?.target.module?' — '+node.target.module:'');
+            return isErrors(r.outcome)?r.outcome.errors.map(e=>label+': '+e):[label+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')];
+        });
+        const first=problems[0]??recordingErrors[0]??'Unknown failure';
+        const nestedPublication=parent&&isPublicationScript(parent.rootCommand);
+        const headline=script+(nestedPublication?' stopped at ':' FAILED: ')+first+(problems.length>1?' ('+problems.length+' failures; see logs)':'');
+        if(!nestedPublication)context.output('Full logs (from '+workspace.root+'): laoban log --session '+recorded.session+'\n');
+        report(errors(headline,...recordingErrors));
+    }
+    if(publication&&!parent)context.output(script+' PASSED\n');
     if(!result.succeeded){
         const problems=result.results.flatMap(r=>r.kind!=='failed'?[]:isErrors(r.outcome)
             ?r.outcome.errors.map(e=>r.id+': '+e):[r.id+': exit code '+(r.outcome.value.kind==='exited'?r.outcome.value.code:'unknown')]);

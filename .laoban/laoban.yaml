@@ -13,7 +13,7 @@ templates: templates
 template: workspace
 
 variables:
-  releaseCli: pnpm laoban
+  releaseCli: pnpm --silent laoban
   testTypecheckCommand: pnpm exec tsc -p tsconfig.tests.json --pretty false
 
 scripts:

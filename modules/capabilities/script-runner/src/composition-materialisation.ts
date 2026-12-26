@@ -91,7 +91,7 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
                     }));
                     return flatMapErrorsOr(reports,reports=>mapErrorsOr(validateReportPaths(options.paths,options.workspaceRoot??member.projectDirectory,reports),()=>
                         leaf(candidate(group,path,step,scope,module,{kind:'ready',executor:action.executor,...request,
-                            stopOnError:step.policy.stopOnError,status:step.policy.status,
+                            stopOnError:step.policy.stopOnError,status:step.policy.status,...(step.policy.quiet?{quiet:true}:{}),
                             ...(step.result?.length?{results:step.result,validationMembers:validation.map(m=>m.name),reports}:scope==='workspace'&&effectiveOrder(step,scope)?{validationMembers:validation.map(m=>m.name)}:{})}))));
                 });
             }));

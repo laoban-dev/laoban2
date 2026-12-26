@@ -73,7 +73,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
         {flags:'--no-reduction',description:'Retain redundant dependency edges'},
         {flags:'-w, --workers <count>',description:'Maximum number of local workers (overrides .laoban/config.yaml)'},
         {flags:'-s, --show-command',description:'Print resolved command before executing'},
-        {flags:'--verbose',description:'Stream and replay full check, compile or test output instead of its compact summary'}
+        {flags:'--verbose',description:'Stream full command output, including normally quiet steps and nested validation'}
     ];
     for(const name of ['script','run','*'] as const)registerCommand(cli,root,{
         name,description:name==='run'?'Run an ad-hoc command':'Run a configured script',

@@ -26,3 +26,7 @@ for the old live output, `--show-command` to see resolved commands, or
 Each logical script step is timed from its first command starting to its last command finishing, including concurrent producers and report collection. An execution elapsed line measures the full scheduled run, not planning or final session persistence. Start and completion use separate lines so concurrent output and redirected logs remain readable. Partially blocked steps report the measured span and blocked count; entirely blocked steps are not timed.
 Ad-hoc run and other configured scripts retain their usual
 output. Patch verification uses the same check presentation.
+
+## Publication console
+
+Publication keeps successful quality checks, Git preflight probes, internal dry runs, updates and artifact preparation in the session logs. Failed quiet steps replay their output; nested validation still displays its compact result and failure report. Publication has a root outcome and a single full-session log hint, rather than repeating the invocation diagnostics at each level. Use `--verbose` to restore full output throughout the same workspace session; direct planning and diagnostics commands continue to display their requested output.

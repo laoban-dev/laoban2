@@ -34,21 +34,23 @@ test('release lifecycle validates before committing, pushes before publishing, t
     const plan=planFor('publish'), commands=plan.nodes.map(n=>n.action.command);
     const version='v'+parseVersionForPlan(commands);
     assert.deepEqual(commands,[
-        'pnpm laoban admin metrics check --record',
+        'pnpm --silent laoban admin metrics check --record',
         'git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD',
         'git fetch --tags origin',
         'git show-ref --verify --quiet refs/tags/'+version+' && echo Release tag already exists: '+version+' && exit 1 || exit 0',
-        'pnpm laoban publishPackages --build --dry-run',
-        'pnpm laoban cleanupRelease --build --dry-run',
-        'pnpm laoban preparePublish --build',
+        'pnpm --silent laoban publishPackages --build --dry-run',
+        'pnpm --silent laoban cleanupRelease --build --dry-run',
+        'pnpm --silent laoban preparePublish --build',
         'git add -A',
         'git diff --cached --quiet || git commit -m "Release '+version.slice(1)+'"',
         'git push origin HEAD',
-        'pnpm laoban publishPackages --build',
+        'pnpm --silent laoban publishPackages --build',
         'git tag -a '+version+' -m "Release '+version.slice(1)+'"',
         'git push origin refs/tags/'+version,
-        'pnpm laoban cleanupRelease --build'
+        'pnpm --silent laoban cleanupRelease --build'
     ]);
     assert.ok(plan.nodes.every(n=>n.target.scope==='workspace'&&n.action.stopOnError));
+    assert.ok(plan.nodes.slice(0,6).every(n=>n.action.quiet===true));
+    assert.ok(plan.nodes.slice(6).every(n=>!n.action.quiet));
     for(let i=1;i<plan.nodes.length;i++)assert.ok(reachable(plan,plan.nodes[i].id,plan.nodes[i-1].id));
 });

@@ -27,7 +27,7 @@ export interface Candidate {
     readonly singleton: boolean;
     readonly linksOrder: LinksOrder;
     readonly action: {readonly kind:'ready'; readonly executor:string; readonly command:string; readonly directory:string;
-        readonly stopOnError:boolean; readonly status:boolean; readonly results?:readonly ResultDefinition[]; readonly validationMembers?:readonly string[]; readonly reports?:readonly PlannedReport[]}
+        readonly stopOnError:boolean; readonly status:boolean; readonly quiet?:boolean; readonly results?:readonly ResultDefinition[]; readonly validationMembers?:readonly string[]; readonly reports?:readonly PlannedReport[]}
         | {readonly kind:'skipped'; readonly reason:SkipReason; readonly reference:boolean};
 }
 export type ReadyCandidate = Candidate & {readonly action: Extract<Candidate['action'],{kind:'ready'}>};

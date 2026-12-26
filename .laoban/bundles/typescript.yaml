@@ -102,9 +102,11 @@ scripts:
     script:
       - command: 'global:${releaseCli} update'
         singleton: true
+        quiet: true
       - command: 'global:${releaseCli} check --build'
         singleton: true
       - command: 'npm-prepare:${version}'
+        quiet: true
         guard: {value: '${module.publish}', default: true, equals: true}
         linksOrder: true
 

@@ -116,7 +116,7 @@ export interface InstanceLogStore {
     project(session:string,path:string,directory:string):Promise<void>;
 }
 export interface InstanceRequest {
-    readonly id:string;readonly path:string;readonly directory:string;readonly exclusive:boolean;readonly header?:string;
+    readonly id:string;readonly path:string;readonly directory:string;readonly exclusive:boolean;readonly header?:string;readonly quiet?:boolean;
 }
 export interface RecordedInstance {
     readonly command:ErrorsOr<ExecutionResult>;readonly evidence:readonly string[];
@@ -150,20 +150,22 @@ export function createInstanceRecorder(store:InstanceLogStore,output?:ByteOutput
             try{
                 command=await dispatch(async chunk=>{
                     if(logOk)logOk=await attempt('Write instance log',()=>log.write(chunk.content));
-                    if(output&&request.exclusive&&consoleOk)consoleOk=await attempt('Stream console',()=>output(chunk.content));
+                    if(output&&request.exclusive&&!request.quiet&&consoleOk)consoleOk=await attempt('Stream console',()=>output(chunk.content));
                 });
             }finally{await attempt('Close instance log',()=>log.close());}
             await event('completed',{command});
             return command;
         };
         const command=request.exclusive?await consoleQueue.run(execute):await execute();
+        const failed=isErrors(command)||command.value.kind==='exited'&&command.value.code!==0;
+        const replay=request.quiet?failed:!request.exclusive;
         // Projection and replay use the already closed log. Each is attempted
         // independently, including for expected command failures.
         await Promise.all([
             attempt('Project directory log',()=>store.project(session.id,request.path,request.directory)),
-            ...(request.exclusive||!output?[]:[consoleQueue.run(async()=>{
-                await attempt('Show command',header);
-                await attempt('Replay console',()=>log.replay(output));
+            ...(!output||(!replay&&(request.exclusive||!request.header))?[]:[consoleQueue.run(async()=>{
+                if(!request.exclusive)await attempt('Show command',header);
+                if(replay)await attempt('Replay console',()=>log.replay(output));
             })])
         ]);
         return {command,evidence};
@@ -192,15 +194,16 @@ export const sessionEnvironmentVariable='LAOBAN_SESSION';
 export const sessionRootEnvironmentVariable='LAOBAN_SESSION_ROOT';
 export const sessionCommandEnvironmentVariable='LAOBAN_SESSION_COMMAND';
 export const sessionParentEnvironmentVariable='LAOBAN_PARENT_INSTANCE';
-export interface InheritedSession extends InvocationParent {readonly root:string}
+export const sessionVerboseEnvironmentVariable='LAOBAN_SESSION_VERBOSE';
+export interface InheritedSession extends InvocationParent {readonly root:string;readonly verbose?:boolean}
 export function inheritedSession(env:Readonly<Record<string,string|undefined>>):InheritedSession|undefined{
     const session=env[sessionEnvironmentVariable],root=env[sessionRootEnvironmentVariable],
         rootCommand=env[sessionCommandEnvironmentVariable],parentInstance=env[sessionParentEnvironmentVariable];
-    return session&&root&&rootCommand&&parentInstance?{session,root,rootCommand,parentInstance}:undefined;
+    return session&&root&&rootCommand&&parentInstance?{session,root,rootCommand,parentInstance,...(env[sessionVerboseEnvironmentVariable]==='1'?{verbose:true}:{})}:undefined;
 }
-export function sessionEnvironment(session:Session,root:string,parentInstance:string):Record<string,string>{
+export function sessionEnvironment(session:Session,root:string,parentInstance:string,verbose=false):Record<string,string>{
     return {[sessionEnvironmentVariable]:session.id,[sessionRootEnvironmentVariable]:root,
-        [sessionCommandEnvironmentVariable]:session.rootCommand??'run',[sessionParentEnvironmentVariable]:parentInstance};
+        [sessionCommandEnvironmentVariable]:session.rootCommand??'run',[sessionParentEnvironmentVariable]:parentInstance,[sessionVerboseEnvironmentVariable]:verbose?'1':'0'};
 }
 export const sessionInstanceId=(session:Session,id:string)=>session.invocationId?JSON.stringify([session.invocationId,id]):id;
 

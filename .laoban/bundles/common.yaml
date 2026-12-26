@@ -72,6 +72,7 @@ scripts:
 
   releasePreflight:
     description: Check the release repository and tag before any publication
+    quiet: true
     script:
       - *qualityMetricStep
       # The explicit git dir refuses an init example inside another repository.
