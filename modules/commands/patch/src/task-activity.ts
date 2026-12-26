@@ -12,7 +12,7 @@ export interface TaskPatch {
 export interface ResolutionResult {
     targetSession:string;key:string;number:number;task?:string|undefined;title?:string|undefined;
     filename:string;attempt?:number|undefined;revision?:string|undefined;
-    archive?:string|undefined;failureReport?:string|undefined;copied:boolean;
+    archive?:string|undefined;failureReport?:string|undefined;copied:boolean;ignored?:boolean|undefined;
 }
 export interface ResolutionActivity extends ResolutionResult {session:string;started:string|null;completed:string|null}
 export const logicalKey=(m:ChangeManifest)=>m.thread.id+'/'+m.change.id;
@@ -56,7 +56,7 @@ export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):R
         if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return [];
         return [{session:r.session,started:r.started,completed:r.completed,targetSession:d.targetSession,key:d.key,number:num(d.number)!,
             filename:d.filename,task:str(d.task),title:str(d.title),attempt:num(d.attempt),revision:str(d.revision),
-            archive:str(d.archive),failureReport:str(d.failureReport),copied:d.copied===true&&r.succeeded===true}];
+            archive:str(d.archive),failureReport:str(d.failureReport),copied:d.copied===true&&r.succeeded===true,ignored:d.ignored===true&&r.succeeded===true}];
     });
 }
 
@@ -81,7 +81,7 @@ export async function resolutionLinks(history:readonly TaskPatch[],requests:read
         for(const target of response.manifest.resolves??[]){
             const original=history.find(r=>r.session===target.session&&r.key===target.key&&r.number===target.number&&
                 ['rebase required','check failed','check inconclusive'].includes(r.state));
-            const request=requests.find(r=>r.targetSession===target.session&&r.key===target.key&&r.number===target.number);
+            const request=requests.find(r=>!r.ignored&&r.targetSession===target.session&&r.key===target.key&&r.number===target.number);
             // No forward/self references. For standalone check failures the
             // original request supplies the exact session identity.
             const responseRow=history.find(r=>r.session===response.session);

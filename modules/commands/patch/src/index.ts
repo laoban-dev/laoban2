@@ -14,6 +14,7 @@ import type {VerificationState} from './attention';
 import {loadTaskInit,taskHandover,taskId} from './task-init';
 import {taskPatches,resolutionActivities,logicalKey,resolutionLinks,resolutionSummary} from './task-activity';
 import type {ResolutionResult,ResolutionActivity,ResolutionReference,ResolutionLink} from './task-activity';
+import {attentionActions,actionHeadings,canResolve,nextAction,itemTask} from './attention-actions';
 
 export interface ChangeManifest {
     readonly version:1;readonly project:string;readonly baseRevision:string|null;readonly baseSnapshot?:string;
@@ -538,7 +539,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
     await a.clearReceipt(q.root);
     s.output('Discarded only the pending delivery; HEAD unchanged\n');
 }
-interface AttentionItem {
+export interface AttentionItem {
     thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number|undefined;filename:string;state:string;
     revision?:string|undefined;session?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;subject?:string|undefined;reason?:string|undefined;
     number?:number|undefined;key?:string|undefined;resolution?:ResolutionActivity|undefined;responses?:ResolutionLink[]|undefined;
@@ -620,7 +621,8 @@ async function attention(s:PatchServices,q:Scope){
         if(row){i.number=row.number;i.key=row.key;}
         // A request is specific to a failed attempt/check session. A replacement
         // or a later failed check is new evidence and must demand attention again.
-        i.resolution=resolutions.find(r=>r.targetSession===i.session&&r.key===i.key);
+        const matches=resolutions.filter(r=>r.targetSession===i.session&&r.key===i.key&&r.number===i.number);
+        i.resolution=matches.find(r=>r.ignored)??matches[0];
     }
     const links=await resolutionLinks(history,resolutions,candidates.flatMap(c=>c.manifest&&c.manifest.project===q.project&&
         !['committed','superseded','wrong-project','already-applied','applied','invalid'].includes(c.state)?
@@ -631,31 +633,40 @@ async function attention(s:PatchServices,q:Scope){
     const outstanding=items.filter(i=>!i.responses?.some(l=>l.state==='verified'));
     return {project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items:outstanding,threads,history,resolutions,links};
 }
-const canResolve=(i:AttentionItem)=>!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
-const nextAction=(i:AttentionItem)=>i.responses?.some(l=>l.state==='received — new')?'patch receive':
-    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
-    ['check required','check inconclusive','check pending'].includes(i.state)?'laoban check --all':
-    i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover'?'Wait / check status':
-    i.state==='closed-thread'?'Reopen task':i.state.startsWith('interrupted')?'patch receive':i.reason??'Inspect';
-const itemTask=(i:AttentionItem)=>i.title??i.thread??'—';
 async function showAttention(s:PatchServices,q:Scope,o:Options){
     const {threads,history,resolutions,...view}=await attention(s,q);
     const seenVerified=new Set<string>();
     const recent=history.filter(r=>{if(r.state!=='verified'||seenVerified.has(r.key))return false;seenVerified.add(r.key);return true;}).slice(0,5);
-    if(o.json){s.output(JSON.stringify({...view,recent},null,2)+'\n');return;}
+    const actions=attentionActions(view.items,view.links);
+    if(o.json){s.output(JSON.stringify({...view,recent,actions},null,2)+'\n');return;}
     s.output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
+    if(!o.full){
+        const groups=Object.entries(actions).filter(([stage])=>stage!=='ignored') as [Exclude<keyof typeof actions,'ignored'>,typeof actions.incoming][];
+        if(!groups.some(([,rows])=>rows.length))s.output('No outstanding deliveries\n');
+        for(const [stage,rows] of groups){
+            if(!rows.length)continue;
+            s.output('\n'+actionHeadings[stage]+'\n');
+            s.output(historyTable([['PATCH FILE','#','TASK','STATUS','NEXT ACTION'],...rows.map(i=>[
+                i.filename,String(i.number??'—')+(i.resolves.length?' (for '+i.resolves.map(n=>'#'+n).join(', ')+')':''),i.task,i.status,i.nextAction])]));
+        }
+        if(actions.ignored.length)s.output('\n'+actions.ignored.length+' ignored (see patch status --full)\n');
+        if(recent.length)s.output('\nRecently verified\n'+historyTable([['#','PATCH FILE','TASK'],...recent.map(r=>[
+            String(r.number),r.filename,r.manifest?.thread.title??'—'])]));
+        return;
+    }
     if(!view.items.length)s.output('No outstanding deliveries\n');
     const groups=[
-        ['Needs your attention',view.items.filter(i=>(!i.resolution?.copied||!!i.responses?.length)&&i.state!=='ready'&&!['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
+        ['Ignored',view.items.filter(i=>i.resolution?.ignored)],
+        ['Needs your attention',view.items.filter(i=>!i.resolution?.ignored&&(!i.resolution?.copied||!!i.responses?.length)&&i.state!=='ready'&&!['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
         ['Incoming',view.items.filter(i=>i.state==='ready')],
         ['In progress',view.items.filter(i=>['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
-        ['Resolution requested (clipboard prepared)',view.items.filter(i=>i.resolution?.copied&&!i.responses?.length)]
+        ['Resolution requested (clipboard prepared)',view.items.filter(i=>!i.resolution?.ignored&&i.resolution?.copied&&!i.responses?.length)]
     ] as const;
     for(const [title,rows] of groups){
         if(!rows.length)continue;
         s.output('\n'+title+'\n');
         s.output(historyTable([['PATCH FILE','#','TASK','CHANGE','STATUS','NEXT ACTION'],...rows.map(i=>[
-            i.filename,String(i.number??'—'),itemTask(i),i.subject??'—',i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.state,nextAction(i)])]));
+            i.filename,String(i.number??'—'),itemTask(i),i.subject??'—',i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.state,i.resolution?.ignored?'—':nextAction(i)])]));
         if(o.full)for(const i of rows){
             s.output('  '+i.filename+(i.revision?' @ '+i.revision:'')+(i.session?' ('+i.session+')':'')+'\n');
             if(i.reason)s.output('  Reason: '+i.reason+'\n');
@@ -678,7 +689,7 @@ async function showThreads(s:PatchServices,q:Scope,o:Options){
     const existing=new Map(view.threads.map(t=>[t.id,{...t,state:t.state as string}]));
     for(const i of view.items)if(i.thread&&!existing.has(i.thread))existing.set(i.thread,{id:i.thread,title:i.title??i.thread,state:'incoming'});
     const rows=[...existing.values()].map(t=>{
-        const items=view.items.filter(i=>i.thread===t.id);
+        const items=view.items.filter(i=>i.thread===t.id&&!i.resolution?.ignored);
         return {...t,attention:items,summary:items.length?items.map(i=>i.state).filter((x,i,a)=>a.indexOf(x)===i).join(', '):
             t.state==='closed'?'closed':t.revision?'no outstanding deliveries':'no deliveries yet'};
     }).filter(t=>o.all||t.state!=='closed'||t.attention.length).sort((a,b)=>Number(!!b.attention.length)-Number(!!a.attention.length)||a.id.localeCompare(b.id));
@@ -712,12 +723,12 @@ async function showTaskStatus(s:PatchServices,q:Scope,pattern:string|undefined,o
     for(const t of rows){
         s.output('\nTask: '+t.title+' ('+t.id+')\n');
         if(t.attention.length)s.output(historyTable([['#','CHANGE','STATUS','NEXT ACTION'],...t.attention.map(i=>[
-            String(i.number??'—'),i.subject??i.filename,i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.resolution?.copied?'resolution requested — '+i.state:i.state,nextAction(i)])]));
+            String(i.number??'—'),i.subject??i.filename,i.resolution?.ignored?'ignored — '+i.state:i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.resolution?.copied?'resolution requested — '+i.state:i.state,i.resolution?.ignored?'—':nextAction(i)])]));
         if(t.history.length)s.output('\nDelivery history\n'+historyTable([['#','ATTEMPT','CHANGE','RESULT','COMMIT','SESSION'],...t.history.map(r=>[
             String(r.number),String(r.manifest?.change.attempt??'—'),r.subject??r.filename,r.state,r.revision?.slice(0,12)??'—',r.session])]));
         else s.output('No recorded deliveries.\n');
         if(t.resolutions.length)s.output('\nResolution history\n'+historyTable([['#','PATCH','RESULT','SESSION'],...t.resolutions.map(r=>[
-            String(r.number),r.filename,r.copied?'clipboard prepared':'requested — clipboard not confirmed',r.session])]));
+            String(r.number),r.filename,r.ignored?'ignored':r.copied?'clipboard prepared':'requested — clipboard not confirmed',r.session])]));
         if(t.links.length)s.output('\nResolution deliveries\n'+resolutionTable(t.links));
     }
 }
@@ -725,10 +736,10 @@ async function readEvidence(s:PatchServices,path:string|undefined):Promise<Uint8
     if(!path)return undefined;
     try{return await s.configFiles.inspect(path)==='file'?await s.configFiles.readBytes(path):undefined;}catch{return undefined;}
 }
-async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:string|undefined){
+async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:string|undefined,ignore=false){
     const view=await attention(s,q),a=s.patchAccess;
     const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
-    const outstanding=view.items.filter(canResolve).sort((x,y)=>(index.get(x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.session!)??Number.MAX_SAFE_INTEGER));
+    const outstanding=view.items.filter(i=>canResolve(i)&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.session!)??Number.MAX_SAFE_INTEGER));
     let selected:AttentionItem|undefined;
     if(selector===undefined)selected=outstanding[0];
     else if(/^-[1-9]\d*$/.test(selector))selected=outstanding[Number(selector.slice(1))];
@@ -740,11 +751,12 @@ async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:s
     if(!selected)throw Error('No matching outstanding failed delivery; use patch status to see actions');
     const i=selected,number=i.number!,targetSession=i.session!,key=i.key!;
     const row=view.history.find(r=>r.session===targetSession)??view.history.find(r=>r.key===key);
-    const result:ResolutionResult={targetSession,key,number,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false};
+    const result:ResolutionResult={targetSession,key,number,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false,...(ignore?{ignored:true}:{})};
     s.output('Selected '+(selector===undefined?'most recent outstanding failure ':selector.startsWith('-')?'previous outstanding failure ':'')+'#'+number+' — '+itemTask(i)+'\n'+
         i.filename+' — '+i.state+' ('+targetSession+')\n');
     await s.recordResolution(q.root,result,async resolutionSession=>{
         s.output('Session: '+resolutionSession+'\n');
+        if(ignore)return;
         const head=await a.head(q.root);
         const manifest=row?.manifest;
         const rebase=i.state==='rebase required';
@@ -814,6 +826,7 @@ async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:s
         result.copied=true;
         s.output('AI instructions copied to clipboard. Paste into the '+itemTask(i)+' conversation'+(rebase||!report?' after uploading the source ZIP':'')+'.\n');
     });
+    if(ignore)s.output('Ignored #'+number+' — '+i.filename+' (failure retained in history; verification unchanged).\n');
 }
 export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServices){
     const task=cli.command(root,'task');cli.description(task,'Start, inspect and resolve AI-assisted development tasks');
@@ -844,6 +857,13 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             if(cli.options<GlobalOptions&{clip?:boolean}>(root).clip)throw Error('task resolve already prepares its own clipboard content; omit --clip');
             await resolveTask(s,c,await scope(s,o),selector);
         })});
+    registerCommand(cli,task,{name:'ignore',description:'Accept an outstanding failure without resolving it',
+        arguments:[{syntax:'<number>',description:'Patch number or exact failure session ID'}],
+        options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
+        action:async([selector]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
+            if(!selector)throw Error('Supply a patch number or failure session ID');
+            await resolveTask(s,c,await scope(s,o),selector,true);
+        })});
     const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
     cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
     const threadCommand=registerCommand(cli,parent,{name:'thread',description:'Inspect changes to integration history since the thread last delivered',
@@ -851,7 +871,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         action:async([thread]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             if(!id(thread))throw Error('Invalid development thread ID');
             const q=await scope(s,o),view=await attention(s,q);
-            const t=view.threads.find(t=>t.id===thread),outstanding=view.items.filter(i=>i.thread===thread);
+            const t=view.threads.find(t=>t.id===thread),outstanding=view.items.filter(i=>i.thread===thread&&!i.resolution?.ignored);
             if(!t&&!outstanding.length)throw Error('Unknown development thread: '+thread);
             s.output('Thread: '+thread+' — '+(t?.title??outstanding[0]?.title??thread)+'\nState: '+(t?.state??'incoming')+'\n');
             for(const i of outstanding)s.output('  '+i.filename+' — '+i.state+(i.session?' ('+i.session+')':'')+(i.archive?' → '+i.archive:'')+'\n');

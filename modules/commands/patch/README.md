@@ -321,9 +321,22 @@ change; a fix forward uses a new change ID. Keep references on rebase. Multiple
 references can identify multiple failures. The reserved `Resolves` Git trailer
 records the declaration for audit, and the normal session records its outcome.
 
-Both `patch status` and `task status` display resolution deliveries, including
-incoming responses, running checks, failed checks and verified responses.
-`patch status --full` retains older relationships. Only a reachable integrated
+The default `patch status` is a compact action list. **Needs resolution**
+means a failure needs a handover; **Resolution requested** means the clipboard
+was prepared (not necessarily sent); **Resolution received** means a linked
+response is present and awaiting integration. In-progress responses appear
+under **In progress**. Once a response fails, its own number is actionable.
+A response is shown once with the failure number(s) it addresses.
+Use `patch status --full` or `task status` for exact session history and
+resolution links; `--json` includes both raw evidence and grouped actions.
+
+`laoban task ignore 66` records that you accept the outstanding failure and
+do not intend to address that exact session. It disappears from the action
+list, remains in history, and does not turn a failed check into a pass.
+A new failed attempt or check is a new decision, even with the same patch
+number. Ignoring a failure changes only session evidence, not source or Git.
+
+Only a reachable integrated
 revision with definitive positive check evidence is marked verified; the
 original failure is then removed from outstanding attention. Unknown/stale
 references are displayed as unmatched, never used to close an item. A response

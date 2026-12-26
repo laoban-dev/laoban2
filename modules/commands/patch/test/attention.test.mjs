@@ -15,8 +15,8 @@ test('attention lists incoming thread and ready patch; completed delivery leaves
     assert.equal(s.check,'unverified');assert.deepEqual(s.items.map(i=>[i.filename,i.thread,i.state]),[['ready.zip','review','ready']]);
     assert.equal((await threads(f))[0].state,'incoming');
     const table=await f.ok('status');
-    assert.match(table,/^PATCH FILE\s+#\s+TASK\s+CHANGE\s+STATUS\s+NEXT ACTION$/m);
-    assert.match(statusRow(table,'ready.zip'),/^ready\.zip\s+—\s+Review\s+fix: verified change\s+ready\s+patch receive$/);
+    assert.match(table,/^PATCH FILE\s+#\s+TASK\s+STATUS\s+NEXT ACTION$/m);
+    assert.match(statusRow(table,'ready.zip'),/^ready\.zip\s+—\s+Review\s+ready\s+patch receive$/);
     assert.match(await f.ok('thread','review'),/No integrated deliveries yet/);
     await f.ok('receive','--file',zip);
     s=await state(f);assert.equal(s.check,'passed');assert.deepEqual(s.items,[]);

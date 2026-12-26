@@ -5,7 +5,10 @@ import {rm,readFile,readdir,utimes} from 'node:fs/promises';
 import {join} from 'node:path';
 import {decodeArchive} from '@laoban/zip-io';
 import {taskPatches,resolutionLinks} from '../src/task-activity';
-import type {TaskPatch} from '../src/task-activity';
+import type {TaskPatch,ResolutionLink} from '../src/task-activity';
+import {attentionActions} from '../src/attention-actions';
+import type {AttentionAction,AttentionStage} from '../src/attention-actions';
+import type {AttentionItem} from '../src';
 import {parseManifest,commitMessage} from '../src';
 import type {ChangeManifest,PatchServices,DeliveryHistoryRecord} from '../src';
 
@@ -109,7 +112,7 @@ test('numbers survive midnight, subsequent attempts and input order using only s
 });
 
 interface Link {target:{number:number;session:string;key:string};response:{number?:number;filename:string};state:string}
-const linkedStatus=async(f:Fixture)=>JSON.parse(await f.ok('status','--json')) as {items:Item[];links:Link[]};
+const linkedStatus=async(f:Fixture)=>JSON.parse(await f.ok('status','--json')) as {items:Item[];links:Link[];actions:Record<AttentionStage,AttentionAction[]>};
 const reference=(row:Item,key='review/first')=>({number:row.number,session:row.session,key});
 test('resolution request, incoming correction, failed correction and verified fix forward retain exact links',async t=>{
     const f=await deliveryFixture(runCli,t,{fail:true});
@@ -118,19 +121,37 @@ test('resolution request, incoming correction, failed correction and verified fi
     let clipboard='';const requested=await resolve(f,String(original.number),async text=>{clipboard=text;});
     assert.equal(requested.status,0,requested.stderr);
     assert.ok(clipboard.includes('resolves:\n  - number: '+ref.number+'\n    session: '+ref.session+'\n    key: '+ref.key));
-    assert.equal((await linkedStatus(f)).links.length,0);
+    const before=await linkedStatus(f);
+    assert.equal(before.links.length,0);
+    assert.equal(before.actions.resolutionRequested[0]?.number,ref.number);
+    assert.equal(before.actions.resolutionRequested[0]?.nextAction,'Return to conversation');
+    assert.equal(before.actions.needsResolution.length,0);
     const correction=await f.make('correction.zip',{change:{id:'repair',attempt:1},resolves:[ref]},'other.txt');
     let view=await linkedStatus(f);
     assert.equal(view.links[0]?.state,'received — new');assert.equal(view.links[0]?.target.number,ref.number);
     assert.ok(view.items.some(i=>i.session===ref.session));
-    assert.match(await f.ok('status'),/Resolution deliveries/);
+    assert.equal(view.actions.resolutionReceived[0]?.filename,'correction.zip');
+    assert.deepEqual(view.actions.resolutionReceived[0]?.resolves,[ref.number]);
+    assert.equal(view.actions.incoming.length+view.actions.needsResolution.length+view.actions.resolutionRequested.length,0);
+    const compact=await f.ok('status');
+    assert.match(compact,/Resolution received/);
+    assert.equal(compact.split('correction.zip').length-1,1);
+    assert.doesNotMatch(compact,/Resolution deliveries|red\.zip/);
+    assert.match(await f.ok('status','--full'),/Resolution deliveries/);
     await f.bad('receive','--file',correction);
     view=await linkedStatus(f);
     assert.equal(view.links[0]?.state,'received — check failed');
     const failed=view.items.find(i=>i.filename==='correction.zip')!;
     assert.ok(failed.number);assert.notEqual(failed.number,ref.number);
     assert.ok(view.items.some(i=>i.session===ref.session));
+    assert.deepEqual(view.actions.needsResolution.map(i=>i.number),[failed.number]);
+    assert.equal(view.actions.needsResolution[0]?.nextAction,'task resolve '+failed.number);
+    assert.equal(view.actions.resolutionRequested.length,0);
     await f.make('fixed.zip',{change:{id:'finish-repair',attempt:1},resolves:[ref,reference(failed,'review/repair')]},'source.txt','fixed\n');
+    const ready=await linkedStatus(f);
+    assert.equal(ready.actions.resolutionReceived.length,1);
+    assert.deepEqual(ready.actions.resolutionReceived[0]?.resolves.sort((a,b)=>a-b),[ref.number,failed.number].sort((a,b)=>a-b));
+    assert.equal(ready.actions.needsResolution.length,0);
     await f.ok('receive');
     view=await linkedStatus(f);
     assert.equal(view.items.length,0);
@@ -153,9 +174,11 @@ test('a rebased attempt can resolve its own earlier failed session; unknown or i
     let view=await linkedStatus(f);
     assert.ok(view.items.some(i=>i.session===ref.session));
     assert.equal(view.links[0]?.state,'unmatched reference');
+    assert.equal(view.actions.resolutionRequested[0]?.number,ref.number);
     const rebased=await f.make('rebased.zip',{change:{id:'first',attempt:2},resolves:[ref]});
     view=await linkedStatus(f);
     assert.ok(view.links.some(l=>l.state==='received — new'));
+    assert.equal(view.actions.resolutionReceived[0]?.number,ref.number);
     await f.ok('receive','--file',rebased);view=await linkedStatus(f);
     assert.equal(view.items.length,0);
     const verified=view.links.find(l=>l.state==='verified');
@@ -196,4 +219,60 @@ test('a stale passing response, inconclusive check or later definitive failure n
     assert.equal((await resolutionLinks([response,original],[],[],[failed,passed],async()=>true))[0]?.state,'received — check failed');
     assert.equal((await resolutionLinks([response,original],[],[],[passed],async()=>true))[0]?.state,'verified');
     assert.equal((await resolutionLinks([response],[],[],[passed],async()=>true))[0]?.state,'unmatched reference');
+});
+
+
+test('ignore records acceptance, not verification, and survives another invocation',async t=>{
+    const f=await deliveryFixture(runCli,t,{fail:true});
+    await f.make('red.zip');await f.bad('receive');
+    const row=(await linkedStatus(f)).items[0]!,head=f.sha();
+    assert.equal((await resolve(f,String(row.number),async()=>{})).status,0);
+    assert.equal((await linkedStatus(f)).actions.resolutionRequested[0]?.number,row.number);
+    const ignored=await runCli(f.root,['task','ignore',String(row.number)],{copyToClipboard:async()=>{assert.fail('ignore must not call clipboard');}});
+    assert.equal(ignored.status,0,ignored.stderr);
+    assert.match(ignored.stdout,/Ignored #/);
+    const view=await linkedStatus(f);
+    assert.equal(view.actions.needsResolution.length+view.actions.resolutionRequested.length,0);
+    assert.equal(view.actions.ignored[0]?.number,row.number);
+    assert.equal(view.actions.ignored[0]?.status,'check failed');
+    assert.equal(f.sha(),head);
+    assert.match(await f.ok('status'),/HEAD .* — FAILED/);
+    assert.match(await f.ok('status'),/1 ignored/);
+    assert.doesNotMatch(await f.ok('status'),/red\.zip/);
+    assert.match(await f.ok('status','--full'),/Ignored[\s\S]*red\.zip/);
+    const history=await runCli(f.root,['task','status','review']);
+    assert.match(history.stdout,/ignored/);
+    assert.match(history.stdout,/-task-ignore/);
+    assert.notEqual((await resolve(f,undefined,async()=>{})).status,0);
+    assert.notEqual((await runCli(f.root,['task','ignore',String(row.number)])).status,0);
+});
+test('ignoring a failed rebase does not ignore a new attempt with the same number',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    await f.make('old.zip');await f.put('source.txt','human\n');f.git('add','.');f.git('commit','-qm','human');
+    await f.bad('receive');
+    const row=(await linkedStatus(f)).items[0]!;
+    assert.equal((await runCli(f.root,['task','ignore',String(row.number)])).status,0);
+    assert.equal((await linkedStatus(f)).actions.ignored.length,1);
+    await f.make('second.zip',{change:{id:'first',attempt:2}});
+    const ready=await linkedStatus(f);
+    assert.equal(ready.actions.ignored.length,0);
+    assert.equal(ready.actions.incoming[0]?.number,row.number);
+    await f.put('source.txt','again\n');f.git('add','.');f.git('commit','-qm','again');
+    await f.bad('receive');
+    const failed=await linkedStatus(f);
+    assert.equal(failed.actions.needsResolution[0]?.number,row.number);
+    assert.equal(failed.actions.ignored.length,0);
+});
+test('action projection folds only exact current responses including running checks; unmatched references do not hide failures',()=>{
+    const original:AttentionItem={filename:'old.zip',thread:'review',change:'first',attempt:1,key:'review/first',number:66,session:'s1',state:'check failed'};
+    const response:AttentionItem={filename:'response.zip',thread:'review',change:'repair',attempt:1,key:'review/repair',number:67,session:'s2',state:'check running'};
+    const manifest:ChangeManifest={version:1,project:'@test/project',baseRevision:null,baseSnapshot:'base.zip',thread:{id:'review',title:'Review'},change:{id:'repair',attempt:1}};
+    const link:ResolutionLink={target:{number:66,session:'s1',key:'review/first'},response:{manifest,filename:response.filename,number:67,session:'s2',state:'check running'},state:'received — check running'};
+    const view=attentionActions([original,response],[link]);
+    assert.equal(view.inProgress.length,1);
+    assert.deepEqual(view.inProgress[0]?.resolves,[66]);
+    assert.equal(view.needsResolution.length,0);
+    assert.equal(attentionActions([original,response],[{...link,state:'unmatched reference'}]).needsResolution.length,1);
+    assert.equal(attentionActions([original,response],[{...link,response:{...link.response,session:'stale'}}]).needsResolution.length,1);
+    assert.equal(attentionActions([original],[link]).needsResolution.length,1);
 });
