@@ -21,7 +21,7 @@ import {reportOutcome,failureLogHints} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
-import {isValidationScript,createFailureEvidence,renderFailureReport,exceptionDetails,renderValidationSummary,renderValidationObservations} from './failure-report';
+import {isValidationScript,createFailureEvidence,renderFailureReport,exceptionDetails,renderValidationSummary,renderValidationObservations,renderValidationFailureDetails} from './failure-report';
 import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {runWithValidationProgress} from './validation-progress';
@@ -38,6 +38,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
     }catch(error){
         let reportWritten=false;
         if(capture){
+            if(!options.verbose)context.output(renderValidationFailureDetails(capture));
             try{
                 const paths=services.configFiles.paths;
                 const root=capture.root??reportOutcome(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()),()=>{});
@@ -295,7 +296,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                         return observed.command;
                     });
                 if(capture&&(isErrors(result.command)||result.command.value.kind==='exited'&&result.command.value.code!==0)){
-                    capture.command(candidate.id,identity.logPath,show(candidate),isErrors(result.command)?result.command.errors:['Exit code '+(result.command.value.kind==='exited'?result.command.value.code:'unknown')],structured?'':tail+tailDecoder!.decode());
+                    capture.command(candidate.id,identity.logPath,show(candidate),isErrors(result.command)?result.command.errors:['Exit code '+(result.command.value.kind==='exited'?result.command.value.code:'unknown')],structured?'':tail+tailDecoder!.decode(),identity.attribution.module,structured,identity.script,identity.directory);
                 }
                 evidence.set(candidate.id,[...result.evidence,...observations]);
                 return result.command;

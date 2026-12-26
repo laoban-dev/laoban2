@@ -25,7 +25,10 @@ test('failed workspace check has structured errors, missing evidence and no succ
     assert.match(report,/Reported failures/);assert.match(report,/precise failure/);assert.match(report,/failed=1/);
     assert.match(report,/Missing or incomplete evidence \(not test failures\)/);assert.match(report,/c\/result.json/);
     assert.doesNotMatch(report,/IRRELEVANT_SUCCESS_LOG|failed=0|delivered change/);
-    assert.doesNotMatch(r.stdout+r.stderr,/IRRELEVANT_SUCCESS_LOG|report missing|b\/result.json: passed|precise failure/);
+    assert.doesNotMatch(r.stdout+r.stderr,/IRRELEVANT_SUCCESS_LOG|b\/result.json: passed/);
+    assert.match(r.stdout,/Reported failures \(1\):\n  a — check\n  precise failure/);
+    assert.match(r.stdout,/Missing or incomplete reports \(not confirmed failures\) \(1\):\n  c\/result.json: report missing/);
+    assert.match(r.stdout,/laoban log -p a --session [^\s]+-check/);
     assert.match(r.stderr,/Check FAILED: 0 command\(s\) passed, 1 failed, 0 blocked/);
     assert.match(r.stdout,/Full logs .*laoban log --session/);
     const log=await readFile(join(root,'.log'),'utf8');
@@ -46,7 +49,7 @@ test('unstructured failure tail is bounded; separate checks have separate report
         assert.equal(r.status,1);const report=await readFile(reportPath(r),'utf8');
         assert.match(report,/Output tail \(unstructured\)/);assert.match(report,/ACTUAL_FAILURE/);assert.match(report,/Exit code 8/);
         assert.doesNotMatch(report,/BEGIN_SHOULD_NOT_APPEAR/);assert.ok(report.length<6000);
-        assert.ok((r.stdout+r.stderr).length<1200);assert.doesNotMatch(r.stdout+r.stderr,/ACTUAL_FAILURE|BEGIN_SHOULD_NOT_APPEAR/);
+        assert.ok((r.stdout+r.stderr).length<1900);assert.match(r.stdout,/Output tail \(unstructured\):[\s\S]*ACTUAL_FAILURE/);assert.doesNotMatch(r.stdout+r.stderr,/BEGIN_SHOULD_NOT_APPEAR/);
     }
     assert.notEqual(reportPath(one),reportPath(two));
     await writeFile(join(root,'producer.cjs'),"console.log('ok')");
@@ -71,6 +74,7 @@ test('report-only failure fails the check even with a zero exit code and no comm
     const r=await runCli(root,['check','--all']);
     assert.equal(r.status,1);const report=await readFile(reportPath(r),'utf8');
     assert.match(report,/assertion failed/);assert.match(report,/report indicates failure despite successful command/);
+    assert.match(r.stdout,/assertion failed/);
     assert.doesNotMatch(report,/## Failed commands/);
     assert.match(r.stderr,/Check FAILED.*recording\/reporting error/);
 });
@@ -90,7 +94,9 @@ test('large failed check keeps the console bounded, preserves every raw report n
     await writeFile(join(root,'producer.cjs'),"const fs=require('node:fs');console.log('PRODUCER OUTPUT');fs.writeFileSync('a/result.json',JSON.stringify({success:false,errors:['ACTUAL CAUSE']}));process.exit(1)");
     const r=await runCli(tmpdir(),['check','--directory',root,'--build']);
     assert.equal(r.status,1);assert.ok(r.stdout.includes(root));assert.ok((r.stdout+r.stderr).length<1500);
-    assert.doesNotMatch(r.stdout+r.stderr,/module-259|report missing|PRODUCER OUTPUT|ACTUAL CAUSE/);
+    assert.doesNotMatch(r.stdout+r.stderr,/module-259|PRODUCER OUTPUT/);
+    assert.match(r.stdout,/ACTUAL CAUSE/);assert.match(r.stdout,/Missing or incomplete reports \(not confirmed failures\) \(262\)/);
+    assert.match(r.stdout,/259 additional entries/);
     assert.match(r.stderr,/1 failed, 1 blocked/);
     const report=await readFile(reportPath(r),'utf8');
     assert.match(report,/ACTUAL CAUSE/);assert.match(report,/Missing or incomplete evidence/);assert.match(report,/additional entries omitted/);
@@ -141,7 +147,9 @@ for(const [name,metrics,healthy,failed,summary,successSummary] of [
         for(const [key,value] of Object.entries(metrics))assert.ok(report.includes(key+'='+value));
         assert.ok(r.stdout.includes(summary),r.stdout);assert.ok(r.stderr.includes(label+' FAILED'));
         assert.match(r.stdout,/Full logs .*laoban log --session/);
-        assert.doesNotMatch(r.stdout+r.stderr,/RAW PRODUCER LOG|SPECIFIC DIAGNOSTIC|report missing/);
+        assert.doesNotMatch(r.stdout+r.stderr,/RAW PRODUCER LOG/);
+        assert.match(r.stdout,/SPECIFIC DIAGNOSTIC/);assert.match(r.stdout,/c\/result.json: report missing/);
+        assert.ok(r.stdout.includes('laoban '+name+' --build --module "^a$"'));
         const log=await readFile(join(root,'.log'),'utf8');assert.match(log,/RAW PRODUCER LOG/);assert.match(log,/SPECIFIC DIAGNOSTIC/);assert.match(log,/c\/result.json: report missing/);
         const verbose=await runCli(root,['script',name,'--verbose','--all']);assert.equal(verbose.status,1);
         assert.ok(reportPath(verbose));assert.match(verbose.stdout,/RAW PRODUCER LOG/);assert.match(verbose.stdout,/SPECIFIC DIAGNOSTIC/);
@@ -188,6 +196,9 @@ test('Jest suite-loading failure retains the cause even when all executed assert
     const run=await runCli(root,['test','--all']);
     assert.equal(run.status,1,run.stderr);
     assert.match(run.stdout,/226 passed, 0 failed, 226 total\. 1 failed test suite\(s\)/);
+    assert.match(run.stdout,/src\/characteristic-authoring\.test\.tsx: Test suite failed to run/);
+    assert.match(run.stdout,/EPERM: operation not permitted/);
+    assert.doesNotMatch(run.stdout,/IRRELEVANT_OTHER_MODULE_OUTPUT/);
     const report=await readFile(reportPath(run),'utf8');
     assert.match(report,/src\/characteristic-authoring\.test\.tsx: Test suite failed to run/);
     assert.match(report,/EPERM: operation not permitted/);

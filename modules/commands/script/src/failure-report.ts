@@ -4,6 +4,7 @@ import {isErrors} from '@laoban/errors';
 import type {GitSnapshot} from '@laoban/module-discovery';
 
 import type {ScriptInvocationEvidence} from './index';
+import {failureLogCommands} from '@laoban/command-support';
 
 const limit=30;
 const clean=(text:string,max=2000)=>text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').replace(/\r\n/g,'\n').trim().slice(0,max)+(text.length>max?' … [truncated]':'');
@@ -16,6 +17,30 @@ export const exceptionDetails=(error:unknown):string[]=>{
 export type ValidationScript = 'check'|'compile'|'test';
 export const isValidationScript=(name:string|undefined):name is ValidationScript=>name==='check'||name==='compile'||name==='test';
 const scriptLabel=(script:ValidationScript)=>script.charAt(0).toUpperCase()+script.slice(1);
+interface FailedReport {
+    readonly module:string|null;
+    readonly target:string;
+    readonly script:string;
+    readonly step:number;
+    readonly metrics:string;
+    readonly errors:readonly string[];
+}
+interface FailedCommand {
+    readonly id:string;
+    readonly log:string;
+    readonly description:string;
+    readonly module:string|null;
+    readonly script:string;
+    readonly directory:string;
+    readonly errors:readonly string[];
+    readonly tail:string;
+    readonly structured:boolean;
+}
+const diagnosticLines=(items:readonly string[])=>items.slice(0,8).map(line=>clean(line,1800))
+    .concat(items.length>8?['Additional failures omitted; see raw report/log.']:[]);
+const reportText=(r:FailedReport)=>[r.target,r.script,'step '+r.step,r.metrics,...r.errors].filter(Boolean).join('\n');
+const commandText=(r:FailedCommand)=>[r.id,r.description,...r.errors,'Session log: '+r.log,
+    ...(r.tail.trim()?['Output tail (unstructured):',r.tail]:[])].join('\n');
 /** Invocation-local evidence, never a second observation store or a scan of previous sessions. */
 export interface FailureEvidence {
     readonly script:ValidationScript;
@@ -31,20 +56,23 @@ export interface FailureEvidence {
     readonly warnings:string[];
     warningCount:number;
     recording:readonly string[];
-    readonly failures:string[];
-    readonly commands:string[];
+    readonly failures:FailedReport[];
+    readonly commands:FailedCommand[];
     readonly missing:string[];
+    failureCount:number;
+    commandCount:number;
+    missingCount:number;
     omitted:number;
     status(record:StatusRecord):void;
     incomplete(message:string):void;
-    command(id:string,log:string,description:string,errors:readonly string[],tail:string):void;
+    command(id:string,log:string,description:string,errors:readonly string[],tail:string,module:string|null,structured:boolean,script:string,directory:string):void;
 }
 export function createFailureEvidence(script:ValidationScript):FailureEvidence {
-    const add=(list:string[],text:string)=>{
-        if(list.length<limit)list.push(clean(text,2500));else evidence.omitted++;
+    const add=<T>(list:T[],item:T)=>{
+        if(list.length<limit)list.push(item);else evidence.omitted++;
     };
     const evidence:FailureEvidence={
-        script,blocked:0,compilation:{reports:0,passed:0,failed:0,errors:0},tests:{reports:0,total:0,passed:0,failed:0,failedSuites:0},warnings:[],warningCount:0,recording:[],failures:[],commands:[],missing:[],omitted:0,
+        script,blocked:0,compilation:{reports:0,passed:0,failed:0,errors:0},tests:{reports:0,total:0,passed:0,failed:0,failedSuites:0},warnings:[],warningCount:0,recording:[],failures:[],commands:[],missing:[],failureCount:0,commandCount:0,missingCount:0,omitted:0,
         status(record){
             const {tests,passed,failed,compileErrors,failedSuites}=record.metrics??{};
             if(record.script==='compile'&&record.attribution?.module&&compileErrors!==undefined){
@@ -63,12 +91,15 @@ export function createFailureEvidence(script:ValidationScript):FailureEvidence {
             }
             if(record.succeeded)return;
             const count=record.metrics?Object.entries(record.metrics).map(([key,value])=>key+'='+value).join(', '):'';
-            add(evidence.failures,[record.attribution?.module??record.directory,record.script,'step '+record.step,
-                count,...record.errors.slice(0,8),...(record.errors.length>8?['Additional failures omitted; see raw report/log.']:[])].filter(Boolean).join('\n'));
+            evidence.failureCount++;
+            add(evidence.failures,{module:record.attribution?.module??null,target:clean(record.attribution?.module??record.directory),
+                script:record.script,step:record.step,metrics:count,errors:diagnosticLines(record.errors)});
         },
-        incomplete(message){add(evidence.missing,message);},
-        command(id,log,description,errors,tail){
-            add(evidence.commands,[id,description,...errors,'Session log: '+log,...(tail.trim()?['Output tail (unstructured):',clean(tail.slice(-1600),1600)]:[])].join('\n'));
+        incomplete(message){evidence.missingCount++;add(evidence.missing,clean(message,2500));},
+        command(id,log,description,errors,tail,module,structured,script,directory){
+            evidence.commandCount++;
+            add(evidence.commands,{id,log,description:clean(description),module,script,directory,errors:diagnosticLines(errors),
+                tail:clean(tail.slice(-1600),1600),structured});
         }
     };
     return evidence;
@@ -88,8 +119,8 @@ export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnaps
     const section=(title:string,items:readonly string[])=>{
         if(items.length)lines.push('','## '+title,...unique(items).slice(0,limit).map(bullet));
     };
-    section('Reported failures',e.failures);
-    section('Failed commands',e.commands);
+    section('Reported failures',e.failures.map(reportText));
+    section('Failed commands',e.commands.map(commandText));
     section('Missing or incomplete evidence ('+(e.script==='compile'?'not compilation failures':'not test failures')+')',e.missing);
     section('Recording or reporting errors',e.recording);
     if(e.blocked)lines.push('',e.blocked+' command(s) blocked by failed prerequisites.');
@@ -118,5 +149,38 @@ export function renderValidationObservations(e:FailureEvidence):string {
     if(e.tests.reports)lines.push('Observed tests ('+e.tests.reports+' report(s)): '+e.tests.passed+' passed, '+e.tests.failed+' failed, '+e.tests.total+' total.'+(e.tests.failedSuites?' '+e.tests.failedSuites+' failed test suite(s).':''));
     for(const warning of e.warnings)lines.push('Warning: '+warning);
     if(e.warningCount>e.warnings.length)lines.push((e.warningCount-e.warnings.length)+' additional warning(s); see session evidence.');
+    return lines.length?lines.join('\n')+'\n':'';
+}
+
+/** A bounded projection of the same invocation evidence retained in the report.
+ * Native output is a fallback, not a competing diagnosis for a structured failure. */
+export function renderValidationFailureDetails(e:FailureEvidence):string {
+    const lines:string[]=[];
+    const section=(title:string,items:readonly string[],total:number,max:number)=>{
+        if(!total)return;
+        lines.push(title+' ('+total+'):',...items.slice(0,max).map(text=>'  '+clean(text,1200).replace(/\n/g,'\n  ')));
+        if(total>max)lines.push('  '+(total-max)+' additional entries; see session evidence.');
+    };
+    const displayed=e.failures.slice(0,5);
+    section('Reported failures',displayed.map(r=>r.target+' — '+r.script+'\n'+
+        (r.errors.length?r.errors.join('\n'):'Report indicates failure without diagnostic details.')),e.failureCount,5);
+    const commands=e.commands.filter(r=>!r.structured);
+    // If capture was bounded, do not claim the unretained commands lacked structured evidence.
+    section('Failed commands without structured diagnostics',commands.map(r=>[clean((r.module??'Workspace ('+r.directory+')')+' — '+r.script,200),clean(r.errors.join('\n'),200),
+        ...(r.tail?['Output tail (unstructured):',r.tail.slice(-700)]:[])].join('\n')),commands.length,3);
+    if(e.commandCount>e.commands.length)lines.push((e.commandCount-e.commands.length)+' additional failed commands; see session evidence.');
+    section('Missing or incomplete reports (not confirmed failures)',e.missing,e.missingCount,3);
+    section('Recording or reporting errors',e.recording,e.recording.length,3);
+    if(e.session){
+        const packages=[...displayed.map(r=>r.module),...commands.slice(0,3).map(r=>r.module)]
+            .filter((name):name is string=>name!==null);
+        const focused=failureLogCommands(e.session.id,packages).slice(0,-1);
+        if(focused.length)lines.push('Inspect failing packages:',...focused.map(command=>'  '+command));
+        const retry=unique(displayed.flatMap(r=>{
+            if(!r.module||!isValidationScript(r.script)||r.script==='check'||!/^[@A-Za-z0-9][A-Za-z0-9@._/-]*$(?![\s\S])/.test(r.module))return [];
+            return ['laoban '+r.script+' --build --module "^'+r.module.replace(/\./g,'[.]')+'$"'];
+        }));
+        if(retry.length)lines.push('After correcting the failure, recheck affected packages:',...retry.map(command=>'  '+command));
+    }
     return lines.length?lines.join('\n')+'\n':'';
 }
