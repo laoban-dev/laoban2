@@ -363,6 +363,21 @@ importers:
     linkDirectory: false
     publishDirectory: dist
 
+  modules/capabilities/node-worker:
+    dependencies:
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+      '@laoban/worker':
+        specifier: workspace:*
+        version: link:../worker
+    devDependencies:
+      '@laoban/filesystem-local':
+        specifier: workspace:*
+        version: link:../../utils/filesystem-local
+    linkDirectory: false
+    publishDirectory: dist
+
   modules/capabilities/script-runner:
     dependencies:
       '@laoban/config-discovery':
@@ -416,6 +431,10 @@ importers:
       '@laoban/filesystem-local':
         specifier: workspace:*
         version: link:../../utils/filesystem-local
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/capabilities/worker:
     linkDirectory: false
     publishDirectory: dist
 
@@ -514,12 +533,21 @@ importers:
       '@laoban/node-session':
         specifier: workspace:*
         version: link:../capabilities/node-session
+      '@laoban/node-worker':
+        specifier: workspace:*
+        version: link:../capabilities/node-worker
       '@laoban/observability':
         specifier: workspace:*
         version: link:../utils/observability
+      '@laoban/runtime-config':
+        specifier: workspace:*
+        version: link:../config/runtime
       '@laoban/session':
         specifier: workspace:*
         version: link:../capabilities/session
+      '@laoban/worker':
+        specifier: workspace:*
+        version: link:../capabilities/worker
       '@laoban/yaml-format':
         specifier: workspace:*
         version: link:../config/yaml-format

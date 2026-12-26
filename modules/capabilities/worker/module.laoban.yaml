@@ -1,0 +1,6 @@
+name: '@laoban/worker'
+description: Filesystem-independent environment worker protocol
+language: typescript
+template: typescript
+component: execution
+publish: true

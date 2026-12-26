@@ -1,3 +1,5 @@
+import {registerWorkerCommands,nativeWorkerServices} from './worker-command';
+import type {WorkerCommandServices} from './worker-command';
 import {localCwd} from '@laoban/cli-commander';
 import {typescriptArchitecture} from '@laoban/architecture-typescript';
 import {nativeArchitectureSources} from '@laoban/architecture-local';
@@ -39,7 +41,7 @@ import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
 import type {ByteOutput} from '@laoban/session';
 
-export type CommandServices=ZipCommandServices & InitCommandServices & CleanCommandServices &
+export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCommandServices & CleanCommandServices &
     Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'> & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
@@ -52,6 +54,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerInspectCommands(cli,root,services);
     const admin=cli.command(root,'admin');
     cli.description(admin,'Inspect and maintain Laoban projects');
+    registerWorkerCommands(cli,root,admin,services);
     registerCleanAdminCommands(cli,root,admin,services);
     registerUpdateCommands(cli,root,services);
     registerMigrationCommands(cli,root,admin,services);
@@ -83,7 +86,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return {patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
+    return {...nativeWorkerServices,patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:async(context,directory,handover)=>{
             const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
             if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){

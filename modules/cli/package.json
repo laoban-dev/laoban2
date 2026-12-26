@@ -27,8 +27,11 @@
     "@laoban/node-git": "workspace:*",
     "@laoban/node-init": "workspace:*",
     "@laoban/node-session": "workspace:*",
+    "@laoban/node-worker": "workspace:*",
     "@laoban/observability": "workspace:*",
+    "@laoban/runtime-config": "workspace:*",
     "@laoban/session": "workspace:*",
+    "@laoban/worker": "workspace:*",
     "@laoban/yaml-format": "workspace:*",
     "@laoban/zip-io": "workspace:*"
   },

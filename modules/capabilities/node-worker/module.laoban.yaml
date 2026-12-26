@@ -1,0 +1,12 @@
+name: '@laoban/node-worker'
+description: Local and shared filesystem worker adapter
+language: typescript
+template: typescript
+component: execution
+roles: [adapter]
+links:
+- '@laoban/filesystem'
+- '@laoban/worker'
+devLinks:
+- '@laoban/filesystem-local'
+publish: true

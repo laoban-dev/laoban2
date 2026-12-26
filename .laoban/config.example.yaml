@@ -15,3 +15,11 @@ session:
 #   directory: C:/Users/Phil/Downloads
 #   gitHistoryDepth: 10
 #   scanLimit: 20 # newest ZIPs by modification time
+
+# Optional environment workers (separate from local scheduler worker slots).
+# workers:
+#   directory: C:/laoban/communication
+#   workingDirectory: C:/laoban/worker-workspaces
+#   heartbeatMs: 2000
+#   expiryMs: 30000
+#   pollMs: 500

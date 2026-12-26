@@ -1,0 +1,91 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,writeFile,mkdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
+import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
+const files={paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile};
+import {localWorkerStore,nativeWorkerClock} from '../src/index';
+import {awaitJob,discoverWorkers,parseJcl} from '@laoban/worker';
+const timing={heartbeatMs:30,pollMs:15,expiryMs:1200};
+const jcl=(workerId,sessionId,args=['ok'])=>({workerId,sessionId,project:'@test/project',sha:'a'.repeat(40),args});
+async function until(f,ms=10000){
+    const end=Date.now()+ms;
+    do{const value=await f();if(value)return value;await delay(20);}while(Date.now()<end);
+    throw Error('Timed out waiting for worker observation');
+}
+async function fixture(t){
+    const root=await mkdtemp(join(tmpdir(),'laoban-workers-'));
+    const store=await localWorkerStore(root,files);const children=[];
+    // Ensure child processes exit before removing the communication directory.
+    t.after(async()=>{for(const c of children)if(c.exitCode===null&&c.signalCode===null){c.kill('SIGKILL');await once(c,'exit');}await rm(root,{recursive:true,force:true});});
+    async function start(){
+        const c=spawn(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),
+            join(__dirname,'../test-support/worker-child.ts'),root],{stdio:['ignore','pipe','pipe']});
+        children.push(c);let output='',errors='';c.stdout.on('data',d=>output+=d);c.stderr.on('data',d=>errors+=d);
+        const id=await until(()=>{if(c.exitCode!==null)throw Error(errors);return output.trim()||undefined;});
+        const view=await until(async()=>(await store.workers()).find(w=>w.registration.id===id));
+        return {c,id,view};
+    }
+    return {root,store,start};
+}
+test('two worker processes, independent registration, immutable JCL, busy rejection, heartbeat, evidence and stop', {timeout:30000},async t=>{
+    const {root,store,start}=await fixture(t);
+    const [a,b]=await Promise.all([start(),start()]);
+    assert.notEqual(a.id,b.id);
+    const job=jcl(a.id,'session-A',['hold']),other=jcl(a.id,'session-B'),second=jcl(b.id,'session-C');
+    await store.submit(job);
+    await until(async()=> (await store.state(job.sessionId)).admission?.status==='accepted');
+    await until(async()=> (await store.workers()).find(w=>w.registration.id===a.id&&w.heartbeat.status==='busy'));
+    const hb=(await store.workers()).find(w=>w.registration.id===a.id).heartbeat;
+    await store.submit(other);await store.submit(second);
+    assert.deepEqual(await awaitJob(store,other,nativeWorkerClock,timing,hb),{status:'rejected',reason:'Worker busy'});
+    assert.deepEqual(await awaitJob(store,second,nativeWorkerClock,timing,b.view.heartbeat),{status:'succeeded'});
+    await assert.rejects(store.submit(job));assert.deepEqual(JSON.parse(await readFile(join(store.jobDirectory(job.sessionId),'jcl.json'),'utf8')),job);
+    await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.timestamp>hb.timestamp));
+    await rm(join(root,'workers',a.id),{recursive:true,force:true});
+    await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.sessionId===job.sessionId));
+    assert.equal(await readFile(join(store.jobDirectory(job.sessionId),'evidence.log'),'utf8'),'hold');
+    await store.requestStop(a.id);
+    await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.status==='stopping'));
+    await writeFile(join(store.jobDirectory(job.sessionId),'release'),'');
+    assert.deepEqual(await awaitJob(store,job,nativeWorkerClock,timing,hb),{status:'succeeded'});
+    await until(()=>a.c.exitCode===0);
+    assert.deepEqual((await store.workers()).map(v=>v.registration.id),[b.id]);
+    await store.requestStop(b.id);await until(()=>b.c.exitCode===0);
+    assert.deepEqual(await store.workers(),[]);
+    assert.equal(await readFile(join(store.jobDirectory(job.sessionId),'evidence.log'),'utf8'),'hold');
+});
+test('worker loss after acceptance preserves evidence and fails, stale cleanup never deletes JCL', {timeout:20000},async t=>{
+    const {store,start}=await fixture(t),a=await start();
+    const job=jcl(a.id,'lost',['hold']);await store.submit(job);
+    await until(async()=>{try{return await readFile(join(store.jobDirectory(job.sessionId),'evidence.log'),'utf8');}catch(e){if(e.code!=='ENOENT')throw e;}});
+    a.c.kill('SIGKILL');await once(a.c,'exit');
+    assert.deepEqual(await awaitJob(store,job,nativeWorkerClock,timing,a.view.heartbeat),{status:'failed',reason:'Worker heartbeat expired: '+a.id});
+    assert.deepEqual(await discoverWorkers(store,Date.now(),timing.expiryMs),[]);
+    assert.equal(await readFile(join(store.jobDirectory(job.sessionId),'evidence.log'),'utf8'),'hold');
+    assert.deepEqual(await store.state(job.sessionId),{admission:{status:'accepted'}});
+});
+test('failure and exceptions become explicit results; incomplete publication ignored; duplicate submissions cannot replace', {timeout:20000},async t=>{
+    const {root,store,start}=await fixture(t),a=await start();
+    const partial=join(root,'jcl','.offer-test');await mkdir(partial);await writeFile(join(partial,'jcl.json'),'{');
+    for(const [args,expected] of [[['fail'],{status:'failed',reason:'injected failure'}],[['throw'],{status:'failed',reason:'injected exception'}]]){
+        const job=jcl(a.id,args[0],args);
+        const submissions=await Promise.allSettled([store.submit(job),store.submit(job)]);
+        assert.deepEqual(submissions.map(s=>s.status).sort(),['fulfilled','rejected']);
+        assert.deepEqual(await awaitJob(store,job,nativeWorkerClock,timing,a.view.heartbeat),expected);
+    }
+    await store.requestStop(a.id);await until(()=>a.c.exitCode===0);
+    const dead=jcl(a.id,'not-accepted');await store.submit(dead);
+    assert.deepEqual(await awaitJob(store,dead,nativeWorkerClock,timing,{timestamp:0,status:'idle'}),{status:'failed',reason:'Worker heartbeat expired: '+a.id});
+    assert.deepEqual(await store.state(dead.sessionId),{});
+});
+test('JCL validation blocks path escape and non-exact revision',()=>{
+    const j=jcl('worker-1','session-1');
+    assert.deepEqual(parseJcl(j),j);
+    for(const bad of [{sessionId:'../escape'},{workerId:'CON'},{sha:'HEAD'},{args:'check'},{args:[]},{args:['x\0']}])
+        assert.throws(()=>parseJcl({...j,...bad}),/Invalid JCL/);
+});

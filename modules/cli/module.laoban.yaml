@@ -30,9 +30,12 @@ links:
 - '@laoban/node-git'
 - '@laoban/node-init'
 - '@laoban/node-session'
+- '@laoban/node-worker'
+- '@laoban/runtime-config'
 - '@laoban/observability'
 - '@laoban/session'
 - '@laoban/yaml-format'
+- '@laoban/worker'
 - '@laoban/zip-io'
 publish: true
 

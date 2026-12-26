@@ -2,6 +2,30 @@
 
 Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries from COBOL-TS where their contracts fit. The Laoban packages use the `@laoban` npm scope; the standalone demonstration workspaces retain their own identities.
 
+## Environment workers (communication phase)
+
+Set the shared communication directory in the machine-local `.laoban/config.yaml`
+(see `.laoban/config.example.yaml`). This is independent of `localWorkers`,
+which controls scheduler concurrency.
+
+```yaml
+workers:
+  directory: C:/laoban/communication
+```
+
+Run `laoban admin worker start --name build-1` in one terminal; in another,
+run `laoban admin worker list` (or `--json`) and
+`laoban admin worker stop <worker-id>`. Start runs in the foreground; stop
+requests a graceful shutdown after accepted work. Every process has its own
+registration ID. Registration expiry does not remove job evidence.
+
+This first implementation establishes the filesystem protocol only. The CLI
+worker rejects jobs until production execution is wired in. The worker library
+accepts an injected executor for integration tests; Git synchronisation,
+persistent repository management, ordinary session integration and pool dispatch
+are subsequent deliveries. No verification is offloaded yet. The optional
+`workingDirectory` setting is reserved for repository management.
+
 ## Development
 
 Requires Node.js 24.7+ and pnpm (version pinned in package.json).
