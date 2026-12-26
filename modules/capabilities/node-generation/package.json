@@ -33,7 +33,7 @@
   ],
   "publishConfig": {
     "access": "public",
-    "tag": "latest",
+    "tag": "next",
     "registry": "https://registry.npmjs.org/",
     "directory": "dist",
     "linkDirectory": false

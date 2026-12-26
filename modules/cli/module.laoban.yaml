@@ -1,4 +1,4 @@
-name: '@laoban/cli'
+name: 'laoban'
 description: Command-line interface and application composition
 language: typescript
 template: typescript
