@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {nativeWorkerServices} from '../src/worker-command';
 import type {WorkerView} from '@laoban/worker';
-import {runCli} from '../test-support/cli-fixture.mjs';
+import {runCli} from '../test-support/cli-fixture';
 
 const git=(root:string,...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8',windowsHide:true}).trim();
 async function until<T>(f:()=>Promise<T|undefined>,timeout=20000):Promise<T>{
