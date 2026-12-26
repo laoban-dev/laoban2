@@ -1,8 +1,8 @@
-import {isErrors,errors} from '@laoban/errors';
+import {isErrors,errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionResult} from '@laoban/execution';
 import {runDag,validWorkerCount} from '@laoban/scheduler';
-import type {TaskContext} from '@laoban/scheduler';
+import type {TaskContext,DependencyDisposition} from '@laoban/scheduler';
 import {compareCandidates} from './plan';
 import type {ExecutionPlan,ReadyCandidate} from './plan';
 
@@ -15,22 +15,49 @@ export interface RunResult {readonly results:readonly TerminalResult[];readonly 
 export async function runExecutionPlan(plan:ExecutionPlan,visit:CommandVisitor,workers=1,signal?:AbortSignal):Promise<ErrorsOr<RunResult>>{
     if(!validWorkerCount(workers))return errors('Worker count must be a positive safe integer');
     const compare=(a:string,b:string)=>compareCandidates(plan.graph.nodes.get(a)!,plan.graph.nodes.get(b)!);
-    const terminal=await runDag(plan.graph,{workers,compare,...(signal?{signal}:{})},async(id,candidate,abort,context)=>{
+    const representative=(id:string)=>{
+        const node=plan.schedule.nodes.get(id)!;
+        return node.kind==='command'?id:node.partitions[0]!;
+    };
+    const scheduleCompare=(a:string,b:string)=>compare(representative(a),representative(b))||(a<b?-1:a>b?1:0);
+    const failedCommands=new Set<string>();
+    const dispositions=new Map<string,DependencyDisposition>();
+    const terminal=await runDag(plan.schedule,{workers,compare:scheduleCompare,...(signal?{signal}:{})},async(id,node,abort,context)=>{
+        if(node.kind==='aggregateOutcome'){
+            // Every partition has reached its actual terminal outcome. Apply
+            // the original hard-failure policy once, without another visit.
+            const failed=node.partitions.filter(partition=>failedCommands.has(partition));
+            const disposition=failed.some(partition=>plan.graph.nodes.get(partition)!.action.stopOnError)?'block':'release';
+            dispositions.set(id,disposition);
+            const result:CompletedResult=failed.length
+                ?{id,kind:'failed',outcome:errors('Partition failed')}
+                :{id,kind:'success',outcome:value({kind:'completed'})};
+            return {result,disposition};
+        }
+        const candidate=node.candidate;
         const outcome=await visit(candidate,abort,context);
         const failed=isErrors(outcome)||outcome.value.kind==='exited'&&outcome.value.code!==0;
+        if(failed)failedCommands.add(id);
+        const disposition=failed&&candidate.action.stopOnError&&!node.continueOnFail?'block':'release';
+        dispositions.set(id,disposition);
         const result:CompletedResult={id,kind:failed?'failed':'success',outcome};
-        return {result,disposition:failed&&candidate.action.stopOnError?'block':'release'};
+        return {result,disposition};
     });
-    // Present outcomes in stable plan order, not nondeterministic finish order.
-    // These generations are for reporting only, never execution.
+    // Present only physical commands, in stable plan order. A barrier has no
+    // independent failure, report, warning or command count of its own.
+    const blocking=(id:string):readonly string[]=>{
+        const state=terminal.get(id)!;
+        if(state.kind!=='blocked'&&dispositions.get(id)!=='block')return [];
+        const node=plan.schedule.nodes.get(id)!;
+        if(node.kind==='command')return [id];
+        return node.partitions.filter(partition=>terminal.get(partition)!.kind==='blocked'||
+            failedCommands.has(partition)&&plan.graph.nodes.get(partition)!.action.stopOnError);
+    };
     const warnings:string[]=[],results:TerminalResult[]=[];
     for(const generation of plan.generations)for(const id of [...generation].sort(compare)){
         const state=terminal.get(id)!;
         if(state.kind==='blocked'){
-            const prerequisites=[...plan.graph.outgoing.get(id)!.keys()].filter(key=>{
-                const p=terminal.get(key)!;
-                return p.kind==='blocked'||p.result.kind==='failed'&&plan.graph.nodes.get(key)!.action.stopOnError;
-            });
+            const prerequisites=[...new Set([...plan.schedule.outgoing.get(id)!.keys()].flatMap(blocking))];
             results.push({id,kind:'blocked',prerequisites});
         }else{
             warnings.push(...state.result.outcome.warnings??[]);results.push(state.result);

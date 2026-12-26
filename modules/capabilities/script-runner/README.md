@@ -113,3 +113,22 @@ the exact rendered request fits. Otherwise normal dependency layers and
 capacity partitions apply. The native default preserves the requested
 selection; an explicit CLI order retains ordinary closure semantics. This
 keeps small builds fast without making the planner know about pnpm.
+
+### Partition outcome barriers
+
+A partitionable workspace occurrence with more than one runnable command
+(capacity, profile, ordered or compatible-group partitioning) has one internal `aggregateOutcome` control node for its
+runnable partitions. The partition commands keep their existing IDs,
+reports, metrics and authored failure policy. Their scheduler nodes release
+dependants on an ordinary command failure, so later ordered batches and
+independent batches can still run. Forward and reverse link edges between
+batches are unchanged.
+
+Consumers outside the occurrence wait for the outcome barrier, which has
+all participating partitions as prerequisites. The barrier blocks consumers
+if any partition with `stopOnError: true` failed; soft failures still fail the
+invocation but allow consumers to run. Genuine failures in preceding script
+steps continue to block their dependants as before. The barrier has no
+executor, visitor, log, metrics or separate command result. The command graph
+remains available for reporting; the internal schedule includes the barrier
+and the displayed generations omit internal control nodes.

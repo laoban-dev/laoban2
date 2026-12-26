@@ -143,7 +143,7 @@ test('capacity is opt-in; accepted groups retain identity, no work does not rend
     const g=makeGroup({commandPartition:true}),opts={...capacityConfig(names,1000),intent:build};
     const accepted=ok(expandScriptComposition('check',g.members,opts));
     const original=ok(expandScriptComposition('check',makeGroup().members,{...opts,commandCapacity:()=>{throw Error('unexpected capacity call')}}));
-    assert.deepEqual(accepted,original);
+    assert.deepEqual(accepted,{...original,candidates:original.candidates.map(c=>({...c,workspacePartition:true}))});
     assert.match(expandScriptComposition('check',g.members,{...config(names),intent:build}).errors[0],/port is unavailable/);
     assert.match(expandScriptComposition('check',g.members,{...capacityConfig(names,1),intent:build}).errors[0],/exceeds executor capacity for a/);
     assert.match(expandScriptComposition('check',g.members,{...opts,commandCapacity:()=>({errors:['unsupported executor']})}).errors[0],/unsupported executor/);

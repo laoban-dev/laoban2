@@ -113,17 +113,18 @@ test('ordered workspace cycles are diagnosed, disconnected cycles and skipped gu
     assert.match(changed.expand(names.map(n=>member(n,def(true,{guard:'${allValidationModules}'})))).errors.join(' '),/changed step eligibility/);
 });
 
-test('hard failure blocks only linked descendants in both directions, not independent producers',async()=>{
+test('hard partition failure releases linked descendants and independent producers in both directions',async()=>{
     const names=['a','b','c','d'],edges=[['a','d'],['c','b']];
     for(const order of [true,'reverse']){
         const p=setup(names,edges,order,{commandCapacity:(_,r)=>({value:r.command.length<=6})}).plan();
-        const failed=order===true?'d':'a',blocked=order===true?'a':'d',seen=[];
+        const failed=order===true?'d':'a',seen=[];
         const result=ok(await runExecutionPlan(p,async node=>{
             const n=node.members[0];seen.push(n);return {value:{kind:'exited',code:n===failed?1:0}};
         },4));
         assert.equal(result.succeeded,false);
-        assert.deepEqual(seen.sort(),names.filter(n=>n!==blocked));
-        assert.equal(result.results.filter(r=>r.kind==='blocked').length,1);
+        assert.deepEqual(seen.sort(),names);
+        assert.equal(result.results.filter(r=>r.kind==='blocked').length,0);
+        assert.equal(result.results.filter(r=>r.kind==='failed').length,1);
     }
 });
 
@@ -202,4 +203,152 @@ test('native ordering is delegated only for a fitting single compatible command 
     assert.ok(depends(p,'d','a'));
     const cycle=setup(names,[...edges,['a','d']],true,{commandCapacity:()=>({value:true})});
     assert.match(cycle.expand(input).errors.join(' '),/circular dependency/);
+});
+
+test('hard failures in ordered partitions release every batch, then block all consumers without synthetic reports',async()=>{
+    const names=['a','b','c','d'],edges=[['b','a'],['c','b'],['d','c']];
+    for(const order of [true,'reverse'])for(const reduce of [false,true]){
+        const f=setup(names,edges,order,{commandCapacity:(_,r)=>({value:r.command.length<=6})});
+        const input=names.map(n=>member(n,{description:'partition barrier',script:[
+            {...def(order).script,result:report},
+            {command:'file:next'}
+        ]}));
+        const p=ok(normaliseExecutionPlan(paths,wireModuleLinks(f.graph,ok(f.expand(input))),reduce));
+        const expected=order===true?names:[...names].reverse();
+        const started=[],reports=[];
+        const run=await runExecutionPlan(p,async n=>{
+            assert.equal(n.step,1,'no downstream invocation after the barrier fails');
+            assert.equal(n.action.stopOnError,true,'authored policy remains visible to the visitor');
+            started.push(n.members[0]);
+            reports.push(...n.action.reports.map(r=>r.module));
+            return n.members.includes('b')?{errors:['executor error'],warnings:['executor warning']}:
+                {value:{kind:'exited',code:n.members.includes('d')?0:1}};
+        },4);
+        assert.deepEqual(started,expected);
+        assert.deepEqual(reports,expected);
+        const barriers=[...p.schedule.nodes].filter(([,n])=>n.kind==='aggregateOutcome');
+        assert.equal(barriers.length,1);
+        assert.equal(barriers[0][1].partitions.length,4);
+        assert.equal(p.graph.nodes.has(barriers[0][0]),false);
+        assert.equal(ok(run).succeeded,false);
+        assert.deepEqual(run.warnings,['executor warning']);
+        const results=ok(run).results;
+        assert.equal(results.length,8);
+        const failures=results.filter(r=>r.kind==='failed');
+        assert.equal(failures.length,3);
+        assert.equal(results.filter(r=>r.kind==='success').length,1);
+        const blocked=results.filter(r=>r.kind==='blocked');
+        assert.equal(blocked.length,4);
+        for(const r of blocked)assert.deepEqual([...r.prerequisites].sort(),failures.map(r=>r.id).sort());
+    }
+});
+
+test('partition barrier waits for all parallel batches, respects soft failures, and is transparent on success',async()=>{
+    const names=['a','b','c'],f=setup(names,[],false,{commandCapacity:(_,r)=>({value:r.command.length<=6})});
+    for(const [hard,fail] of [[true,false],[true,true],[false,true]]){
+        const input=names.map(n=>member(n,{description:'partition barrier',script:[
+            {...def(false).script,stopOnError:hard,result:report},
+            {command:'global:summary'}
+        ]}));
+        const p=f.plan(input);
+        const started=new Set(),finished=new Set();
+        let release;
+        const gate=new Promise(resolve=>release=resolve);
+        const visited=[];
+        const r=await runExecutionPlan(p,async n=>{
+            visited.push(n.id);
+            if(n.step===1){
+                started.add(n.id);
+                if(started.size===3)release();
+                await gate;
+                finished.add(n.id);
+                return {value:{kind:'exited',code:fail&&n.members.includes('a')?1:0}};
+            }
+            assert.equal(finished.size,3);
+            return {value:{kind:'completed'}};
+        },3);
+        assert.equal(started.size,3);
+        assert.equal(visited.length,hard&&fail?3:4);
+        assert.equal(ok(r).results.length,4);
+        assert.equal(ok(r).succeeded,!fail);
+        assert.equal(ok(r).results.filter(r=>r.kind==='failed').length,fail?1:0);
+        assert.equal(ok(r).results.filter(r=>r.kind==='blocked').length,hard&&fail?1:0);
+    }
+});
+
+test('one native command has no outcome barrier; genuine upstream failures still block partitions',async()=>{
+    const names=['a','b','c'],edges=[['b','a'],['c','b']];
+    const f=setup(names,edges,true,{commandCapacity:()=>({value:true})});
+    const native=f.plan(names.map(n=>member(n,def(true,{nativeLinksOrder:true}))));
+    assert.equal(native.schedule.nodes.size,1);
+    assert.equal([...native.schedule.nodes.values()][0].continueOnFail,false);
+    const split=setup(names,edges,true,{commandCapacity:(_,r)=>({value:r.command.length<=6})});
+    const p=split.plan(names.map(n=>member(n,{description:'partition barrier',script:[
+        {command:'global:prepare'},
+        def(true).script,
+        {command:'global:after'}
+    ]})));
+    const visited=[];
+    const r=await runExecutionPlan(p,async n=>{
+        visited.push(n.action.command);
+        return {value:{kind:'exited',code:1}};
+    },4);
+    assert.deepEqual(visited,['prepare']);
+    assert.equal(ok(r).results.filter(r=>r.kind==='failed').length,1);
+    assert.equal(ok(r).results.filter(r=>r.kind==='blocked').length,4);
+    assert.equal(ok(r).results.length,5);
+});
+
+test('compatible groups at the same workspace occurrence can interleave without a failure barrier cycle',async()=>{
+    const names=['a','b','c','d'],edges=[['b','a'],['c','b'],['d','c']];
+    const f=setup(names,edges,true,{commandCapacity:(_,r)=>({value:r.command.length<=6})});
+    const input=names.map((n,i)=>member(n,{description:'partition barrier',script:[
+        def(true).script,
+        {command:'file:after'}
+    ]},{contributionNames:[i%2?'odd':'even']}));
+    const p=f.plan(input),visited=[];
+    const r=await runExecutionPlan(p,async n=>{
+        visited.push(n.members[0]);
+        return {value:{kind:'exited',code:n.members[0]==='a'?1:0}};
+    },4);
+    assert.deepEqual(visited,names);
+    assert.equal(ok(r).results.filter(r=>r.kind==='failed').length,1);
+    assert.equal(ok(r).results.filter(r=>r.kind==='blocked').length,4);
+});
+
+test('a compatible group containing just one command still participates in a split occurrence barrier',async()=>{
+    const names=['a','b','c'],edges=[['b','a'],['c','b']];
+    const f=setup(names,edges,true,{commandCapacity:(_,r)=>({value:r.command.length<=6})});
+    const p=f.plan(names.map(n=>member(n,{description:'mixed groups',script:[
+        def(true).script,
+        {command:'global:after'}
+    ]},{contributionNames:n==='a'?['single']:['common']})));
+    const visited=[];
+    const r=await runExecutionPlan(p,async n=>{
+        visited.push(n.members[0]);
+        return {value:{kind:'exited',code:n.members[0]==='a'?1:0}};
+    },3);
+    assert.deepEqual(visited,names);
+    assert.equal(ok(r).results.filter(r=>r.kind==='failed').length,1);
+    assert.equal(ok(r).results.filter(r=>r.kind==='blocked').length,2);
+});
+
+test('profile-only partition failure also waits for every producer and keeps metrics on ordinary nodes',async()=>{
+    const names=['a','b','c'],f=setup(names,[],false,{
+        profileDurations:new Map([['a',100],['b',9000],['c',100]].map(([n,v])=>[profileDurationKey(n,'check',1),v]))
+    });
+    const p=f.plan(names.map(n=>member(n,{description:'profile-only',script:[
+        {...def(false).script,commandPartition:false,profilePartition:{slowFactor:4,minimumMs:5000},result:report},
+        {command:'global:after'}
+    ]})));
+    const visited=[];
+    const r=await runExecutionPlan(p,async n=>{
+        assert.equal(n.step,1);
+        visited.push(...n.action.reports.map(report=>report.module));
+        return {value:{kind:'exited',code:n.members.includes('b')?1:0}};
+    },1);
+    assert.deepEqual(visited.sort(),names);
+    assert.equal(ok(r).results.filter(r=>r.kind==='success').length,1);
+    assert.equal(ok(r).results.filter(r=>r.kind==='failed').length,1);
+    assert.equal(ok(r).results.filter(r=>r.kind==='blocked').length,1);
 });

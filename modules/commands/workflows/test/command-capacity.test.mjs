@@ -226,3 +226,55 @@ fs.writeFileSync('test-results.json',JSON.stringify({success:true,duration_ms:10
         assert.equal(JSON.parse(metrics.stdout).totals[0].metrics[metric],2*enabled.length);
     }
 });
+
+test('failed ordered batches all retain their own status, profile and report; logical check stops at barrier',async t=>{
+    const {root,config,store}=await fixture(t,{changes:async()=>({kind:'all',reason:'fixture'})});
+    const names=['a','b','c','d','e','f'];
+    await writeFile(join(config,'laoban.yaml'),JSON.stringify({name:'fixture',scripts:{
+        check:{description:'Check',script:['script:compile','script:test']},
+        compile:{description:'Compile',script:{
+            command:'global:node failing-producer.cjs ${validationModuleNames|join(" ")}',
+            commandPartition:true,linksOrder:true,guard:'${hasValidationModules}',
+            result:[{scope:'workspace',source:'execution'},{scope:'modules',file:'report.json',clean:{file:'report.json'},
+                archive:'.laoban/results/${workspaceModuleOffset}/report.json',extractor:'jq',
+                extract:'{status: .success, errors: .errors, metrics: {compileErrors: .errorsCount}, profile: {durationMs: .duration}}'}]
+        }},
+        test:{description:'Test',script:'global:node -e "throw Error(\'test should not run\')"'}
+    }}));
+    await writeFile(join(root,'failing-producer.cjs'),`const fs=require('node:fs');
+const [name]=process.argv.slice(2);
+const fail=['a','c','e'].includes(name);
+const prerequisite={b:'a',c:'b',d:'c'}[name];
+if(prerequisite&&!fs.existsSync('ran-'+prerequisite))throw Error('Order violated for '+name);
+fs.writeFileSync('ran-'+name,'yes',{flag:'wx'});
+fs.writeFileSync('modules/'+name+'/report.json',JSON.stringify({
+    success:!fail,errors:fail?['compiler error '+name]:[],errorsCount:fail?1:0,duration:10
+}));
+process.exitCode=fail?7:0;`);
+    const native=nativeCommandServices(()=>{},()=>{}).executors;
+    const executors={...native,commandCapacity:(_,request)=>({value:request.command.split(' ').length<=3})};
+    const r=await runCli(root,['check','--build'],{executors,changes:async()=>({kind:'all',reason:'fixture'})});
+    assert.equal(r.code,1,r.stderr+'\n'+r.stdout);
+    for(const name of names){
+        assert.ok((await stat(join(root,'ran-'+name))).isFile());
+        assert.ok((await stat(join(config,'results','modules',name,'report.json'))).isFile());
+    }
+    const statuses=ok(await store.readStatus());
+    const modules=statuses.filter(r=>r.script==='compile'&&r.attribution?.module);
+    assert.equal(modules.length,6);
+    assert.deepEqual(modules.filter(r=>!r.succeeded).map(r=>r.attribution.module).sort(),['a','c','e']);
+    assert.equal(modules.reduce((sum,r)=>sum+r.metrics.compileErrors,0),3);
+    const producers=statuses.filter(r=>r.script==='compile'&&r.attribution?.module===null);
+    assert.equal(producers.length,6);
+    assert.equal(producers.filter(r=>!r.succeeded).length,3);
+    assert.equal(statuses.some(r=>r.script==='test'),false);
+    const profiles=ok(await store.readProfile()).filter(r=>r.script==='compile'&&r.attribution?.module===null);
+    assert.equal(profiles.length,6);
+    assert.equal(new Set(profiles.map(r=>r.workspaceStep)).size,1);
+    assert.match(r.stderr,/3 command\(s\) passed, 3 failed, 1 blocked/);
+    const reportPath=r.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
+    assert.ok(reportPath,r.stdout+r.stderr);
+    const failure=await readFile(reportPath,'utf8');
+    for(const name of ['a','c','e'])assert.match(failure,new RegExp('compiler error '+name));
+    assert.doesNotMatch(failure,/aggregateOutcome|test should not run/);
+});

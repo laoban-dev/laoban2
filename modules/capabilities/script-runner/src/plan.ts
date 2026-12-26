@@ -13,6 +13,8 @@ export interface Candidate {
     readonly id: string;
     readonly group: number;
     readonly profilePartition?:boolean;
+    /** Commands implementing a partitionable workspace occurrence. */
+    readonly workspacePartition?:true;
     /** Set only for a verified single native command that owns this direction. */
     readonly nativeLinksOrder?:Exclude<LinksOrder,false>;
     /** A native workflow orders the requested selection without widening it. */
@@ -35,6 +37,40 @@ export type CandidateEdge = GraphEdge<string,Reasons>;
 export interface Expansion {readonly candidates: readonly Candidate[]; readonly edges:readonly CandidateEdge[]}
 export type CandidateGraph = LabelledGraph<string,Candidate,Reasons>;
 export type ExecutionGraph = LabelledGraph<string,ReadyCandidate,Reasons>;
+export interface ScheduledCommand {readonly kind:'command';readonly candidate:ReadyCandidate;readonly continueOnFail:boolean}
+export interface AggregateOutcome {readonly kind:'aggregateOutcome';readonly partitions:readonly string[]}
+export type ScheduledNode=ScheduledCommand|AggregateOutcome;
+export type ScheduleGraph=LabelledGraph<string,ScheduledNode,Reasons>;
+
+/** Partition failures are recorded by the ordinary visitor but released until
+ * their logical workspace occurrence has finished. Keep intra-occurrence
+ * ordering edges; only consumers outside the occurrence wait for its outcome.
+ * A control node is not a command and has no executor, reports or log. */
+export function aggregatePartitionOutcomes(graph:ExecutionGraph):ErrorsOr<ScheduleGraph>{
+    const groups=new Map<string,string[]>();
+    for(const [id,candidate] of graph.nodes){
+        if(!candidate.workspacePartition)continue;
+        const key=occurrence(candidate),members=groups.get(key)??[];
+        members.push(id);groups.set(key,members);
+    }
+    const barriers=new Map<string,AggregateOutcome>(),partitionBarrier=new Map<string,string>();
+    for(const [key,partitions] of groups){
+        if(partitions.length<2)continue;
+        const id=JSON.stringify(['aggregateOutcome',key]);
+        barriers.set(id,{kind:'aggregateOutcome',partitions});
+        for(const partition of partitions)partitionBarrier.set(partition,id);
+    }
+    const nodes:[string,ScheduledNode][]=[...graph.nodes].map(([id,candidate])=>[id,{kind:'command',candidate,continueOnFail:partitionBarrier.has(id)}]);
+    const edges=graphEdges(graph).map(([from,to,reasons]):CandidateEdge=>{
+        const barrier=partitionBarrier.get(to);
+        return [from,barrier&&partitionBarrier.get(from)!==barrier?barrier:to,reasons];
+    });
+    for(const [id,barrier] of barriers){
+        nodes.push([id,barrier]);
+        for(const partition of barrier.partitions)edges.push(edge(id,partition,'aggregateOutcome'));
+    }
+    return buildGraphWith(union,nodes,edges);
+}
 const union = (a:Reasons,b:Reasons):Reasons => new Set([...a,...b]);
 export const edge = (from:string,to:string,...reasons:string[]):CandidateEdge=>[from,to,new Set(reasons)];
 export const occurrence=(c:Candidate):string=>JSON.stringify([c.rootScript,c.path,c.step]);
@@ -101,6 +137,8 @@ const validated=Symbol('validated execution plan');
 export interface ExecutionPlan {
     readonly [validated]:true;
     readonly graph:ExecutionGraph;
+    /** Internal execution DAG including non-command outcome barriers. */
+    readonly schedule:ScheduleGraph;
     readonly skipped:readonly Candidate[];
     /** Effective exclusivity, distinct from an authored singleton request. */
     readonly singletons:ReadonlySet<string>;
@@ -129,8 +167,14 @@ export function normaliseExecutionPlan(paths:Pick<PathOperations,'isAbsolute'>,e
                 }
             }
             return flatMapErrorsOr(buildGraphWith(union,ready.map(c=>[c.id,c]),edges),g=>
-                flatMapErrorsOr(reduce?reduceAcyclicGraph(g):value(g),final=>
-                    flatMapErrorsOr(generations(final),generations=>
-                        mapErrorsOr(exclusiveVertices(final),singletons=>({[validated]:true,graph:final,skipped,generations,singletons})))));
+                flatMapErrorsOr(aggregatePartitionOutcomes(g),schedule=>
+                    flatMapErrorsOr(reduce?reduceAcyclicGraph(schedule):value(schedule),schedule=>
+                        flatMapErrorsOr(generations(schedule),scheduleOrder=>
+                            flatMapErrorsOr(reduce?reduceAcyclicGraph(g):value(g),final=>
+                                mapErrorsOr(exclusiveVertices(schedule),exclusive=>({
+                                    [validated]:true,graph:final,schedule,skipped,
+                                    generations:scheduleOrder.map(batch=>batch.filter(id=>final.nodes.has(id))).filter(batch=>batch.length),
+                                    singletons:new Set([...exclusive].filter(id=>final.nodes.has(id)))
+                                })))))));
         }));
 }
