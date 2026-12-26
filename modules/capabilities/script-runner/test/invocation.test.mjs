@@ -283,3 +283,67 @@ test('workspace grouping actually uses the supplied comparison operation',()=>{
     assert.ok(seen.length>=3);
     assert.equal(expand(()=>false).candidates.length,2);
 });
+
+test('environment initialisation is inherited through composition and occurs once per project per invocation',async()=>{
+    const scripts={
+        main:fragment(['script:compile','script:test','script:compile']),
+        compile:fragment('global:compile',{requiresInit:true}),
+        test:fragment('global:test',{requiresInit:true}),
+        initEnvironment:fragment('global:install')
+    };
+    const a=member('a',scripts),b={...member('b',scripts),contributionNames:['common','other']};
+    const other=resolve(root,'other'),c={...member('c',scripts),projectDirectory:other,directory:resolve(other,'c')};
+    const noInit={...member('d',{main:fragment('global:standalone')}),projectDirectory:resolve(root,'standalone')};
+    const expanded=()=>valueOrThrow(expandScriptComposition('main',[a,b,c,noInit],{paths,sameScriptData,platform:'linux'}));
+    for(let invocation=0;invocation<2;invocation++){
+        const p=valueOrThrow(normaliseExecutionPlan(paths,expanded()));
+        const nodes=[...p.graph.nodes.values()],initialisers=nodes.filter(n=>n.action.command==='install');
+        assert.equal(initialisers.length,2);
+        assert.deepEqual(initialisers.map(n=>n.action.directory).sort(),[root,other].sort());
+        const completed=new Set();
+        const result=valueOrThrow(await runExecutionPlan(p,async n=>{
+            if(n.action.command==='install')completed.add(n.action.directory);
+            else if(n.action.command!=='standalone')assert.ok(completed.has(n.action.directory));
+            return value({kind:'exited',code:0});
+        },4));
+        assert.equal(result.succeeded,true);
+        assert.equal(completed.size,2);
+    }
+    const manual=valueOrThrow(expandScriptComposition('initEnvironment',[a,b,c],{paths,sameScriptData,platform:'linux'}));
+    assert.equal(manual.candidates.filter(n=>n.action.kind==='ready').length,2);
+});
+
+test('initialisation failure blocks dependent work, while unrelated projects can execute',async()=>{
+    const scripts={
+        main:fragment(['script:compile','script:test']),
+        compile:fragment('global:compile',{requiresInit:true}),
+        test:fragment('global:test',{requiresInit:true}),
+        initEnvironment:fragment({command:'global:install',stopOnError:false})
+    };
+    const a=member('a',scripts),other=resolve(root,'other'),b={...member('b',scripts),projectDirectory:other,directory:resolve(other,'b')};
+    const p=valueOrThrow(normaliseExecutionPlan(paths,valueOrThrow(expandScriptComposition('main',[a,b],{paths,sameScriptData,platform:'linux'}))));
+    const visited=[];
+    const result=valueOrThrow(await runExecutionPlan(p,async n=>{
+        visited.push([n.action.directory,n.action.command]);
+        return value({kind:'exited',code:n.action.directory===root?9:0});
+    },4));
+    assert.equal(result.succeeded,false);
+    assert.deepEqual(visited.filter(([directory])=>directory===root),[[root,'install']]);
+    assert.deepEqual(visited.filter(([directory])=>directory===other).map(([,command])=>command),['install','compile','test']);
+    assert.equal(result.results.filter(r=>r.kind==='blocked').length,2);
+});
+
+test('guarded or absent work does not initialise; missing or recursive initialisers are errors',()=>{
+    const requires=fragment('global:compile',{requiresInit:true});
+    const init=fragment('global:install');
+    assert.match(expand({main:requires}).errors[0],/initEnvironment is not defined/);
+    assert.match(expand({main:requires,initEnvironment:fragment('global:install',{requiresInit:true})}).errors[0],/cannot require/);
+    assert.match(expand({main:requires,initEnvironment:fragment('script:main')}).errors[0],/cannot require/);
+    assert.match(expand({main:fragment(['script:initEnvironment','script:child']),child:requires,initEnvironment:init}).errors[0],/instead of an explicit/);
+    const p=valueOrThrow(plan({main:fragment({command:'global:compile',guard:false},{requiresInit:true})}));
+    assert.equal(p.graph.nodes.size,0);
+    const ordinary=valueOrThrow(plan({main:fragment('global:compile'),initEnvironment:init}));
+    assert.equal(ordinary.graph.nodes.size,1);
+    const a=member('a',{main:requires,initEnvironment:init}),b=member('b',{main:requires,initEnvironment:fragment('global:other')});
+    assert.match(expandScriptComposition('main',[a,b],{paths,sameScriptData,platform:'linux'}).errors[0],/conflicting initEnvironment/);
+});

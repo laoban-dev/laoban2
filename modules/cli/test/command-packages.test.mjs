@@ -118,3 +118,17 @@ test('root CLI passes the clipboard service to the history command',async t=>{
     assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,plain.stdout);
     assert.deepEqual(copied,[plain.stdout]);assert.match(copied[0],/test output 日本語/);
 });
+
+
+test('self-hosted pwd is an ordinary script and does not require initialisation',async()=>{
+    const result=await runCli(workspace,['pwd','--local','--module','^laoban$','--dry-run','--json']);
+    assert.equal(result.status,0,result.stderr);
+    const {nodes}=JSON.parse(result.stdout);
+    assert.equal(nodes.length,1);
+    assert.equal(nodes[0].target.module,'laoban');
+    assert.equal(nodes[0].action.executor,'file');
+    assert.equal(nodes[0].action.command,'pwd');
+    const local=await runCli(workspace,['pwd','--local','--module','^laoban$']);
+    assert.equal(local.status,0,local.stderr);
+    assert.equal(local.stdout.trim().replaceAll('\\','/'),join(workspace,'modules','cli').replaceAll('\\','/'));
+});

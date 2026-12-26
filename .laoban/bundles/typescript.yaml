@@ -21,7 +21,12 @@ variables:
   pnpmCommand: >-
     pnpm${runtime.pnpmWorkspaceConcurrency ? " --workspace-concurrency=" : ""}${runtime.pnpmWorkspaceConcurrency ? runtime.pnpmWorkspaceConcurrency : ""}${pnpmUnfiltered ? "" : " "}${pnpmSelection}${pnpmUnfiltered ? "" : " --fail-if-no-match"}
 scripts:
+  initEnvironment:
+    description: Install project dependencies
+    script: global:pnpm install
+
   compile:
+    requiresInit: true
     status: true
     script:
       command: 'global:${pnpmCommand} -r run build'
@@ -61,6 +66,7 @@ scripts:
               group: 1
               type: number
   test:
+    requiresInit: true
     status: true
     script:
       - command: 'file:${testPrepare}'
@@ -85,6 +91,9 @@ scripts:
             extractor: jq
             extract: '${testReportQuery}'
 
+  testTypecheck:
+    requiresInit: true
+
   removeArtifacts:
     script: file:rmDir(dist)
 
@@ -92,8 +101,6 @@ scripts:
     description: Update, install, compile, test and prepare release artifacts
     script:
       - command: 'global:${releaseCli} update'
-        singleton: true
-      - command: global:pnpm install
         singleton: true
       - command: 'global:${releaseCli} check --build'
         singleton: true

@@ -4,7 +4,7 @@ Port of the Haskell pure script configuration model. Parsing, local validation, 
 
 ## Authoring and canonical fragments
 
-Scripts can be strings, lists or objects with `description`, `script` and default step options. Steps are strings or objects with `command`, optional `name`, `dependsOn` and overrides.
+Scripts can be strings, lists or objects with `description`, `requiresInit`, `script` and default step options. Steps are strings or objects with `command`, optional `name`, `dependsOn` and overrides.
 
 ```yaml
 scripts:
@@ -19,7 +19,7 @@ scripts:
 
 A language contribution may supply compile steps while a common fragment supplies the description. Keep module-specific ordering policies in the relevant language implementation; an unpartitioned native workspace compile does not use linksOrder. `parseScriptFragments` rejects unknown fields, invalid types, blank required text and invalid scope. `validateScriptFragments` checks local duplicate step names, commands and compiled guards without requiring completeness or resolving prerequisite names.
 
-`mergeScriptFragments` has identity `{}` and is associative: step lists append in order; descriptions and individual defaults use last-present precedence. False, explicit null guard values and empty prerequisite lists are not treated as absence. Steps themselves are complete authored entries, not merged by name.
+`mergeScriptFragments` has identity `{}` and is associative: step lists append in order; descriptions, `requiresInit` and individual defaults use last-present precedence. False, explicit null guard values and empty prerequisite lists are not treated as absence. Steps themselves are complete authored entries, not merged by name.
 
 ## Effective scripts
 
@@ -30,6 +30,35 @@ Executor syntax is open: `executorSyntax(['http'])` adds a recognized prefix wit
 For module commands and partitionable workspace commands, `linksOrder: true` executes dependencies before their consumers, `linksOrder: reverse` executes consumers before their dependencies, and `linksOrder: false` disables links ordering. Set it on a script as a default or on an individual concrete step as an override. Script references and unpartitioned workspace commands do not own module ordering.
 
 Resolved defaults: guard true, linksOrder false, make false, stopOnError true, status false; singleton, directory and osGuard remain unset (null in the effective view). Scope override is separate from policy. Script references retain their names/templates; expansion and execution are later phases.
+
+## Environment initialisation
+
+`requiresInit` is a script-level boolean, defaulting to false. A later
+contribution can explicitly override it with false. The ordinary invocation
+planner discovers whether any active script (including a nested script
+reference) needs initialisation. It expands `initEnvironment` once per
+participating project before that project's work. Define the initialiser as
+a project-wide script, normally with a `global:` command; its definition
+must agree across requiring members of the project. No initialisation is
+added for wholly skipped work. Missing or recursive initialisation is a
+planning error. Failure of any initialiser action blocks dependent work;
+use the automatic requirement rather than an explicit reference to the
+initialiser from the same invocation.
+
+```yaml
+scripts:
+  initEnvironment:
+    description: Install dependencies
+    script: global:pnpm install
+  compile:
+    description: Compile
+    requiresInit: true
+    script: global:pnpm run build
+```
+
+The initialiser is part of the ordinary execution plan (including dry runs
+and session logs), independent of local or worker dispatch. No package
+manager or installation policy is built into the planner.
 
 ## Guards
 

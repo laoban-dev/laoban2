@@ -19,10 +19,10 @@ test('packaged init: catalogue, TypeScript by default, demo aliases, missing par
     const target=join(root,'new','typescript');assert.match(await success('init','--demo-typescript','--directory',join(root,'new')),/Initialised typescript/);
     assert.equal(await readFile(join(target,'.laoban','AI_DELIVERY.md'),'utf8'),delivery);
     assert.match(await readFile(join(target,'.laoban','init.yaml'),'utf8'),/\$\{taskId\}/);
-    const plan=JSON.parse(await success('check','--directory',target,'--plan','normalised','--json'));assert.equal(plan.nodes.length,5);
+    const plan=JSON.parse(await success('check','--directory',target,'--plan','normalised','--json'));assert.equal(plan.nodes.length,6);
     assert.deepEqual(plan.options,{mode:'make',clean:false});
-    assert.deepEqual(plan.nodes.map(n=>n.action.command),['pnpm -r run build',...Array(3).fill('rmFile(.node-test-state.json)'),'pnpm -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
-    assert.equal(plan.nodes.filter(n=>n.target.scope==='workspace').length,2);
+    assert.deepEqual(plan.nodes.map(n=>n.action.command),['pnpm install','pnpm -r run build',...Array(3).fill('rmFile(.node-test-state.json)'),'pnpm -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
+    assert.equal(plan.nodes.filter(n=>n.target.scope==='workspace').length,3);
     const runPwd=await success('pwd','--directory',target,'--debug','--focus','scripts');
     assert.ok(runPwd.includes('Maximum local workers: '+availableParallelism()+' (CPU default)'),runPwd);
     assert.match(await success('init','another'),/Initialised typescript/);

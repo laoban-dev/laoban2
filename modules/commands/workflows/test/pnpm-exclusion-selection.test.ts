@@ -40,7 +40,7 @@ const writeDescriptor=async(root:string,name:string,settings:Record<string,boole
     await writeFile(join(directory,'module.laoban.yaml'),JSON.stringify({name,language:'typescript',...settings}));
 };
 const filtered=(command:string)=>[...command.matchAll(/--filter "([^"]+)"/g)].map(m=>m[1]!);
-const producer=(plan:DryPlan)=>plan.nodes.filter(n=>n.target.scope==='workspace');
+const producer=(plan:DryPlan)=>plan.nodes.filter(n=>n.target.scope==='workspace'&&n.action.command!=='pnpm install');
 const checkSelection=(command:string,universe:readonly string[],selected:readonly string[])=>{
     const filters=filtered(command),negative=filters.filter(f=>f.startsWith('!'));
     if(negative.length){

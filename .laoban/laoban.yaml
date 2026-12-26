@@ -15,3 +15,8 @@ template: workspace
 variables:
   releaseCli: pnpm laoban
   testTypecheckCommand: pnpm exec tsc -p tsconfig.tests.json --pretty false
+
+scripts:
+  pwd:
+    description: Show the working directory of each module
+    script: file:pwd

@@ -8,7 +8,7 @@ import {resolveScript} from '@laoban/script-config';
 import type {Script,Step} from '@laoban/script-config';
 import {defaultFunctions} from '@laoban/template';
 import {eligibility,renderRequired} from './preparation';
-import {edge} from './plan';
+import {edge,isReady} from './plan';
 import {defaultInvocationIntent} from './intent';
 import type {Candidate,CandidateEdge,CallSite,Expansion} from './plan';
 import type {ScriptMember,ScriptRequest,CompositionOptions,Group,Chunk,ConcreteAction,WorkspacePartitionDecision} from './composition-model';
@@ -75,6 +75,11 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
     if(new Set(members.map(m=>m.name)).size!==members.length)return errors('Duplicate selected module identities');
     const functions=options.functions??defaultFunctions;
     let nextGroup=1;
+    const initName='initEnvironment';
+    const initPath:readonly CallSite[]=[{step:0,script:initName}];
+    const requiredProjects=new Map<string,Set<ScriptMember>>();
+    const isInitialising=(path:readonly CallSite[])=>rootScript===initName||path.some(site=>site.script===initName);
+
     const dictionary=createGroupDictionary(options,intent);
     const {skipped,preview,effectiveOrder,materialisePartitions}=createStepMaterialiser(rootScript,options,intent,functions,dictionary,()=>nextGroup++);
     function expandNamed(requested:readonly {member:ScriptMember;name:string}[],path:readonly CallSite[],active:readonly string[]):ErrorsOr<Chunk>{
@@ -182,12 +187,20 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
         });
     }
     function expandGroup(group:Group,path:readonly CallSite[],active:readonly string[]):ErrorsOr<Chunk>{
+        if(group.script.requiresInit&&isInitialising(path))
+            return errors(group.name+': '+initName+' cannot require environment initialisation');
         const steps=group.script.steps;
         const chunks=flattenArrayOfErrorsOr(steps.map(step=>mapErrorsOr('script' in step.action
             ?reference(group,path,step,step.action.script,active):concrete(group,path,step,step.action),
             chunk=>[step.id,chunk] as const)));
         return mapErrorsOr(chunks,entries=>{
             const byStep=new Map(entries),combined=combineChunks(entries.map(([,chunk])=>chunk));
+            if(group.script.requiresInit&&combined.candidates.some(isReady)){
+                const project=group.members[0]!.projectDirectory;
+                const required=requiredProjects.get(project)??new Set<ScriptMember>();
+                for(const member of group.members)required.add(member);
+                requiredProjects.set(project,required);
+            }
             const edges:CandidateEdge[]=[...combined.edges],required=new Set<number>();
             for(const step of steps)for(const prerequisite of step.dependsOn){
                 required.add(prerequisite);
@@ -199,12 +212,52 @@ export function expandScriptComposition(rootScript:string,inputMembers:readonly 
                 exits:joinFrontiers(steps.filter(s=>!required.has(s.id)).map(s=>byStep.get(s.id)!.exits))};
         });
     }
+    // The environment is project-owned. Resolve one definition across the
+    // contributing members instead of scheduling an install per bundle/group.
+    function expandInitialiser(project:string,participants:readonly ScriptMember[],path:readonly CallSite[]=initPath):ErrorsOr<Chunk>{
+        const resolved=flattenArrayOfErrorsOr(participants.map(member=>{
+            const fragment=Object.hasOwn(member.scripts,initName)?member.scripts[initName]:undefined;
+            return fragment?contextual(member.name,resolveScript(member.syntax,initName,fragment)):
+                errors(project+': requiresInit is true but '+initName+' is not defined for '+member.name);
+        }));
+        return flatMapErrorsOr(resolved,scripts=>{
+            const script=scripts[0]!;
+            if(scripts.some(other=>!options.sameScriptData(script,other)))
+                return errors(project+': conflicting '+initName+' script definitions');
+            const group:Group={id:nextGroup++,name:initName,script,members:participants};
+            return mapErrorsOr(expandGroup(group,path,[initName]),chunk=>({
+                ...chunk,candidates:chunk.candidates.map(candidate=>isReady(candidate)?
+                    {...candidate,action:{...candidate.action,stopOnError:true}}:candidate)
+            }));
+        });
+    }
+    function withInitialisers(main:Chunk):ErrorsOr<Expansion>{
+        return mapErrorsOr(flattenArrayOfErrorsOr([...requiredProjects].map(([project,participants])=>{
+            const names=new Set(members.filter(member=>member.projectDirectory===project).map(member=>member.name));
+            const targets=main.candidates.filter(c=>c.members.some(name=>names.has(name)));
+            if(targets.some(c=>c.path.some(site=>site.script===initName)))
+                return errors(project+': use requiresInit instead of an explicit '+initName+' reference in this invocation');
+            return mapErrorsOr(expandInitialiser(project,[...participants]),init=>{
+                const exits=[...new Set([...init.exits.values()].flat())];
+                return {...init,edges:[...init.edges,...targets.flatMap(target=>exits.map(exit=>edge(target.id,exit,'requiresInit')))]};
+            });
+        })),initialisers=>coalesceWorkspaceSingletons({
+                candidates:[...initialisers.flatMap(init=>init.candidates),...main.candidates],
+                edges:[...initialisers.flatMap(init=>init.edges),...main.edges]
+            },options.sameScriptData));
+    }
     const missing=members.filter(m=>!Object.hasOwn(m.scripts,rootScript));
     const present=members.filter(m=>Object.hasOwn(m.scripts,rootScript));
     // A wholly absent script is a single invocation error, not a partial
     // selection. In failing mode an empty probe is deliberately a no-op.
     if(!present.length)return intent.mode==='failing'?value({candidates:[],edges:[]}):errors('Script '+rootScript+' is not defined in selected modules');
     const warnings=missing.map(m=>'Script '+rootScript+' is not defined for module '+m.name);
-    return flatMapErrorsOr({value:present,...(warnings.length?{warnings}:{})},present=>
-        mapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),({candidates,edges})=>coalesceWorkspaceSingletons({candidates,edges},options.sameScriptData)));
+    return flatMapErrorsOr({value:present,...(warnings.length?{warnings}:{})},present=>{
+        if(rootScript===initName){
+            const projects=[...new Set(present.map(member=>member.projectDirectory))];
+            return mapErrorsOr(flattenArrayOfErrorsOr(projects.map(project=>
+                expandInitialiser(project,present.filter(member=>member.projectDirectory===project),[]))),combineChunks);
+        }
+        return flatMapErrorsOr(expandNamed(present.map(member=>({member,name:rootScript})),[],[]),withInitialisers);
+    });
 }

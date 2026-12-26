@@ -19,8 +19,8 @@ test('native check/test/compile retry exact failed modules and regenerate pnpm f
     assert.deepEqual(check.impact,{changed:null,affected:['b','c'],reason:'latest failed status'});
     const commands=check.nodes.map(n=>n.action.command);
     const filter='pnpm --filter "./modules/b" --filter "./modules/c" --fail-if-no-match';
-    assert.deepEqual(commands,[filter+' -r run build',filter+' -r --if-present run test --test-rerun-failures=".node-test-state.json"','pnpm laoban admin metrics --script test --session current']);
-    for(const n of check.nodes.slice(0,2)){
+    assert.deepEqual(commands,['pnpm install',filter+' -r run build',filter+' -r --if-present run test --test-rerun-failures=".node-test-state.json"','pnpm laoban admin metrics --script test --session current']);
+    for(const n of check.nodes.slice(1,3)){
         assert.deepEqual(n.action.validationMembers,['b','c']);
         assert.deepEqual(n.action.reports.map(r=>r.module),['b','c']);
     }
@@ -85,22 +85,23 @@ test('Jest bundle reuses exact pnpm filters and adds onlyFailures only for retri
     const filter='pnpm --filter "./modules/b" --filter "./modules/c" --fail-if-no-match';
     const flags=' --json --outputFile="test-results.json"';
     const retry=' --onlyFailures --passWithNoTests'+flags;
-    assert.deepEqual(check.nodes.map(n=>n.action.command),[filter+' -r run build',filter+' -r --if-present run test'+retry,'pnpm laoban admin metrics --script test --session current']);
-    assert.deepEqual((await plan('compile')).nodes.map(n=>n.action.command),['pnpm --filter "./modules/c" --fail-if-no-match -r run build']);
-    assert.deepEqual((await plan('test')).nodes.map(n=>n.action.command),['pnpm --filter "./modules/b" --fail-if-no-match -r --if-present run test'+retry]);
+    assert.deepEqual(check.nodes.map(n=>n.action.command),['pnpm install',filter+' -r run build',filter+' -r --if-present run test'+retry,'pnpm laoban admin metrics --script test --session current']);
+    assert.deepEqual((await plan('compile')).nodes.map(n=>n.action.command),['pnpm install','pnpm --filter "./modules/c" --fail-if-no-match -r run build']);
+    assert.deepEqual((await plan('test')).nodes.map(n=>n.action.command),['pnpm install','pnpm --filter "./modules/b" --fail-if-no-match -r --if-present run test'+retry]);
     const build=JSON.parse(await success('test','--build','--dry-run','--json'));
-    assert.deepEqual(build.nodes.map(n=>n.action.command),['pnpm -r --if-present run test'+flags]);
+    assert.deepEqual(build.nodes.map(n=>n.action.command),['pnpm install','pnpm -r --if-present run test'+flags]);
     const make=JSON.parse(await success('test','--make','--dry-run','--json'));
     assert.deepEqual(make.impact.affected,['b','c','d']);
-    assert.deepEqual(make.nodes.map(n=>n.action.command),['pnpm --filter "./modules/b" --filter "./modules/c" --filter "./modules/d" --fail-if-no-match -r --if-present run test'+flags]);
+    assert.deepEqual(make.nodes.map(n=>n.action.command),['pnpm install','pnpm --filter "./modules/b" --filter "./modules/c" --filter "./modules/d" --fail-if-no-match -r --if-present run test'+flags]);
 });
 
 test('mixed runner contributions partition commands without leaking Node or Jest flags',async t=>{
     const {config,add,plan}=await fixture(t,{jest:true,nodeModules:['c']});
     await writeFile(join(config,'config.yaml'),'nodeTestConcurrency: 2\n');
     await add('b','test',false);await add('c','test',false);
-    const p=await plan('test');assert.equal(p.nodes.length,2);
-    const byModule=m=>p.nodes.find(n=>n.action.validationMembers.includes(m));
+    const p=await plan('test');assert.equal(p.nodes.length,3);
+    assert.equal(p.nodes[0].action.command,'pnpm install');
+    const byModule=m=>p.nodes.find(n=>n.action.validationMembers?.includes(m));
     assert.deepEqual(byModule('b').action.validationMembers,['b']);
     assert.deepEqual(byModule('c').action.validationMembers,['c']);
     assert.match(byModule('b').action.command,/--onlyFailures --passWithNoTests --json/);
@@ -118,7 +119,8 @@ test('Node default and explicit Jest override select exactly one runner in eithe
         const prep=build.nodes.filter(n=>n.target.scope==='module');
         assert.deepEqual(prep.map(n=>n.target.module).sort(),['a','c','d','e','f']);
         assert.ok(prep.every(n=>n.action.command==='rmFile(.node-test-state.json)'&&!n.action.status));
-        const native=build.nodes.filter(n=>n.target.scope==='workspace');
+        assert.equal(build.nodes[0].action.command,'pnpm install');
+        const native=build.nodes.filter(n=>n.target.scope==='workspace'&&n.action.command!=='pnpm install');
         assert.equal(native.length,2);
         const jest=native.find(n=>n.action.validationMembers.includes('b'));
         assert.deepEqual(jest.action.validationMembers,['b']);
@@ -130,7 +132,8 @@ test('Node default and explicit Jest override select exactly one runner in eithe
         assert.doesNotMatch(node.action.command,/--json|--onlyFailures/);
         await add('a','test',false);await add('b','test',false);
         const retry=await plan('test');
-        assert.equal(retry.nodes.length,2);
+        assert.equal(retry.nodes.length,3);
+        assert.equal(retry.nodes[0].action.command,'pnpm install');
         assert.ok(retry.nodes.every(n=>n.target.scope==='workspace'));
     }
 });
@@ -249,7 +252,7 @@ test('Node test preparation skips test:false even when build requests all module
     await writeFile(path,JSON.stringify({...JSON.parse(await readFile(path,'utf8')),test:false}));
     const p=JSON.parse(await success('test','--build','--dry-run','--json'));
     assert.deepEqual(p.nodes.filter(n=>n.target.scope==='module').map(n=>n.target.module).sort(),['b','c','d','e','f']);
-    const command=p.nodes.find(n=>n.target.scope==='workspace').action;
+    const command=p.nodes.find(n=>n.action.command.includes(' -r --if-present run test')).action;
     assert.deepEqual(command.validationMembers,['b','c','d','e','f']);
     assert.deepEqual(command.reports.map(r=>r.module),['b','c','d','e','f']);
     assert.doesNotMatch(command.command,/--filter "\.\/modules\/a"/);

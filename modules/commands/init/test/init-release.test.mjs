@@ -22,6 +22,12 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
         assert.equal(plan.nodes.at(-1).action.command,'laoban cleanupRelease --build');
         const prepare=JSON.parse(await success('preparePublish','--build','--directory',directory,'--dry-run','--json'));
         assert.ok(prepare.nodes.some(n=>n.action.command==='laoban check --build'));
+        assert.ok(prepare.nodes.every(n=>!n.action.command.includes(' install')));
+        const check=JSON.parse(await success('check','--build','--directory',directory,'--dry-run','--json'));
+        const initialisers=check.nodes.filter(n=>n.path[0]?.script==='initEnvironment');
+        assert.equal(initialisers.length,1);
+        assert.equal(initialisers[0].action.command,demo==='typescript'?'pnpm install':'pnpm --dir modules/web install');
+        assert.equal(initialisers[0].target.scope,'workspace');
         const cleanup=JSON.parse(await success('cleanupRelease','--directory',directory,'--dry-run','--json'));
         assert.ok(cleanup.nodes.length);assert.ok(cleanup.nodes.every(n=>n.action.command==='rmDir(dist)'));
         const initial=JSON.parse(await success('publishPackages','--build','--directory',directory,'--dry-run','--json'));

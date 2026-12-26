@@ -3,7 +3,6 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {writeFile,stat,readFile,cp} from 'node:fs/promises';
-import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {fixture,ok} from '../test-support/failing-fixture.mjs';
 import {runCli} from '../test-support/cli-fixture.mjs';
@@ -168,7 +167,12 @@ fs.writeFileSync('test-results.json',JSON.stringify({success:true,duration_ms:10
         const result=await run(...args,'--dry-run','--json');assert.equal(result.code,0,result.stderr);
         return JSON.parse(result.stdout);
     };
-    const producers=p=>p.nodes.filter(n=>n.target.scope==='workspace');
+    const producers=p=>{
+        const initialisers=p.nodes.filter(n=>n.path[0]?.script==='initEnvironment');
+        assert.equal(initialisers.length,1);
+        assert.equal(initialisers[0].action.command,'pnpm install');
+        return p.nodes.filter(n=>n.target.scope==='workspace'&&n.path[0]?.script!=='initEnvironment');
+    };
     const compiled=producers(await dry('compile','--build'));
     assert.equal(compiled.length,1);
     assert.deepEqual(compiled[0].action.validationMembers,enabled);
@@ -208,8 +212,6 @@ fs.writeFileSync('test-results.json',JSON.stringify({success:true,duration_ms:10
     assert.deepEqual(rev.flatMap(n=>n.action.validationMembers).sort(),['a','b','c','d']);
     for(const [a,b] of [['a','b'],['b','c'],['c','d']])
         assert.ok(reverse.edges.some(e=>e.from===rev.find(n=>n.members.includes(a)).id&&e.to===rev.find(n=>n.members.includes(b)).id));
-    const install=spawnSync('pnpm install --offline',{shell:true,cwd:root,encoding:'utf8',timeout:20000});
-    assert.equal(install.status,0,install.stderr||install.stdout);
     for(const [script,marker,file,metric] of [['compile','built','tsc-results.txt','files'],['test','tested','test-results.json','tests']]){
         const result=await run(script,'--build');assert.equal(result.code,0,result.stdout+'\n'+result.stderr);
         for(const name of enabled){

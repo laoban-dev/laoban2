@@ -9,11 +9,11 @@ import {parse, root, read, planFor, reachable} from '../test-support/publication
 test('preparation checks the full workspace once, then prepares manifests; publication alone orders dependencies',async()=>{
     const plan=planFor('preparePublish','--build'),publish=planFor('publishPackages','--build');
     const build=plan.nodes.filter(n=>n.action.executor==='shell');
-    assert.deepEqual(build.map(n=>n.action.command),['pnpm laoban update','pnpm install','pnpm laoban check --build']);
+    assert.deepEqual(build.map(n=>n.action.command),['pnpm laoban update','pnpm laoban check --build']);
     const pub=publish.nodes.filter(n=>n.action.executor==='npm-publish'&&n.action.command!=='validate-git'),prepare=plan.nodes.filter(n=>n.action.executor==='npm-prepare');assert.ok(pub.length>1);
     assert.equal(prepare.length,pub.length);
     const version=parse(await readFile(join(root,'.laoban','version.yaml'),'utf8')).version;
-    assert.ok(prepare.every(n=>n.action.command===version&&reachable(plan,n.id,build[2].id)));
+    assert.ok(prepare.every(n=>n.action.command===version&&reachable(plan,n.id,build[1].id)));
     const byName=new Map(pub.map(n=>[n.target.module,n]));
     const checks=publish.nodes.filter(n=>n.action.command==='validate-git');
     assert.equal(checks.length,1);assert.equal(checks[0].target.scope,'workspace');

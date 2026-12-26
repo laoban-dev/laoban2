@@ -59,7 +59,7 @@ only compiles that module, and each module's tests exercise its compiled
 output. No package is fetched from a registry for these internal links;
 `workspace:*` requires the local package.
 
-After `pnpm install --frozen-lockfile` the configured Laoban scripts run directly. No separate pnpm workspace build will be needed before `check`:
+The configured Laoban compile and test scripts declare `requiresInit: true`: they run the project’s `initEnvironment` (`pnpm install`) once per invocation, including when composed by check. No separate pnpm workspace build will be needed before `check`:
 
 ```powershell
 laoban check --plan normalised

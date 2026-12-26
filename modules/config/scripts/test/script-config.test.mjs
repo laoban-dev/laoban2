@@ -149,3 +149,14 @@ test('native links order is an explicit directional capability of partitionable 
         assert.ok(bad.errors);
     }
 });
+
+test('requiresInit is script-level, defaults to false and can be overridden by a later contribution',()=>{
+    const base=parse({check:{description:'Check',requiresInit:true,script:'global:check'}});
+    assert.equal(resolve(base).check.requiresInit,true);
+    assert.equal(resolve(mergeScriptFragments(base,parse({check:{description:'Later'}}))).check.requiresInit,true);
+    assert.equal(resolve(mergeScriptFragments(base,parse({check:{requiresInit:false}}))).check.requiresInit,false);
+    assert.equal(resolve(parse({check:{description:'Check',script:'global:check'}})).check.requiresInit,false);
+    for(const requiresInit of ['true',null,1])
+        assert.match(parseScriptFragments('fixture',{check:{requiresInit}}).errors[0],/requiresInit: expected boolean/);
+    assert.match(parseScriptFragments('fixture',{check:{script:{command:'check',requiresInit:true}}}).errors[0],/requiresInit: unknown/);
+});

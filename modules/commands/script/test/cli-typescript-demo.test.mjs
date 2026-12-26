@@ -22,11 +22,12 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         const native=p.nodes.filter(n=>n.target.scope==='workspace');
         assert.deepEqual(p.options,{mode:'make',clean:false});
         assert.deepEqual(native.map(n=>[n.target.scope,n.target.module,n.action.command]),[
+            ['workspace',null,'pnpm install'],
             ['workspace',null,select.length?'pnpm --filter "./modules/hello" --fail-if-no-match -r run build':'pnpm -r run build'],['workspace',null,select.length?'pnpm --filter "./modules/hello" --fail-if-no-match -r --if-present run test --test-rerun-failures=".node-test-state.json"':'pnpm -r --if-present run test --test-rerun-failures=".node-test-state.json"']
         ]);
-        assert.equal(p.generations.length,3);
-        assert.equal(p.edges.length,prep.length*2);
-        for(const n of prep){assert.ok(p.edges.some(e=>e.from===n.id&&e.to===native[0].id));assert.ok(p.edges.some(e=>e.from===native[1].id&&e.to===n.id));}
+        assert.equal(p.generations.length,4);
+        assert.equal(p.edges.length,prep.length*2+1);
+        for(const n of prep){assert.ok(p.edges.some(e=>e.from===n.id&&e.to===native[1].id));assert.ok(p.edges.some(e=>e.from===native[2].id&&e.to===n.id));}
         assert.ok(native.every(n=>n.action.directory.replaceAll('\\','/').replace(/\/$/,'')===demo.replaceAll('\\','/').replace(/\/$/,'')));
         const built=await plan('--build');assert.deepEqual(built.options,{mode:'build',clean:false});
         assert.deepEqual(built.nodes,p.nodes);
@@ -44,6 +45,7 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
         assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
     };
     assert.deepEqual((await inspect()).nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),[
+        'pnpm install',
         'pnpm --filter "./modules/independent" --fail-if-no-match -r run build',
         'pnpm --filter "./modules/independent" --fail-if-no-match -r --if-present run test --test-rerun-failures=".node-test-state.json"'
     ]);
@@ -55,13 +57,14 @@ test('TypeScript demo delegates compilation and testing to native workspace comm
     const affected=await inspect();
     assert.deepEqual(affected.impact,{changed:['@demo/domain'],affected:['@demo/domain','@demo/hello'],reason:'working-tree'});
     const filter='pnpm --filter "./modules/domain" --filter "./modules/hello" --fail-if-no-match';
-    assert.deepEqual(affected.nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),[filter+' -r run build',filter+' -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
+    assert.deepEqual(affected.nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),['pnpm install',filter+' -r run build',filter+' -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
     assert.deepEqual((await inspect('-m','^@demo/hello$')).nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),[
+        'pnpm install',
         'pnpm --filter "./modules/hello" --fail-if-no-match -r run build',
         'pnpm --filter "./modules/hello" --fail-if-no-match -r --if-present run test --test-rerun-failures=".node-test-state.json"'
     ]);
     assert.equal((await inspect('-m','^@demo/utilities$')).nodes.length,0);
-    assert.deepEqual((await inspect('--build')).nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),['pnpm -r run build','pnpm -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
+    assert.deepEqual((await inspect('--build')).nodes.filter(n=>n.target.scope==='workspace').map(n=>n.action.command),['pnpm install','pnpm -r run build','pnpm -r --if-present run test --test-rerun-failures=".node-test-state.json"']);
     // A narrowed selection for a directory containing a glob or shell
     // metacharacter must fail, not widen the native command.
     const unsafe=join(demo,'modules','bad&name');

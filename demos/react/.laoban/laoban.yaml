@@ -3,10 +3,15 @@ description: A small react example with managed configuration
 templates: templates
 parents: [bundles/common, bundles/react]
 scripts:
+  initEnvironment:
+    description: Install project dependencies
+    script: global:pnpm --dir modules/web install
   compile:
+    requiresInit: true
     description: Compile the project
     script: pnpm run build
   test:
+    requiresInit: true
     description: Run tests
     status: true
     script: pnpm run test

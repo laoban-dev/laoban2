@@ -18,7 +18,7 @@ export const standardExecutorSyntax:ExecutorSyntax=new Map([['shell',{scope:'mod
 export type StepAction={scope:Scope;executor:string;command:string}|{script:string}
 export interface StepPolicy {nativeLinksOrder?:LinksOrder;commandPartition?:boolean;selectModules?:string;profilePartition?:ProfilePartition;guard:Guard;osGuard:string|null;directory:string|null;linksOrder:LinksOrder;make:boolean;stopOnError:boolean;singleton:boolean|null;status:boolean}
 export interface Step {result?:readonly ResultDefinition[];id:number;name:string|null;action:StepAction;dependsOn:number[];policy:StepPolicy}
-export interface Script {description:string;steps:readonly [Step,...Step[]]}
+export interface Script {description:string;requiresInit:boolean;steps:readonly [Step,...Step[]]}
 export type Scripts=Readonly<Record<string,Script>>
 function action(syntax:ExecutorSyntax,opts:StepOptions,local:StepOptions,command:string):ErrorsOr<StepAction>{
     if(command.startsWith('script:')){
@@ -78,7 +78,7 @@ export function resolveScript(syntax:ExecutorSyntax,name:string,fragment:ScriptF
     if(cycles.length)return errors(name+'.script: cyclic step prerequisites: '+JSON.stringify(cycles))
     const [first,...rest]=steps.value
     if(!first)return errors(name+'.script: expected at least one step')
-    return value({description:fragment.description,steps:[first,...rest]})
+    return value({description:fragment.description,requiresInit:fragment.requiresInit??false,steps:[first,...rest]})
 }
 export function resolveScripts(syntax:ExecutorSyntax,fragments:ScriptFragments):ErrorsOr<Scripts>{
     return mapErrorsOr(flattenArrayOfErrorsOr(Object.entries(fragments).map(([name,fragment])=>mapErrorsOr(resolveScript(syntax,name,fragment),script=>[name,script] as const))),Object.fromEntries)

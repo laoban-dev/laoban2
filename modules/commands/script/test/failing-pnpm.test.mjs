@@ -15,7 +15,7 @@ test('native pnpm retry runs one filtered test command, collects only its module
     }
     await add('b','test',false);await add('c','compile',false);await add('a','test',true);
     const p=await plan('test');
-    assert.equal(p.nodes.length,1);assert.deepEqual(p.nodes[0].action.validationMembers,['b']);
+    assert.equal(p.nodes.length,2);assert.equal(p.nodes[0].action.command,'pnpm install');assert.deepEqual(p.nodes[1].action.validationMembers,['b']);
     await success('test','--failing');
     assert.ok((await stat(join(root,'modules','b','ran'))).isFile());
     for(const name of ['a','c','d','e','f'])await assert.rejects(stat(join(root,'modules',name,'ran')),{code:'ENOENT'});

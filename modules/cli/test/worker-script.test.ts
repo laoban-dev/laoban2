@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
-import {join} from 'node:path';
+import {join,isAbsolute} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {nativeWorkerServices} from '../src/worker-command';
@@ -14,7 +14,7 @@ import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
 import {encodeArchive} from '@laoban/zip-io';
 
 const git=(root:string,...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8',windowsHide:true}).trim();
-test('named scripts share worker dispatch, evidence, overrides and pinned delivery verification', {timeout:120000},async t=>{
+test('named scripts share worker dispatch, evidence, overrides and pinned delivery verification', {timeout:180000},async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban worker script ')),project=join(root,'project'),shared=join(root,'shared');
     const marker=join(project,'.laoban');
     await mkdir(marker,{recursive:true});
@@ -25,8 +25,10 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     await configure(false);
     git(project,'init','-q');git(project,'config','user.name','Test');git(project,'config','user.email','test@example.invalid');git(project,'config','commit.gpgsign','false');git(project,'config','core.autocrlf','false');
     async function commit(command:string){
-        await writeFile(join(marker,'laoban.yaml'),JSON.stringify({name:'check-project',scripts:{check:{description:'check',script:'global:'+command},
-            admin:{description:'custom named script',script:'global:echo custom-${args0}'},
+        await writeFile(join(marker,'laoban.yaml'),JSON.stringify({name:'check-project',scripts:{check:{description:'check',requiresInit:true,script:'global:'+command},
+            initEnvironment:{description:'initialise environment',script:'global:echo environment-init-marker'},
+            pwd:{description:'Show the working directory of each module',script:'file:pwd'},
+            admin:{description:'custom named script',requiresInit:true,script:'global:echo custom-${args0}'},
             compile:{description:'compile',script:'global:echo compile-marker'},test:{description:'test',script:'global:echo test-marker'},
             mutate:{description:'change worker checkout',script:`global:node -e "require('node:fs').appendFileSync('module.laoban.yaml',' ')"`},
             customFailure:{description:'fail ordinary script',script:'global:node -e "process.exit(7)"'}}}));
@@ -54,7 +56,7 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     assert.equal(conflict.status,1);assert.match(conflict.stderr,/Choose --local or --worker/);
     const received=await runCli(project,['check','--all','--verbose','--worker']);
     assert.equal(received.status,0,received.stdout+'\n'+received.stderr);
-    assert.match(received.stdout,/worker-marker/);assert.match(received.stdout,/Worker check passed/);
+    assert.match(received.stdout,/worker-marker/);assert.equal(received.stdout.match(/environment-init-marker/g)?.length,1);assert.match(received.stdout,/Worker check passed/);
     const jobs=await readdir(join(shared,'jcl'));assert.equal(jobs.length,1);
     assert.deepEqual((await store.state(jobs[0]!)).result,{status:'succeeded',revision:first});
     const session=JSON.parse(await readFile(join(shared,'jcl',jobs[0]!,'jcl.json'),'utf8')).script.session;
@@ -74,7 +76,7 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     await configure(false);
     const custom=await runCli(project,['script','admin','--worker','--all','--','hello world']);
     assert.equal(custom.status,0,custom.stdout+'\n'+custom.stderr);
-    assert.match(custom.stdout,/custom-hello world/);
+    assert.match(custom.stdout,/custom-hello world/);assert.match(custom.stdout,/environment-init-marker/);
     assert.match(custom.stdout,/Worker admin passed/);
     const customJobs=(await readdir(join(shared,'jcl'))).sort();
     const customJcl=JSON.parse(await readFile(join(shared,'jcl',customJobs.at(-1)!,'jcl.json'),'utf8'));
@@ -82,8 +84,8 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     assert.deepEqual(customJcl.args,['admin','--all','--','hello world']);
     assert.deepEqual((await store.state(customJobs.at(-1)!)).result,{status:'succeeded',revision:first});
     await configure(true);
-    const customLocal=await runCli(project,['script','admin','--local','--','local']);
-    assert.equal(customLocal.status,0,customLocal.stderr);assert.doesNotMatch(customLocal.stdout,/Offered admin/);
+    const customLocal=await runCli(project,['script','admin','--local','--verbose','--','local']);
+    assert.equal(customLocal.status,0,customLocal.stderr);assert.doesNotMatch(customLocal.stdout,/Offered admin/);assert.match(customLocal.stdout,/environment-init-marker/);
     for(const name of ['compile','test']){
         const remote=await runCli(project,[name,'--all','--verbose']);
         assert.equal(remote.status,0,remote.stdout+'\n'+remote.stderr);
@@ -174,6 +176,19 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     const automatic=await runCli(project,['check','--all'],{scriptExecutor});
     assert.equal(automatic.status,0,automatic.stdout+'\n'+automatic.stderr);assert.match(automatic.stdout,/Worker check passed/);
     assert.equal(resolutions,2);
+    const localPwd=await runCli(project,['pwd','--local','--all'],{scriptExecutor});
+    assert.equal(localPwd.status,0,localPwd.stderr);
+    assert.equal(localPwd.stdout.trim(),project);
+    const remotePwd=await runCli(project,['pwd','--worker','--all'],{scriptExecutor});
+    assert.equal(remotePwd.status,0,remotePwd.stdout+'\n'+remotePwd.stderr);
+    assert.doesNotMatch(remotePwd.stdout,/environment-init-marker/);
+    assert.match(remotePwd.stdout,/Worker pwd passed/);
+    const workerDirectory=remotePwd.stdout.split(/\r?\n/).find(line=>isAbsolute(line));
+    assert.ok(workerDirectory,'Worker must print its private checkout directory');
+    assert.notEqual(workerDirectory,project);
+    assert.equal(JSON.parse(await readFile(join(workerDirectory,'module.laoban.yaml'),'utf8')).name,'module');
+    const pwdJobs=(await readdir(join(shared,'jcl'))).sort();
+    assert.deepEqual((await store.state(pwdJobs.at(-1)!)).result,{status:'succeeded',revision:third});
     const stopped=once(child,'exit');await store.requestStop(workerId);assert.equal((await stopped)[0],0);
 });
 

@@ -27,7 +27,7 @@ test('real make check renders declarative summary from its own session after fai
     const quote=s=>'"'+s.replaceAll('\\','/')+'"';
     await writeFile(join(root,'package.json'),JSON.stringify({name:'fixture',private:true,scripts:{laoban:'node --conditions=development --require '+quote(preload[2])+' '+quote(cli)}}));
     await writeFile(join(root,'pnpm-workspace.yaml'),'packages:\n  - modules/*\n');
-    await writeFile(join(root,'.gitignore'),'.log\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n.laoban/sessions/\ntsc-results.txt\ntest-results.json\n.node-test-state.json\nnode_modules/\n');
+    await writeFile(join(root,'.gitignore'),'.log\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n.laoban/sessions/\ntsc-results.txt\ntest-results.json\n.node-test-state.json\nnode_modules/\npnpm-lock.yaml\n');
     for(const name of ['a','b']){
         const dir=join(root,'modules',name);await mkdir(dir,{recursive:true});
         await writeFile(join(dir,'module.laoban.yaml'),JSON.stringify({name,language:'typescript'}));
@@ -42,9 +42,9 @@ test('real make check renders declarative summary from its own session after fai
     const env={...process.env,TS_NODE_PROJECT:join(workspace,'tsconfig.json')};delete env.NODE_TEST_CONTEXT;delete env.LAOBAN_SESSION;
     const run=(...args)=>spawnSync(process.execPath,[...preload,cli,...args],{cwd:root,env,encoding:'utf8',timeout:60000});
     const dry=run('check','--dry-run','--json');assert.equal(dry.status,0,dry.stderr);
-    const plan=JSON.parse(dry.stdout);assert.equal(plan.nodes.length,4);assert.ok(plan.nodes[0].action.command.includes('./modules/b'));
+    const plan=JSON.parse(dry.stdout);assert.equal(plan.nodes.length,5);assert.equal(plan.nodes[0].action.command,'pnpm install');assert.ok(plan.nodes[1].action.command.includes('./modules/b'));
     assert.equal(plan.nodes.at(-1).action.command,'pnpm laoban admin metrics --script test --session current');
-    assert.equal(plan.nodes[2].action.stopOnError,false);
+    assert.equal(plan.nodes[3].action.stopOnError,false);
     const empty=run('check','--dry-run','--json','-m','^a$');assert.equal(empty.status,0,empty.stderr);assert.deepEqual(JSON.parse(empty.stdout).nodes,[]);
     const result=run('check');assert.notEqual(result.status,0,result.stdout);
     assert.match(result.stderr,/exit code 1/);

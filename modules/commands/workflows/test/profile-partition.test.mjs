@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {readFile,writeFile,stat} from 'node:fs/promises';
 import {fixture,ok} from '../test-support/failing-fixture.mjs';
 
@@ -61,10 +60,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
         await store.appendProfile({schemaVersion:1,session:'2026-01-01-001-check',instance:module,invocation:'check',script:'test',step:2,
             directory:'modules/'+module,finishedAt:'2026-01-01T00:00:01.000Z',durationNs:ms*1e6,attribution:{project:'fixture',module,component:null}},'modules/'+module);
     }
-    // Install once, as in a normal developer checkout. Do not race pnpm's
-    // automatic first-install logic across the producers.
-    const install=spawnSync('pnpm install --offline',{shell:true,cwd:root,encoding:'utf8',timeout:20000});
-    assert.equal(install.status,0,install.stderr||install.stdout);
+    // The shipped bundle initialises the workspace before the producers.
     const result=await run('test','--build','--debug','--focus','scripts');
     assert.equal(result.code,0,result.stdout+'\n'+result.stderr);
     for(const name of ['a','b','c','d','e','f']){

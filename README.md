@@ -76,11 +76,27 @@ depends on initiating-machine history. Administrative commands and ad-hoc `run` 
 Dispatch is disabled by default. Use `--local` for scripts requiring developer-local
 state, credentials or side effects (such as publication).
 
-The worker runs the ordinary CLI in its private checkout. It does not run
-an additional preparation or install command. Dependency setup required by
-a script is the responsibility of that project's ordinary script, just as it
-is in a developer checkout. Git ignored build artifacts and dependencies
-remain cached. Worker checkout modifications are not copied back to the developer;
+The worker runs the ordinary CLI in its private checkout, using the same
+script plan as local execution. Dependency setup is project-defined: a script
+may declare `requiresInit: true` (default false). Laoban runs the project's
+`initEnvironment` script once, before the required work, in either execution
+environment. Composed scripts inherit the requirement from their active
+children; dry runs include the initialiser without executing it. A failed
+initialiser blocks dependent work. For example:
+
+```yaml
+scripts:
+  initEnvironment:
+    description: Install project dependencies
+    script: global:pnpm install
+  compile:
+    description: Compile the project
+    requiresInit: true
+    script: global:pnpm run build
+```
+
+There is no worker-specific install command or dependency freshness heuristic.
+Git ignored build artifacts and dependencies remain cached. Worker checkout modifications are not copied back to the developer;
 if a script modifies its source, the exit outcome is retained but no unchanged-source
 revision proof is issued. Patch verification requires that proof. Projects must
 ignore their normal generated script output and
@@ -320,8 +336,8 @@ JavaScript tests remain runnable during the language-conformance ratchet migrati
 
 ## Profile-guided test parallelism
 
-Run `pnpm install` once after changing workspace dependencies, then use
-`pnpm laoban test` or `pnpm laoban check` as usual. The TypeScript test
+Use `pnpm laoban test` or `pnpm laoban check` as usual; the TypeScript
+bundle initialises dependencies once per invocation. The TypeScript test
 bundle automatically uses recent per-module timings to isolate at most two
 substantially slower modules per compatible group into their own filtered pnpm
 commands, with all remaining modules in one normal group. Set `maxSlowRunners` in the bundle's
@@ -631,7 +647,7 @@ records its own session log, status and profile. This checks exact version
 visibility, not the distribution tag or a complete consumer installation.
 A verification failure does not affect the publication session, tag or cleanup.
 
-TypeScript preparation runs update, pnpm install and the full `check --build`
+TypeScript preparation runs update and the full `check --build` (which runs the project's `initEnvironment`)
 in order (including compile and test), then prepares publication manifests.
 The separate child check invocation is a hard failure boundary even though
 the ordinary test step is soft-failing to allow metrics output. Upload does

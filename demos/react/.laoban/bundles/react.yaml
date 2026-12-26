@@ -7,7 +7,6 @@ scripts:
     script:
       - command: 'global:${releaseCli} update'
         singleton: true
-      - command: pnpm install
       - command: 'global:${releaseCli} check --build'
         singleton: true
       - command: 'npm-prepare:${version}'

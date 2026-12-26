@@ -63,6 +63,9 @@ test('project migration integrates with previous stages and standard V2 script p
     assert.deepEqual(doc.parents,['bundles/common','bundles/typescript','bundles/node-test','bundles/jest']);
     assert.equal(doc.scripts,undefined);
     const bundle=await f.doc('.laoban/bundles/typescript.yaml');
+    assert.equal(bundle.scripts.initEnvironment.script,'global:pnpm install');
+    assert.equal(bundle.scripts.compile.requiresInit,true);
+    assert.equal(bundle.scripts.test.requiresInit,true);
     assert.equal(bundle.scripts.compile.script.commandPartition,true);
     assert.equal(bundle.scripts.compile.script.linksOrder,true);
     assert.equal(bundle.scripts.compile.script.nativeLinksOrder,true);
