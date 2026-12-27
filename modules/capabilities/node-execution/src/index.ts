@@ -20,29 +20,33 @@ export const nativePnpmVersion=():Promise<string|undefined>=>new Promise(resolve
     (error,stdout)=>resolve(error?undefined:stdout.trim()));
 });
 
+/** Interpret only complete, absolute workspace membership from pnpm's JSON. */
+export function parseWorkspaceSelectionDirectories(directory:string,stdout:string):readonly string[]|undefined{
+    try{
+        const input:unknown=JSON.parse(stdout);
+        if(!Array.isArray(input)||!input.length)return undefined;
+        const directories:string[]=[];
+        for(const item of input as readonly unknown[]){
+            if(typeof item!=='object'||item===null||!('path' in item)||typeof item.path!=='string'||!isAbsolute(item.path))return undefined;
+            const path=relative(directory,item.path).split(sep).join('/')||'.';
+            if(isAbsolute(path)||path==='..'||path.startsWith('../'))return undefined;
+            directories.push(path);
+        }
+        return [...new Set(directories)].sort();
+    }catch{return undefined;}
+}
+
 /** Native workspace membership, not an inference from Laoban markers.
- * A failed or malformed read-only probe means inclusion filters only. */
-export async function nativeWorkspaceSelectionDirectories(directory:string):Promise<readonly string[]|undefined>{
+ * A failed or malformed read-only probe means inclusion filters only.
+ * Explicit child environment injection permits isolated native tests without
+ * starting another Node process or changing process.env. */
+export async function nativeWorkspaceSelectionDirectories(directory:string,environment:Readonly<NodeJS.ProcessEnv>=process.env):Promise<readonly string[]|undefined>{
     try{await readFile(join(directory,'pnpm-workspace.yaml'));}catch{return undefined;}
     return new Promise(resolve=>{
         exec('pnpm -r list --depth -1 --json',{cwd:directory,timeout:10000,maxBuffer:4*1024*1024,windowsHide:true,
-            env:{...process.env,COREPACK_ENABLE_NETWORK:'0',COREPACK_ENABLE_AUTO_PIN:'0',COREPACK_ENABLE_PROJECT_SPEC:'0',
+            env:{...environment,COREPACK_ENABLE_NETWORK:'0',COREPACK_ENABLE_AUTO_PIN:'0',COREPACK_ENABLE_PROJECT_SPEC:'0',
                 npm_config_offline:'true',npm_config_manage_package_manager_versions:'false',npm_config_package_manager_strict:'false'}},
-        (error,stdout)=>{
-            if(error){resolve(undefined);return;}
-            try{
-                const input:unknown=JSON.parse(stdout);
-                if(!Array.isArray(input)||!input.length){resolve(undefined);return;}
-                const directories:string[]=[];
-                for(const item of input as unknown[]){
-                    if(typeof item!=='object'||item===null||!('path' in item)||typeof item.path!=='string'||!isAbsolute(item.path)){resolve(undefined);return;}
-                    const path=relative(directory,item.path).split(sep).join('/')||'.';
-                    if(isAbsolute(path)||path==='..'||path.startsWith('../')){resolve(undefined);return;}
-                    directories.push(path);
-                }
-                resolve([...new Set(directories)].sort());
-            }catch{resolve(undefined);}
-        });
+        (error,stdout)=>resolve(error?undefined:parseWorkspaceSelectionDirectories(directory,stdout)));
     });
 }
 
