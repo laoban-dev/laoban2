@@ -1,29 +1,56 @@
+import type {DeliveryIdentity} from '../evidence/contract';
 import type {FailureAttention,ResolutionPlan} from './resolution-planner';
+import type {UnverifiedDelivery} from './delivery-attention';
 
 const description=(f:FailureAttention)=>[f.failure.check,f.failure.module??'(unknown module)',f.failure.label].filter(Boolean).join(' ');
+const taskName=(d:DeliveryIdentity)=>d.task?.title??'Unknown task';
+const changeName=(d:DeliveryIdentity)=>d.task&&d.key.startsWith(d.task.id+'/')?d.key.slice(d.task.id.length+1):d.key;
+const deliveryName=(d:DeliveryIdentity)=>'#'+d.number+' '+taskName(d)+' — '+changeName(d);
+
 function detail(f:FailureAttention):string{
-    return (f.actionability==='investigate'?'INVESTIGATE ':'INSUFFICIENT EVIDENCE ')+description(f)+
+    return (f.actionability==='investigate'?'INVESTIGATE ':f.actionability==='ignored'?'IGNORED ':'INSUFFICIENT EVIDENCE ')+description(f)+
         ' — '+f.confidence+'\n  Observed: '+f.observedAt.map(r=>r.slice(0,12)).join(', ')+
-        '\n  Candidates: '+(f.candidates.map(c=>'#'+c.number+' '+c.key).join(', ')||'(unknown)')+'\n';
+        '\n  Candidates: '+(f.candidates.map(deliveryName).join(', ')||'(unknown)')+'\n';
+}
+
+function unverifiedLines(rows:readonly UnverifiedDelivery[],full:boolean):string[]{
+    if(!rows.length)return [];
+    const visible=full?rows:rows.slice(0,10);
+    const groups=new Map<string,UnverifiedDelivery[]>();
+    for(const row of visible){
+        const id=row.task?.id??'';
+        const group=groups.get(id)??[];group.push(row);groups.set(id,group);
+    }
+    const lines=['','Awaiting verification ('+rows.length+')'];
+    for(const group of groups.values()){
+        lines.push('  '+taskName(group[0]!));
+        for(const row of group)lines.push('    #'+row.number+' '+changeName(row)+(full?' @ '+row.revision+' ('+row.session+') — '+row.state:''));
+    }
+    if(visible.length<rows.length)lines.push('  … '+(rows.length-visible.length)+' more; use --full.');
+    return lines;
 }
 
 /** The default projection is for the developer, not a trace of the planner. */
 export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=false):string{
     const actionable=plan.failures.filter(f=>f.actionability==='investigate');
-    const insufficient=plan.failures.length-actionable.length;
+    const insufficient=plan.failures.filter(f=>f.actionability==='insufficient-evidence').length;
+    const ignored=plan.failures.filter(f=>f.actionability==='ignored').length;
     const lines=['Resolution plan — '+project,'HEAD '+(full?plan.head:plan.head.slice(0,12))+' — '+plan.headVerification.toUpperCase()];
-    if(plan.rebases.length)lines.push('', 'Rebase required ('+plan.rebases.length+')',...plan.rebases.map(r=>'  #'+r.number+' '+r.key+(full?' ('+r.session+')':'')));
+    if(plan.rebases.length)lines.push('', 'Rebase required ('+plan.rebases.length+')',...plan.rebases.map(r=>'  '+deliveryName(r)+(full?' ('+r.session+')':'')));
+    lines.push(...unverifiedLines(plan.unverified,full));
     if(actionable.length){
         lines.push('', 'Investigate ('+actionable.length+')');
         for(const f of actionable.slice(0,full?actionable.length:5))lines.push('  '+description(f)+' — '+f.candidates.length+' candidate(s): '+
-            f.candidates.slice(0,3).map(c=>'#'+c.number).join(', ')+(f.candidates.length>3?', …':''));
+            f.candidates.slice(0,3).map(c=>'#'+c.number+' '+taskName(c)).join(', ')+(f.candidates.length>3?', …':''));
         if(!full&&actionable.length>5)lines.push('  … '+(actionable.length-5)+' more; use --full.');
     }
     if(insufficient)lines.push('',insufficient+' unresolved failure observation(s) lack enough evidence for attribution.');
+    if(plan.ignoredRebases.length||ignored)lines.push('Ignored: '+plan.ignoredRebases.length+' rebase(s), '+ignored+' failure group(s) (evidence retained).');
     if(plan.recommended.some(a=>a.action==='retry'))lines.push('Next: verify current HEAD (laoban check --all --build).');
-    else if(plan.recommended.some(a=>a.action==='wait'))lines.push('Verification pending. If no check is running, verify current HEAD (laoban check --all --build).');
+    else if(plan.recommended.some(a=>a.action==='wait'))lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');
     else if(plan.recommended.some(a=>a.action==='inspect'))lines.push('Next: inspect the current failed check before assigning historical causes.');
     else if(!plan.recommended.length)lines.push('No recommended actions from recorded evidence.');
+    if(full&&plan.ignoredRebases.length)lines.push('', 'Ignored rebases',...plan.ignoredRebases.map(r=>'  '+deliveryName(r)+' ('+r.session+')'));
     if(full&&plan.failures.length)lines.push('', 'Failure details',...plan.failures.map(f=>detail(f).trimEnd()));
     if(full)lines.push('Historical sessions outside HEAD ancestry: '+plan.historicalSessions.length);
     else lines.push('Use --full for details or --json for evidence.');

@@ -100,7 +100,7 @@ test('historical incomplete evidence produces one verification recommendation, n
     assert.deepEqual(plan.recommended,[{action:'wait',reference:sha(50)}]);
     const summary=formatResolutionPlan('@test/project',plan);
     assert.match(summary,/39 unresolved failure observation/);
-    assert.ok(summary.split('\n').length<10);
+    assert.ok(summary.split('\n').length<14);
     assert.doesNotMatch(summary,/Candidates:|INVESTIGATE/);
     assert.match(formatResolutionPlan('@test/project',plan,true),/INSUFFICIENT EVIDENCE/);
     const failedHead=planResolution(facts(integrations,old),history(49));
@@ -120,4 +120,91 @@ test('attribution requires comparable symptom, a bounded interval and recorded i
     assert.ok(missingImpact.failures.every(f=>f.actionability==='insufficient-evidence'));
     assert.ok(!missingImpact.recommended.some(r=>r.action==='investigate'));
     assert.match(formatResolutionPlan('@test/project',plan),/Investigate \(1\)/);
+});
+
+test('ignore is exact human acceptance, never a pass or a resurrection of an old attempt',()=>{
+    const task={id:'thread',title:'Tasks and Patchs'};
+    const attempt=(n:number,session:string):AdmissionFact=>({session,key:'thread/change-12',number:12,attempt:n,outcome:'rebase',revision:null,supersedes:[],task});
+    const first=attempt(1,'first'),second=attempt(2,'second'),third=attempt(3,'third');
+    const ignore={session:'ignore',targetSession:second.session,key:second.key,number:second.number,kind:'ignored' as const};
+    const e={...facts([],[],[first,second]),investigations:[ignore]};
+    const p=planResolution(e,history(12));
+    assert.deepEqual(p.rebases,[]);assert.deepEqual(p.ignoredRebases,[second]);
+    assert.equal(p.headVerification,'unverified');
+    assert.ok(!p.recommended.some(a=>a.action==='rebase'));
+    assert.match(formatResolutionPlan('@test/project',p),/Ignored: 1 rebase/);
+    assert.doesNotMatch(formatResolutionPlan('@test/project',p),/change-12/);
+    assert.match(formatResolutionPlan('@test/project',p,true),/#12 Tasks and Patchs — change-12/);
+    for(const wrong of [{...ignore,key:'other/change'},{...ignore,number:999},{...ignore,targetSession:first.session},{...ignore,kind:'no-change' as const}]){
+        assert.deepEqual(planResolution({...e,investigations:[wrong]},history(12)).rebases,[second]);
+    }
+    assert.deepEqual(planResolution({...e,admissions:[first,second,third]},history(12)).rebases,[third]);
+    assert.deepEqual(planResolution({...e,admissions:[first,second,{...second,session:'second-later'}]},history(12)).rebases,[{...second,session:'second-later'}]);
+});
+
+test('ignoring a failed observation retains evidence; later observation requires attention again',()=>{
+    const i=integration(12);
+    const failureAt=observed(12,[checks(['A'])],true,i.session);
+    const ignore={session:'accept',targetSession:i.session,key:i.key,number:i.number,kind:'ignored' as const};
+    const e={...facts([i],[observed(11,[checks([])]),failureAt]),investigations:[ignore]};
+    const p=planResolution(e,history(12));
+    assert.equal(p.headVerification,'failed');assert.equal(p.failures[0]?.actionability,'ignored');
+    assert.equal(p.failures[0]?.investigations[0]?.kind,'ignored');assert.ok(!p.recommended.some(r=>r.action==='investigate'));
+    const repeat={...failureAt,session:'later-check',completed:'2026-12-27T00:01:00Z'};
+    assert.equal(planResolution({...e,verification:[...e.verification,repeat]},history(12)).failures[0]?.actionability,'investigate');
+    const retry={...repeat,delivery:{session:repeat.session,key:i.key,number:i.number}};
+    const retryIgnore={...ignore,targetSession:repeat.session};
+    assert.equal(planResolution({...e,verification:[...e.verification,retry],investigations:[ignore,retryIgnore]},history(12)).failures[0]?.actionability,'ignored');
+    const other=integration(13);
+    const batch={revision:other.revision,session:other.session,members:[{session:i.session,revision:i.revision,filename:'a.zip'},{session:other.session,revision:other.revision,filename:'b.zip'}]};
+    const shared={...observed(13,[checks(['A'])],true,other.session),batch};
+    const sharedEvidence={...facts([i,other],[observed(11,[checks([])]),shared]),investigations:[ignore]};
+    assert.equal(planResolution(sharedEvidence,history(13)).failures[0]?.actionability,'investigate');
+    assert.equal(planResolution({...sharedEvidence,investigations:[ignore,{...ignore,targetSession:other.session,key:other.key,number:other.number}]},history(13)).failures[0]?.actionability,'ignored');
+});
+
+test('group unchecked integrations by task identity, not title, and clear only on recorded checks',()=>{
+    const task={id:'thread',title:'Tasks and Patchs'},sameTitle={id:'second-task',title:'Tasks and Patchs'};
+    const i={...integration(12),task},j={...integration(13),task},k={...integration(14),key:'second-task/change-14',task:sameTitle};
+    const pending={...observed(14,[],false,k.session),completed:null,outcome:'pending' as const,checks:missing};
+    const e=facts([i,j,k],[pending]);
+    const p=planResolution(e,history(14));
+    assert.equal(p.unverified.length,3);
+    const text=formatResolutionPlan('@test/project',p);
+    assert.equal(text.match(/^  Tasks and Patchs$/gm)?.length,2);
+    assert.match(text,/    #12 change-12/);assert.match(text,/    #13 change-13/);assert.match(text,/    #14 change-14/);
+    assert.match(text,/no completed result recorded/);
+    assert.equal(planResolution({...e,verification:[...e.verification,observed(14,[checks([])],false)]},history(14)).unverified.length,2);
+    assert.equal(planResolution({...e,verification:[...e.verification,observed(14,[checks([])])]},history(14)).unverified.length,0);
+    const batch={revision:j.revision,session:j.session,members:[{session:i.session,revision:i.revision,filename:'a.zip'},{session:j.session,revision:j.revision,filename:'b.zip'}]};
+    const checked={...observed(13,[checks(['A'])],true,j.session),batch};
+    assert.deepEqual(planResolution({...e,verification:[pending,checked]},history(14)).unverified.map(x=>x.number),[14]);
+});
+
+test('real ignore receipt removes rebase from plan and title is retained in full evidence',async t=>{
+    const f=await deliveryFixture(runCli,t);await f.make('conflict.zip');
+    await f.put('source.txt','different human edit\n');f.git('add','source.txt');f.git('commit','-qm','human edit');
+    const result=await f.bad('receive');assert.match(result.stdout,/REBASE REQUIRED/);
+    const before=JSON.parse(await f.ok('plan','--json')) as {plan:{rebases:AdmissionFact[]}};
+    const number=before.plan.rebases[0]!.number;
+    assert.match(await f.ok('plan'),/#\d+ Review — first/);
+    const ignored=await runCli(f.root,['task','ignore',String(number)]);
+    assert.equal(ignored.status,0,ignored.stderr+ignored.stdout);
+    assert.doesNotMatch(await f.ok('plan'),/Rebase required/);
+    assert.match(await f.ok('plan'),/Ignored: 1 rebase/);
+    assert.match(await f.ok('plan','--full'),/#\d+ Review — first/);
+});
+
+test('real deferred receive shows task once and a full check clears the pending list',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    await f.make('first.zip',{},'source.txt');
+    await f.make('second.zip',{change:{id:'second',attempt:1}},'other.txt');
+    await f.ok('receive','--defer-check');
+    const text=await f.ok('plan');
+    assert.match(text,/Awaiting verification \(2\)/);
+    assert.equal(text.match(/^  Review$/gm)?.length,1);
+    assert.match(text,/#\d+ first/);assert.match(text,/#\d+ second/);
+    const checked=await runCli(f.root,['check','--all','--build','--local']);
+    assert.equal(checked.status,0,checked.stderr+checked.stdout);
+    assert.doesNotMatch(await f.ok('plan'),/Awaiting verification/);
 });

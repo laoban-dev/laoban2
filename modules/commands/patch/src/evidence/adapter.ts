@@ -15,17 +15,21 @@ import type {PlannerEvidence,IntegrationFact,AdmissionFact,VerificationFact,Chec
 export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[],observations:readonly StatusRecord[],project:string,
     wholeProjectSessions:ReadonlyMap<string,string>=new Map(),blockedBySession:ReadonlyMap<string,readonly CheckFact[]>=new Map()):PlannerEvidence{
     const bySession=new Map(records.map(r=>[r.session,r])),patches=taskPatches(records,parseManifest,project);
+    const taskByKey=new Map(patches.flatMap(p=>p.manifest?[[p.key,p.manifest.thread] as const]:[]));
+    const patchBySession=new Map(patches.map(p=>[p.session,p]));
     const integrations:IntegrationFact[]=[],admissions:AdmissionFact[]=[];
     for(const patch of patches){
         const raw=bySession.get(patch.session),d=raw&&recordedDelivery(raw);
         if(!d)continue;
         const revision=sha(patch.revision)?patch.revision:null,parent=sha(d.parentRevision)?d.parentRevision:null;
+        const title=patch.manifest?.thread??taskByKey.get(patch.key);
+        const task=title?{task:title}:{};
         if(revision&&d.patchCheck===true){
-            integrations.push({session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest?.change.attempt??null,
+            integrations.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest?.change.attempt??null,
                 revision,parent,...readIntegrationImpact(d.impact,parent,revision)});
         }
         if(patch.manifest&&(d.patchCheck===false||revision&&d.patchCheck===true)){
-            admissions.push({session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest.change.attempt,
+            admissions.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest.change.attempt,
                 outcome:d.patchCheck===false?'rebase':'integrated',revision,supersedes:patch.manifest.supersedes??[]});
         }
     }
@@ -50,7 +54,10 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         const outcome=v.state==='passed'||v.state==='failed'?pinned?v.state:'inconclusive':v.state==='inconclusive'?'inconclusive':owner?.completed?'unverified':'pending';
         const observed=checkObservations(observations,session,project),blocked=blockedBySession.get(session)??[];
         const checks=blocked.length?{kind:'known' as const,value:[...(observed.kind==='known'?observed.value:[]),...blocked]}:observed;
-        verification.set(key,{session,revision,completed:owner?.completed??null,outcome,
+        const patch=patchBySession.get(session);
+        const task=patch&&(patch.manifest?.thread??taskByKey.get(patch.key));
+        const identity=patch&&patch.revision===revision?{delivery:{session,key:patch.key,number:patch.number,...(task?{task}:{})}}:{};
+        verification.set(key,{session,revision,...identity,...(v.batch?{batch:v.batch}:{}),completed:owner?.completed??null,outcome,
             wholeProject:wholeProjectSessions.get(session)===revision,
             checks:outcome==='inconclusive'||outcome==='pending'||outcome==='unverified'?{kind:'missing',reasons:['No definitive revision observation']}:checks});
     }

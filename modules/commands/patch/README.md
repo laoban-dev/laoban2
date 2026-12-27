@@ -429,3 +429,14 @@ and revision-specific impact capture, but does not launch local or worker checks
 It retains committed deliveries as unverified. Rebase handovers and recovery
 rules are unchanged. Use an ordinary full check when ready; a clean full pass
 at a descendant is evidence for the integrated batch, not individual blame.
+
+The experimental plan groups integrated deliveries awaiting a completed check
+by development task. It uses the recorded task title, not the change ID as the
+title. The default lists at most ten of these deliveries; `--full` shows all.
+
+An explicit `laoban task ignore` accepts the exact outstanding delivery
+session, key and number. It removes that rebase from attention without marking
+it verified or deleting evidence. A newer failed attempt still needs attention.
+Likewise a subsequent check can produce fresh failure evidence; a no-change
+investigation is not an ignore. Pending indicates that no completed result
+has been recorded, not that a process is necessarily running.

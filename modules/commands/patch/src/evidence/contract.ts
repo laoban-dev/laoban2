@@ -1,11 +1,12 @@
 import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
+import type {VerificationBatch} from '../delivery/verification-batch';
+
+export interface TaskIdentity {readonly id:string;readonly title:string}
+export interface DeliveryIdentity {readonly session:string;readonly key:string;readonly number:number;readonly task?:TaskIdentity}
 
 /** Normalised facts for the read-only planner. Unknown scope is never a pass
  * for a larger scope. The session remains the authority. */
-export interface IntegrationFact {
-    readonly session:string;
-    readonly key:string;
-    readonly number:number;
+export interface IntegrationFact extends DeliveryIdentity {
     readonly attempt:number|null;
     readonly revision:string;
     readonly parent:string|null;
@@ -14,8 +15,8 @@ export interface IntegrationFact {
     readonly paths:Evidence<readonly string[]>;
     readonly affected:Evidence<readonly string[]>;
 }
-export interface AdmissionFact {
-    readonly session:string;readonly key:string;readonly number:number;readonly attempt:number;
+export interface AdmissionFact extends DeliveryIdentity {
+    readonly attempt:number;
     readonly outcome:'rebase'|'integrated';readonly revision:string|null;
     readonly supersedes:readonly string[];
 }
@@ -33,6 +34,8 @@ export interface VerificationFact {
     readonly session:string;readonly revision:string;readonly completed:string|null;
     readonly outcome:'passed'|'failed'|'inconclusive'|'pending'|'unverified';
     readonly wholeProject:boolean;
+    readonly batch?:VerificationBatch;
+    readonly delivery?:DeliveryIdentity;
     readonly checks:Evidence<readonly CheckFact[]>;
 }
 export interface InvestigationFact {

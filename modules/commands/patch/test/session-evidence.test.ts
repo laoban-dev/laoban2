@@ -18,6 +18,9 @@ const session=(id:string,delivery:object):DeliveryHistoryRecord=>({session:id,st
 test('normalises recorded impact only for exact revision identity, and legacy missing evidence',()=>{
     const evidence=normalisePlannerEvidence([session('first',{filename:'a.zip',manifest,revision:b,parentRevision:a,patchCheck:true,check:false,impact})],[],'@test/project');
     assert.deepEqual(evidence.integrations[0]?.affected,{kind:'known',value:['m']});
+    assert.deepEqual(evidence.integrations[0]?.task,manifest.thread);
+    assert.deepEqual(evidence.admissions[0]?.task,manifest.thread);
+    assert.deepEqual(evidence.verification[0]?.delivery?.task,manifest.thread);
     assert.equal(evidence.verification[0]?.checks.kind,'missing');
     assert.equal(evidence.verification[0]?.wholeProject,false);
     assert.equal(readIntegrationImpact(impact,a,c).affected.kind,'missing');
@@ -54,4 +57,15 @@ test('capture once after commit, retain the exact parent and evidence in deliver
     assert.equal(delivery.check,true);
     assert.equal((await runCli(f.root,['patch','status'],{impactService:service})).status,0);
     assert.equal(calls,1);
+});
+
+test('a separate failed retry retains the exact check session and original task identity',()=>{
+    const initial=session('initial',{filename:'a.zip',manifest,revision:b,patchCheck:true,check:false,impact});
+    const retry=session('retry',{filename:'a.zip',revision:b,check:false});
+    const evidence=normalisePlannerEvidence([initial,retry],[],'@test/project');
+    const v=evidence.verification.find(v=>v.session==='retry');
+    assert.equal(v?.delivery?.session,'retry');
+    assert.equal(v?.delivery?.key,evidence.integrations[0]?.key);
+    assert.equal(v?.delivery?.number,evidence.integrations[0]?.number);
+    assert.deepEqual(v?.delivery?.task,manifest.thread);
 });
