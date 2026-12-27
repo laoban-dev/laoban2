@@ -1,217 +1,56 @@
-import {isDocumentObject,readLocalDocument,resolveProjectDirectory,configurationReferences,canonicaliseContribution} from '@laoban/config-discovery';
-import type {DocumentObject,LocalFileAccess,PathOperations,StructuredFileFormats} from '@laoban/config-discovery';
-import {duplicateModuleNameErrors,nonBlank,parseModule,parseModuleDependencies,parseProject,readVersionSnapshot,rootTemplateContext} from '@laoban/module-discovery';
+import {isDocumentObject,canonicaliseContribution} from '@laoban/config-discovery';
+import type {DocumentObject,LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
+import {duplicateModuleNameErrors,nonBlank,parseModule,parseProject,readVersionSnapshot,rootTemplateContext} from '@laoban/module-discovery';
 import {releaseVersion} from '@laoban/script-config';
 import type {ExecutorSyntax} from '@laoban/script-config';
-import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
+import {isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {inspectPackageCompatibility} from './migration-package-compatibility';
 import {isRetiredLegacyPostProcessor} from './migration-post-processors';
 import type {LoadWorkspace} from './index';
 import {assessMigrationReadiness} from './migration-readiness';
-import type {MigrationReadiness} from './migration-readiness';
 import type {UpdateAccess} from '@laoban/generation';
+import {migrationPair,migrationCounts,present,migrationStatus,rootFileManagement,resolvedReference,parentReferenceState,inspectedReferenceState,migrationFindings} from './migration-evidence';
+import type {MigrationDiagnostic,MigrationFile,MigrationInventory,MigrationModule,MigrationReference,MigrationTemplate,MigrationTemplateReference,RootFileManagement} from './migration-evidence';
+import {migrationSourceAccess,bundled,resolvedState,slash} from './migration-source-access';
+import type {MigrationPaths,AcquiredFile} from './migration-source-access';
+import {validateLegacyConfig,validateLegacyModule} from './migration-document-validation';
 
-/** Native paths are supplied by the composition root, just like file access. */
-export type MigrationPaths = Pick<PathOperations,'dirname'|'join'|'relative'|'resolve'|'isAbsolute'|'sep'>;
-export type MigrationState = 'absent'|'legacy-only'|'new-only'|'both'|'invalid'|'conflict';
-export interface MigrationDiagnostic {
-    readonly severity:'error'|'warning';
-    readonly code:string;
-    readonly path:string;
-    readonly message:string;
-    readonly module?:string;
-    readonly dependency?:string;
-    readonly dependencyField?:string;
-    readonly source?:string;
-    readonly sourceKind?:string;
-}
-export interface MigrationFile {
-    readonly path:string;
-    readonly state:'missing'|'valid'|'invalid';
-    readonly name?:string;
-    readonly template?:string;
-    readonly version?:string;
-}
-export interface MigrationPair {
-    readonly legacy:MigrationFile;
-    readonly current:MigrationFile;
-    readonly state:MigrationState;
-}
-export interface MigrationModule extends MigrationPair {readonly directory:string}
-export interface MigrationTemplate {
-    readonly name:string;
-    readonly path:string;
-    readonly state:'valid'|'invalid'|'unresolved';
-    readonly sources:readonly string[];
-}
-export interface MigrationReference {
-    readonly from:string;
-    readonly reference:string;
-    readonly state:'local'|'bundled'|'unresolved'|'missing'|'invalid';
-}
-export interface MigrationTemplateReference extends MigrationReference {readonly kind:'parent'|'post-processor'|'source'}
-export interface MigrationCounts {
-    readonly legacy:number;
-    readonly current:number;
-    readonly both:number;
-    readonly legacyOnly:number;
-    readonly newOnly:number;
-    readonly invalid:number;
-    readonly conflict:number;
-}
-type RootFileManagement='managed'|'unmanaged'|'unknown';
-export interface MigrationInventory {
-    readonly root:string;
-    readonly status:'not-started'|'in-progress'|'new-only'|'partial';
-    readonly readiness:MigrationReadiness;
-    readonly legacyCleanup:'pending'|'not-detected';
-    readonly project:MigrationPair;
-    readonly version:MigrationPair;
-    readonly modules:readonly MigrationModule[];
-    readonly templates:{readonly legacy:readonly MigrationTemplate[];readonly current:readonly MigrationTemplate[];readonly currentComplete:boolean};
-    readonly packageManager?:{
-        readonly declared?:string;
-        readonly manifest:MigrationFile['state'];
-        readonly workspace:MigrationFile['state'];
-        readonly lockfiles:readonly string[];
-        readonly rootTemplate?:string;
-        readonly rootFiles:{readonly manifest:RootFileManagement;readonly workspace:RootFileManagement};
-    };
-    readonly legacyParents:readonly MigrationReference[];
-    readonly legacyTemplateReferences:readonly MigrationTemplateReference[];
-    readonly legacyScripts:readonly {readonly name:string;readonly from:string}[];
-    readonly diagnostics:readonly MigrationDiagnostic[];
-    readonly summary:{readonly project:MigrationCounts;readonly version:MigrationCounts;readonly modules:MigrationCounts;
-        readonly templates:{readonly legacy:number;readonly current:number};readonly errors:number;readonly warnings:number};
-}
-interface AcquiredFile {readonly file:MigrationFile;readonly document?:DocumentObject}
-const slash=(p:string)=>p.replace(/\\/g,'/');
+export {migrationPair,migrationCounts} from './migration-evidence';
+export type {MigrationState,MigrationDiagnostic,MigrationFile,MigrationPair,MigrationModule,MigrationTemplate,MigrationReference,MigrationTemplateReference,MigrationCounts,MigrationInventory} from './migration-evidence';
+export {bundledTarget,findMigrationRoot} from './migration-source-access';
+export type {MigrationPaths} from './migration-source-access';
+
 const legacyName='package.details.json', currentName='module.laoban.yaml';
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
-const present=(f:MigrationFile)=>f.state!=='missing';
-export function migrationPair(legacy:MigrationFile,current:MigrationFile,conflict=false):MigrationPair {
-    const state:MigrationState=legacy.state==='invalid'||current.state==='invalid'?'invalid':
-        conflict?'conflict':present(legacy)&&present(current)?'both':present(legacy)?'legacy-only':present(current)?'new-only':'absent';
-    return {legacy,current,state};
-}
-export function migrationCounts(pairs:readonly MigrationPair[]):MigrationCounts {
-    return {legacy:pairs.filter(p=>present(p.legacy)).length,current:pairs.filter(p=>present(p.current)).length,
-        both:pairs.filter(p=>p.state==='both').length,legacyOnly:pairs.filter(p=>p.state==='legacy-only').length,
-        newOnly:pairs.filter(p=>p.state==='new-only').length,invalid:pairs.filter(p=>p.state==='invalid').length,
-        conflict:pairs.filter(p=>p.state==='conflict').length};
-}
-const bundlePrefix='@laoban@/';
-const bundled=(path:string)=>path.startsWith(bundlePrefix);
-const external=(ref:string)=>ref.startsWith('@laoban@')||/^[a-z][a-z0-9+.-]*:\/\//i.test(ref);
-/** A virtual resource identity is never a native file path. Absolute aliases
- * must be canonical; relative references may ascend only inside the bundle. */
-export function bundledTarget(base:string,ref:string):string|undefined{
-    const explicit=ref.startsWith('@laoban@');
-    const tail=explicit?ref.slice(bundlePrefix.length):ref;
-    if(explicit&&!bundled(ref)||!tail||/[\\:\x00-\x1f\x7f]/.test(tail)||tail.startsWith('/'))return undefined;
-    const parts=explicit?[]:base.slice(bundlePrefix.length).split('/').filter(Boolean);
-    for(const part of tail.split('/')){
-        if(part==='.'||part==='..'){
-            if(explicit)return undefined;
-            if(part==='..'&&!parts.pop())return undefined;
-        }else if(!part)return undefined;
-        else parts.push(part);
-    }
-    return parts.length?bundlePrefix+parts.join('/'):undefined;
-}
-
-/** This discovery must work before a V2 workspace exists, and must not follow
- * nested projects or links. The nearest legacy or V2 marker owns the inventory. */
-export async function findMigrationRoot(files:LocalFileAccess,paths:MigrationPaths,start:string):Promise<ErrorsOr<string>> {
-    const {dirname,join}=paths;
-    const resolved=await resolveProjectDirectory(files,start);
-    if(isErrors(resolved))return resolved;
-    const inspect=files.inspectEntry??files.inspect;
-    try{
-        for(let dir=resolved.value;;dir=dirname(dir)){
-            if(await inspect(join(dir,'laoban.json'))!==undefined||await inspect(join(dir,'.laoban'))!==undefined)return value(dir);
-            if(dirname(dir)===dir||await inspect(join(dir,'.git'))!==undefined)break;
-        }
-        return errors('No Laoban 1 or Laoban 2 project found above '+start);
-    }catch(e){return makeErrorFromException('Find migration root',e);}
-}
-
 /** Read-only acquisition. Each bad input becomes a finding, rather than
  * aborting discovery of the rest of the workspace. No document contents are
  * included in output (in particular template .env/.npmrc contents). */
 export async function discoverMigration(files:LocalFileAccess,paths:MigrationPaths,formats:StructuredFileFormats,root:string,
                                         loadWorkspace:LoadWorkspace,syntax?:ExecutorSyntax,legacyResources:ReadonlyMap<string,string>=new Map(),packageCompatibility=false,readinessAccess?:Pick<UpdateAccess,'observe'>):Promise<MigrationInventory>{
-    const {dirname,join,relative,resolve,isAbsolute,sep}=paths;
-    const within=(base:string,path:string)=>{const r=relative(base,path);return !isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep);};
-    const inspect=files.inspectEntry??files.inspect;
-    const list=files.readDirectoryEntries;
-    if(!list)throw Error('Migration discovery requires directory listing support');
+    const {dirname,join,resolve}=paths;
+    const source=migrationSourceAccess(files,paths,formats,root,legacyResources);
+    const {within,label,parentDirectory,childPath,legacyTarget,ordinary,inspect,list}=source;
     const diagnostics:MigrationDiagnostic[]=[];
-    const label=(path:string)=>bundled(path)?path:slash(relative(root,path)||'.');
-    const parentDirectory=(path:string)=>bundled(path)?path.lastIndexOf('/')===bundlePrefix.length-1?bundlePrefix:path.slice(0,path.lastIndexOf('/')):dirname(path);
-    const childPath=(base:string,name:string)=>bundled(base)?base.replace(/\/$/,'')+'/'+name:join(base,name);
-    function legacyTarget(base:string,ref:string):string|undefined{
-        if(ref.startsWith('@laoban@')||bundled(base))return bundledTarget(base,ref);
-        if(external(ref))return undefined;
-        const target=resolve(base,ref);
-        return within(root,target)?target:undefined;
-    }
-    const resolvedState=(path:string):MigrationReference['state']=>bundled(path)?'bundled':'local';
     const add=(severity:MigrationDiagnostic['severity'],code:string,path:string,message:string)=>diagnostics.push({severity,code,path:label(path),message});
     const err=(code:string,path:string,message:string)=>add('error',code,path,message);
     const warn=(code:string,path:string,message:string)=>add('warning',code,path,message);
     const report=(code:string,path:string,result:ErrorsOr<unknown>)=>{
-        if(isErrors(result))for(const message of result.errors)err(code,path,message);
-        for(const message of result.warnings??[])warn(code,path,message);
+        diagnostics.push(...migrationFindings(code,label(path),result));
         return !isErrors(result);
     };
-    // Refuse linked ancestors, including a linked .laoban directory.
-    async function ordinary(path:string):Promise<Awaited<ReturnType<typeof inspect>>>{
-        if(bundled(path)){
-            const key=path.slice(bundlePrefix.length);
-            if(legacyResources.has(key))return 'file';
-            if([...legacyResources.keys()].some(name=>name.startsWith(key.replace(/\/$/,'')+'/')))return 'directory';
-            return undefined;
-        }
-        if(!within(root,path))throw Error('Path outside project: '+label(path));
-        const parts=relative(root,path).split(sep).filter(Boolean);
-        let current=root;
-        for(const [i,part] of parts.entries()){
-            current=join(current,part);
-            const kind=await inspect(current);
-            if(i===parts.length-1||kind===undefined)return kind;
-            if(kind!=='directory')throw Error('Expected ordinary directory: '+label(current));
-        }
-        return 'directory';
-    }
-    async function document(path:string,validate?:(doc:DocumentObject)=>boolean):Promise<AcquiredFile>{
-        const result=(state:MigrationFile['state'],doc?:DocumentObject):AcquiredFile=>({file:{path:label(path),state,
-            ...(nonBlank(doc?.name)?{name:doc.name}:{}),...(nonBlank(doc?.template)?{template:doc.template}:{})},...(doc?{document:doc}:{})});
-        try{
-            const kind=await ordinary(path);
-            if(kind===undefined)return result('missing');
-            if(kind!=='file'){err('not-ordinary-file',path,'Expected an ordinary file');return result('invalid');}
-            const decoded=await readLocalDocument(files.paths,bundled(path)?async()=>new TextEncoder().encode(legacyResources.get(path.slice(bundlePrefix.length))!):files.readBytes,path,formats);
-            if(isErrors(decoded)){report('invalid-document',path,decoded);return result('invalid');}
-            if(!isDocumentObject(decoded.value)){err('invalid-document',path,'Expected an object');return result('invalid');}
-            return result(validate&&!validate(decoded.value)?'invalid':'valid',decoded.value);
-        }catch(e){err('read-failed',path,String(e));return result('invalid');}
-    }
+    const document:typeof source.document=async(path,...validations)=>{
+        const evidence=await source.document(path,...validations);
+        diagnostics.push(...evidence.diagnostics);
+        return evidence;
+    };
     const legacyTemplateReferences:MigrationTemplateReference[]=[];
     const legacyParents:MigrationReference[]=[],legacyScripts:{name:string;from:string}[]=[];
     const legacyRegistrations=new Map<string,{base:string;reference:string}>();
     const currentTemplates:MigrationTemplate[]=[];
     const visited=new Set<string>(),active=new Set<string>(),excluded=new Set<string>();
     let legacyParentsUnresolved=false;
-    function legacyConfigValid(path:string,doc:DocumentObject):boolean{
-        let valid=report('invalid-legacy-config',path,configurationReferences(doc));
-        for(const key of ['templates','scripts','properties','defaultEnv']){
-            if(doc[key]!==undefined&&!isDocumentObject(doc[key])){err('invalid-legacy-config',path,key+' must be an object');valid=false;}
-        }
-        return valid;
-    }
     async function visitLegacy(path:string,acquired:AcquiredFile):Promise<void>{
         if(visited.has(path))return;
         visited.add(path);active.add(path);
@@ -226,8 +65,8 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
                 }else if(active.has(target)){
                     state='invalid';legacyParentsUnresolved=true;err('legacy-parent-cycle',path,'Configuration parent cycle: '+ref);
                 }else{
-                    const parent=await document(target,d=>legacyConfigValid(target,d));
-                    state=parent.file.state==='valid'?resolvedState(target):parent.file.state==='missing'?'missing':'invalid';
+                    const parent=await document(target,d=>validateLegacyConfig(label(target),d));
+                    state=parentReferenceState(parent.file.state,resolvedState(target));
                     if(state==='missing')err('missing-legacy-parent',path,'Missing configuration parent: '+ref);
                     if(state!=='local'&&state!=='bundled')legacyParentsUnresolved=true;
                     await visitLegacy(target,parent);
@@ -243,12 +82,10 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
         active.delete(path);
     }
     const legacyPath=join(root,'laoban.json'),currentPath=join(root,'.laoban','laoban.yaml');
-    const legacy=await document(legacyPath,d=>legacyConfigValid(legacyPath,d));
-    const current=await document(currentPath,d=>{
-        const a=report('invalid-current-config',currentPath,parseProject(files.paths,root,d));
-        const b=report('invalid-current-config',currentPath,canonicaliseContribution(currentPath,d,syntax));
-        return a&&b;
-    });
+    const legacy=await document(legacyPath,d=>validateLegacyConfig(label(legacyPath),d));
+    const current=await document(currentPath,
+        d=>migrationFindings('invalid-current-config',label(currentPath),parseProject(files.paths,root,d)),
+        d=>migrationFindings('invalid-current-config',label(currentPath),canonicaliseContribution(currentPath,d,syntax)));
     await visitLegacy(legacyPath,legacy);
     const identityConflict=nonBlank(legacy.file.name)&&nonBlank(current.file.name)&&legacy.file.name!==current.file.name;
     if(identityConflict)err('project-identity-conflict',currentPath,'Legacy and current project names differ');
@@ -280,13 +117,12 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
         if(path!==undefined){
             try{
                 const actual=await ordinary(path);
-                state=actual===expected?resolvedState(path):actual===undefined?'missing':'invalid';
+                state=inspectedReferenceState(resolvedState(path),actual,expected);
             }catch(e){state='invalid';err('invalid-legacy-reference',from,String(e));}
         }
         legacyTemplateReferences.push({from:label(from),reference,kind,state});
         return {state,...(path===undefined?{}:{path})};
     }
-    const resolvedReference=(state:MigrationReference['state'])=>state==='local'||state==='bundled';
     async function checkTemplate(path:string):Promise<Omit<MigrationTemplate,'name'>>{
         const descriptor=childPath(path,'.template.json');
         const cached=checkedTemplates.get(path);
@@ -423,13 +259,8 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
         if(dir!==root&&entries.some(e=>['.git','.laoban','laoban.json'].includes(e.name)))return;
         if(entries.some(e=>e.name===legacyName||e.name===currentName)){
             const a=join(dir,legacyName),b=join(dir,currentName);
-            const old=await document(a,d=>{
-                let valid=true;
-                if(!nonBlank(d.name)||!nonBlank(d.template)){err('invalid-legacy-module',a,'Expected non-empty name and template');valid=false;}
-                for(const field of ['packageJson','guards'])if(d[field]!==undefined&&!isDocumentObject(d[field])){err('invalid-legacy-module',a,field+' must be an object');valid=false;}
-                return report('invalid-legacy-module',a,parseModuleDependencies(label(a),d))&&valid;
-            });
-            const fresh=await document(b,d=>report('invalid-current-module',b,parseModule(label(b),d)));
+            const old=await document(a,d=>validateLegacyModule(label(a),d));
+            const fresh=await document(b,d=>migrationFindings('invalid-current-module',label(b),parseModule(label(b),d)));
             const conflict=nonBlank(old.file.name)&&nonBlank(fresh.file.name)&&old.file.name!==fresh.file.name;
             if(conflict)err('module-identity-conflict',b,'Legacy and current module names differ: '+old.file.name+' / '+fresh.file.name);
             if(old.file.template&&!legacyRegistrations.has(old.file.template)){
@@ -525,12 +356,10 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     const rootTemplate=current.document?.template;
     const rootContext=loadedWorkspace&&rootTemplateContext(files.paths,loadedWorkspace.projects[0]);
     if(rootContext&&isErrors(rootContext))report('invalid-root-template',currentPath,rootContext);
-    const rootFile=(target:string):RootFileManagement=>{
-        if(current.file.state==='invalid'||current.file.state==='valid'&&!loadedWorkspace||rootContext&&isErrors(rootContext))return 'unknown';
-        const effective=rootContext?.value?.module.effectiveTemplate;
-        if(effective?.files.some(f=>f.target===target&&f.ownership==='managed'))return 'managed';
-        return effective?.files.some(f=>f.target.includes('${')&&f.ownership==='managed')?'unknown':'unmanaged';
-    };
+    const effective=rootContext&&!isErrors(rootContext)?rootContext.value?.module.effectiveTemplate:undefined;
+    const rootFile=(target:string):RootFileManagement=>rootFileManagement({
+        currentState:current.file.state,workspaceLoaded:!!loadedWorkspace,contextInvalid:!!rootContext&&isErrors(rootContext),files:effective?.files
+    },target);
     const packageManager=manifest.file.state==='missing'&&pnpmWorkspace.file.state==='missing'&&!lockfiles.length&&rootTemplate===undefined?undefined:{
         ...(declared===undefined?{}:{declared}),manifest:manifest.file.state,workspace:pnpmWorkspace.file.state,lockfiles,
         ...(typeof rootTemplate==='string'?{rootTemplate}:{}),rootFiles:{manifest:rootFile('package.json'),workspace:rootFile('pnpm-workspace.yaml')}
@@ -551,7 +380,7 @@ export async function discoverMigration(files:LocalFileAccess,paths:MigrationPat
     const anyNew=await inspect(join(root,'.laoban'))!==undefined||present(current.file)||present(v2)||currentTemplates.length>0||modules.some(m=>present(m.current));
     if(!present(legacy.file)&&anyOld)err('missing-legacy-root',legacyPath,'Legacy artifacts exist without a legacy project configuration');
     if(!present(current.file)&&anyNew)err('missing-current-root',currentPath,'Current artifacts exist without a current project configuration');
-    const status=!present(legacy.file)&&anyOld||!present(current.file)&&anyNew?'partial':anyOld&&anyNew?'in-progress':anyOld?'not-started':anyNew?'new-only':'partial';
+    const status=migrationStatus({legacy:legacy.file,current:current.file,anyOld,anyNew});
     const evidence:Omit<MigrationInventory,'readiness'>={root:slash(root),status,legacyCleanup:anyOld||lockfiles.some(l=>l!=='pnpm-lock.yaml')?'pending':'not-detected',project,version,modules,templates:{legacy:legacyTemplates,current:currentTemplates,currentComplete},
         ...(packageManager?{packageManager}:{}),legacyParents,legacyTemplateReferences,legacyScripts,diagnostics,summary:{project:migrationCounts([project]),version:migrationCounts([version]),modules:migrationCounts(modules),
             templates:{legacy:legacyTemplates.length,current:currentTemplates.length},errors:diagnostics.filter(d=>d.severity==='error').length,warnings:diagnostics.filter(d=>d.severity==='warning').length}};

@@ -12,7 +12,8 @@
     "@laoban/records": "workspace:*",
     "@laoban/script-config": "workspace:*",
     "@laoban/template": "workspace:*",
-    "@laoban/template-config": "workspace:*"
+    "@laoban/template-config": "workspace:*",
+    "@laoban/validate": "workspace:*"
   },
   "devDependencies": {
     "@laoban/command-script": "workspace:*",

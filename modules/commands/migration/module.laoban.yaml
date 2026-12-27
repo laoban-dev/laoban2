@@ -15,6 +15,7 @@ links:
 - '@laoban/script-config'
 - '@laoban/template'
 - '@laoban/template-config'
+- '@laoban/validate'
 devLinks:
 - '@laoban/command-script'
 - '@laoban/command-update'

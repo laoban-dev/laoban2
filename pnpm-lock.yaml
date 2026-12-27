@@ -808,6 +808,9 @@ importers:
       '@laoban/template-config':
         specifier: workspace:*
         version: link:../../config/templates
+      '@laoban/validate':
+        specifier: workspace:*
+        version: link:../../utils/validate
     devDependencies:
       '@laoban/command-script':
         specifier: workspace:*

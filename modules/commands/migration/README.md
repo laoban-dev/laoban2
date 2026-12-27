@@ -55,6 +55,14 @@ Clipboard failures leave the report visible and return a nonzero exit code. A
 report containing findings is a successful inspection (exit zero); inability
 to locate a project fails. Discovery is recalculated on every invocation.
 
+Internally, `migration-evidence.ts` classifies acquired evidence using pure
+state rules. `migration-source-access.ts` handles bounded native and bundled
+document acquisition using the existing injected file/format ports; it returns
+findings with the acquired evidence instead of mutating the inventory.
+`migration-document-validation.ts` composes independent legacy descriptor checks
+using `@laoban/validate`. Invalid parsed descriptors retain their identity and
+document for subsequent inspection, while unreadable documents do not.
+
 The scan includes ignored descriptor files deliberately, excludes dependency
 and common build trees, registered template folders and nested Git/Laoban
 projects, and does not follow directory symlinks. It checks local legacy
