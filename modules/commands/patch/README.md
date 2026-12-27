@@ -411,3 +411,21 @@ commits and previous observations remain historical evidence.
 
 Continue to use the existing receive, status and resolve commands. This
 diagnostic is intentionally not a replacement for them yet.
+
+Use `laoban patch plan --full` for per-failure attribution details. The normal
+output groups observations that lack sufficient evidence, instead of proposing
+an investigation for each historical unknown. A failed current check with no
+attributable cause needs inspection, not another speculative resolution.
+
+To receive without waiting for verification:
+
+```powershell
+laoban patch receive --defer-check
+laoban check --all --build
+```
+
+Deferred receive uses the ordinary admission transaction, thread bookkeeping
+and revision-specific impact capture, but does not launch local or worker checks.
+It retains committed deliveries as unverified. Rebase handovers and recovery
+rules are unchanged. Use an ordinary full check when ready; a clean full pass
+at a descendant is evidence for the integrated batch, not individual blame.

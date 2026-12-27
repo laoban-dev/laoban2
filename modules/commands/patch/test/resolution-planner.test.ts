@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {planResolution} from '../src/planner/resolution-planner';
+import {formatResolutionPlan} from '../src/planner/format-plan';
 import type {RevisionHistory} from '../src/planner/history';
 import type {PlannerEvidence,IntegrationFact,VerificationFact,CheckFact,AdmissionFact,FailureIdentity} from '../src/evidence/contract';
 import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
@@ -86,4 +87,37 @@ test('diagnostic CLI is read-only against real sessions; existing status and Git
     assert.equal(json.evidence.integrations[0].affected.kind,'missing');
     assert.equal(f.sha(),before);assert.equal(f.git('status','--porcelain'),git);
     assert.deepEqual(await readdir(dir),sessions);assert.match(await f.ok('status'),/HEAD .* — PASSED/);
+});
+
+test('historical incomplete evidence produces one verification recommendation, not an investigation storm',()=>{
+    const old=Array.from({length:39},(_,i)=>({...observed(i+11,[]),outcome:'failed' as const,checks:missing}));
+    const pending={...observed(50,[]),completed:null,outcome:'pending' as const,checks:missing};
+    const integrations=Array.from({length:40},(_,i)=>({...integration(i+11),affected:missing}));
+    const e=facts(integrations,[...old,pending]);
+    const plan=planResolution(e,history(50));
+    assert.equal(plan.failures.length,39);
+    assert.ok(plan.failures.every(f=>f.actionability==='insufficient-evidence'&&f.candidates.length===0));
+    assert.deepEqual(plan.recommended,[{action:'wait',reference:sha(50)}]);
+    const summary=formatResolutionPlan('@test/project',plan);
+    assert.match(summary,/39 unresolved failure observation/);
+    assert.ok(summary.split('\n').length<10);
+    assert.doesNotMatch(summary,/Candidates:|INVESTIGATE/);
+    assert.match(formatResolutionPlan('@test/project',plan,true),/INSUFFICIENT EVIDENCE/);
+    const failedHead=planResolution(facts(integrations,old),history(49));
+    assert.deepEqual(failedHead.recommended,[{action:'inspect',reference:sha(49)}]);
+    const partial=observed(50,[checks([])],false);
+    assert.equal(planResolution(facts(integrations,[...old,partial]),history(50)).failures.length,39);
+    const verified=planResolution(facts(integrations,[...old,observed(50,[checks([])])]),history(50));
+    assert.equal(verified.failures.length,0);assert.deepEqual(verified.recommended,[]);
+});
+
+test('attribution requires comparable symptom, a bounded interval and recorded impact; actionable failures stay visible',()=>{
+    const e=facts([integration(12),{...integration(13),affected:missing}],[observed(11,[checks([])]),observed(12,[checks(['A'])]),observed(13,[checks(['A','B'])])]);
+    const plan=planResolution(e,history(13));
+    assert.equal(plan.failures.find(f=>f.failure.id==='A')?.actionability,'investigate');
+    assert.equal(plan.failures.find(f=>f.failure.id==='B')?.actionability,'insufficient-evidence'); // #12's check demonstrated B was absent
+    const missingImpact=planResolution({...e,integrations:e.integrations.map(i=>({...i,affected:missing}))},history(13));
+    assert.ok(missingImpact.failures.every(f=>f.actionability==='insufficient-evidence'));
+    assert.ok(!missingImpact.recommended.some(r=>r.action==='investigate'));
+    assert.match(formatResolutionPlan('@test/project',plan),/Investigate \(1\)/);
 });

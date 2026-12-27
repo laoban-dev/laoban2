@@ -10,6 +10,7 @@ export interface FailureAttention {
     readonly observedAt:readonly string[];
     readonly lastKnownGood:readonly string[];
     readonly candidates:readonly {readonly key:string;readonly number:number;readonly revision:string;readonly session:string}[];
+    readonly actionability:'investigate'|'insufficient-evidence';
     readonly confidence:'strong-lead'|'plausible'|'ambiguous';
     readonly otherRevisions:readonly string[];
     readonly investigations:readonly InvestigationFact[];
@@ -20,7 +21,7 @@ export interface ResolutionPlan {
     readonly failures:readonly FailureAttention[];
     readonly rebases:readonly AdmissionFact[];
     readonly historicalSessions:readonly string[];
-    readonly recommended:readonly {readonly action:'rebase'|'investigate'|'retry'|'wait';readonly reference:string}[];
+    readonly recommended:readonly {readonly action:'rebase'|'investigate'|'retry'|'wait'|'inspect';readonly reference:string}[];
 }
 const sorted=(x:Iterable<string>)=>[...new Set(x)].sort();
 const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
@@ -44,11 +45,14 @@ function candidatesFor(origin:FailureOccurrence,verification:readonly Verificati
 function failureAttention(group:readonly FailureOccurrence[],verification:readonly VerificationFact[],integrations:readonly IntegrationFact[],investigations:readonly InvestigationFact[],ancestry:Ancestry,complete:boolean):FailureAttention{
     const ordered=[...group].sort((a,b)=>cmp(a.observation.session,b.observation.session));
     const origins=firstOccurrences(ordered,ancestry);
-    const analyses=origins.map(f=>candidatesFor(f,verification,integrations,ancestry,complete));
+    const failure=ordered[0]!.failure;
+    // A session-specific fallback describes missing diagnostic evidence, not a
+    // comparable symptom. Do not manufacture a historical blame interval for it.
+    const analyses=failure.stable&&failure.module!==null?origins.map(f=>candidatesFor(f,verification,integrations,ancestry,complete)):[];
     const candidates=[...new Map(analyses.flatMap(a=>a.candidates).map(i=>[i.revision,i])).values()].sort((a,b)=>a.number-b.number||cmp(a.revision,b.revision));
     const sessions=new Set(ordered.map(f=>f.observation.session));
-    const failure=ordered[0]!.failure;
-    return {failure,firstObserved:sorted(origins.map(o=>o.observation.revision)),observedAt:sorted(ordered.map(o=>o.observation.revision)),
+    const actionable=failure.module!==null&&analyses.some(a=>a.passes.length>0&&a.candidates.some(i=>i.affected.kind==='known'&&i.affected.value.some(m=>m===failure.module)));
+    return {failure,actionability:actionable?'investigate':'insufficient-evidence',firstObserved:sorted(origins.map(o=>o.observation.revision)),observedAt:sorted(ordered.map(o=>o.observation.revision)),
         lastKnownGood:sorted(analyses.flatMap(a=>a.passes.map(p=>p.revision))),
         candidates:candidates.map(({key,number,revision,session})=>({key,number,revision,session})),
         confidence:!failure.stable||failure.module===null||analyses.some(a=>a.ambiguous)||!candidates.length?'ambiguous':candidates.length===1?'strong-lead':'plausible',
@@ -87,9 +91,10 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const headVerification=currentVerification(verification,history.head);
     const recommended:ResolutionPlan['recommended'][number][]=[
         ...rebases.map(r=>({action:'rebase' as const,reference:r.session})),
-        ...failures.map(f=>({action:'investigate' as const,reference:f.failure.id})),
+        ...failures.filter(f=>f.actionability==='investigate').map(f=>({action:'investigate' as const,reference:f.failure.id})),
         ...(headVerification==='pending'?[{action:'wait' as const,reference:history.head}]:
-            ['inconclusive','partial','unverified'].includes(headVerification)?[{action:'retry' as const,reference:history.head}]:[])
+            ['inconclusive','partial','unverified'].includes(headVerification)?[{action:'retry' as const,reference:history.head}]:
+                headVerification==='failed'&&failures.some(f=>f.actionability==='insufficient-evidence')?[{action:'inspect' as const,reference:history.head}]:[])
     ];
     return {head:history.head,headVerification,failures,rebases,recommended,
         historicalSessions:sorted(evidence.verification.filter(v=>!reachable.has(v.revision)).map(v=>v.session))};

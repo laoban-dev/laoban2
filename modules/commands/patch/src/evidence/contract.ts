@@ -20,7 +20,7 @@ export interface AdmissionFact {
     readonly supersedes:readonly string[];
 }
 export interface FailureIdentity {
-    readonly id:string;readonly check:string;readonly module:string|null;
+    readonly id:string;readonly check:string;readonly module:string|null;readonly label?:string;
     /** Stable means comparable symptom, not established common root cause. */
     readonly stable:boolean;
 }
@@ -31,7 +31,7 @@ export interface CheckFact {
 }
 export interface VerificationFact {
     readonly session:string;readonly revision:string;readonly completed:string|null;
-    readonly outcome:'passed'|'failed'|'inconclusive'|'pending';
+    readonly outcome:'passed'|'failed'|'inconclusive'|'pending'|'unverified';
     readonly wholeProject:boolean;
     readonly checks:Evidence<readonly CheckFact[]>;
 }

@@ -19,7 +19,7 @@ const later=(a:VerificationFact,b:VerificationFact,ancestry:Ancestry)=>
 /** A compatible pass is explicit scope evidence. Blocked/missing or incomplete reports cannot clear another failure. A whole-project pass can
  * cover unknown symptoms, but only when the recorded coverage says so. */
 export function covers(v:VerificationFact,f:FailureIdentity):boolean{
-    if(v.outcome==='pending'||v.outcome==='inconclusive')return false;
+    if(v.outcome!=='passed'&&v.outcome!=='failed')return false;
     if(v.outcome==='passed'&&v.wholeProject)return true;
     if(v.checks.kind!=='known')return false;
     const compatible=v.checks.value.filter(c=>c.check===f.check&&c.module===f.module);

@@ -28,7 +28,7 @@ export function failureIdentity(record:StatusRecord,message:string,index:number)
     const file=relativeFile(node?.[1]??compiler?.[1]??'',record.directory);
     const stable=!!record.reportSource&&module!==null&&!!file&&!!(node||compiler);
     const fields=stable?[check,module,file,...(compiler?[compiler[2],compiler[3]]:[])]:[check,module,record.session,record.instance,index];
-    return {id:JSON.stringify(fields),check,module,stable};
+    return {id:JSON.stringify(fields),check,module,stable,...(stable&&file?{label:file+(compiler?' ('+compiler[2]+')':'')}:{})};
 }
 /** Use the actual recorded check session, not today's latest module status.
  * Multiple invocations of the same name cannot be safely combined. */

@@ -47,12 +47,12 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         const completion=isDocumentObject(owner?.completionMetadata)?owner.completionMetadata.git:undefined;
         const pinned=!delivery||delivery.headMoved===false&&(delivery.workerDispatch===true?
             delivery.workerRevision===revision:cleanRevision(completion)===revision);
-        const outcome=v.state==='passed'||v.state==='failed'?pinned?v.state:'inconclusive':v.state==='inconclusive'?'inconclusive':'pending';
+        const outcome=v.state==='passed'||v.state==='failed'?pinned?v.state:'inconclusive':v.state==='inconclusive'?'inconclusive':owner?.completed?'unverified':'pending';
         const observed=checkObservations(observations,session,project),blocked=blockedBySession.get(session)??[];
         const checks=blocked.length?{kind:'known' as const,value:[...(observed.kind==='known'?observed.value:[]),...blocked]}:observed;
         verification.set(key,{session,revision,completed:owner?.completed??null,outcome,
             wholeProject:wholeProjectSessions.get(session)===revision,
-            checks:outcome==='inconclusive'||outcome==='pending'?{kind:'missing',reasons:['No definitive revision observation']}:checks});
+            checks:outcome==='inconclusive'||outcome==='pending'||outcome==='unverified'?{kind:'missing',reasons:['No definitive revision observation']}:checks});
     }
     // Live/unfinalised committed sessions are pending, even if a check was offered.
     for(const i of integrations)if(!records.find(r=>r.session===i.session)?.completed&&!verification.has(i.session+'/'+i.revision))

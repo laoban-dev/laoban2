@@ -64,7 +64,7 @@ export interface PatchAccess extends ScopeAccess,InboxAccess,ThreadWriter {
     threadDelta(root:string,thread:string):Promise<{revision:string;head:string;commits:string;files:string}>;
     commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;
 }
-export type DeliveryPhase='integrating'|'rebase handover'|'check queued'|'check running'|'check offered'|'check failed — handover';
+export type DeliveryPhase='integrating'|'rebase handover'|'check queued'|'check running'|'check offered'|'check failed — handover'|'check deferred';
 export interface DeliveryResult {
     phase?:DeliveryPhase;worker?:string;patchNumber?:number;batch?:VerificationBatch;
     parentRevision?:string;impact?:ImpactComparison;
@@ -86,7 +86,7 @@ export interface PatchServices extends ScopeServices,InboxServices {
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean},project:string)=>Promise<string>;
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }
-type Options={directory?:string;file?:string;json?:boolean;all?:boolean;full?:boolean;last?:string;failed?:boolean};
+type Options={directory?:string;file?:string;json?:boolean;all?:boolean;full?:boolean;deferCheck?:boolean;last?:string;failed?:boolean};
 const changedOnlyInIndex=(status:string)=>status.split('\0').filter(Boolean).every(e=>/^[AMDRCT]  /.test(e));
 async function assertPending(s:PatchServices,q:Scope,r:Receipt){
     const a=s.patchAccess;await a.idle(q.root);
@@ -150,6 +150,10 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     }catch(e){s.error('Could not create handover ZIP: '+reason(e)+'\n');}
     deliveryFooter(s,filename,commit.message);
     throw failure;
+}
+async function deferVerification(s:PatchServices,result:DeliveryResult,session:DeliverySession){
+    result.phase='check deferred';await session.update?.();
+    s.output('Verification deferred; committed revision retained.\n');
 }
 async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:AfterTransaction,result:DeliveryResult,session:DeliverySession,full=false,beforeHandover?:()=>Promise<void>){
     if(!job)return;
@@ -263,6 +267,9 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
             });
             transactionFinished=true;
             await captureIntegrationImpact(s.impactService,q.root,result,session);
+            if(job?.kind==='verify'&&o.deferCheck){
+                signal(job);await deferVerification(s,result,session);return;
+            }
             if(!q.dispatch&&job?.kind==='verify'){
                 const joined=local.join({revision:job.revision,filename:job.filename??result.filename!,result,session});
                 signal(job);await joined;return;
@@ -277,7 +284,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
         if(job?.kind==='rebase')rebased++;
         // Rebase ZIP acquisition is outside the lock, but finish it before
         // this batch changes HEAD again. Local checks start after intake.
-        if(job?.kind!=='verify')await done;
+        if(job?.kind!=='verify'||o.deferCheck)await done;
         return true;
     };
     try{
@@ -298,7 +305,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
         if(!attempted&&!previousRebases)s.output('No actionable delivery packages found\n');
     }finally{
         closeIntake();
-        if(!q.dispatch)await local.verify(async()=>!await a.readReceipt(q.root)&&!await a.status(q.root),
+        if(!q.dispatch&&!o.deferCheck)await local.verify(async()=>!await a.readReceipt(q.root)&&!await a.status(q.root),
             m=>checkCommitted(s,c,q,{kind:'verify',revision:m.revision,filename:m.filename},m.result,m.session),s.output);
         await Promise.all(scheduled);
         if(attempted>1)s.output('Batch: '+integrated+' integrated, '+rebased+' rebase required, '+failures.length+' unsuccessful delivery session(s).\n');
@@ -696,7 +703,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
     for(const name of ['status','inbox','receive','verify','commit','discard','threads'] as const){
         registerCommand(cli,parent,{name,hidden:['inbox','verify','commit','discard'].includes(name),description:{status:'Show outstanding deliveries and project verification',inbox:'Inspect incoming and pending deliveries',receive:'Integrate incoming deliveries in arrival order and verify their commits',verify:'Recheck the last delivered revision at HEAD',commit:'Recover an interrupted delivery',discard:'Discard the unmodified pending delivery',threads:'List development threads and outstanding work'}[name],
             options:[{flags:'--directory <path>',description:'Directory within the target Git project'},
-                ...(['inbox','receive'].includes(name)?[{flags:'--file <path>',description:'Explicit delivery ZIP'}]:[]),...(['inbox','receive','status'].includes(name)?[{flags:'--full',description:'Show manifest, revision and applicability details'}]:[]),
+                ...(['inbox','receive'].includes(name)?[{flags:'--file <path>',description:'Explicit delivery ZIP'}]:[]),...(name==='receive'?[{flags:'--defer-check',description:'Integrate deliveries without starting verification; check later'}]:[]),...(['inbox','receive','status'].includes(name)?[{flags:'--full',description:'Show manifest, revision and applicability details'}]:[]),
                 ...(['status','inbox','threads'].includes(name)?[{flags:'--json',description:'Emit structured states'}]:[]),...(name==='inbox'?[{flags:'--all',description:'Include integrated, superseded and other-project deliveries in the scan window'}]:[]),...(name==='threads'?[{flags:'--all',description:'Include closed threads without outstanding work'}]:[]),...(name==='status'?[{flags:'--all',description:'Show all recorded delivery sessions'},{flags:'--last <count>',description:'Recent outcomes per section (default: 5); with --all/--failed, limit raw sessions'},{flags:'--failed',description:'Show only failed delivery sessions'}]:[])],
             action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
                 const q=await scope(s,o);
@@ -723,7 +730,8 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                     await s.recordDelivery(q.root,name,result,async session=>{
                         const job=await transaction(session);
                         await captureIntegrationImpact(s.impactService,q.root,result,session);
-                        await afterTransaction(s,c,q,job,result,session,o.full);
+                        if(name==='receive'&&o.deferCheck&&job?.kind==='verify')await deferVerification(s,result,session);
+                        else await afterTransaction(s,c,q,job,result,session,o.full);
                     });
                 }
             })});
