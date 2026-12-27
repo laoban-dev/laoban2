@@ -18,6 +18,7 @@ import {planResolution} from './planner/resolution-planner';
 import {revisionAncestry} from './planner/history';
 import {projectVerification} from './planner/status-verification';
 import {describeFailure} from './planner/format-plan';
+import {taskOverview,formatTaskOverview} from './task-overview';
 
 import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
 import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
@@ -542,15 +543,26 @@ async function showTaskStatus(s:PatchServices,q:Scope,pattern:string|undefined,o
     if(pattern!==undefined){
         let regex:RegExp;try{regex=new RegExp(pattern,'i');}catch{throw Error('Invalid task regular expression: '+pattern);}
         selected=[...tasks].filter(([id,title])=>regex.test(id)||regex.test(title)).map(([id])=>id);
-    }else selected=latest?.manifest?[latest.manifest.thread.id]:[];
-    if(!selected.length){s.output(pattern===undefined?'No attempted development task yet; supply a task name or regular expression.\n':'No matching development tasks.\n');return;}
+    }else selected=[...tasks.keys()].filter(id=>o.all||view.threads.find(t=>t.id===id)?.state!=='closed'||view.items.some(i=>i.thread===id&&!i.resolution?.ignored));
+    if(pattern!==undefined&&!selected.length){s.output('No matching development tasks.\n');return;}
+    // Retain most recent task first in the structured/detail history.
+    if(latest?.manifest&&selected.includes(latest.manifest.thread.id))selected=[latest.manifest.thread.id,...selected.filter(id=>id!==latest.manifest!.thread.id)];
+
     const rows=selected.map(id=>{
         const keys=new Set(view.history.filter(r=>r.manifest?.thread.id===id).map(r=>r.key));
         const history=view.history.filter(r=>keys.has(r.key));
         return {id,title:tasks.get(id)??id,history,attention:view.items.filter(i=>i.thread===id),resolutions:view.resolutions.filter(r=>r.task===id),links:view.links.filter(l=>l.target.key.startsWith(id+'/')||l.response.manifest.thread.id===id||view.resolutions.some(r=>r.task===id&&r.targetSession===l.target.session))};
     });
-    if(o.json){s.output(JSON.stringify({selectedFrom:pattern===undefined?latest?.session:undefined,tasks:rows},null,2)+'\n');return;}
-    if(pattern===undefined)s.output('Selected task from last patch reception: '+latest?.session+'\n');
+    if(pattern===undefined&&!o.full){
+        const recovered=await recentRecoveries(view.history,view.evidence,view.links,q.head,view.ancestor,view.history.length);
+        const overview=taskOverview(rows.map(r=>({...r,thread:view.threads.find(t=>t.id===r.id)})),attentionActions(view.items,view.links),view.plan,recovered);
+        const head={project:view.project,revision:view.revision,check:view.check,session:view.session,dirty:view.dirty,headMoved:view.headMoved,
+            lastReceipt:latest?.manifest?{number:latest.number,task:tasks.get(latest.manifest.thread.id)??latest.manifest.thread.title,change:latest.manifest.change.id}:undefined};
+        if(o.json){s.output(JSON.stringify({head,overview,recovered:recovered.slice(0,5),tasks:rows},null,2)+'\n');return;}
+        s.output(formatTaskOverview(head,overview,recovered));return;
+    }
+    if(o.json){s.output(JSON.stringify({tasks:rows},null,2)+'\n');return;}
+    if(!rows.length){s.output('No active development tasks.\n');return;}
     for(const t of rows){
         s.output('\nTask: '+t.title+' ('+t.id+')\n');
         if(t.attention.length)s.output(historyTable([['#','CHANGE','STATUS','NEXT ACTION'],...t.attention.map(i=>[
@@ -706,9 +718,9 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             await a.lock(q.root,()=>changeThread(a,q.root,s.output,thread,'start',title));
             s.output('Task: '+title+' ('+thread+')\nStarter ZIP: '+archive+'\n\n'+prompt);
         })});
-    registerCommand(cli,task,{name:'status',description:'Show activity for the last received task or matching tasks',
+    registerCommand(cli,task,{name:'status',description:'Overview of active tasks; supply a pattern for detailed task history',
         arguments:[{syntax:'[pattern]',description:'Case-insensitive task title or ID regular expression'}],
-        options:[{flags:'--directory <path>',description:'Directory within the target Git project'},{flags:'--json',description:'Structured task history'}],
+        options:[{flags:'--directory <path>',description:'Directory within the target Git project'},{flags:'--json',description:'Structured task status and history'},{flags:'--full',description:'Show detailed histories for active tasks'},{flags:'--all',description:'Include closed tasks'}],
         action:async([pattern]:[string|undefined],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>showTaskStatus(s,await scope(s,o),pattern,o))});
     registerCommand(cli,task,{name:'resolve',description:'Prepare AI handover and copy instructions; defaults to the latest failure',
         arguments:[{syntax:'[number]',description:'Patch number, session ID, or relative selector -1, -2'}],

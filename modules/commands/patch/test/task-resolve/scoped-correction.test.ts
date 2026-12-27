@@ -69,6 +69,12 @@ test('an integrated correction for #99 is not requested again; a failed full che
     const view=await linkedStatus(f);
     assert.equal(view.links.find(l=>l.target.number===ref.number)?.state,'verified');
     assert.equal(view.recovered.find(r=>r.patch.number===ref.number)?.proof.session,checkId);
+    const overview=await runCli(f.root,['task','status']);
+    assert.equal(overview.status,0,overview.stderr);
+    assert.match(overview.stdout,/Review.*#99 first.*resolved by #/);
+    assert.match(overview.stdout,/Speeding up test.*scope verified for #99/);
+    assert.match(overview.stdout,/Failed scope: test:2 @laoban\/command-migration/);
+    assert.doesNotMatch(overview.stdout,/task resolve 99/);
     const beforeResolve=await readdir(sessions);
     const resolved=await resolve(f,String(ref.number),async()=>{copies++;});
     assert.equal(resolved.status,0,resolved.stderr);

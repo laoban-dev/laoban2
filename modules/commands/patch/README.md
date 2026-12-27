@@ -116,10 +116,14 @@ including across date boundaries; an unattempted incoming ZIP has no number
 yet. Numbers/history depend on retained session evidence; pruning sessions
 can remove old references. There is no separate numbering registry.
 
-`laoban task status [pattern]` shows the recorded patch attempts, revisions,
-outstanding actions and resolution sessions for matching task titles or thread
-IDs (case-insensitive regex). With no pattern, it selects and names the task of
-the most recent attempted patch reception.
+`laoban task status` shows the current HEAD, each active task's latest
+delivery and recorded outcome, and what needs attention next. An unfinished
+check is not evidence of a running process; verify when no check is running.
+Resolution prompts prepared for the clipboard are not proof that a conversation
+has received them. Recent recoveries remain visible. Use `--all` to include
+closed tasks without outstanding work, `--full` for detailed histories, or
+`task status [pattern]` for matching task titles or thread IDs (case-insensitive
+regex) and their recorded patch attempts, revisions and resolution sessions.
 
 `laoban task resolve [number]` selects an outstanding failed delivery, prepares
 the relevant evidence and copies an AI handover prompt to the clipboard.
@@ -338,7 +342,7 @@ was prepared (not necessarily sent); **Resolution received** means a linked
 response is present and awaiting integration. In-progress responses appear
 under **In progress**. Once a response fails, its own number is actionable.
 A response is shown once with the failure number(s) it addresses.
-Use `patch status --full` or `task status` for exact session history and
+Use `patch status --full` or `task status --full` for exact session history and
 resolution links; `--json` includes both raw evidence and grouped actions.
 
 `laoban task ignore 66` records that you accept the outstanding failure and
