@@ -6,26 +6,34 @@ import type {ScriptExecutor} from '@laoban/command-script';
 
 for(const worker of [false,true])test('deferred receive commits every delivery without '+(worker?'worker or ':'')+'local check',async t=>{
     const f=await deliveryFixture(runCli,t);await configure(f,worker);
-    const base=f.sha();
     await arrival(await f.make('one.zip',identity('one'),'other.txt'),1);
     await arrival(await f.make('two.zip',identity('two'),'source.txt'),2);
+    // Exercise the worker dispatch branch with a genuine conflict between
+    // independent deliveries. Local dispatch covers the clean batch.
+    if(worker){
+        await arrival(await f.make('conflict.zip',identity('conflict'),'third.txt'),1.5);
+        await f.put('third.txt','human edit\n');f.git('add','third.txt');f.git('commit','-qm','human edit');
+    }
+    const start=f.sha();
     let checks=0;
     const executor:ScriptExecutor=async()=>{checks++;};
     const result=await runCli(f.root,['patch','receive','--defer-check'],{scriptExecutor:executor});
-    assert.equal(result.status,0,result.stderr+result.stdout);
+    if(worker)assert.notEqual(result.status,0,result.stdout);
+    else assert.equal(result.status,0,result.stderr+result.stdout);
     assert.equal(checks,0);
-    assert.equal(f.git('rev-list','--count',base+'..HEAD'),'2');
+    assert.equal(f.git('rev-list','--count',start+'..HEAD'),'2');
     assert.equal(f.git('status','--porcelain'),'');
     assert.match(result.stdout,/2 integrated/);
     assert.match(result.stdout,/Verification deferred/);
     const history=JSON.parse(await f.ok('status','--all','--json')) as {rows:{check:boolean|null}[]};
-    assert.equal(history.rows.length,2);assert.ok(history.rows.every(r=>r.check===null));
+    assert.equal(history.rows.length,worker?3:2);assert.ok(history.rows.every(r=>r.check===null));
+    if(worker){assert.match(result.stdout,/2 integrated, 1 rebase required/);assert.match(await f.ok('plan'),/Rebase required \(1\)/);}
     assert.match(await f.ok('plan'),/HEAD .* — UNVERIFIED/);
     assert.match(await f.ok('plan'),/verify current HEAD/);
     const verified=await runCli(f.root,['patch','verify'],{scriptExecutor:executor});
     assert.equal(verified.status,0,verified.stderr+verified.stdout);
     assert.equal(checks,1);
-    assert.equal(f.git('rev-list','--count',base+'..HEAD'),'2');
+    assert.equal(f.git('rev-list','--count',start+'..HEAD'),'2');
 });
 
 test('explicitly selected delivery can be deferred, then checked without another commit',async t=>{
@@ -36,19 +44,4 @@ test('explicitly selected delivery can be deferred, then checked without another
     const head=f.sha();
     assert.match(await f.ok('verify'),/check PASSED/);
     assert.equal(f.sha(),head);
-});
-
-test('deferred batch preserves rebase handling and admits independent deliveries',async t=>{
-    const f=await deliveryFixture(runCli,t);
-    await arrival(await f.make('conflict.zip',identity('conflict'),'source.txt'),1);
-    await arrival(await f.make('independent.zip',identity('independent'),'other.txt'),2);
-    await f.put('source.txt','human edit\n');f.git('add','source.txt');f.git('commit','-qm','human edit');
-    const base=f.sha();
-    const result=await runCli(f.root,['patch','receive','--defer-check'],{scriptExecutor:async()=>assert.fail('must not check')});
-    assert.notEqual(result.status,0);
-    assert.match(result.stdout,/1 integrated, 1 rebase required/);
-    assert.equal(f.git('rev-list','--count',base+'..HEAD'),'1');
-    assert.equal(f.git('status','--porcelain'),'');
-    assert.match(await f.ok('plan'),/Rebase required \(1\)/);
-    assert.match(await f.ok('plan'),/UNVERIFIED/);
 });

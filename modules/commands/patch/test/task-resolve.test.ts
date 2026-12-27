@@ -107,3 +107,21 @@ test('recoveries with the same proof are grouped in session order, not ID order;
     assert.deepEqual(result.map(r=>r.patch.number),[5,99]);
     assert.deepEqual(result.map(r=>r.proof.session),['pass','pass']);
 });
+
+test('an incorrect number, key or session cannot close a failure even with a passing response',async()=>{
+    const target={number:17,session:'original',key:'review/first'};
+    const manifest:ChangeManifest={version:1,project:'@test/project',baseRevision:null,baseSnapshot:'base.zip',thread:{id:'review',title:'Review'},change:{id:'first',attempt:1}};
+    const original:TaskPatch={...target,manifest,filename:'old.zip',state:'rebase required',started:null,completed:null};
+    const response:TaskPatch={...original,session:'replacement',revision:'b'.repeat(40),filename:'new.zip',state:'verified',manifest:{...manifest,change:{id:'first',attempt:2},resolves:[target]}};
+    const originalItem:AttentionItem={...target,thread:'review',change:'first',attempt:1,filename:original.filename,state:'rebase required'};
+    const evidence:Verification[]=[{revision:response.revision!,session:'replacement',state:'passed'}];
+    for(const wrong of [{...target,number:18},{...target,key:'review/other'},{...target,session:'unknown'}]){
+        const links=await resolutionLinks([{...response,manifest:{...response.manifest!,resolves:[wrong]}},original],[],[],evidence,async()=>true);
+        assert.equal(links[0]?.state,'unmatched reference');
+        assert.equal(attentionActions([originalItem],links).needsResolution[0]?.number,17);
+    }
+    const links=await resolutionLinks([response,original],[],[],evidence,async()=>true);
+    assert.equal(links[0]?.state,'verified');
+    assert.equal(links[0]?.response.number,target.number);
+    assert.deepEqual(links[0]?.target,target);
+});

@@ -40,31 +40,6 @@ test('without worker dispatch, all deliveries commit before one shared local che
 });
 
 
-test('one failed local batch check marks every integrated member, preserves conflicts and creates one shared failure handover',async t=>{
-    const f=await deliveryFixture(runCli,t);await configure(f,false);
-    await arrival(await f.make('first.zip',identity('first'),'other.txt'),1);
-    await arrival(await f.make('conflict.zip',identity('conflict'),'source.txt'),2);
-    await arrival(await f.make('last.zip',identity('last'),'third.txt'),3);
-    await f.put('source.txt','intervening\n');f.git('add','source.txt');f.git('commit','-qm','human edit');
-    let checks=0;
-    const executor:ScriptExecutor=async(_c,_s,_r,_a,options,_onSession,evidence)=>{
-        checks++;assert.equal(options.local,true);assert.equal(evidence?.delivery?.revision,f.sha());throw Error('shared failure');
-    };
-    const result=await runCli(f.root,['patch','receive'],{scriptExecutor:executor});
-    assert.notEqual(result.status,0);assert.equal(checks,1);
-    assert.match(result.stdout,/2 integrated, 1 rebase required/);
-    const rows=(await status(f)).items;
-    const failed=rows.filter(r=>r.state==='check failed');
-    assert.deepEqual(failed.map(r=>r.filename).sort(),['first.zip','last.zip']);
-    assert.equal(new Set(failed.map(r=>r.archive)).size,1);assert.ok(failed[0]!.archive);
-    assert.ok(rows.some(r=>r.filename==='conflict.zip'&&r.state==='rebase required'));
-    assert.match(await f.ok('status'),/shared with #\d+/);
-    assert.match(await f.ok('inbox'),/REBASE ALREADY REQUESTED  conflict.zip/);
-    assert.match(await f.ok('receive'),/REBASE ALREADY REQUESTED  conflict.zip/);
-    assert.equal(f.git('status','--porcelain'),'');
-    assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'intervening\n');
-});
-
 test('interrupted later integration defers the check until receipt recovery',async t=>{
     const f=await deliveryFixture(runCli,t);await configure(f,false);
     await arrival(await f.make('first.zip',identity('first'),'other.txt'),1);

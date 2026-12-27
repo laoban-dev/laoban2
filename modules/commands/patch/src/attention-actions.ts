@@ -1,6 +1,7 @@
 import {batchLabel} from './delivery/verification-batch';
 import type {AttentionItem} from './index';
-import type {ResolutionLink,TaskPatch} from './task-activity';
+import type {ResolutionPlan} from './planner/resolution-planner';
+import type {ResolutionLink,TaskPatch,ResolutionResult,ResolutionActivity} from './task-activity';
 
 export const canResolve=(i:AttentionItem)=>i.correctionNumber===undefined&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
 export const nextAction=(i:AttentionItem)=>i.correctionNumber!==undefined?'laoban check --all --build':i.responses?.some(l=>l.state==='received — new')?'patch receive':
@@ -47,4 +48,82 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});
     }
     return actions;
+}
+
+
+// Selection uses the already acquired attention view; it does not inspect Git.
+interface FailureSelection {
+    items:readonly AttentionItem[];
+    history:readonly Pick<TaskPatch,'session'>[];
+}
+export function selectFailure(view:FailureSelection,selector:string|undefined){
+    const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
+    const outstanding=view.items.filter(i=>canResolve(i)&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
+    let selected:AttentionItem|undefined;
+    if(selector===undefined)selected=outstanding[0];
+    else if(/^-[1-9]\d*$/.test(selector))selected=outstanding[Number(selector.slice(1))];
+    else if(/^[1-9]\d*$/.test(selector)){
+        const matches=outstanding.filter(i=>i.number===Number(selector));
+        if(matches.length>1)throw Error('Several outstanding sessions share patch #'+selector+'; use a newer attempt or explicit session ID');
+        selected=matches[0];
+    }else{
+        const matches=outstanding.filter(i=>i.session===selector);
+        if(matches.length>1)throw Error('Several candidate deliveries share this check session; select a patch number');
+        selected=matches[0];
+    }
+    if(!selected)throw Error('No matching outstanding failed delivery'+(selector?' for '+selector:'')+'; use patch status to see actions');
+    return selected;
+}
+/** Validate the entire selection before the caller records any acceptance. */
+export function ignoredFailures(view:FailureSelection,selector:string):ResolutionResult[]{
+    const values=selector.split(',').map(v=>v.trim());
+    if(values.length>1&&values.some(v=>!/^[1-9]\d*$/.test(v)))throw Error('Supply comma-separated positive patch numbers');
+    const selected=values.map(v=>selectFailure(view,v));
+    const sessions=new Set<string>();
+    for(const i of selected){
+        const identity=JSON.stringify([i.session,i.key,i.number]);
+        if(sessions.has(identity))throw Error('Duplicate patch #'+i.number);
+        sessions.add(identity);
+    }
+    return selected.map(i=>({targetSession:i.session!,key:i.key!,number:i.number!,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false,ignored:true}));
+}
+
+
+// Enrich freshly projected items from exact recorded identities. Never use
+// acceptance of a prior attempt or check as acceptance of a new observation.
+export function identifyAttention(items:readonly AttentionItem[],history:readonly TaskPatch[],resolutions:readonly ResolutionActivity[]){
+    for(const i of items){
+        const key=i.thread&&i.change?i.thread+'/'+i.change:undefined;
+        const row=i.inspectSession&&!i.thread?undefined:history.find(r=>r.session===(i.deliverySession??i.session))??history.find(r=>key&&r.key===key)??history.find(r=>i.revision&&r.revision===i.revision);
+        if(row){
+            i.number=row.number;i.key=row.key;if(!i.checkedRevision)i.batch??=row.batch;
+            const delivery=row.manifest?row:history.find(p=>p.manifest&&p.key===row.key&&p.revision===row.revision)??row;
+            i.deliverySession??=delivery.session;
+            if(i.filename==='laoban check'&&!i.inspectSession)i.filename=delivery.filename;
+        }
+        // A request is specific to a failed attempt/check session. A replacement
+        // or a later failed check is new evidence and must demand attention again.
+        const matches=resolutions.filter(r=>r.targetSession===i.session&&r.key===i.key&&r.number===i.number);
+        i.resolution=matches.find(r=>r.ignored)??matches[0];
+    }
+}
+/** Apply verified links without hiding failures merely because a response
+ * exists. The planner owns proof; this is the shared attention projection. */
+export function resolveAttention(items:readonly AttentionItem[],history:readonly TaskPatch[],rawLinks:readonly ResolutionLink[],plan:ResolutionPlan|undefined):{links:ResolutionLink[];outstanding:AttentionItem[]}{
+    const links=rawLinks.map(l=>{
+        const correction=plan?.corrections.find(c=>c.target.session===l.target.session&&c.target.key===l.target.key&&
+            c.target.number===l.target.number&&c.response.session===l.response.session);
+        return correction?.proof?{...l,state:'verified',proof:correction.proof}:l;
+    });
+    for(const i of items){
+        i.responses=links.filter(l=>l.target.session===i.session&&l.target.key===i.key);
+        const correction=plan?.corrections.find(c=>c.target.session===i.session&&c.target.key===i.key&&c.target.number===i.number);
+        if(correction)i.correctionNumber=correction.response.number;
+    }
+    // Only explicit, verified corrective deliveries close historical failures.
+    // A received or failed correction must never conceal an unresolved conflict.
+    const order=new Map(history.map((p,index)=>[p.session,index] as const));
+    const rank=(i:AttentionItem)=>order.get(i.deliverySession??i.session??'')??Number.MAX_SAFE_INTEGER;
+    const outstanding=items.filter(i=>!i.responses?.some(l=>l.state==='verified')).sort((a,b)=>rank(a)-rank(b));
+    return {links,outstanding};
 }

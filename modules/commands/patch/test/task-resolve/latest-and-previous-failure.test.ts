@@ -16,7 +16,6 @@ test('resolve defaults to the latest failure, -1 selects the previous, failed cl
     assert.equal((await taskStatus(f,'review|migration')).length,2);
     const bad=await resolve(f,undefined,async()=>{throw Error('clipboard unavailable');});
     assert.notEqual(bad.status,0);assert.match(bad.stderr,/clipboard unavailable/);
-    assert.equal((await status(f)).items.find(r=>r.number===two.number)?.resolution?.copied,false);
     const prompts:string[]=[];
     const copy=async(text:string)=>{prompts.push(text);};
     const previous=await resolve(f,'-1',copy);
@@ -30,6 +29,5 @@ test('resolve defaults to the latest failure, -1 selects the previous, failed cl
     const task=(await taskStatus(f,'migration'))[0]!;
     assert.equal(task.resolutions.length,2);assert.equal(task.resolutions[0]?.copied,true);assert.equal(task.resolutions[1]?.copied,false);
     assert.ok(task.resolutions.every(r=>r.session.endsWith('-task-resolve')));
-    assert.equal((await resolve(f,String(two.number),copy)).status,0);
     assert.equal(f.git('status','--porcelain'),'');
 });

@@ -2,6 +2,8 @@ import {deliveryFixture,runCli} from '../test-support/typed-fixture';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {arrival,configure,identity,status} from '../test-support/batch-receive-support';
 
 test('receive emits a small uploadable report in its nested check session, after committing',async t=>{
     const f=await deliveryFixture(runCli,t,{fail:true}),before=f.sha();
@@ -23,8 +25,11 @@ test('receive emits a small uploadable report in its nested check session, after
 
 test('shared local failure report names all member deliveries and the actual checked revision',async t=>{
     const f=await deliveryFixture(runCli,t,{fail:true});
-    await f.make('first.zip');
-    await f.make('second.zip',{change:{id:'second',attempt:1}},'other.txt');
+    await configure(f,false);
+    await arrival(await f.make('first.zip',identity('first'),'other.txt'),1);
+    await arrival(await f.make('conflict.zip',identity('conflict'),'source.txt'),2);
+    await arrival(await f.make('second.zip',identity('second'),'third.txt'),3);
+    await f.put('source.txt','intervening\n');f.git('add','source.txt');f.git('commit','-qm','human edit');
     const failed=await f.bad('receive');
     const path=failed.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
     assert.ok(path,failed.stdout+failed.stderr);
@@ -35,4 +40,16 @@ test('shared local failure report names all member deliveries and the actual che
     assert.match(report,/No individual patch is established as the cause/);
     assert.ok(report.includes(f.sha()));
     assert.equal(failed.stdout.match(/^Failure report: /gm)?.length,1);
+    assert.equal(failed.stdout.match(/^Running laoban check/gm)?.length,1);
+    assert.match(failed.stdout,/2 integrated, 1 rebase required/);
+    const rows=(await status(f)).items;
+    const failures=rows.filter(r=>r.state==='check failed');
+    assert.deepEqual(failures.map(r=>r.filename).sort(),['first.zip','second.zip']);
+    assert.equal(new Set(failures.map(r=>r.archive)).size,1);assert.ok(failures[0]!.archive);
+    assert.ok(rows.some(r=>r.filename==='conflict.zip'&&r.state==='rebase required'));
+    assert.match(await f.ok('status'),/shared with #\d+/);
+    assert.match(await f.ok('inbox'),/REBASE ALREADY REQUESTED  conflict.zip/);
+    assert.match(await f.ok('receive'),/REBASE ALREADY REQUESTED  conflict.zip/);
+    assert.equal(f.git('status','--porcelain'),'');
+    assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'intervening\n');
 });

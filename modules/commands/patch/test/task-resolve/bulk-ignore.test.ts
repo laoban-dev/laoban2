@@ -12,11 +12,9 @@ test('bulk ignore validates all numbers before recording independent decisions',
     await f.bad('receive');
     const rows=(await linkedStatus(f)).items;
     const a=rows.find(r=>r.filename==='first.zip')!.number,b=rows.find(r=>r.filename==='second.zip')!.number;
-    for(const invalid of [a+',999999',a+',',a+','+a,a+',x']){
-        const result=await runCli(f.root,['task','ignore',invalid]);
-        assert.notEqual(result.status,0,invalid);
-        assert.equal((await linkedStatus(f)).actions.ignored.length,0);
-    }
+    // The whole validation matrix is exercised against ignoredFailures.
+    // Keep a real split-argument invocation to prove that a valid prefix is
+    // not persisted when a later number is unknown.
     const splitInvalid=await runCli(f.root,['task','ignore',String(a),'999999']);
     assert.notEqual(splitInvalid.status,0);assert.equal((await linkedStatus(f)).actions.ignored.length,0);
     const result=await runCli(f.root,['task','ignore',a+','+b]);
