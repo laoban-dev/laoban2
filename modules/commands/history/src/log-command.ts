@@ -8,7 +8,7 @@ import {reportOutcome} from '@laoban/command-support';
 import type {HistoryCommandServices} from './index';
 
 export type {ClipboardWriter} from '@laoban/command-support';
-export interface LogOptions {directory?:string;package?:string;session?:string;failure?:boolean}
+export interface LogOptions {directory?:string;package?:string;session?:string;failure?:boolean;path?:string}
 
 /** Exact IDs win; otherwise use the same chronological order as admin sessions. */
 export function resolveLogSession(records:readonly SessionHistoryRecord[],partial?:string):ErrorsOr<string>{
@@ -55,6 +55,11 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
     const report=<T>(x:ErrorsOr<T>)=>reportOutcome(x,services.error);
     if(positional!==undefined&&options.session!==undefined)report(errors('Choose a positional session or --session'));
     if(options.failure&&options.package!==undefined)report(errors('--failure cannot be combined with --package; the report describes the whole invocation'));
+    if(options.path!==undefined){
+        if(options.failure||options.package!==undefined)report(errors('--path cannot be combined with --failure or --package'));
+        if(!validObservationLogPath(options.path))report(errors('Invalid recorded log path; copy the Session log path from the failure report'));
+        if(options.session===undefined&&positional===undefined)report(errors('--path requires a session selector'));
+    }
     if(options.package!==undefined&&!options.package.trim())report(errors('Package name must not be empty'));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
     const inspect=services.configFiles.inspectEntry??services.configFiles.inspect;
@@ -81,6 +86,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
             parent=services.configFiles.paths.join(parent,part);
             if(!await ordinary(parent,'directory'))break;
             if(part!=='logs')continue;
+            if(options.path!==undefined){paths.add(options.path);continue;}
             const owners=options.package===undefined?(await services.list(parent)).filter(e=>e.kind==='directory').map(e=>e.name):
                 ['module-'+services.logPaths.readableLogComponent(options.package),'module-'+services.logPaths.portableComponent(options.package)];
             for(const owner of new Set(owners)){
@@ -114,7 +120,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
             const [,owner,file]=path.split('/') as [string,string,string];
             if(await ordinary(services.configFiles.paths.join(directory,'logs',owner),'directory')&&await ordinary(services.configFiles.paths.join(directory,'logs',owner,file),'file'))available.push(path);
         }
-        if(!available.length)throw Error('No recorded logs in session '+session+(options.package===undefined?'':' for package '+options.package));
+        if(!available.length)throw Error('No recorded logs in session '+session+(options.path!==undefined?' at '+options.path:options.package===undefined?'':' for package '+options.package));
         context.output('Session: '+session+'\n');
         for(const path of available){
             const data=new TextDecoder().decode(await services.configFiles.readBytes(services.configFiles.paths.join(directory,...path.split('/'))));

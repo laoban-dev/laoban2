@@ -1,4 +1,5 @@
 import type {Session,StatusRecord} from '@laoban/session';
+import {validObservationLogPath,validObservationSession} from '@laoban/session';
 import type {RunResult} from '@laoban/script-runner';
 import {isErrors} from '@laoban/errors';
 import type {GitSnapshot} from '@laoban/module-discovery';
@@ -16,7 +17,11 @@ export const exceptionDetails=(error:unknown):string[]=>{
 };
 export type ValidationScript = 'check'|'compile'|'test';
 export const isValidationScript=(name:string|undefined):name is ValidationScript=>name==='check'||name==='compile'||name==='test';
-const scriptLabel=(script:ValidationScript)=>script.charAt(0).toUpperCase()+script.slice(1);
+export type PublicationScript='publish'|'preparePublish'|'publishPackages'|'cleanupRelease';
+export const isPublicationScript=(name:string|undefined):name is PublicationScript=>
+    name==='publish'||name==='preparePublish'||name==='publishPackages'||name==='cleanupRelease';
+type DiagnosticScript=ValidationScript|PublicationScript;
+const scriptLabel=(script:DiagnosticScript)=>script.charAt(0).toUpperCase()+script.slice(1);
 interface FailedReport {
     readonly module:string|null;
     readonly target:string;
@@ -39,11 +44,14 @@ interface FailedCommand {
 const diagnosticLines=(items:readonly string[])=>items.slice(0,8).map(line=>clean(line,1800))
     .concat(items.length>8?['Additional failures omitted; see raw report/log.']:[]);
 const reportText=(r:FailedReport)=>[r.target,r.script,'step '+r.step,r.metrics,...r.errors].filter(Boolean).join('\n');
-const commandText=(r:FailedCommand)=>[r.id,r.description,...r.errors,'Session log: '+r.log,
+const commandText=(r:FailedCommand,session:string|undefined)=>[r.id,'Session log: '+r.log,
+    ...(validObservationSession(session)&&validObservationLogPath(r.log)?['Inspect: laoban log --session '+session+' --path "'+r.log+'"']:[]),
+    r.description,...r.errors,
     ...(r.tail.trim()?['Output tail (unstructured):',r.tail]:[])].join('\n');
 /** Invocation-local evidence, never a second observation store or a scan of previous sessions. */
 export interface FailureEvidence {
-    readonly script:ValidationScript;
+    readonly script:DiagnosticScript;
+    releaseVersion?:string;
     root?:string;
     project?:string;
     selection?:string;
@@ -67,7 +75,7 @@ export interface FailureEvidence {
     incomplete(message:string):void;
     command(id:string,log:string,description:string,errors:readonly string[],tail:string,module:string|null,structured:boolean,script:string,directory:string):void;
 }
-export function createFailureEvidence(script:ValidationScript):FailureEvidence {
+export function createFailureEvidence(script:DiagnosticScript):FailureEvidence {
     const add=<T>(list:T[],item:T)=>{
         if(list.length<limit)list.push(item);else evidence.omitted++;
     };
@@ -117,12 +125,20 @@ export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnaps
         delivery&&end.kind==='repository'&&delivery.revision!==end.commitSha)
         lines.push('HEAD changed; this result does not establish the quality of a single revision.');
     lines.push('','The '+e.script+' failed. Diagnose with the evidence below'+(delivery?'; this does not establish that the delivered change caused the failure.':'.'));
+    if(isPublicationScript(e.script)){
+        lines.push('','## Before retrying',
+            ...(e.releaseVersion?['Configured release version: '+e.releaseVersion]:[]),
+            'A failed publication can leave committed source, Git tags or uploaded packages. Do not assume that a failed exit code means nothing changed.',
+            'From the project directory, inspect Git state with git status --short and inspect the recorded session before making further changes.',
+            ...(e.releaseVersion?['Check registry visibility without publishing: laoban verifyPublish --version '+e.releaseVersion]:[]),
+            'Do not repeat publish or upload commands until the actual state has been checked.');
+    }
     const section=(title:string,items:readonly string[])=>{
         if(items.length)lines.push('','## '+title,...unique(items).slice(0,limit).map(bullet));
     };
     section('Reported failures',e.failures.map(reportText));
-    section('Failed commands',e.commands.map(commandText));
-    section('Missing or incomplete evidence ('+(e.script==='compile'?'not compilation failures':'not test failures')+')',e.missing);
+    section('Failed commands',e.commands.map(r=>commandText(r,e.session?.id)));
+    section('Missing or incomplete evidence ('+(isPublicationScript(e.script)?'not confirmed publication failures':e.script==='compile'?'not compilation failures':'not test failures')+')',e.missing);
     section('Recording or reporting errors',e.recording);
     if(e.blocked)lines.push('',e.blocked+' command(s) blocked by failed prerequisites.');
     if(!e.commands.length&&!e.failures.length&&!e.recording.length)section(scriptLabel(e.script)+' error',exceptionDetails(error));

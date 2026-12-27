@@ -30,3 +30,6 @@ output. Patch verification uses the same check presentation.
 ## Publication console
 
 Publication keeps successful quality checks, Git preflight probes, internal dry runs, updates and artifact preparation in the session logs. Failed quiet steps replay their output; nested validation still displays its compact result and failure report. Publication has a root outcome and a single full-session log hint, rather than repeating the invocation diagnostics at each level. Use `--verbose` to restore full output throughout the same workspace session; direct planning and diagnostics commands continue to display their requested output.
+
+Publication failures (including preflight, artifact preparation, upload and cleanup) write the same session-local Markdown evidence even when no validation command ran. Use the root
+`laoban log --failure --session <id> --clip` hint to copy all root and nested reports; use the exact `laoban log --session <id> --path <log>` command in a report to replay only the failed instance. Reports include the configured release version when known and advise inspecting Git and registry state before retrying a possibly partial release. Registry verification is read-only; no automatic retry, rollback or publication is performed.

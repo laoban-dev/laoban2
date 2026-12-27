@@ -36,6 +36,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
         options:[
             {flags:'-p, --package <name>',description:'Exact package name (including shared producer logs)'},
             {flags:'--failure',description:'Display recorded failure report Markdown instead of logs'},
+            {flags:'--path <path>',description:'Replay one exact session-relative log path (requires session selector)'},
             {flags:'--session <id>',description:'Exact session ID or substring; newest match wins'},
             {flags:'--directory <directory>',description:'Start workspace discovery here'}
         ],

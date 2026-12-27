@@ -96,6 +96,7 @@ laoban log -p @laoban/session --session 002-test
 laoban log 2026-12-25-002-test
 laoban log -p @laoban/session --session 002-test --clip
 laoban log --failure --session 002-test --clip
+laoban log --session 002-test --path logs/project-example/test-step-002-group-001.log
 ```
 
 Without a session selector, replay the latest recorded session. An exact ID
@@ -103,6 +104,8 @@ wins over a literal, case-sensitive substring; multiple matches select the
 newest using the same ordering as `admin sessions`. A package selector is
 an exact package name, not a regex. If no matching logs exist, report that
 rather than silently reverting to an older run.
+
+Use `--path` with a session selector to replay one exact recorded log (copy the Inspect command from a failure report). It cannot be combined with `--package` or `--failure`; missing paths do not fall back to another log or session.
 
 Use `--failure` to display the existing Markdown failure report (including
 reports recorded by nested invocations) instead of the raw logs. It cannot

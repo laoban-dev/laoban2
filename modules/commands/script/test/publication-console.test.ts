@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 
 const {runCli,sourcePreload,cli}=require('../test-support/cli-fixture.mjs') as {
@@ -14,6 +15,7 @@ async function fixture(t:import('node:test').TestContext){
     t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));
     await mkdir(join(root,'a'));
+    await writeFile(join(root,'.laoban','version.yaml'),'version: 1.2.3\nalpha: 0\nbeta: 0\nrc: 0\n');
     await writeFile(join(root,'a','module.laoban.yaml'),JSON.stringify({name:'a'}));
     const scripts={
         publish:{description:'Publish',script:[
@@ -42,6 +44,7 @@ test('publication hides successful preflight noise, preserves logs, shows valida
     assert.match(result.stdout,/Check PASSED/);
     assert.match(result.stdout,/UPLOAD_RAN/);
     assert.match(result.stdout,/^publish PASSED$/m);
+    assert.doesNotMatch(result.stdout,/Failure report:|Copy failure report:/);
     const logs=await readFile(join(root,'.log'),'utf8');
     assert.match(logs,/PREFLIGHT_PLAN/);assert.match(logs,/PREFLIGHT_WARNING/);
     assert.match(logs,/VALIDATION_RAW/);
@@ -66,6 +69,16 @@ test('quiet preflight failures are visible and stop the release; nested check fa
     assert.match(failed.stdout,/PREFLIGHT_CAUSE/);
     assert.match(failed.stderr,/publish FAILED: releasePreflight .*exit code 7/);
     assert.doesNotMatch(failed.stdout,/UPLOAD_RAN/);
+    const preflightReport=failed.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
+    assert.ok(preflightReport,failed.stdout);
+    const markdown=await readFile(preflightReport,'utf8');
+    assert.match(markdown,/# Laoban publish failure/);
+    assert.match(markdown,/PREFLIGHT_CAUSE/);
+    assert.match(markdown,/Exit code 7/);
+    assert.match(markdown,/command\(s\) blocked by failed prerequisites/);
+    assert.match(markdown,/laoban verifyPublish --version 1[.]2[.]3/);
+    assert.match(failed.stdout,/Copy failure report: laoban log --failure --session /);
+    assert.equal(failed.stdout.match(/Full logs \(from /g)?.length,1);
     await writeFile(join(root,'preflight.cjs'),"console.log('PREFLIGHT_PLAN')");
     await writeFile(join(root,'validation.cjs'),"console.error('CHECK_CAUSE');process.exit(8)");
     const nestedFailure=await runCli(root,['publish']);
@@ -75,10 +88,57 @@ test('quiet preflight failures are visible and stop the release; nested check fa
     assert.match(consoleText,/preparePublish stopped at/);
     assert.match(consoleText,/publish FAILED/);
     assert.equal(consoleText.match(/Full logs \(from /g)?.length,1);
+    assert.equal(consoleText.match(/Copy failure report: /g)?.length,1);
     assert.doesNotMatch(consoleText,/PREFLIGHT_PLAN|UPLOAD_RAN|publish PASSED/);
     const report=consoleText.match(/^Failure report: (.+)$/m)?.[1]?.trim();
     assert.ok(report,consoleText);
     assert.match(await readFile(report,'utf8'),/CHECK_CAUSE/);
     const sessions=await readdir(join(root,'.laoban','sessions'));
     assert.equal(sessions.length,2);
+    const session=sessions.find(id=>consoleText.includes('laoban log --failure --session '+id+' --clip'));
+    assert.ok(session);
+    const replay=spawnSync(process.execPath,[...sourcePreload,resolve(__dirname,'../../../cli/src/index.ts'),'log','--failure','--session',session],{cwd:root,encoding:'utf8',timeout:60000});
+    assert.equal(replay.status,0,replay.stderr);
+    assert.match(replay.stdout,/# Laoban publish failure/);
+    assert.match(replay.stdout,/# Laoban preparePublish failure/);
+    assert.match(replay.stdout,/# Laoban check failure/);
+    assert.match(replay.stdout,/CHECK_CAUSE/);
+    assert.doesNotMatch(replay.stdout,/PREFLIGHT_PLAN/);
+});
+
+test('failed upload retains exact command evidence and a read-only recovery path, without claiming rollback',async t=>{
+    const root=await fixture(t);
+    await writeFile(join(root,'upload.cjs'),"require('node:fs').writeFileSync('uploaded','partial');console.error('UPLOAD_CAUSE');process.exit(9)");
+    const failed=await runCli(root,['publish']);
+    assert.equal(failed.status,1,failed.stderr);
+    assert.equal(await readFile(join(root,'uploaded'),'utf8'),'partial');
+    const report=failed.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
+    assert.ok(report,failed.stdout);
+    const markdown=await readFile(report,'utf8');
+    assert.match(markdown,/UPLOAD_CAUSE/);
+    assert.match(markdown,/Exit code 9/);
+    assert.match(markdown,/git status --short/);
+    assert.match(markdown,/laoban verifyPublish --version 1[.]2[.]3/);
+    assert.match(markdown,/Do not repeat publish or upload commands/);
+    const hint=markdown.match(/Inspect: laoban log --session ([^ ]+) --path "([^"]+)"/);
+    assert.ok(hint&&hint[1]&&hint[2],markdown);
+    const replay=spawnSync(process.execPath,[...sourcePreload,resolve(__dirname,'../../../cli/src/index.ts'),'log','--session',hint[1],'--path',hint[2]],{cwd:root,encoding:'utf8',timeout:60000});
+    assert.equal(replay.status,0,replay.stderr);
+    assert.match(replay.stdout,/UPLOAD_CAUSE/);
+    assert.doesNotMatch(replay.stdout,/PREFLIGHT_PLAN|VALIDATION_RAW/);
+});
+
+test('publication planning errors have a report but dry runs never write one',async t=>{
+    const root=await fixture(t);
+    const failed=await runCli(root,['publish','--workers','invalid']);
+    assert.equal(failed.status,1);
+    const report=failed.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
+    assert.ok(report,failed.stdout+failed.stderr);
+    assert.match(await readFile(report,'utf8'),/Publish error/);
+    assert.doesNotMatch(failed.stdout,/Full logs \(from /);
+    assert.doesNotMatch(await readFile(report,'utf8'),/laoban verifyPublish --version/);
+    const preview=await runCli(root,['publish','--dry-run','--workers','invalid']);
+    assert.equal(preview.status,1);
+    assert.doesNotMatch(preview.stdout,/Failure report:/);
+    assert.equal((await readdir(join(root,'.laoban','sessions'))).length,1);
 });

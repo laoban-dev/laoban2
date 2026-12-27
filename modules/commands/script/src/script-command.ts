@@ -21,7 +21,7 @@ import {reportOutcome,failureLogHints} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
-import {isValidationScript,createFailureEvidence,renderFailureReport,exceptionDetails,renderValidationSummary,renderValidationObservations,renderValidationFailureDetails} from './failure-report';
+import {isValidationScript,isPublicationScript,createFailureEvidence,renderFailureReport,exceptionDetails,renderValidationSummary,renderValidationObservations,renderValidationFailureDetails} from './failure-report';
 import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {runWithValidationProgress} from './validation-progress';
@@ -30,7 +30,6 @@ import {releaseVersion} from '@laoban/script-config';
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
     local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;
 }
-const isPublicationScript=(name:string|undefined)=>name!==undefined&&['publish','preparePublish','publishPackages','cleanupRelease'].includes(name);
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:ScriptInvocationEvidence):Promise<void>{
     const inherited=services.inheritedSession?.();
     if(inherited?.verbose&&!options.verbose){
@@ -41,19 +40,21 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
         }
     }
     const name='name' in request?request.name:undefined;
-    const capture=isValidationScript(name)&&!options.dryRun&&options.plan===undefined&&!options.generationalPlan?createFailureEvidence(name):undefined;
+    const capture=(isValidationScript(name)||isPublicationScript(name))&&!options.dryRun&&options.plan===undefined&&!options.generationalPlan?createFailureEvidence(name):undefined;
     try{
         await invokeScriptInternal(context,services,request,args,options,onSession,capture);
     }catch(error){
         let reportWritten=false;
         if(capture){
-            if(!options.verbose)context.output(renderValidationFailureDetails(capture));
+            const hadExecutionSession=!!capture.session;
+            if(!options.verbose&&isValidationScript(capture.script))context.output(renderValidationFailureDetails(capture));
             try{
                 const paths=services.configFiles.paths;
                 const root=capture.root??reportOutcome(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()),()=>{});
+                capture.root=root;
                 const store=services.sessionStores(paths.join(root,'.laoban','sessions')).sessions;
                 if(!capture.session){
-                    // A failed preflight still belongs to a normal validation session.
+                    // A failed preflight still belongs to a normal diagnostic session.
                     const inherited=services.inheritedSession?.(),canonical=await services.configFiles.canonicalPath(root);
                     const parent=inherited&&(services.platform()==='win32'?inherited.root.toLowerCase()===canonical.toLowerCase():inherited.root===canonical)?inherited:undefined;
                     const failed=await runSession(store,defaultSessionRecording,{request,args,metadata:{command:capture.script}},undefined,async session=>{
@@ -66,13 +67,17 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 const end=await validationSnapshot(services,root);
                 const path=await store.writeFailureReport(capture.session.id,capture.session.invocationId,renderFailureReport(capture,error,end,failureContext?.delivery));
                 failureContext?.onReport?.(path);
-                context.output('Failure report: '+path+'\n');
+                const nestedPublication=!!capture.session.invocationId&&isPublicationScript(capture.session.rootCommand);
+                if(!nestedPublication||isValidationScript(capture.script))context.output('Failure report: '+path+'\n');
                 reportWritten=true;
-                if(!options.verbose&&!isPublicationScript(capture.session.rootCommand)){
+                if(!options.verbose&&!nestedPublication){
                     context.output('Copy failure report: laoban log --failure --session '+capture.session.id+' --clip\n');
-                    context.output('Full logs (from '+root+'): laoban log --session '+capture.session.id+'\n');
+                    if(isPublicationScript(capture.script))context.output('Before retrying, inspect Git and registry state; see the failure report.\n');
                 }
             }catch(problem){services.error('Could not write '+capture.script+' failure report: '+String(problem)+'\n');}
+            if(!options.verbose&&capture.session&&capture.root&&(isPublicationScript(capture.script)?hadExecutionSession:reportWritten)&&
+                !(capture.session.invocationId&&isPublicationScript(capture.session.rootCommand)))
+                context.output('Full logs (from '+capture.root+'): laoban log --session '+capture.session.id+'\n');
         }
         // Preserve the detailed exception until report persistence succeeds.
         // The Markdown and session retain diagnosis; avoid printing every failed instance.
@@ -90,7 +95,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
     const verification='name' in request&&request.name==='verifyPublish';
-    const compactValidation=!!capture&&!options.verbose;
+    const compactValidation=!!capture&&isValidationScript(capture.script)&&!options.verbose;
     const requestedVersion=verification&&args[0]!==undefined?report(releaseVersion(args[0])):undefined;
     if(options.full&&!options.dryRun&&!verification)report(errors('--full requires --dry-run'));
     if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun&&!verification)report(errors('--json requires a planning mode'));
@@ -103,7 +108,13 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
         withProfiling(context.clock,context.profiling('scripts'),label,withMetrics(context.metrics('scripts'),label,success,action))();
     const workspace=report(await observed('scripts.load',()=>services.loadWorkspace(start)));
     const verificationVersion=requestedVersion??workspace.projects[0].identity.version;
-    if(capture){capture.root=workspace.root;capture.project=workspace.projects.map(p=>p.identity.name).join(', ');capture.selection=JSON.stringify(options);}
+    if(capture){
+        capture.root=workspace.root;capture.project=workspace.projects.map(p=>p.identity.name).join(', ');capture.selection=JSON.stringify(options);
+        if(isPublicationScript(capture.script)&&verificationVersion!==undefined&&workspace.projects.every(p=>p.identity.version===verificationVersion)){
+            const version=releaseVersion(verificationVersion);
+            if(isValue(version))capture.releaseVersion=version.value;
+        }
+    }
     const current=options.all?undefined:currentModuleDirectory(paths,start,workspace);
     const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
     const matches:ModulePredicate=(identity,module)=>matchesOwnedModule(selection,identity,module)&&
@@ -272,7 +283,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             const compact=verification||compactValidation;
             const decoder=compact||services.scriptOutput?undefined:services.decodeOutput(context.output);
             const recorder=createInstanceRecorder(store.logs,compact?undefined:services.scriptOutput??decoder!.write);
-            if(compactValidation)context.output('Session: '+session.id+' — '+({check:'checking',compile:'compiling',test:'testing'}[capture.script])+' '+workspace.projects.map(p=>p.identity.name).join(', ')+' ('+plan.graph.nodes.size+' command(s))\n');
+            if(compactValidation&&isValidationScript(capture.script))context.output('Session: '+session.id+' — '+({check:'checking',compile:'compiling',test:'testing'}[capture.script])+' '+workspace.projects.map(p=>p.identity.name).join(', ')+' ('+plan.graph.nodes.size+' command(s))\n');
             const evidence=new Map<string,readonly string[]>();
             const visit:CommandVisitor=async(candidate,_signal,task)=>{
                 if(compactValidation&&options.showCommand)context.output(show(candidate)+'\n');
@@ -338,7 +349,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     if(capture){
         capture.blocked=result.results.filter(r=>r.kind==='blocked').length;
         const first=result.results.find(r=>r.kind==='failed'),node=first?plan.graph.nodes.get(first.id):undefined;
-        capture.summary=renderValidationSummary(result,capture,node?.path.at(-1)?.script??node?.rootScript);
+        if(isValidationScript(capture.script))capture.summary=renderValidationSummary(result,capture,node?.path.at(-1)?.script??node?.rootScript);
         if(compactValidation)context.output(renderValidationObservations(capture));
     }
     const script='name' in request?request.name:undefined;
@@ -353,7 +364,6 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
         const first=problems[0]??recordingErrors[0]??'Unknown failure';
         const nestedPublication=parent&&isPublicationScript(parent.rootCommand);
         const headline=script+(nestedPublication?' stopped at ':' FAILED: ')+first+(problems.length>1?' ('+problems.length+' failures; see logs)':'');
-        if(!nestedPublication)context.output('Full logs (from '+workspace.root+'): laoban log --session '+recorded.session+'\n');
         report(errors(headline,...recordingErrors));
     }
     if(publication&&!parent)context.output(script+' PASSED\n');
