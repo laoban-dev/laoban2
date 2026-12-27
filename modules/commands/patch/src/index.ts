@@ -59,6 +59,7 @@ export interface PatchAccess extends ScopeAccess,InboxAccess,ThreadWriter {
     lock<T>(root:string,work:()=>Promise<T>):Promise<T>;
     recordCheck(root:string,revision:string,state:CheckState):Promise<void>;
     isAncestor(root:string,ancestor:string,descendant:string):Promise<boolean>;
+    revisionHistory?(root:string,sha:string):Promise<RevisionHistory>;
     commitInfo(root:string,sha:string):Promise<{parents:readonly string[];message:string}>;
     threadDelta(root:string,thread:string):Promise<{revision:string;head:string;commits:string;files:string}>;
     commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;
@@ -671,6 +672,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         })});
     const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
     cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
+    registerPlannerDiagnostic(cli,root,parent,s);
     const threadCommand=registerCommand(cli,parent,{name:'thread',description:'Inspect changes to integration history since the thread last delivered',
         arguments:[{syntax:'<id>',description:'Development thread ID'}],options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([thread]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
@@ -729,3 +731,6 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
 }
 
 export {patchSessions} from './patch-sessions';
+export {planResolution} from './planner/resolution-planner';
+import {registerPlannerDiagnostic} from './planner/diagnostic';
+import type {RevisionHistory} from './planner/history';

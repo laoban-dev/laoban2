@@ -1,0 +1,96 @@
+import type {PlannerEvidence,IntegrationFact,VerificationFact,FailureIdentity,AdmissionFact,InvestigationFact} from '../evidence/contract';
+import type {RevisionHistory} from './history';
+import {revisionAncestry} from './history';
+import {outstandingFailures,priorPasses,firstOccurrences} from './failures';
+import type {FailureOccurrence} from './failures';
+
+export interface FailureAttention {
+    readonly failure:FailureIdentity;
+    readonly firstObserved:readonly string[];
+    readonly observedAt:readonly string[];
+    readonly lastKnownGood:readonly string[];
+    readonly candidates:readonly {readonly key:string;readonly number:number;readonly revision:string;readonly session:string}[];
+    readonly confidence:'strong-lead'|'plausible'|'ambiguous';
+    readonly otherRevisions:readonly string[];
+    readonly investigations:readonly InvestigationFact[];
+}
+export interface ResolutionPlan {
+    readonly head:string;
+    readonly headVerification:'passed'|'failed'|'partial'|'pending'|'inconclusive'|'unverified';
+    readonly failures:readonly FailureAttention[];
+    readonly rebases:readonly AdmissionFact[];
+    readonly historicalSessions:readonly string[];
+    readonly recommended:readonly {readonly action:'rebase'|'investigate'|'retry'|'wait';readonly reference:string}[];
+}
+const sorted=(x:Iterable<string>)=>[...new Set(x)].sort();
+const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
+type Ancestry=ReturnType<typeof revisionAncestry>;
+const knownGraph=(i:IntegrationFact)=>i.beforeGraph.kind==='known'&&i.afterGraph.kind==='known'&&
+    JSON.stringify(i.beforeGraph.value)===JSON.stringify(i.afterGraph.value);
+function candidatesFor(origin:FailureOccurrence,verification:readonly VerificationFact[],integrations:readonly IntegrationFact[],ancestry:Ancestry,complete:boolean){
+    const passes=priorPasses(origin,verification,ancestry);
+    const inInterval=(revision:string)=>ancestry.contains(revision,origin.observation.revision)&&
+        (!passes.length||!passes.every(p=>ancestry.contains(revision,p.revision)));
+    const interval=integrations.filter(i=>inInterval(i.revision));
+    const knownRevisions=new Set(interval.map(i=>i.revision));
+    const otherRevisions=[...ancestry.ancestors(origin.observation.revision)].filter(r=>inInterval(r)&&!knownRevisions.has(r));
+    // Unknown intervening commits or graph mutations can change a previous
+    // candidate's consumers. Widen rather than falsely exclude that candidate.
+    const ambiguous=!complete||!passes.length||passes.length>1||otherRevisions.length>0||
+        interval.some(i=>i.affected.kind==='missing'||!knownGraph(i));
+    const module=origin.failure.module;
+    return {passes,candidates:interval.filter(i=>ambiguous||module===null||i.affected.kind==='missing'||i.affected.value.includes(module)),otherRevisions,ambiguous};
+}
+function failureAttention(group:readonly FailureOccurrence[],verification:readonly VerificationFact[],integrations:readonly IntegrationFact[],investigations:readonly InvestigationFact[],ancestry:Ancestry,complete:boolean):FailureAttention{
+    const ordered=[...group].sort((a,b)=>cmp(a.observation.session,b.observation.session));
+    const origins=firstOccurrences(ordered,ancestry);
+    const analyses=origins.map(f=>candidatesFor(f,verification,integrations,ancestry,complete));
+    const candidates=[...new Map(analyses.flatMap(a=>a.candidates).map(i=>[i.revision,i])).values()].sort((a,b)=>a.number-b.number||cmp(a.revision,b.revision));
+    const sessions=new Set(ordered.map(f=>f.observation.session));
+    const failure=ordered[0]!.failure;
+    return {failure,firstObserved:sorted(origins.map(o=>o.observation.revision)),observedAt:sorted(ordered.map(o=>o.observation.revision)),
+        lastKnownGood:sorted(analyses.flatMap(a=>a.passes.map(p=>p.revision))),
+        candidates:candidates.map(({key,number,revision,session})=>({key,number,revision,session})),
+        confidence:!failure.stable||failure.module===null||analyses.some(a=>a.ambiguous)||!candidates.length?'ambiguous':candidates.length===1?'strong-lead':'plausible',
+        otherRevisions:sorted(analyses.flatMap(a=>a.otherRevisions)),
+        investigations:investigations.filter(i=>sessions.has(i.targetSession)||candidates.some(c=>c.session===i.targetSession&&c.key===i.key&&c.number===i.number)).sort((a,b)=>cmp(a.session,b.session))};
+}
+function outstandingRebases(admissions:readonly AdmissionFact[],ancestry:Ancestry,head:string):AdmissionFact[]{
+    const accepted=admissions.filter(a=>a.outcome==='integrated'&&a.revision!==null&&ancestry.contains(a.revision,head));
+    const superseded=new Set(accepted.flatMap(a=>a.supersedes));
+    const latest=new Map<string,AdmissionFact>();
+    for(const a of [...admissions].sort((a,b)=>b.attempt-a.attempt||cmp(b.session,a.session))){
+        if(a.outcome!=='rebase'||latest.has(a.key)||superseded.has(a.key)||accepted.some(i=>i.key===a.key&&i.attempt>=a.attempt))continue;
+        latest.set(a.key,a);
+    }
+    return [...latest.values()].sort((a,b)=>a.number-b.number||cmp(a.key,b.key));
+}
+function currentVerification(records:readonly VerificationFact[],head:string):ResolutionPlan['headVerification']{
+    const atHead=records.filter(v=>v.revision===head).sort((a,b)=>cmp(b.completed??'',a.completed??'')||cmp(b.session,a.session));
+    const latest=atHead.find(v=>v.outcome==='passed'||v.outcome==='failed')??atHead[0];
+    if(!latest)return 'unverified';
+    return latest.outcome==='passed'&&!latest.wholeProject?'partial':latest.outcome;
+}
+/** Pure, deterministic interpretation. The caller acquires Git/session facts.
+ * Recommendations are data; no request, receipt, check or Git action is made. */
+export function planResolution(evidence:PlannerEvidence,history:RevisionHistory):ResolutionPlan{
+    const ancestry=revisionAncestry(history),reachable=ancestry.ancestors(history.head);
+    const verification=evidence.verification.filter(v=>reachable.has(v.revision));
+    const integrations=evidence.integrations.filter(i=>reachable.has(i.revision));
+    const groups=new Map<string,FailureOccurrence[]>();
+    for(const f of outstandingFailures(verification,ancestry)){
+        const group=groups.get(f.failure.id)??[];group.push(f);groups.set(f.failure.id,group);
+    }
+    const failures=[...groups].sort(([a],[b])=>cmp(a,b)).map(([,group])=>
+        failureAttention(group,verification,integrations,evidence.investigations,ancestry,history.complete));
+    const rebases=outstandingRebases(evidence.admissions,ancestry,history.head);
+    const headVerification=currentVerification(verification,history.head);
+    const recommended:ResolutionPlan['recommended'][number][]=[
+        ...rebases.map(r=>({action:'rebase' as const,reference:r.session})),
+        ...failures.map(f=>({action:'investigate' as const,reference:f.failure.id})),
+        ...(headVerification==='pending'?[{action:'wait' as const,reference:history.head}]:
+            ['inconclusive','partial','unverified'].includes(headVerification)?[{action:'retry' as const,reference:history.head}]:[])
+    ];
+    return {head:history.head,headVerification,failures,rebases,recommended,
+        historicalSessions:sorted(evidence.verification.filter(v=>!reachable.has(v.revision)).map(v=>v.session))};
+}

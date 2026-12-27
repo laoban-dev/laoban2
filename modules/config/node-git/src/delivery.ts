@@ -335,6 +335,15 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
                 throw e;
             }
         },
+        revisionHistory:async(root:string,revision:string)=>{
+            if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision))throw Error('Expected exact revision for history');
+            const raw=await git(root,'rev-list','--parents',revision);
+            const revisions=raw.trim().split(/\r?\n/).filter(Boolean).map(row=>{
+                const [revision,...parents]=row.split(' ');return {revision:revision!,parents};
+            });
+            const complete=(await git(root,'rev-parse','--is-shallow-repository')).trim()==='false';
+            return {head:revision,complete,revisions};
+        },
         commitInfo:async(root:string,sha:string)=>({parents:(await git(root,'show','-s','--format=%P',sha)).trim().split(' ').filter(Boolean),message:await git(root,'show','-s','--format=%B',sha)}),
         threadDelta:async(root:string,thread:string)=>{
             const revision=(await git(root,'rev-parse','--verify','refs/tags/laoban/thread/'+thread+'^{commit}')).trim(),current=await head(root);

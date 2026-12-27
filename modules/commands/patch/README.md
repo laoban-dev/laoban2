@@ -387,3 +387,27 @@ pnpm --filter @laoban/command-patch test --test-concurrency=8
 Compare runs at different concurrency levels on the same machine and revision.
 The ordinary Laoban workflow still takes its native concurrency from the
 machine-local runtime configuration.
+
+## Experimental evidence-driven resolution plan
+
+After receiving the shared impact service and session impact evidence increments,
+inspect the new planner alongside the existing workflow:
+
+```powershell
+laoban patch plan
+laoban patch plan --json
+```
+
+This is read-only. It does not start a session, acquire the integration lock,
+run checks, request a rebase or commission an investigation. The JSON output
+includes the normalised session evidence as well as the recommended actions.
+
+A candidate is a lead, not proof of causation. The planner compares observations
+on reachable revisions, uses recorded impact where available and widens the
+candidate set when history, dependency graphs or coverage are uncertain.
+Older sessions and worker reports may lack comparable failure identities or
+coverage information. Missing evidence is not a pass. Reverts are ordinary
+commits and previous observations remain historical evidence.
+
+Continue to use the existing receive, status and resolve commands. This
+diagnostic is intentionally not a replacement for them yet.
