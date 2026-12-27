@@ -300,7 +300,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                 const offset=paths.relative(workspace.root,candidate.action.directory);
                 const outside=paths.isAbsolute(offset)||offset==='..'||offset.startsWith('..'+paths.sep);
                 const digest=capture?.script==='check'?services.checkDefinitionDigest:undefined;
-                const identity={...(digest?{checkDefinition:validationIdentity(candidate,displayDirectory,digest)}:{}),session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
+                const identity={...(capture?.script==='check'?{command:candidate.action.command}:{}),...(digest?{checkDefinition:validationIdentity(candidate,displayDirectory,digest)}:{}),session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
                     ...(session.invocationId?{invocationId:session.invocationId}:{}),
                     script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(paths,outside?candidate.action.directory:offset||'.'),
                     attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};

@@ -21,11 +21,17 @@ test('definition identity excludes session, partition number, workspace location
         {...s,index:4,definition:{...s.definition,archive:'.laoban/results/alternate.json'}}));
     assert.notEqual(validationIdentity(a,relative('/local'),digest),validationIdentity(a,relative('/local'),digest,r));
 });
-test('different call site, command, selected execution scope and extraction definition are not comparable',()=>{
+test('module report contract is independent of command and selection, but sensitive to scope and extraction',()=>{
     const c=candidate('/local'),r=report('/local'),rel=relative('/local');
     const original=validationIdentity(c,rel,digest,r);
     assert.notEqual(original,validationIdentity({...c,step:2},rel,digest,r));
-    assert.notEqual(original,validationIdentity({...c,action:{...c.action,command:'pnpm test --new'}},rel,digest,r));
+    assert.match(original,/^v2:/);
+    assert.equal(original,validationIdentity({...c,group:9,members:['a'],target:{scope:'module',module:'a'},action:{...c.action,command:'pnpm --filter a test',validationMembers:['a']}},rel,digest,r));
+    assert.notEqual(original,validationIdentity(c,rel,digest,{...r,module:'b'}));
+    assert.notEqual(original,validationIdentity(c,rel,digest,{...r,directory:'/local/b'}));
+    assert.notEqual(validationIdentity(c,rel,digest),validationIdentity({...c,action:{...c.action,command:'pnpm --filter a test'}},rel,digest));
+    const workspace={...r,module:null};
+    assert.notEqual(validationIdentity(c,rel,digest,workspace),validationIdentity({...c,action:{...c.action,command:'pnpm --filter a test'}},rel,digest,workspace));
     assert.notEqual(original,validationIdentity(c,rel,digest,{...r,definition:{...r.definition,extractor:'jq',extract:'{status: .passed}'}}));
     assert.notEqual(original,validationIdentity(c,rel,digest,{...r,definition:{...r.definition,file:'other.json'}}));
     assert.notEqual(validationIdentity(c,rel,digest),validationIdentity({...c,action:{...c.action,validationMembers:['a']}},rel,digest));

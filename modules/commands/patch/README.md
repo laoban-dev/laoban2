@@ -531,24 +531,27 @@ a completed investigation.
 
 ### Comparable verification evidence
 
-New native check observations retain a versioned digest of the resolved command,
-logical call site, execution directory and report extraction definition (or
-execution scope). The planner compares definitions as well as module and check
-step. A successful different definition, missing report or blocked prerequisite
-does not establish recovery of a known-definition failure. Report archive
-locations, session IDs and worker names are not part of the definition.
+A check contract produces an observation for a scope at a revision. The
+execution plan obtains the observation; it is not the contract.
 
-A clean scoped check can provide positive evidence for the modules it actually
-observed, without becoming a whole-project pass. A scoped pass cannot erase a
-definitive whole-project outcome on the same revision. Producer acquisition
-errors without a process exit are unknown evidence, not product diagnostics.
-Older observations lacking a definition retain legacy whole-project recovery
-semantics; a scoped check requires comparable recorded definitions.
+Module report identity (v2) includes the logical call site, module, report
+location and extraction definition, not rendered commands, selected siblings,
+partitions, workers or archive destinations. The rendered producer command is
+retained separately in the session observation for diagnosis. If the purpose of
+a check changes, change its declared check or report contract: the identity does
+not infer shell command semantics.
 
-Different rendered command text (including partition arguments) is deliberately
-not treated as equivalent. This is conservative: an investigation can remain
-open until a comparable check runs. The digest establishes identity of the
-recorded definition, not semantic equivalence of toolchains or test coverage.
+A clean scoped check provides evidence for the modules it actually observed,
+without becoming a whole-project pass. A different v2 contract, missing report
+or blocked prerequisite is not proof. Command-only results and workspace-wide
+reports retain exact execution-scope matching (v1), because they do not provide
+independent module proof.
+
+Older observations without a definition retain legacy whole-project recovery.
+For old v1 module reports, a genuine pass for the same check, module and report
+location can prove recovery across different rendered commands; a differing
+failing report cannot. The legacy digest cannot reveal its old extraction
+contract. Historic failure IDs and receipts remain unchanged.
 
 ### Module-impact attribution
 

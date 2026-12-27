@@ -17,6 +17,10 @@ function relativeFile(file:string,directory:string):string|undefined{
     return undefined;
 }
 const checkId=(r:StatusRecord)=>r.script+':'+r.step;
+// Report location within the project is part of the observed scope, never
+// the producer's selection, worker, invocation or report archive.
+const reportScope=(r:StatusRecord):string|undefined=>r.reportSource&&r.attribution?.module!=null?
+    JSON.stringify([portable(r.directory).replace(/\/$/,''),portable(r.reportSource.file)]):undefined;
 /** Reporters already emit diagnostics; recognise their existing stable file
  * syntax. Unrecognised/truncated diagnostics remain observation-specific
  * rather than accidentally grouping a different underlying failure. */
@@ -28,7 +32,8 @@ export function failureIdentity(record:StatusRecord,message:string,index:number)
     const file=relativeFile(node?.[1]??compiler?.[1]??'',record.directory);
     const stable=!!record.reportSource&&module!==null&&!!file&&!!(node||compiler);
     const fields=stable?[check,module,file,...(compiler?[compiler[2],compiler[3]]:[])]:[check,module,record.session,record.instance,index];
-    return {id:JSON.stringify(record.checkDefinition?[...fields,record.checkDefinition]:fields),check,module,stable,...(record.checkDefinition?{definition:record.checkDefinition}:{}),...(stable&&file?{label:file+(compiler?' ('+compiler[2]+')':'')}:{})};
+    const scope=reportScope(record);
+    return {id:JSON.stringify(record.checkDefinition?[...fields,record.checkDefinition]:fields),check,module,stable,...(scope?{reportScope:scope}:{}),...(record.checkDefinition?{definition:record.checkDefinition}:{}),...(stable&&file?{label:file+(compiler?' ('+compiler[2]+')':'')}:{})};
 }
 /** Use the actual recorded check session, not today's latest module status.
  * Multiple invocations of the same name cannot be safely combined. */
@@ -44,14 +49,15 @@ export function checkObservations(records:readonly StatusRecord[],session:string
     if(new Set(relevant.map(r=>r.invocationId??'root')).size>1)return {kind:'missing',reasons:['Ambiguous check invocations in session']};
     const groups=new Map<string,StatusRecord[]>();
     for(const r of relevant){
-        const k=JSON.stringify([checkId(r),r.attribution?.module??null,r.checkDefinition??null]);
+        const k=JSON.stringify([checkId(r),r.attribution?.module??null,r.checkDefinition??null,reportScope(r)??null]);
         const group=groups.get(k)??[];group.push(r);groups.set(k,group);
     }
     return {kind:'known',value:[...groups].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,group])=>{
         const first=group[0]!,reports=group.filter(r=>r.reportSource),observed=reports.length?reports:group;
         const failed=observed.filter(r=>!r.succeeded),outcome=failed.some(r=>!r.reportSource&&r.exitCode===null)?'unknown' as const:failed.length?'failed' as const:'passed' as const;
         const failures=failed.flatMap(r=>r.errors.map((e,i)=>failureIdentity(r,e,i)));
-        return {check:checkId(first),module:first.attribution?.module??null,...(first.checkDefinition?{definition:first.checkDefinition}:{}),outcome,
+        const scope=reportScope(first);
+        return {check:checkId(first),module:first.attribution?.module??null,...(scope?{reportScope:scope}:{}),...(first.checkDefinition?{definition:first.checkDefinition}:{}),outcome,
             failures:failed.some(r=>!r.errors.length)?{kind:'missing',reasons:['Failed observation has no diagnostic identities']}:
                 {kind:'known',value:[...new Map(failures.map(f=>[f.id,f])).values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)}};
     })};

@@ -324,6 +324,24 @@ test('a corrective response is not itself a pass; missing, blocked, stale and re
     assert.equal(stale.corrections[0]?.proof,undefined);
 });
 
+test('a corrective delivery with a different execution plan retires a historical module-report failure',()=>{
+    const old=integration(12),ref={session:old.session,key:old.key,number:190};
+    const response={...integration(13),number:208,resolves:[ref]};
+    const legacy='v1:'+'a'.repeat(64),current='v2:'+'b'.repeat(64);
+    const scope=JSON.stringify(['modules/commands/workflows','test-results.json']);
+    const symptom={...failure('architecture-quality.test.mjs'),'definition':legacy,reportScope:scope};
+    const original={...observed(12,[{...checks([]),outcome:'failed',definition:legacy,reportScope:scope,failures:known([symptom])}],true,old.session),delivery:ref};
+    const passed={...checks([]),definition:current,reportScope:scope};
+    const initial=facts([{...old,number:190},response],[original]);
+    const before=planResolution(initial,history(13));
+    assert.equal(before.corrections[0]?.proof,undefined);
+    const result=planResolution({...initial,verification:[original,observed(13,[passed],false,response.session)]},history(13));
+    assert.deepEqual(result.corrections[0]?.proof,{session:response.session,revision:response.revision});
+    assert.doesNotMatch(formatResolutionPlan('@test/project',result,false),/Corrections awaiting verification/);
+    const absent=planResolution({...initial,verification:[original,observed(13,[{...passed,reportScope:'different'}],false)]},history(13));
+    assert.equal(absent.corrections[0]?.proof,undefined);
+});
+
 test('standalone check attention identifies actual candidates, not the last committed patch',()=>{
     const integrations=[integration(12),integration(13,['other'])];
     const observations=[observed(11,[checks([])]),observed(13,[checks(['A'])])];

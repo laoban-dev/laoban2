@@ -1,21 +1,31 @@
-import type {FailureIdentity,VerificationFact} from '../evidence/contract';
+import type {CheckFact,FailureIdentity,VerificationFact} from '../evidence/contract';
 import type {revisionAncestry} from './history';
 export interface FailureOccurrence {
     readonly failure:FailureIdentity;
     readonly observation:VerificationFact;
 }
 type Ancestry=ReturnType<typeof revisionAncestry>;
-const fallback=(v:VerificationFact,check:string,module:string|null,definition?:string):FailureIdentity=>({
-    id:JSON.stringify([v.session,check,module,...(definition?[definition]:[]),'unknown failure identity']),check,module,stable:false,...(definition?{definition}:{})
+const fallback=(v:VerificationFact,check:string,module:string|null,definition?:string,reportScope?:string):FailureIdentity=>({
+    id:JSON.stringify([v.session,check,module,...(definition?[definition]:[]),'unknown failure identity']),check,module,stable:false,...(definition?{definition}:{}),...(reportScope?{reportScope}:{})
 });
 export function observedFailures(v:VerificationFact):FailureOccurrence[]{
     if(v.outcome!=='failed')return [];
     const failures=v.checks.kind==='known'?v.checks.value.filter(c=>c.outcome==='failed'||c.outcome==='unknown').flatMap(c=>
-        c.outcome==='failed'&&c.failures.kind==='known'&&c.failures.value.length?c.failures.value:[fallback(v,c.check,c.module,c.definition)]):[];
+        c.outcome==='failed'&&c.failures.kind==='known'&&c.failures.value.length?c.failures.value:[fallback(v,c.check,c.module,c.definition,c.reportScope)]):[];
     return (failures.length?failures:[fallback(v,'unknown check',null)]).map(failure=>({failure,observation:v}));
 }
 const later=(a:VerificationFact,b:VerificationFact,ancestry:Ancestry)=>
     a.revision===b.revision?!!a.completed&&!!b.completed&&a.completed>b.completed:ancestry.contains(b.revision,a.revision);
+/** New report contracts must match. A legacy v1 digest cannot be unpacked:
+ * the recorded module report is the available historical scope evidence.
+ * A successful report can establish recovery at that scope, but a different
+ * failing report under an incomparable legacy definition cannot prove absence. */
+function compatibility(c:CheckFact,f:FailureIdentity):'exact'|'legacy-report'|'none'{
+    if(c.check!==f.check||c.module!==f.module||c.reportScope!==f.reportScope)return 'none';
+    if(c.definition===f.definition)return 'exact';
+    return f.module!==null&&f.reportScope!==undefined&&c.definition!==undefined&&f.definition!==undefined&&
+        (c.definition.startsWith('v1:')||f.definition.startsWith('v1:'))?'legacy-report':'none';
+}
 /** A compatible pass is explicit scope evidence. Blocked/missing or incomplete reports cannot clear another failure. A whole-project pass can
  * cover unknown symptoms, but only when the recorded coverage says so. */
 export function covers(v:VerificationFact,f:FailureIdentity):boolean{
@@ -23,10 +33,10 @@ export function covers(v:VerificationFact,f:FailureIdentity):boolean{
     // Legacy failures retain historical whole-project recovery behaviour.
     if(f.definition===undefined&&v.outcome==='passed'&&v.wholeProject)return true;
     if(v.checks.kind!=='known')return false;
-    const compatible=v.checks.value.filter(c=>c.check===f.check&&c.module===f.module&&c.definition===f.definition);
+    const compatible=v.checks.value.filter(c=>compatibility(c,f)!=='none');
     // A stable, fully identified failure list also establishes absence of a
     // particular symptom. Unknown/omitted diagnostics are not such evidence.
-    return compatible.length>0&&compatible.every(c=>c.outcome==='passed'||c.outcome==='failed'&&f.stable&&
+    return compatible.length>0&&compatible.every(c=>c.outcome==='passed'||compatibility(c,f)==='exact'&&c.outcome==='failed'&&f.stable&&
         c.failures.kind==='known'&&c.failures.value.length>0&&c.failures.value.every(x=>x.stable&&x.id!==f.id));
 }
 export function outstandingFailures(verification:readonly VerificationFact[],ancestry:Ancestry):FailureOccurrence[]{

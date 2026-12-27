@@ -9,10 +9,11 @@ import {recentRecoveries} from '../src/recent-recoveries';
 import {latestVerificationByRevision} from '../src/planner/delivery-attention';
 import type {VerificationFact} from '../src/evidence/contract';
 import {fixture,runCli} from '../test-support/typed-fixture';
-import {readFile,readdir} from 'node:fs/promises';
+import {mkdir,readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const one='v1:'+'a'.repeat(64),two='v1:'+'b'.repeat(64);
+const one='v2:'+'a'.repeat(64),two='v2:'+'b'.repeat(64);
+const legacyOne='v1:'+'a'.repeat(64),legacyTwo='v1:'+'b'.repeat(64);
 const base:StatusRecord={schemaVersion:1,session:'2026-check',instance:'r1',invocation:'check',script:'test',step:2,directory:'modules/a',
     finishedAt:'2026-12-27T00:00:00Z',succeeded:false,exitCode:null,errors:['case — test/a.test.ts:12:4'],warnings:[],
     attribution:{project:'@test/project',module:'a',component:null},reportSource:{instance:'producer',file:'test-results.json',module:'a',project:'@test/project'},
@@ -50,8 +51,11 @@ test('execution acquisition errors are unknown evidence, not product symptoms',(
     assert.equal(observedFailures(result)[0]?.failure.stable,false);
 });
 test('status decoding preserves known fingerprints, accepts legacy observations and rejects invalid digests',()=>{
-    const decoded=decodeStatus(base);
-    assert.ok(!isErrors(decoded));assert.equal(decoded.value.checkDefinition,one);
+    const decoded=decodeStatus({...base,command:'pnpm --filter a test'});
+    assert.ok(!isErrors(decoded));assert.equal(decoded.value.checkDefinition,one);assert.equal(decoded.value.command,'pnpm --filter a test');
+    assert.ok(!isErrors(decodeStatus({...base,checkDefinition:legacyOne})));
+    assert.ok(isErrors(decodeStatus({...base,command:42})));
+    assert.ok(isErrors(decodeStatus({...base,checkDefinition:'v3:'+'a'.repeat(64)})));
     const {checkDefinition:_,...legacy}=base;
     assert.ok(!isErrors(decodeStatus(legacy)));
     assert.ok(isErrors(decodeStatus({...base,checkDefinition:'not a digest'})));
@@ -76,6 +80,7 @@ test('native checks persist fingerprints and the planner reads clean scoped succ
         assert.ok(raw&&typeof raw==='object'&&'statusObservations' in raw&&Array.isArray(raw.statusObservations));
         const decoded=decodeStatus(raw.statusObservations[0]);assert.ok(!isErrors(decoded));
         assert.match(decoded.value.checkDefinition??'',/^v1:[a-f0-9]{64}$/);
+        assert.match(decoded.value.command??'',/mkDir/);
         return decoded.value.checkDefinition;
     };
     const first=await check();assert.equal(await check(),first);
@@ -94,4 +99,54 @@ test('recent recovery provenance cannot claim green using an incompatible defini
     const ancestor=async()=>true;
     assert.deepEqual(await recentRecoveries(history,evidence,[],revision,ancestor,5,facts),[]);
     assert.equal((await recentRecoveries(history,evidence,[],revision,ancestor,5,{...facts,verification:[original,{...later,checks:fact([pass()]).checks}]})).length,1);
+});
+
+test('legacy module reports can prove recovery across differently rendered commands, but not across scopes or absent reports',()=>{
+    const original={...base,checkDefinition:legacyOne};
+    const failure=failureIdentity(original,original.errors[0]!,0);
+    assert.ok(failure.id.includes(legacyOne)); // preserve historical receipt references
+    const successful=pass({checkDefinition:legacyTwo,command:'pnpm --filter a test'});
+    assert.equal(covers(fact([successful],false),failure),true);
+    assert.equal(covers(fact([{...successful,checkDefinition:one}],false),failure),true);
+    assert.equal(covers(fact([{...successful,script:'compile'}],false),failure),false);
+    assert.equal(covers(fact([{...successful,step:1}],false),failure),false);
+    assert.equal(covers(fact([{...successful,directory:'modules/b'}],false),failure),false);
+    assert.equal(covers(fact([{...successful,reportSource:{...base.reportSource!,file:'other.json'}}],false),failure),false);
+    const {reportSource:_,...producer}=successful;
+    assert.equal(covers(fact([producer],false),failure),false);
+    const failed={...successful,succeeded:false,errors:['another case — test/b.test.ts:1:1']};
+    assert.equal(covers(fact([failed],false,'failed'),failure),false);
+    assert.equal(covers(fact([successful,failed],false,'failed'),failure),false);
+});
+
+test('native module reports retain the real producer command but compare independently of the selected execution',async t=>{
+    const f=await fixture(t);
+    await mkdir(join(f.root,'modules','b'));
+    await f.put('modules/b/module.laoban.yaml',JSON.stringify({name:'b'}));
+    await f.put('.gitignore','*.zip\n.laoban/config.yaml\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n**/result.json\n');
+    await f.put('producer.cjs','for(const name of process.argv.slice(2))require("node:fs").writeFileSync("modules/"+name+"/result.json",JSON.stringify({success:true,errors:[]}));');
+    const configure=async(command:string)=>{
+        await f.put('.laoban/laoban.yaml',JSON.stringify({name:'@test/project',scripts:{check:{description:'Verify',script:'script:test'},test:{description:'Test',script:{command:'global:node producer.cjs '+command,result:{scope:'modules',file:'result.json',extractor:'jq',extract:'{status: .success, errors: .errors}'}}}}}));
+        f.git('add','.');f.git('commit','-qm','execution selection '+command);
+    };
+    const check=async(args:string[])=>{
+        const result=await runCli(f.root,['check','--build',...args]);
+        assert.equal(result.status,0,result.stderr+result.stdout);
+        const dirs=await readdir(join(f.root,'.laoban','sessions'));
+        const raw:unknown=JSON.parse(await readFile(join(f.root,'.laoban','sessions',dirs.sort().at(-1)!,'result.json'),'utf8'));
+        assert.ok(raw&&typeof raw==='object'&&'statusObservations' in raw&&Array.isArray(raw.statusObservations));
+        const records=raw.statusObservations.map(decodeStatus);
+        assert.ok(records.every(r=>!isErrors(r)));
+        const observed=records.flatMap(r=>isErrors(r)?[]:[r.value]);
+        const a=observed.find(r=>r.reportSource&&r.attribution?.module==='a');
+        assert.ok(a);assert.match(a.checkDefinition??'',/^v2:[a-f0-9]{64}$/);
+        return a;
+    };
+    await configure('a b');
+    const whole=await check(['--all']);
+    await configure('a');
+    const selected=await check(['--module','^a$']);
+    assert.equal(whole.checkDefinition,selected.checkDefinition);
+    assert.equal(whole.command,'node producer.cjs a b');
+    assert.equal(selected.command,'node producer.cjs a');
 });
