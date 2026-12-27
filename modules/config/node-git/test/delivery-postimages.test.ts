@@ -51,22 +51,53 @@ async function repository(t:TestContext){
     return {root,git,text,put,commit,diff,unchanged};
 }
 
+// The archive supplies the complete identities of the touched files, and
+// index-pack has already restored the actual blobs. Materialise that tree in
+// one batch instead of starting Git twice per file. Index modes are portable
+// even on Windows, where the working tree cannot represent executable bits.
+function materialiseTree(f:Awaited<ReturnType<typeof repository>>,files:Archive['files']){
+    f.git(['add','--','.gitattributes']);
+    const indexInfo=Object.entries(files).map(([path,[mode,blob]])=>mode+' '+blob+'\t'+path+'\0').join('');
+    f.git(['update-index','-z','--index-info'],Buffer.from(indexInfo));
+    f.git(['checkout-index','--all','--force']);
+    f.git(['commit','-qm','fixture']);
+    const revision=f.text('rev-parse','HEAD');
+    const entries=f.git(['ls-tree','-r','-z',revision]).toString('utf8').split('\0').filter(Boolean);
+    const expected=Object.entries(files).map(([path,[mode,blob]])=>mode+' blob '+blob+'\t'+path);
+    // The fixture's own line-ending policy is the only extra tracked file.
+    const fixturePolicy=!Object.hasOwn(files,'.gitattributes');
+    assert.equal(entries.length,expected.length+(fixturePolicy?1:0));
+    assert.deepEqual(entries.filter(entry=>!fixturePolicy||entry.slice(entry.indexOf('\t')+1)!=='.gitattributes').sort(),expected.sort());
+    assert.equal(f.text('status','--porcelain'),'');
+    return revision;
+}
+
 async function historical(t:TestContext,archive:Archive){
     const f=await repository(t);
     // Real Git blobs from the archived snapshots, not handwritten replacements.
     f.git(['index-pack','--stdin'],pack);
     if(archive.archive.endsWith('-021')||archive.archive.endsWith('-26-002'))f.git(['index-pack','--stdin'],additionalBlobs);
-    for(const [path,[mode,blob]] of Object.entries(archive.files)){
-        await f.put(path,f.git(['cat-file','blob',blob]));
-        if(mode==='100755'){f.git(['add','--',path]);f.git(['update-index','--chmod=+x','--',path]);}
-    }
-    const revision=f.commit();
-    for(const [path,[mode,blob]] of Object.entries(archive.files))
-        assert.equal(f.text('ls-tree',revision,'--',path),mode+' blob '+blob+'\t'+path);
+    const revision=materialiseTree(f,archive.files);
     const patch=Buffer.from(archive.patch,'base64');
     assert.equal(createHash('sha256').update(patch).digest('hex'),archive.patchSha256);
     return {...f,revision,patch};
 }
+
+test('batched fixture restores nested names, binary bytes and executable index modes',async t=>{
+    const f=await repository(t);
+    const binary=Buffer.from([0,1,255,13,10,0,9]);
+    const text='hello £ 雪\n';
+    const oid=(bytes:Uint8Array|string)=>f.git(['hash-object','-w','--stdin'],typeof bytes==='string'?Buffer.from(bytes):bytes).toString('utf8').trim();
+    const files={
+        'nested path/binary file.dat':['100644',oid(binary)],
+        'nested path/executable £.txt':['100755',oid(text)]
+    } as const;
+    const revision=materialiseTree(f,files);
+    assert.equal(f.text('rev-parse','HEAD'),revision);
+    assert.deepEqual(await readFile(join(f.root,'nested path/binary file.dat')),binary);
+    assert.equal(await readFile(join(f.root,'nested path/executable £.txt'),'utf8'),text);
+    assert.equal(f.text('status','--porcelain'),'');
+});
 
 const expected031=[
     '.laoban/bundles/jest.yaml','.laoban/bundles/node-test.yaml','.laoban/reporters/node-test-json.mjs',
@@ -223,16 +254,13 @@ test('append-only independent tests retain current order and every incoming test
     assert.equal(await access.tree(f.root),f.result.tree);
 });
 
-for(const [name,base,left,right,path] of [
-    ['same test name with different bodies',testBase,appendTest('same','console.log(1);'),appendTest('same','console.log(2);'),'example.test.ts'],
-    ['duplicate pre-existing test name',testBase,appendTest('left'),appendTest('existing','console.log(2);'),'example.test.ts'],
-    ['duplicate test name with options already present',"import {test} from 'node:test';\ntest('existing',{skip:true},()=>{});\n",appendTest('left'),appendTest('existing','console.log(2);'),'example.test.ts'],
-    ['appended top-level helper',testBase,appendTest('left'),"\nconst helper=1;\n"+appendTest('right'),'example.test.ts'],
-    ['dynamic incoming test title',testBase,appendTest('left'),"\ntest(String(2),()=>{});\n",'example.test.ts'],
-    ['non-node test binding',"import {test} from 'another-library';\n",appendTest('left'),appendTest('right'),'example.test.ts'],
-    ['production file',testBase,appendTest('left'),appendTest('right'),'example.ts'],
+// Representative rejection cases still prove that the real Git adapter
+// refuses an unresolved conflict; the full rule matrix lives in the pure suite.
+for(const [name,path,left,right] of [
+    ['same test name with different bodies','example.test.ts',appendTest('same','console.log(1);'),appendTest('same','console.log(2);')],
+    ['production file','example.ts',appendTest('left'),appendTest('right')],
 ] as const)test('does not resolve '+name,async t=>{
-    const f=await conflictingChange(t,path,base,base+left,base+right);
+    const f=await conflictingChange(t,path,testBase,testBase+left,testBase+right);
     assert.equal(f.result.kind,'failed',JSON.stringify(f.result));
     assert.deepEqual(f.result.conflicts,[path]);
 });
@@ -254,17 +282,11 @@ test('current already contains all optional additions, no empty commit needed',a
     assert.equal(f.result.kind,'unchanged',JSON.stringify(f.result));
 });
 
-for(const [name,base,current,incoming] of [
-    ['competing optional fields',interfaceBase,members(' report?: string;'),members(' integration?: boolean;')],
-    ['changed types',interfaceBase,members(' report?: string;'),members(' report?: string | number; integration?: boolean;')],
-    ['required member additions',interfaceBase,members(' report: string;'),members(' report: string; integration?: boolean;')],
-    ['duplicate property',interfaceBase,members(' report?: string;'),members(' report?: string; report?: number;')],
-    ['not an interface',"export const value='x';\n","export const value='xy';\n","export const value='xyz';\n"],
-    ['numeric prefix',"export interface Config {\n    value?: 1;\n}\n","export interface Config {\n    value?: 10;\n}\n","export interface Config {\n    value?: 100;\n}\n"],
-] as const)test('does not resolve '+name,async t=>{
-    const f=await conflictingChange(t,'declarations.ts',base,current,incoming);
+test('does not resolve competing optional fields',async t=>{
+    const path='declarations.ts';
+    const f=await conflictingChange(t,path,interfaceBase,members(' report?: string;'),members(' integration?: boolean;'));
     assert.equal(f.result.kind,'failed',JSON.stringify(f.result));
-    assert.deepEqual(f.result.conflicts,['declarations.ts']);
+    assert.deepEqual(f.result.conflicts,[path]);
 });
 
 test('one resolvable file never hides another genuine conflict or stages a partial delivery',async t=>{
