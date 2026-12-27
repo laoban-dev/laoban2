@@ -10,3 +10,4 @@ target/
 .laoban/results/
 
 **/.laoban/metrics-result.json
+**/.laoban/cache/

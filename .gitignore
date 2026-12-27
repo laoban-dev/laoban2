@@ -31,3 +31,4 @@ test-results.json
 !.env.example
 
 **/.laoban/metrics-result.json
+**/.laoban/cache/

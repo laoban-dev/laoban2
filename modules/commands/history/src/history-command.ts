@@ -7,7 +7,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
     validObservationSession,latestMetricSession,metricRows,metricTotals} from '@laoban/session';
-import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,SessionLogPaths} from '@laoban/session';
+import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,SessionLogPaths,SessionDataAccess} from '@laoban/session';
 import type {ListingPresentationOptions} from '@laoban/command-support';
 import {reportOutcome} from '@laoban/command-support';
 import type {GitSnapshot} from '@laoban/module-discovery';
@@ -140,7 +140,7 @@ export function renderMetrics(root:string,options:HistoryOptions,session:string|
 }
 
 /** Read-only boundary: nearest .laoban marker; only critical-path mode loads the current graph. */
-export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,logPaths:SessionLogPaths,
+export async function inspectHistory(context:ExecutionContext,errorOutput:Output,files:LocalFileAccess,sessionData:SessionDataAccess,logPaths:SessionLogPaths,
                                      sourceFor:(root:string)=>ObservationSource,cwd:()=>string,detail:HistoryDetail,options:HistoryOptions,currentSession?:string,currentSessionRoot?:string,loadProject?:(root:string)=>Promise<ErrorsOr<ProjectFragment>>):Promise<void>{
     const current=options.session==='current';
     if(current){
@@ -180,7 +180,7 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
         const statuses=selected(await source.readStatus());
         const session=options.session??latestMetricSession(statuses);
         const profiles=selected(await source.readProfile());
-        const text=renderMetrics(normalPath(files.paths,root),options,session,statuses,profiles,session?await readSessionGit(files,root,session):undefined);
+        const text=renderMetrics(normalPath(files.paths,root),options,session,statuses,profiles,session?await readSessionGit(sessionData,root,session):undefined);
         context.output(text);
     }else{
         const profiles=profileHistory(selected(await source.readProfile()));

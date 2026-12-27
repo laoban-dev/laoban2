@@ -41,6 +41,7 @@ import type {PatchServices} from '@laoban/command-patch';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
+import {filesystemSessionData} from '@laoban/session';
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCommandServices & CleanCommandServices &
@@ -61,7 +62,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerUpdateCommands(cli,root,services);
     registerMigrationCommands(cli,root,admin,services);
     registerInspectAdminCommands(cli,root,admin,services);
-    const metrics=registerHistoryCommands(cli,root,admin,{configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
+    const metrics=registerHistoryCommands(cli,root,admin,{sessionData:services.sessionData,configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),
         observationSource:services.observationSource,logPaths:services.logPaths,cwd:services.cwd,output:services.output,error:services.error,
         ...(services.currentSession?{currentSession:services.currentSession}:{}),
         ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});
@@ -133,6 +134,6 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
         ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,profileGitProcesses,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
             nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
-        ...nativeCleanServices(localFileAccess,cleanup),
+        ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData(cleanup)),
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

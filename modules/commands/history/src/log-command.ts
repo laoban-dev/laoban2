@@ -1,7 +1,7 @@
 import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {findWorkspaceRoot} from '@laoban/config-discovery';
-import {readSessionHistory,selectSessionHistory,validObservationLogPath} from '@laoban/session';
+import {selectSessionHistory,validObservationLogPath} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
@@ -63,7 +63,7 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
     if(options.package!==undefined&&!options.package.trim())report(errors('Package name must not be empty'));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
     const inspect=services.configFiles.inspectEntry??services.configFiles.inspect;
-    const records=report(await readSessionHistory({paths:services.configFiles.paths,inspect,readBytes:services.configFiles.readBytes,list:services.list},root));
+    const records=report(await services.sessionData.history(root));
     const session=report(resolveLogSession(records,options.session??positional));
     const paths=new Set<string>();
     const directory=services.configFiles.paths.join(root,'.laoban','sessions',session);

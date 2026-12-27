@@ -1,7 +1,7 @@
 import {findWorkspaceRoot,isDocumentObject} from '@laoban/config-discovery';
 import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {readSessionHistory,selectSessionHistory,validObservationSession} from '@laoban/session';
+import {selectSessionHistory,validObservationSession} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import type {ExecutionContext} from '@laoban/observability';
@@ -77,7 +77,6 @@ export async function inspectSessionHistory(context:ExecutionContext,services:Hi
     const report=<T>(x:ErrorsOr<T>)=>reportOutcome(x,services.error);
     const query=report(compileSessionQuery(options));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
-    const records=report(await readSessionHistory({paths:services.configFiles.paths,inspect:services.configFiles.inspectEntry??services.configFiles.inspect,
-        readBytes:services.configFiles.readBytes,list:services.list},root));
+    const records=report(await services.sessionData.history(root));
     context.output(renderSessionHistory(root,selectSessionHistory(records.map(sessionHistoryRow),query.matches,query.count),options.json===true));
 }

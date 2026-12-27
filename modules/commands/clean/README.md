@@ -4,6 +4,12 @@ Owns `clean` and `admin clean-empty`, including history retention and safe, scop
 
 The command registrar accepts a narrow service interface and a CLI transport. Native adapters are assembled by the root CLI; tests can register this package directly, without importing the root application.
 
+Both ordinary retention and --full discard .laoban/cache/ in the selected
+workspace. The directory may be absent; its contents are never interpreted.
+Dry-run previews cache removal and leaves the tree untouched. Existing
+preflight and linked-path protections apply. Cache cleanup does not change the
+session retention policy or touch a child workspace's cache.
+
 Run its tests with:
 
 ```sh

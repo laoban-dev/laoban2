@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
+import {filesystemSessionData} from '@laoban/session';
+import {nativePathOperations,inspectLocalPath,readLocalDirectoryEntries,readLocalBinaryFile} from '@laoban/filesystem-local';
 import {deliveryFixture,runCli} from '../../test-support/typed-fixture';
 
 test('status reuses the planner and bulk ancestry, preserves recovery, and does not reread the status journal for new checks',async t=>{
@@ -32,9 +34,19 @@ test('status reuses the planner and bulk ancestry, preserves recovery, and does 
     },isAncestor:async()=>{throw Error('status must use the bulk graph');},
     history:async()=>{throw Error('status must not search Git per delivery');},
     commitInfo:async()=>{throw Error('status must not read each commit separately');}};
-    const status=await runCli(f.root,['patch','status'],{patchAccess,observationSource:()=>{throw Error('status must not scan historical observation journal');}});
+    const data=filesystemSessionData({paths:nativePathOperations,inspect:inspectLocalPath,list:readLocalDirectoryEntries,readBytes:readLocalBinaryFile});
+    const evidenceReads:string[]=[];
+    const sessionData={...data,
+        history:async(root:string)=>{evidenceReads.push('history');return data.history(root);},
+        activity:async(root:string,id:string,active:boolean)=>{evidenceReads.push('activity:'+id);return data.activity(root,id,active);},
+        invocationMetadata:async(root:string,id:string,child:string)=>{evidenceReads.push('invocation:'+id+'/'+child);return data.invocationMetadata(root,id,child);},
+        result:async(root:string,id:string,child?:string)=>{evidenceReads.push('result:'+id+(child?'/'+child:''));return data.result(root,id,child);}
+    };
+    const status=await runCli(f.root,['patch','status'],{patchAccess,sessionData,observationSource:()=>{throw Error('status must not scan historical observation journal');}});
     assert.equal(status.status,0,status.stderr+status.stdout);
     assert.equal(histories,1);
+    for(const expected of ['history','activity:'+receive,'invocation:'+receive+'/'+child,'result:'+receive+'/'+child,'result:'+checkId])
+        assert.ok(evidenceReads.includes(expected),expected+' not read via session data port');
     assert.match(status.stdout,/HEAD .* — PASSED/);
     assert.match(status.stdout,/Recently recovered[\s\S]*red.zip[\s\S]*green at #/);
     assert.match(status.stdout,/Recently verified[\s\S]*green.zip/);

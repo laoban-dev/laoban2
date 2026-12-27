@@ -77,6 +77,37 @@ inventing success or failure. Linked entries are not followed. The pure
 recorded start time (completion time for result-only sessions), falling
 back to the session date and numeric ordinal when neither was recorded.
 
+### Structured evidence access
+
+Commands receive a shared SessionDataAccess from their composition root.
+The filesystemSessionData adapter wraps the existing filesystem reader;
+history preserves warning/error outcomes and optional activity, invocation and
+result reads expose available evidence without inventing a completion. Event
+lines are decoded individually so an interrupted append does not lose earlier
+events. Each call currently reads fresh evidence. No cache or global state is
+introduced.
+
+Consumers and freshness requirements:
+
+| Consumer | Evidence | Freshness |
+| --- | --- | --- |
+| Patch/task status, receive, migration | History and delivery events | Fresh on every call, including after writes or obtaining the integration lock |
+| Resolution planner | Root result or nested check invocation and result | Missing evidence falls back to existing observation history |
+| Admin sessions and log selection | Session history | Read-only snapshot for the invocation |
+| Admin metrics Git display | One recorded invocation | Read-only, no live Git lookup |
+| Retained cleanup | Session history | Read before deletion; filesystem preflight remains authoritative |
+
+The patch projection still interprets delivery events and patch-number
+migration; those are not generic session concepts. Observation journals,
+large logs, failure reports, archive copying and deletion preflight remain
+separate access paths. The adapter does not eagerly read those payloads.
+The existing low-level history helpers are retained for compatibility and
+adapter tests; command code uses the semantic port. Future memoisation must
+preserve fresh reads at write/lock boundaries.
+
+.laoban/cache/ is reserved for disposable derived data and ignored by Git;
+both forms of laoban clean remove it. No persistent cache is written yet.
+
 ## Tests
 
 Adapted from Haskell SessionSpec: all recording options, preservation of warnings, initialisation and finalisation failures, interrupted sessions, concurrent allocation/events, write-once logs, portable names, combined bytes, concurrent projection and aliases, evidence versus command result, runtime exclusive/live versus replay, serial writer recovery.

@@ -259,7 +259,7 @@ test('retention preflights all rewrites before deleting any history',async t=>{
     const a=row(old,'2026-12-24T00:00:00Z'),b=row(recent,'2026-12-25T00:00:00Z');
     await write('.laoban/profile/by-module/a.jsonl',a+'\n'+b+'\n');
     await write('.laoban/sessions/'+old+'/log','old');
-    const plan=resultValue(await planRetainedCleanup(access,root,1));
+    const plan=resultValue(await planRetainedCleanup(access,require('@laoban/session').filesystemSessionData(access),root,1));
     assert.equal(plan.rewrites.length,1);
     assert.ok(plan.removals.length>0);
     await write('.laoban/profile/by-module/a.jsonl',a+'\n'+b+'\nchanged\n');

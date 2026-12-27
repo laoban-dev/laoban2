@@ -45,7 +45,7 @@ function inspectBindings(require,inspect,formats){
 }
 function cleanBindings(require,clean){
     const {localFileAccess,cleanup}=fileBindings(require);
-    return clean.nativeCleanServices(localFileAccess,cleanup);
+    return clean.nativeCleanServices(localFileAccess,cleanup,require('@laoban/session').filesystemSessionData(cleanup));
 }
 function zipBindings(require,zip){
     const {localFiles,zipWriter}=require('@laoban/zip-io');

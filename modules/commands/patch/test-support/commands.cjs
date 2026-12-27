@@ -11,7 +11,7 @@ function nativeCommandServices(output,error,scriptOutput,formats){
     const git=require('@laoban/node-git'),zip=require('@laoban/zip-io');
     const services=scriptBindings(require,script,formats);
     const {walkProjectFilesWith}=projectBindings(require,formats);
-    return {...services,patchAccess:git.nativeDeliveryAccess(git.gitProjectRoot),
+    return {...services,sessionData:require('@laoban/session').filesystemSessionData(services.cleanup),patchAccess:git.nativeDeliveryAccess(git.gitProjectRoot),
         decodeDelivery:zip.decodeArchive,hasDeliveryManifest:file=>zip.archiveContainsMember(file,'change.yaml'),
         rebaseArchive:(context,directory,handover)=>require('@laoban/command-zip').observedZip(context,directory,walkProjectFilesWith,git.gitProjectRoot,
             zip.localFiles,clock=>{

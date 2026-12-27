@@ -153,3 +153,72 @@ export function retainedSessionIds(sessions:readonly SessionHistoryRecord[],obse
     }
     return new Set(selectSessionHistory([...rows.values()],()=>true,count).map(r=>r.session));
 }
+
+/** Structured session evidence, independent of the filesystem and of any
+ * task/patch projection. Large logs and failure reports are not history data.
+ * Each call reads current evidence; caching is a separate concern. */
+export interface SessionDataAccess {
+    history(root:string):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>;
+    invocation(root:string,session:string):Promise<unknown>;
+    activity(root:string,session:string,includeActive:boolean):Promise<SessionActivity>;
+    invocationIds(root:string,session:string):Promise<readonly string[]>;
+    invocationMetadata(root:string,session:string,invocation:string):Promise<unknown>;
+    result(root:string,session:string,invocation?:string):Promise<unknown>;
+}
+export interface SessionActivity {
+    readonly active:boolean;
+    readonly events:readonly unknown[];
+}
+
+/** Filesystem-backed adapter using injected operations (including path syntax).
+ * Optional evidence is absent when unreadable; history retains its diagnostics.
+ * JSONL may contain a partial trailing event, so decode complete lines separately. */
+export function filesystemSessionData(access:SessionHistoryAccess):SessionDataAccess{
+    const directory=async(root:string,id:string,invocation?:string):Promise<string|undefined>=>{
+        if(!validObservationSession(id)||invocation!==undefined&&!/^\d+-[A-Za-z0-9_-]+$/.test(invocation))return undefined;
+        let parent=await sessionsDirectory(access,root);
+        if(!parent)return undefined;
+        for(const part of [id,...(invocation===undefined?[]:['invocations',invocation])]){
+            parent=access.paths.join(parent,part);
+            if(await access.inspect(parent)!=='directory')return undefined;
+        }
+        return parent;
+    };
+    const document=async(root:string,id:string,name:string,invocation?:string):Promise<unknown>=>{
+        try{
+            const parent=await directory(root,id,invocation);
+            if(!parent)return undefined;
+            const path=access.paths.join(parent,name);
+            return await access.inspect(path)==='file'?JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await access.readBytes(path))):undefined;
+        }catch{return undefined;}
+    };
+    return {
+        history:root=>readSessionHistory(access,root),
+        invocation:(root,id)=>readSessionInvocation(access,root,id),
+        activity:async(root,id,includeActive)=>{
+            try{
+                const parent=await directory(root,id);
+                if(!parent)return {active:false,events:[]};
+                const active=includeActive&&await access.inspect(access.paths.join(parent,'.active'))==='file';
+                const path=access.paths.join(parent,'events.jsonl'),events:unknown[]=[];
+                if(await access.inspect(path)==='file'){
+                    for(const line of new TextDecoder().decode(await access.readBytes(path)).split('\n')){
+                        try{events.push(JSON.parse(line));}catch{/* Partial or malformed event. */}
+                    }
+                }
+                return {active,events};
+            }catch{return {active:false,events:[]};}
+        },
+        invocationIds:async(root,id)=>{
+            try{
+                const parent=await directory(root,id);
+                if(!parent)return [];
+                const child=access.paths.join(parent,'invocations');
+                if(await access.inspect(child)!=='directory')return [];
+                return (await access.list(child)).filter(e=>e.kind==='directory'&&/^\d+-[A-Za-z0-9_-]+$/.test(e.name)).map(e=>e.name);
+            }catch{return [];}
+        },
+        invocationMetadata:(root,id,invocation)=>document(root,id,'invocation.json',invocation),
+        result:(root,id,invocation)=>document(root,id,'result.json',invocation)
+    };
+}

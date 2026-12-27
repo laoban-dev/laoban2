@@ -1,7 +1,7 @@
 import {isDocumentObject} from '@laoban/config-discovery';
 import {isErrors} from '@laoban/errors';
 import {decodeStatus} from '@laoban/session';
-import type {StatusRecord} from '@laoban/session';
+import type {StatusRecord,SessionDataAccess} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 import type {DeliveryHistoryRecord} from '../index';
 import {wholeProjectRevision,normalisePlannerEvidence} from './adapter';
@@ -22,12 +22,11 @@ function recordedStatuses(result:Record<string,unknown>,session:string,invocatio
 
 /** Read immutable invocation evidence once. Older sessions may require the
  * observation journal; new sessions never need to search it for their facts. */
-export async function acquirePlannerEvidence(services:ScriptCommandServices,root:string,project:string,
+export async function acquirePlannerEvidence(services:ScriptCommandServices & {readonly sessionData:SessionDataAccess},root:string,project:string,
     records:readonly DeliveryHistoryRecord[]):Promise<PlannerEvidence>{
-    const files=services.configFiles,paths=files.paths,inspect=files.inspectEntry??files.inspect;
+    const paths=services.configFiles.paths,data=services.sessionData;
     const whole=new Map<string,string>(),blocked=new Map<string,readonly CheckFact[]>();
     const observed:StatusRecord[]=[],legacy=new Set<string>();
-    const read=async(path:string):Promise<unknown>=>await inspect(path)==='file'?JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await files.readBytes(path))):undefined;
     const checked=new Set(verificationEvidence(records,true).filter(v=>v.state==='passed'||v.state==='failed').map(v=>v.batch?.session??v.session));
     const capture=(result:unknown,session:string,invocation?:string)=>{
         if(!isDocumentObject(result)||result.schema!==1||result.session!==session||result.invocationId!==invocation)return;
@@ -38,24 +37,21 @@ export async function acquirePlannerEvidence(services:ScriptCommandServices,root
     const completed=records.filter(r=>r.completed&&checked.has(r.session));
     const acquire=async(r:DeliveryHistoryRecord)=>{
         legacy.add(r.session);
-        const sessionDir=paths.join(root,'.laoban','sessions',r.session);
         try{
             const inv=isDocumentObject(r.invocation)?r.invocation:undefined;
             const meta=isDocumentObject(inv?.metadata)?inv.metadata:undefined;
             if(meta?.command==='check'){
                 const covered=wholeProjectRevision(inv);if(covered)whole.set(r.session,covered);
-                capture(await read(paths.join(sessionDir,'result.json')),r.session);
+                capture(await data.result(root,r.session),r.session);
                 return;
             }
-            const directory=paths.join(sessionDir,'invocations');
-            if(await inspect(directory)!=='directory')return;
-            const children=(await services.cleanup.list(directory)).filter(e=>e.kind==='directory'&&/^\d+-check$/.test(e.name));
+            const children=(await data.invocationIds(root,r.session)).filter(id=>/^\d+-check$/.test(id));
             if(children.length!==1)return;
-            const child=paths.join(directory,children[0]!.name);
-            const raw=await read(paths.join(child,'invocation.json'));
-            if(!isDocumentObject(raw)||raw.schema!==1||raw.session!==r.session||raw.invocationId!==children[0]!.name)return;
+            const child=children[0]!;
+            const raw=await data.invocationMetadata(root,r.session,child);
+            if(!isDocumentObject(raw)||raw.schema!==1||raw.session!==r.session||raw.invocationId!==child)return;
             const covered=wholeProjectRevision(raw.invocation);if(covered)whole.set(r.session,covered);
-            capture(await read(paths.join(child,'result.json')),r.session,children[0]!.name);
+            capture(await data.result(root,r.session,child),r.session,child);
         }catch{/* Missing evidence stays unknown. */}
     };
     for(let i=0;i<completed.length;i+=16)await Promise.all(completed.slice(i,i+16).map(acquire));

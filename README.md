@@ -584,6 +584,8 @@ pnpm laoban admin clean-empty --all
 ```
 
 Operational cleanup retains the last ten session IDs and their status/profile records by default.
+Both retained and full cleanup remove the disposable .laoban/cache/ tree, including
+when it contains invalid cache data. It is not a source of session evidence.
 Use --last to change retention or --full to remove all sessions, history, latest report archives and ordinary local .log files. Neither mode removes build artifacts. Empty directory cleanup previews trees
 without visible content; only --nuke enables deletion, including hidden
 contents in selected trees. Review the preview first. Both commands respect

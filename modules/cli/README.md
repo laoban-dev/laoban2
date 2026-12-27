@@ -635,6 +635,8 @@ workspace-relative directory), with a separate `__workspace.jsonl` and
 `by-project/` for child workspaces. Older session-sharded and flat histories
 remain readable. `pnpm laoban clean` retains ten recent sessions and associated history;
 `pnpm laoban clean --full` removes all sessions, status, profile, results and local logs.
+Both modes remove .laoban/cache/, regardless of retention count; dry-run previews
+the same removals.
 
 ## Project versions, root templates and publication
 

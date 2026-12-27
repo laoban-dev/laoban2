@@ -19,6 +19,7 @@ function runHistoricalCommand(cwd,args,overrides){
     return runCommandFixture(args,(cli,root,out)=>{
         const admin=cli.command(root,'admin');
         registerHistoryCommands(cli,root,admin,{
+            sessionData:require('@laoban/session').filesystemSessionData({paths:localFileAccess.paths,inspect:localFileAccess.inspectEntry??localFileAccess.inspect,readBytes:localFileAccess.readBytes,list:readLocalDirectoryEntries}),
             configFiles:localFileAccess,logPaths:localLogPaths,list:readLocalDirectoryEntries,
             observationSource:localObservationStore,cwd:()=>cwd,
             output:out.writeOut,error:out.writeErr,...overrides

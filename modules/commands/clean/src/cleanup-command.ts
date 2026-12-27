@@ -8,8 +8,8 @@ import type {ErrorsOr} from '@laoban/errors';
 import type {EntryKind,ReadTextFile,ReadBinaryFile} from '@laoban/filesystem';
 import {debugMessage,logMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext,Output} from '@laoban/observability';
-import {readSessionHistory,retainedSessionIds,readObservationFiles,decodeStatus,decodeProfile,validObservationSession} from '@laoban/session';
-import type {Observation,ObservationFile} from '@laoban/session';
+import {retainedSessionIds,readObservationFiles,decodeStatus,decodeProfile,validObservationSession} from '@laoban/session';
+import type {Observation,ObservationFile,SessionDataAccess} from '@laoban/session';
 import {reportOutcome} from '@laoban/command-support';
 
 export type Removal = readonly [path:string,kind:EntryKind];
@@ -17,7 +17,7 @@ export type CleanupAccess=FileAccess & {readonly readText:ReadTextFile;readonly 
 export interface CleanOptions {readonly directory?:string;readonly dryRun?:boolean;readonly last?:string;readonly full?:boolean}
 export interface CleanEmptyOptions {readonly directory?:string;readonly all?:boolean;readonly nuke?:boolean}
 const show=(access:CleanupAccess,root:string,path:string)=>access.paths.relative(root,path).split(access.paths.sep).join('/');
-const reservedHistory=['sessions','profile','status','results'] as const;
+const reservedHistory=['sessions','profile','status','results','cache'] as const;
 const defaultRetention=10;
 export interface HistoryRewrite {readonly path:string;readonly original:string;readonly text:string;readonly removed:number}
 export interface RetainedCleanupPlan {readonly removals:readonly Removal[];readonly rewrites:readonly HistoryRewrite[]}
@@ -47,17 +47,24 @@ async function checkOperationalDirectories(access:CleanupAccess,root:string):Pro
 }
 /** Partial cleanup retains one coherent set of session IDs across both history
  * streams. Unknown files and latest-only convenience results/logs are untouched. */
-export async function planRetainedCleanup(access:CleanupAccess,root:string,count:number):Promise<ErrorsOr<RetainedCleanupPlan>>{
+export async function planRetainedCleanup(access:CleanupAccess,sessionData:SessionDataAccess,root:string,count:number):Promise<ErrorsOr<RetainedCleanupPlan>>{
     try{
         if(!Number.isSafeInteger(count)||count<1)return errors('Retention count must be a positive integer');
         const checked=await checkOperationalDirectories(access,root);if(isErrors(checked))return checked;
         const marker=access.paths.join(root,'.laoban');
-        const sessions=await readSessionHistory(access,root);if(isErrors(sessions))return sessions;
+        const sessions=await sessionData.history(root);if(isErrors(sessions))return sessions;
         const status=await readObservationFiles(access,marker,'status',decodeStatus);if(isErrors(status))return status;
         const profile=await readObservationFiles(access,marker,'profile',decodeProfile);if(isErrors(profile))return profile;
         const files:readonly ObservationFile<Observation>[]=[...status.value,...profile.value];
         const keep=retainedSessionIds(sessions.value,files.flatMap(f=>f.records.map(r=>r.record)),count);
         const removals:Removal[]=[],rewrites:HistoryRewrite[]=[];
+        const cache=access.paths.join(marker,'cache');
+        const cacheKind=await access.inspect(cache);
+        if(cacheKind!==undefined){
+            if(cacheKind!=='directory')return errors('Refusing to remove non-directory operational history: '+cache);
+            const tree=await deletionPlan(access,cache);if(isErrors(tree))return tree;
+            removals.push(...tree.value);
+        }
         for(const session of sessions.value){
             if(keep.has(session.session))continue;
             const dir=access.paths.join(marker,'sessions',session.session);
@@ -175,11 +182,11 @@ export async function applyCleanup(access:CleanupAccess,root:string,plan:readonl
     }catch(e){return makeErrorFromException('Apply cleanup',e);}
 }
 
-export async function cleanCommand(context:ExecutionContext,error:Output,files:LocalFileAccess,access:CleanupAccess,cwd:()=>string,options:CleanOptions):Promise<void>{
+export async function cleanCommand(context:ExecutionContext,error:Output,files:LocalFileAccess,access:CleanupAccess,sessionData:SessionDataAccess,cwd:()=>string,options:CleanOptions):Promise<void>{
     const count=reportOutcome(retentionCount(options),error);
     const root=reportOutcome(await findWorkspaceRoot(files,options.directory??cwd()),error);
     const plan:RetainedCleanupPlan=count===null?{removals:reportOutcome(await planOperationalCleanup(access,root),error),rewrites:[]}
-        :reportOutcome(await planRetainedCleanup(access,root,count),error);
+        :reportOutcome(await planRetainedCleanup(access,sessionData,root,count),error);
     if(options.dryRun){
         for(const [path] of plan.removals)logMessage(context,show(access,root,path));
         for(const rewrite of plan.rewrites)logMessage(context,'compact '+show(access,root,rewrite.path)+' (remove '+rewrite.removed+' records)');

@@ -1,10 +1,11 @@
 // Typed boundary for the existing native JavaScript integration fixtures.
 import type {TestContext} from 'node:test';
 import type {ChangeManifest,PatchServices} from '../src';
+import type {SessionDataAccess} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 export interface CliResult {status:number;stdout:string;stderr:string}
-export type RunCli=(root:string,args:readonly string[],overrides?:Partial<PatchServices&ScriptCommandServices>)=>Promise<CliResult>;
+export type RunCli=(root:string,args:readonly string[],overrides?:Partial<PatchServices&ScriptCommandServices&{readonly sessionData:SessionDataAccess}>)=>Promise<CliResult>;
 export interface FixtureOptions {fail?:boolean;verificationScript?:(temp:string)=>string}
 export interface Fixture {
     temp:string;root:string;incoming:string;
