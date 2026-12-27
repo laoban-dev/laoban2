@@ -8,7 +8,7 @@ import {reportOutcome} from '@laoban/command-support';
 import type {HistoryCommandServices} from './index';
 
 export type {ClipboardWriter} from '@laoban/command-support';
-export interface LogOptions {directory?:string;package?:string;session?:string}
+export interface LogOptions {directory?:string;package?:string;session?:string;failure?:boolean}
 
 /** Exact IDs win; otherwise use the same chronological order as admin sessions. */
 export function resolveLogSession(records:readonly SessionHistoryRecord[],partial?:string):ErrorsOr<string>{
@@ -18,6 +18,35 @@ export function resolveLogSession(records:readonly SessionHistoryRecord[],partia
     return latest?value(latest.session):errors(partial===undefined?'No recorded sessions':'No session matches '+partial);
 }
 
+/** Read exactly the report paths emitted by the session writer. */
+async function readFailureReports(services:HistoryCommandServices,root:string,session:string,
+                                  ordinary:(path:string,kind:'directory'|'file')=>Promise<boolean>):Promise<string>{
+    let parent=root;
+    for(const part of ['.laoban','sessions',session]){
+        parent=services.configFiles.paths.join(parent,part);
+        if(!await ordinary(parent,'directory'))throw Error('Session directory unavailable: '+session);
+    }
+    const join=services.configFiles.paths.join;
+    const directory=parent;
+    const reports:string[]=[];
+    const include=async(directory:string,invocation?:string)=>{
+        const path=join(directory,'laoban-failure-'+session+(invocation?'-'+invocation:'')+'.md');
+        if(await ordinary(path,'file'))reports.push(path);
+    };
+    await include(directory);
+    const invocations=join(directory,'invocations');
+    if(await ordinary(invocations,'directory')){
+        for(const entry of [...await services.list(invocations)].sort((a,b)=>a.name.localeCompare(b.name))){
+            if(entry.kind!=='directory'||!/^\d+-[A-Za-z0-9_-]+$/.test(entry.name))continue;
+            const child=join(invocations,entry.name);
+            if(await ordinary(child,'directory'))await include(child,entry.name);
+        }
+    }
+    if(!reports.length)throw Error('No recorded failure report in session '+session);
+    const markdown=await Promise.all(reports.map(async path=>new TextDecoder().decode(await services.configFiles.readBytes(path))));
+    return markdown.join('\n\n---\n\n');
+}
+
 export {failureLogHints} from '@laoban/command-support';
 
 /** Replay only ordinary recorded log files, never follow linked history paths.
@@ -25,6 +54,7 @@ export {failureLogHints} from '@laoban/command-support';
 export async function inspectLogs(context:ExecutionContext,services:HistoryCommandServices,options:LogOptions,positional?:string):Promise<void>{
     const report=<T>(x:ErrorsOr<T>)=>reportOutcome(x,services.error);
     if(positional!==undefined&&options.session!==undefined)report(errors('Choose a positional session or --session'));
+    if(options.failure&&options.package!==undefined)report(errors('--failure cannot be combined with --package; the report describes the whole invocation'));
     if(options.package!==undefined&&!options.package.trim())report(errors('Package name must not be empty'));
     const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
     const inspect=services.configFiles.inspectEntry??services.configFiles.inspect;
@@ -42,6 +72,10 @@ export async function inspectLogs(context:ExecutionContext,services:HistoryComma
     // Validate every directory before descending, including when using an
     // explicit observation path rather than enumerating the session.
     try{
+        if(options.failure){
+            context.output(await readFailureReports(services,root,session,ordinary));
+            return;
+        }
         let parent=root;
         for(const part of ['.laoban','sessions',session,'logs']){
             parent=services.configFiles.paths.join(parent,part);

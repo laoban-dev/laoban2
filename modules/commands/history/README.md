@@ -95,6 +95,7 @@ laoban log -p @laoban/session
 laoban log -p @laoban/session --session 002-test
 laoban log 2026-12-25-002-test
 laoban log -p @laoban/session --session 002-test --clip
+laoban log --failure --session 002-test --clip
 ```
 
 Without a session selector, replay the latest recorded session. An exact ID
@@ -103,7 +104,12 @@ newest using the same ordering as `admin sessions`. A package selector is
 an exact package name, not a regex. If no matching logs exist, report that
 rather than silently reverting to an older run.
 
-The command reads existing logs only, including legacy and nested invocation
+Use `--failure` to display the existing Markdown failure report (including
+reports recorded by nested invocations) instead of the raw logs. It cannot
+be combined with `--package`. If the selected session has no report, the
+command reports that explicitly; it does not fall back to older reports.
+
+The command reads existing logs and failure reports only, including legacy and nested invocation
 log names. Direct module logs work even without status recording. When a
 module's status was extracted from a workspace-wide command (e.g. pnpm),
 the entire shared producer log is replayed once, not line-filtered. No Git

@@ -68,7 +68,10 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 failureContext?.onReport?.(path);
                 context.output('Failure report: '+path+'\n');
                 reportWritten=true;
-                if(!options.verbose&&!isPublicationScript(capture.session.rootCommand))context.output('Full logs (from '+root+'): laoban log --session '+capture.session.id+'\n');
+                if(!options.verbose&&!isPublicationScript(capture.session.rootCommand)){
+                    context.output('Copy failure report: laoban log --failure --session '+capture.session.id+' --clip\n');
+                    context.output('Full logs (from '+root+'): laoban log --session '+capture.session.id+'\n');
+                }
             }catch(problem){services.error('Could not write '+capture.script+' failure report: '+String(problem)+'\n');}
         }
         // Preserve the detailed exception until report persistence succeeds.
