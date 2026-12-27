@@ -331,7 +331,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                 return result.command;
             };
             // Explicit command details and inherited sessions may share the output stream.
-            const commands=compactValidation?await runWithValidationProgress(plan,visit,workers,context.clock,context.output,!options.showCommand&&!parent)
+            const commands=compactValidation?await runWithValidationProgress(plan,visit,workers,context.clock,context.output,!options.showCommand&&(!parent||services.exclusiveValidationOutput===true))
                 :await runExecutionPlan(plan,visit,workers);
             decoder?.flush();
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[]),

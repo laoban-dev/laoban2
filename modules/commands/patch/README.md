@@ -265,9 +265,13 @@ and generates a normal review ZIP of the current working tree, with the
 original patch, manifest, commit message and rebase instructions.
 The rebased delivery retains
 its change ID and increases the attempt; a fix to committed software is a new change.
-A previously recorded rebase request is shown in inbox and receive as
-`REBASE ALREADY REQUESTED`; automatic receive waits for a newer attempt instead
-of repeatedly creating the same archive.
+A previously recorded rebase request is shown in inbox and in `receive --full` as
+`REBASE ALREADY REQUESTED`. Ordinary receive silently skips the recorded attempt
+and continues with new deliveries; the outstanding rebase remains in status.
+A newer attempt is eligible for integration. Receive identifies each attempted
+delivery by task, persistent patch number and attempt. A local shared check
+lists all included deliveries and prints phase durations inline when phases
+do not overlap.
 The review ZIP contains rebase instructions, original manifest, patch and commit
 message inside `.laoban/handover/`, so it can be uploaded without copying terminal output.
 

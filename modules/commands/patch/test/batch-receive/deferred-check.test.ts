@@ -42,6 +42,9 @@ test('explicitly selected delivery can be deferred, then checked without another
     const out=await f.ok('receive','--file',file,'--defer-check');
     assert.match(out,/Verification deferred/);assert.doesNotMatch(out,/Running laoban check/);
     const head=f.sha();
-    assert.match(await f.ok('verify'),/check PASSED/);
+    const number=out.match(/Receiving Review — #(\d+) /)?.[1];assert.ok(number);
+    const retried=await f.ok('verify');
+    assert.ok(retried.includes('Running laoban check — Review — #'+number+' (attempt 1)'));
+    assert.match(retried,/check PASSED/);
     assert.equal(f.sha(),head);
 });

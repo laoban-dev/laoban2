@@ -22,6 +22,8 @@ export interface ScriptRuntimeServices {
     readonly workspaceSelectionDirectories?:(directory:string)=>Promise<readonly string[]|undefined>;
     readonly currentSession?:()=>string|undefined;
     readonly inheritedSession?:()=>InheritedSession|undefined;
+    /** The caller owns this invocation's output; no concurrent parent output. */
+    readonly exclusiveValidationOutput?:boolean;
     readonly logPaths:SessionLogPaths;
     readonly decodeOutput:(output:Output)=>DecodedByteOutput;
 }

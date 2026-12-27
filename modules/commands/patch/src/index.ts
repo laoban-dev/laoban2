@@ -47,6 +47,8 @@ import {show} from './inbox/presentation';
 import {requestedRebase,annotateRequestedRebases,rebaseRequestMessage} from './inbox/recorded-rebases';
 import {reason,errorDetails} from './diagnostics';
 import {localVerificationBatch} from './delivery/local-batch';
+import {deliveryProgressLabel} from './delivery/progress';
+import type {DeliveryProgressTask} from './delivery/progress';
 import {batchLabel} from './delivery/verification-batch';
 import {captureIntegrationImpact} from './evidence/integration';
 import type {PlannerEvidence} from './evidence/contract';
@@ -104,7 +106,7 @@ async function assertPending(s:PatchServices,q:Scope,r:Receipt){
     if(r.manifest.project!==q.project||r.head!==await a.head(q.root)||r.tree!==await a.tree(q.root)||
         !changedOnlyInIndex(await a.status(q.root)))throw Error('Pending delivery no longer matches HEAD, staged tree, or working tree; commit refused');
 }
-type VerificationJob={readonly kind:'verify';readonly revision:string;readonly filename?:string;readonly message?:string};
+type VerificationJob={readonly kind:'verify';readonly revision:string;readonly filename?:string;readonly message?:string;readonly task?:DeliveryProgressTask};
 type RebaseJob={readonly kind:'rebase';readonly revision:string;readonly pkg:Package;readonly problem?:string;readonly conflicts?:readonly string[]};
 type AfterTransaction=VerificationJob|RebaseJob|undefined;
 // Legacy receipts predate the stored filename. Recover it only from a
@@ -133,7 +135,9 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     result.phase=q.dispatch?'check queued':'check running';result.verificationScope='whole-project';await session.update?.();
     await a.recordCheck(q.root,revision,'pending');
     const start=await a.head(q.root);
-    s.output('Running laoban check — '+filename+'\n');
+    const label=deliveryProgressLabel(result,job.task);
+    const verification=result.batch?'Shared local check ('+result.batch.members.length+' deliveries)':label;
+    s.output((q.dispatch?'Queuing':'Running')+' laoban check — '+verification+'\n'+(result.batch?'':'  Patch: '+filename+'\n')+'  Revision: '+revision+'\n');
     let failure:unknown;
     let failed=false;
     try{
@@ -141,7 +145,7 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
         // The worker is offered the integrated revision, not a moving HEAD.
         await s.verifyPatch(c,q.root,id=>{sessionId=id;},session,{delivery:{filename,revision,subject:subject(message),
             ...(result.batch?{batch:result.batch.members}:{}),...(result.manifest?{thread:result.manifest.thread.id,change:result.manifest.change.id,attempt:result.manifest.change.attempt}:{})},onReport:path=>{result.failureReport=path;},onWorkerDispatch:()=>{result.workerDispatch=true;},
-            onWorkerRevision:sha=>{result.workerRevision=sha;},onWorkerAssigned:async worker=>{result.worker=worker;result.phase='check offered';await session.update?.();}},q.dispatch);
+            onWorkerRevision:sha=>{result.workerRevision=sha;},onWorkerAssigned:async worker=>{result.worker=worker;result.phase='check offered';await session.update?.();s.output('Verification offered — '+label+' to '+worker+'\n');}},q.dispatch);
     }catch(e){failed=true;failure=e;}
     result.check=!failed;
     const end=await a.head(q.root);
@@ -149,9 +153,9 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     result.headMoved=moved;
     await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed');
     if(moved)s.output(result.workerDispatch?'Worker did not return definitive revision evidence.\n':result.batch?'HEAD or working tree changed before/during shared check; result is not proof for a single revision.\n':'HEAD changed before/during check; result is not proof for a single revision.\n');
-    if(!failed){s.output('Delivery integrated; check PASSED.\n');deliveryFooter(s,filename,message);return;}
+    if(!failed){s.output(verification+': check '+(moved?'INCONCLUSIVE':'PASSED')+'.\n');deliveryFooter(s,filename,message);return;}
     result.phase='check failed — handover';await session.update?.();
-    s.output('Delivery integrated; check FAILED. Commit '+revision+' retained. Fix forward.\n');
+    s.output(verification+': check FAILED. Commit '+revision+' retained. Fix forward.\n');
     try{
         await beforeHandover?.();
         const note='Verification failed after integration. Investigate the evidence; this failure is not necessarily caused by the delivery. Fix forward with a new change ID.\n'
@@ -169,7 +173,7 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
 }
 async function deferVerification(s:PatchServices,result:DeliveryResult,session:DeliverySession){
     result.phase='check deferred';await session.update?.();
-    s.output('Verification deferred; committed revision retained.\n');
+    s.output('Verification deferred — '+deliveryProgressLabel(result)+'; committed revision retained.\n');
 }
 async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:AfterTransaction,result:DeliveryResult,session:DeliverySession,full=false,beforeHandover?:()=>Promise<void>){
     if(!job)return;
@@ -184,7 +188,7 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
     ]};
     const path=await s.rebaseArchive(c,q.root,handover);
     result.archive=path;
-    s.output('REBASE REQUIRED — patch does not apply.\nReview archive: '+path+'\n'+
+    s.output('REBASE REQUIRED — '+deliveryProgressLabel(result)+'; patch does not apply.\nReview archive: '+path+'\n'+
         'Request rebase: '+p.manifest.thread.id+'/'+p.manifest.change.id+'; increment attempt to '+(p.manifest.change.attempt+1)+'.\n');
     if(conflicts?.length)s.output('Unresolved files: '+conflicts.join(', ')+'\n');
     else s.output('Automatic merge unavailable; see review archive for Git diagnostics.\n');
@@ -223,7 +227,7 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,re
     const recovering=result.patchNumber===undefined;
     if(recovering)await reservePatchId(s,q,logicalKey(r.manifest),result,session);
     result.filename=a.fileName(r.path);result.manifest=r.manifest;result.subject=subject(r.message);result.message=r.message;
-    if(recovering)await session?.update?.();
+    if(recovering){await session?.update?.();s.output('Recovering '+deliveryProgressLabel(result)+'\n  Patch: '+result.filename+'\n  Commit: '+result.subject+'\n');}
     const thread=(await threadViews(a,q.root)).find(t=>t.id===r.manifest.thread.id);
     if(thread?.state==='closed')throw Error('Thread is closed; reopen it before recovering the delivery');
     let committed=await a.head(q.root);
@@ -260,7 +264,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     await reservePatchId(s,q,logicalKey(p.manifest),result,session);
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.message=p.message;result.phase='integrating';
     await session?.update?.();
-    s.output('Receiving '+a.fileName(p.path)+'\nCommit: '+subject(p.message)+'\n');
+    s.output('Receiving '+deliveryProgressLabel(result)+'\n  Patch: '+result.filename+'\n  Commit: '+result.subject+'\n');
     if(o.full){s.output('File: '+p.path+'\nProject: '+p.manifest.project+'\nThread: '+p.manifest.thread.id+' ('+p.manifest.thread.title+')\nChange: '+p.manifest.change.id+' #'+p.manifest.change.attempt+'\nPackage valid\n');s.output(row.threadState==='unknown'?'New development thread; will register on successful commit\n':'Known active thread\n');}
     if(q.head!==await a.head(q.root)||await a.status(q.root))throw Error('Repository changed during delivery inspection');
     if(row.alreadyPresent?.length){s.output('Already present: '+row.alreadyPresent.length+' file(s).\n');if(o.full)s.output(row.alreadyPresent.join('\n')+'\n');}
@@ -293,7 +297,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
     const local=localVerificationBatch();
     let closeIntake!:()=>void;
     const intakeComplete=new Promise<void>(resolve=>{closeIntake=resolve;});
-    let integrated=0,rebased=0,attempted=0,previousRebases=0;
+    let integrated=0,rebased=0,attempted=0;
     // Treat a failure before a Git transaction completed as terminal for intake;
     // the recovery receipt/working tree may need human intervention.
     const launch=async(entries:readonly Discovered[])=>{
@@ -313,6 +317,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
             }
             if(!q.dispatch&&job?.kind==='verify'){
                 const joined=local.join({revision:job.revision,filename:job.filename??result.filename!,result,session});
+                s.output('Verification queued — '+deliveryProgressLabel(result)+' (local batch)\n');
                 signal(job);await joined;return;
             }
             signal(job);
@@ -336,14 +341,14 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
             const messages=(await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
             if(containsChange(messages,m)||containsSupersession(messages,m))continue;
             const previous=requestedRebase(rebases,m);
-            if(previous){previousRebases++;s.output('REBASE ALREADY REQUESTED  '+a.fileName(entries[0]!.path)+'\n'+rebaseRequestMessage(previous.session));continue;}
+            if(previous){if(o.full)s.output('REBASE ALREADY REQUESTED  '+a.fileName(entries[0]!.path)+'\n'+rebaseRequestMessage(previous.session));continue;}
             // An already-closed task or ambiguous duplicate must not prevent
             // independent work. A dirty tree or receipt, however, is unsafe.
             attempted++;
             const ok=await launch(entries);
             if(!ok&&(await a.readReceipt(q.root)||await a.status(q.root)))break;
         }
-        if(!attempted&&!previousRebases)s.output('No actionable delivery packages found\n');
+        if(!attempted)s.output('No actionable delivery packages found\n');
     }finally{
         closeIntake();
         if(!q.dispatch&&!o.deferCheck)await local.verify(async()=>!await a.readReceipt(q.root)&&!await a.status(q.root),
@@ -366,7 +371,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
             result.revision=q.head;result.subject=subject(info.message);result.message=details.message;
             await session?.update?.();
         }
-        return {kind:'verify',revision:q.head,message:info.message,...(matches[0]!.deliveryFile?{filename:matches[0]!.deliveryFile}:{})};
+        return {kind:'verify',revision:q.head,message:info.message,task:{title:matches[0]!.title,...(details?{attempt:details.attempt}:{})},...(matches[0]!.deliveryFile?{filename:matches[0]!.deliveryFile}:{})};
     }
     if(!r)throw Error('No pending delivery');
     if(action==='commit')return integrate(s,c,q,r,result,false,session);

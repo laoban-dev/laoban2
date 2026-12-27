@@ -1,4 +1,5 @@
 import type {DeliveryResult,DeliverySession} from '../index';
+import {deliveryProgressLabel} from './progress';
 import type {VerificationBatch} from './verification-batch';
 
 interface Member {
@@ -37,7 +38,7 @@ export function localVerificationBatch(){
                 }
                 if(members.length>1){
                     const batch:VerificationBatch={revision:last.revision,session:last.session.id,members:members.map(m=>({revision:m.revision,filename:m.filename,session:m.session.id}))};
-                    output('Local batch check includes: '+members.map(m=>m.filename).join(', ')+'\n');
+                    output('Local batch check includes '+members.length+' deliveries:\n'+members.map(m=>'  '+deliveryProgressLabel(m.result)+' — '+m.filename).join('\n')+'\n');
                     for(const m of members){m.result.batch=batch;m.result.phase='check running';await m.session.update?.();}
                 }
                 try{await run(last);}catch(error){failed=true;failure=error;}

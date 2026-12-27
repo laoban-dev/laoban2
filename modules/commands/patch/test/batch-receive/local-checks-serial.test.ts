@@ -28,7 +28,7 @@ test('without worker dispatch, all deliveries commit before one shared local che
     }finally{held.resolve();await receiving;}
     const result=await receiving;assert.equal(result.status,0,result.stderr);assert.equal(started.length,1);
     assert.equal(f.sha(),started[0]);assert.match(result.stdout,/2 integrated, 0 rebase required/);
-    assert.match(result.stdout,/Local batch check includes: first.zip, last.zip/);
+    assert.match(result.stdout,/Local batch check includes 2 deliveries:\n  First Task — #\d+ \(attempt 1\) — first\.zip\n  Remote Workers — #\d+ \(attempt 1\) — last\.zip/);
     const history=JSON.parse(await f.ok('status','--all','--json')) as {rows:{filename:string;revision:string;check:boolean;batch:{revision:string;session:string;members:{filename:string}[]}}[]};
     assert.equal(history.rows.length,2);
     assert.ok(history.rows.every(r=>r.check&&r.batch.revision===f.sha()&&r.batch.members.length===2));
@@ -70,7 +70,7 @@ test('a moving HEAD during a shared local check does not verify any member',asyn
     };
     const r=await runCli(f.root,['patch','receive'],{scriptExecutor:executor});
     assert.equal(r.status,0,r.stderr);assert.equal(checks,1);
-    assert.match(r.stdout,/not proof for a single revision/);
+    assert.match(r.stdout,/not proof for a single revision/);assert.match(r.stdout,/check INCONCLUSIVE/);
     const rows=(await status(f)).items.filter(r=>r.state==='check inconclusive');
     assert.deepEqual(rows.map(r=>r.filename).sort(),['first.zip','last.zip']);
 });

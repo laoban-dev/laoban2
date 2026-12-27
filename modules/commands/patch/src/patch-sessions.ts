@@ -105,7 +105,7 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
         verifyPatch:async(context,directory,onSession,parentSession,failureContext,forceWorker)=>{
             const root=await services.configFiles.canonicalPath(directory);
             // Parent membership is invocation-local; no process-global state or alternate checkout.
-            await services.scriptExecutor(context,{...services,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
+            await services.scriptExecutor(context,{...services,exclusiveValidationOutput:!forceWorker,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
                 {name:'check'},[],{directory,all:true,...(forceWorker?{worker:true}:{local:true})},onSession,failureContext);
         },
         deliveryHistory:async(root,options,project)=>{

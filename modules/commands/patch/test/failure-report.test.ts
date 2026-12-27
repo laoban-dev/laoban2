@@ -49,7 +49,7 @@ test('shared local failure report names all member deliveries and the actual che
     assert.ok(rows.some(r=>r.filename==='conflict.zip'&&r.state==='rebase required'));
     assert.match(await f.ok('status'),/shared with #\d+/);
     assert.match(await f.ok('inbox'),/REBASE ALREADY REQUESTED  conflict.zip/);
-    assert.match(await f.ok('receive'),/REBASE ALREADY REQUESTED  conflict.zip/);
+    assert.equal((await f.ok('receive')).trim(),'No actionable delivery packages found');
     assert.equal(f.git('status','--porcelain'),'');
     assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'intervening\n');
 });
