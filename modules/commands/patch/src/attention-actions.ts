@@ -19,7 +19,7 @@ const sameResponse=(i:AttentionItem,l:ResolutionLink)=>{
 const sameTarget=(i:AttentionItem,l:ResolutionLink)=>i.session===l.target.session&&i.key===l.target.key&&i.number===l.target.number;
 export type AttentionStage='needsResolution'|'resolutionRequested'|'resolutionReceived'|'incoming'|'inProgress'|'needsAttention'|'ignored';
 export interface AttentionAction {
-    filename:string;number?:number|undefined;task:string;taskId?:string|undefined;session?:string|undefined;status:string;nextAction:string;resolves:number[];
+    filename:string;number?:number|undefined;task:string;taskId?:string|undefined;session?:string|undefined;status:string;subject?:string|undefined;message?:string|undefined;nextAction:string;resolves:number[];
 }
 export const actionHeadings:Readonly<Record<AttentionStage,string>>={
     needsResolution:'Needs resolution',resolutionRequested:'Resolution requested (clipboard prepared)',resolutionReceived:'Resolution received',
@@ -42,7 +42,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
             i.resolution?.copied?'resolutionRequested':i.inspectSession?'needsAttention':'needsResolution':
             resolves.length||i.correctionNumber!==undefined?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
-        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state)+(i.batch?' ('+batchLabel(i.batch,i.session??'')+')':''),resolves,
+        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state)+(i.batch?' ('+batchLabel(i.batch,i.session??'')+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});
     }
     return actions;

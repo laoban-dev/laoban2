@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {fixture,runCli} from '../../test-support/typed-fixture';
+import {linkedStatus} from '../../test-support/task-resolve-support';
+import {allocatePatchId,parsePatchIds} from '../../src/patch-ids';
+import type {TaskPatch} from '../../src/task-activity';
+
+test('initial allocation respects historical numbers and session count; rebase keeps its allocation',()=>{
+    const old:TaskPatch={key:'task/old',number:99,session:'old',filename:'old.zip',state:'rebase required',started:null,completed:null};
+    const first=allocatePatchId(undefined,[old],30,'task/new');
+    assert.equal(first.number,100);
+    assert.equal(allocatePatchId(first.registry,[],0,'task/old').number,99);
+    assert.equal(allocatePatchId(first.registry,[],999,'task/next').number,101);
+    assert.equal(allocatePatchId(undefined,[],40,'task/new').number,40);
+    assert.throws(()=>parsePatchIds({version:1,next:4,numbers:{a:3,b:3}}),/Invalid patch identity registry/);
+    assert.throws(()=>parsePatchIds({version:1,next:4,numbers:{a:4}}),/Invalid patch identity registry/);
+});
+
+test('registry survives session pruning; rebases reuse IDs and new changes never reuse them',async t=>{
+    const f=await fixture(t);
+    const conflict=await f.make('old.zip');
+    await f.put('source.txt','human edit\n');f.git('add','.');f.git('commit','-qm','human');
+    await f.bad('receive','--file',conflict);
+    const old=(await linkedStatus(f)).items.find(i=>i.filename==='old.zip')!;
+    const path=join(f.root,'.git','laoban-patch-ids.json');
+    const raw=await readFile(path,'utf8');
+    assert.equal(parsePatchIds(JSON.parse(raw))?.numbers['review/first'],old.number);
+    const sessions=join(f.root,'.laoban','sessions');
+    for(const name of await readdir(sessions))await rm(join(sessions,name),{recursive:true,force:true});
+    await rm(conflict);
+    const retry=await f.make('rebased.zip',{change:{id:'first',attempt:2}},'source.txt','rebased\n');
+    await f.ok('receive','--file',retry,'--defer-check');
+    const rebased=(await linkedStatus(f)).items.find(i=>i.filename==='rebased.zip')!;
+    assert.equal(rebased.number,old.number);
+    const next=await f.make('new.zip',{change:{id:'new',attempt:1}},'other.txt','new\n');
+    await f.ok('receive','--file',next,'--defer-check');
+    const registry=parsePatchIds(JSON.parse(await readFile(path,'utf8')))!;
+    assert.ok(registry.numbers['review/new']!>old.number);
+    assert.equal(registry.numbers['review/first'],old.number);
+    const before=await readFile(path,'utf8');await f.ok('status');assert.equal(await readFile(path,'utf8'),before);
+    for(const name of await readdir(sessions))await rm(join(sessions,name),{recursive:true,force:true});
+    const pruned=await runCli(f.root,['task','status']);
+    assert.equal(pruned.status,0,pruned.stderr);
+    assert.match(pruned.stdout,new RegExp('#'+registry.numbers['review/new']+' new\\.zip.*fix: verified change'));
+    await f.ok('verify');
+    const after=JSON.parse(await f.ok('status','--all','--json')) as {rows:{number:number;filename:string}[]};
+    assert.equal(after.rows.find(r=>r.filename==='new.zip')?.number,registry.numbers['review/new']);
+    const invalid=await f.make('invalid-registry.zip',{change:{id:'broken',attempt:1}},'other.txt','last\n');
+    const head=f.sha();
+    await writeFile(path,'{"version":1,"next":0,"numbers":{}}');
+    const failed=await f.bad('receive','--file',invalid,'--defer-check');
+    assert.match(failed.stderr+failed.stdout,/Invalid patch identity registry/);
+    assert.equal(f.sha(),head);assert.equal(f.git('status','--porcelain'),'');
+});

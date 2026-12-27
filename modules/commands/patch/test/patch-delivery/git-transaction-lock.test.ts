@@ -1,6 +1,7 @@
 import {runCli,fixture} from '../../test-support/typed-fixture';
 import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
 import {test} from 'node:test';
+import {parsePatchIds} from '../../src/patch-ids';
 import assert from 'node:assert/strict';
 import {type ThreadView,pause} from '../../test-support/patch-delivery-support';
 
@@ -17,6 +18,9 @@ test('concurrent receives wait briefly for the actual Git transaction and refres
     assert.equal(r1.status,0,r1.stderr);assert.equal(r2.status,0,r2.stderr);
     assert.equal(f.git('rev-list','--count','HEAD'),'3');
     assert.equal(f.git('status','--porcelain'),'');
+    const registry=parsePatchIds(await adapter.readPatchIds(f.root))!;
+    assert.equal(Object.keys(registry.numbers).length,2);
+    assert.ok(registry.numbers['other/second']!>registry.numbers['review/first']!);
     const threads=(JSON.parse(await f.ok('threads','--json')) as ThreadView[]);
     // The Git operations are serialised, but the checks are intentionally not.
     // A fast second commit can make the first check inconclusive.

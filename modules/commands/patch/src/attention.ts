@@ -8,7 +8,7 @@ import type {ChangeManifest} from './delivery/manifest';
 
 export type VerificationState='passed'|'failed'|'inconclusive'|'pending'|'unverified';
 export interface Verification {
-    revision:string;state:VerificationState;batch?:VerificationBatch|undefined;session?:string|undefined;filename?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;thread?:string|undefined;subject?:string|undefined;
+    revision:string;state:VerificationState;completed?:string|null|undefined;batch?:VerificationBatch|undefined;session?:string|undefined;filename?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;thread?:string|undefined;subject?:string|undefined;
 }
 export interface RebaseEvidence {
     session:string;filename:string;manifest:ChangeManifest;archive?:string|undefined;subject?:string|undefined;
@@ -33,7 +33,7 @@ export function verificationEvidence(records:readonly SessionHistoryRecord[]):Ve
                 const checked=batch?.revision??d.revision;
                 return [{revision:d.revision,...(batch?{batch}:{}),state:d.headMoved===true||!validBatch?'inconclusive':
                     typeof d.check!=='boolean'?'unverified':d.workerRevision!==checked&&git?.kind==='repository'&&(git.dirty||git.commitSha!==checked)?'inconclusive':
-                    d.check?'passed':'failed',session:r.session,filename:str(d.filename),archive:str(d.archive),failureReport:str(d.failureReport),
+                    d.check?'passed':'failed',session:r.session,completed:r.completed,filename:str(d.filename),archive:str(d.archive),failureReport:str(d.failureReport),
                     thread:isDocumentObject(manifest?.thread)?str(manifest.thread.id):undefined,subject:str(d.subject)}];
             }
             // Only an unfiltered, whole-project check with clean, identical Git
@@ -46,7 +46,7 @@ export function verificationEvidence(records:readonly SessionHistoryRecord[]):Ve
             if(row.command!=='check'||r.succeeded===true&&!full||
                 row.git?.kind!=='repository'||row.git.dirty||!sha(row.git.commitSha)||row.gitAtEnd?.kind!=='repository'||
                 row.gitAtEnd.dirty||row.gitAtEnd.commitSha!==row.git.commitSha||r.succeeded===null)return [];
-            return [{revision:row.git.commitSha,state:r.succeeded?'passed':'failed',session:r.session}];
+            return [{revision:row.git.commitSha,state:r.succeeded?'passed':'failed',session:r.session,completed:r.completed}];
         });
 }
 export function rebaseEvidence(records:readonly SessionHistoryRecord[],parse:(m:unknown)=>ChangeManifest):RebaseEvidence[]{

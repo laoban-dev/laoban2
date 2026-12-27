@@ -369,6 +369,8 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         },
         readReceipt:(root:string)=>readMetadata(root,'laoban-delivery.json'),
         writeReceipt:(root:string,data:unknown)=>writeMetadata(root,'laoban-delivery.json',data),
+        readPatchIds:(root:string)=>readMetadata(root,'laoban-patch-ids.json'),
+        writePatchIds:(root:string,data:unknown)=>writeMetadata(root,'laoban-patch-ids.json',data),
         readThreads:(root:string)=>readMetadata(root,'laoban-threads.json'),
         writeThreads:(root:string,data:unknown)=>writeMetadata(root,'laoban-threads.json',data),
         clearReceipt:async(root:string)=>rm(await receiptPath(root),{force:true}),

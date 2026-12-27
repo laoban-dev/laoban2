@@ -110,15 +110,22 @@ or `--json` for structured evidence.
 
 Patch numbers identify logical changes, not download names or rebase attempts.
 The first attempted delivery assigns a number under the existing short Git
-transaction lock and records it in the delivery session. Legacy deliveries
-derive numbers from their retained sessions. New attempts reuse their number,
-including across date boundaries; an unattempted incoming ZIP has no number
-yet. Numbers/history depend on retained session evidence; pruning sessions
-can remove old references. There is no separate numbering registry.
+transaction lock and records it in the delivery session and durable
+`laoban-patch-ids.json` in the Git metadata directory (alongside the delivery
+receipt and thread registry). On the first receive after upgrade, retained
+legacy numbers seed the registry; the next allocation is at least the session
+count and greater than every assigned number. New attempts reuse their number,
+including across date boundaries and session cleanup. New changes never reuse
+an allocated number. Unattempted incoming ZIPs have no new number yet. Retain
+the registry during cleanup; initialise it by receiving a delivery before
+pruning legacy sessions. It stores identities, not deleted verification evidence.
 
 `laoban task status` shows the current HEAD, each active task's latest
 delivery and recorded outcome when there is no outstanding work. Tasks with
-outstanding work show one row for every action and its delivery. An unfinished
+outstanding work show one row for every action and its delivery, newest session
+first within each task. Patch filenames and commit subjects identify the work.
+Use `--full-message` on task status or compact patch status to see the original
+commit message instead of its first 60 characters. An unfinished
 check is not evidence of a running process; verify when no check is running.
 Resolution prompts prepared for the clipboard are not proof that a conversation
 has received them. Recent recoveries remain visible. Use `--all` to include
@@ -358,7 +365,8 @@ are validated before recording individual ignore sessions.
 response (`resolved by #69`) or the first available later passing check of a
 reachable revision (`green at #69` or a standalone check session). A descendant
 pass is evidence of recovery, not attribution of the cause to a particular patch.
-A successfully rebased attempt is identified separately. Full and JSON output
+A successfully rebased attempt is identified separately. Recent recoveries are
+ordered by the completion time of their recovery evidence when available. Full and JSON output
 retain the failure and verification session identities.
 
 `patch status --last 20` keeps the attention view and increases each recent

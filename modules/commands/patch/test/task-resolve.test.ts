@@ -20,6 +20,7 @@ test('numbers survive midnight, subsequent attempts and input order using only s
     assert.equal(rows.find(r=>r.session===a.session)?.number,64);assert.equal(rows.find(r=>r.session===c.session)?.number,64);
     assert.notEqual(rows.find(r=>r.session===b.session)?.number,64);
     assert.deepEqual(taskPatches([a,b,c],parseManifest,'@test/project'),rows);
+    assert.deepEqual(rows.map(r=>r.session),[c.session,b.session,a.session]);
 });
 
 test('resolution references identify exact failure sessions and are reserved commit trailers',()=>{
@@ -77,4 +78,18 @@ test('recovery uses exact explicit links or ancestry evidence and never marks a 
     assert.equal(rechecked[0]?.proof.session,'retry');assert.equal(rechecked[0]?.failureSession,'s65');
     const parallel=await recentRecoveries([green,red],[ev(a,'failed','s65'),ev(b,'passed','s69')],[],d,isAncestor);
     assert.equal(parallel[0]?.proof.number,69);
+});
+
+test('recent recoveries are limited after ordering by verification completion, not patch or receipt number',async()=>{
+    const a='a'.repeat(40),b='b'.repeat(40),head='c'.repeat(40);
+    const patch=(number:number,revision:string):TaskPatch=>({key:'review/'+number,number,session:'receipt-'+number,filename:number+'.zip',revision,state:'check failed',started:null,completed:null});
+    const older=patch(99,a),newer=patch(5,b);
+    const evidence:Verification[]=[
+        {revision:a,state:'passed',session:'late',completed:'2026-12-27T12:00:00Z'},
+        {revision:b,state:'passed',session:'early',completed:'2026-12-27T11:00:00Z'},
+        {revision:b,state:'failed',session:newer.session,completed:'2026-12-27T10:00:00Z'},
+        {revision:a,state:'failed',session:older.session,completed:'2026-12-27T09:00:00Z'},
+    ];
+    const result=await recentRecoveries([newer,older],evidence,[],head,async(x,y)=>x===y||y===head,1);
+    assert.equal(result[0]?.patch.number,99);
 });

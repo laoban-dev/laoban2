@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,readdir,writeFile} from 'node:fs/promises';
+import {readFile,readdir,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {StatusRecord} from '@laoban/session';
 import {fixture,runCli} from '../../test-support/typed-fixture';
@@ -28,6 +28,8 @@ test('an integrated correction for #99 is not requested again; a failed full che
     const receipt=join(sessions,received,'result.json');
     const originalResult=JSON.parse(await readFile(receipt,'utf8'));
     originalResult.completionMetadata.delivery.patchNumber=99;
+    // Simulate a pre-registry receipt from an older installation.
+    await rm(join(f.root,'.git','laoban-patch-ids.json'));
     await writeFile(receipt,JSON.stringify(originalResult));
     const original=(await linkedStatus(f)).items[0]!,ref=reference(original);
     assert.equal(ref.number,99);
@@ -71,7 +73,7 @@ test('an integrated correction for #99 is not requested again; a failed full che
     assert.equal(view.recovered.find(r=>r.patch.number===ref.number)?.proof.session,checkId);
     const overview=await runCli(f.root,['task','status']);
     assert.equal(overview.status,0,overview.stderr);
-    assert.match(overview.stdout,/Review.*#99 first.*resolved by #/);
+    assert.match(overview.stdout,/Review.*#99 restore-migrated-test-typecheck\.zip.*resolved by #/);
     assert.match(overview.stdout,/Speeding up test.*scope verified for #99/);
     assert.match(overview.stdout,/Failed scope: test:2 @laoban\/command-migration/);
     assert.doesNotMatch(overview.stdout,/task resolve 99/);

@@ -41,7 +41,6 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
     });
     const rows:Recovery[]=[],seen=new Set<string>();
     for(const {patch,failureSession,failure,e} of candidates){
-        if(rows.length>=limit)break;
         if(seen.has(patch.key))continue;
         seen.add(patch.key);
         const link=links.find(l=>l.state==='verified'&&l.target.session===failureSession&&l.target.key===patch.key&&l.target.number===patch.number);
@@ -69,7 +68,9 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
             break;
         }
     }
-    return rows;
+    const completed=new Map(evidence.flatMap(e=>e.session&&e.completed?[[e.session,e.completed] as const]:[]));
+    const proofTime=(r:Recovery)=>completed.get(r.proof.session??'')??history.find(p=>p.session===r.proof.session)?.completed??'';
+    return rows.sort((a,b)=>proofTime(b).localeCompare(proofTime(a))).slice(0,limit);
 }
 export function recoveryStatus(r:Recovery):string{
     const p=r.proof,at=p.number!==undefined?'#'+p.number+(r.kind==='rebased'&&p.attempt?' attempt '+p.attempt:''):

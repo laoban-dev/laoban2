@@ -5,6 +5,7 @@ import {readVerificationBatch} from './delivery/verification-batch';
 import type {VerificationBatch} from './delivery/verification-batch';
 import {checkedRevision} from './attention';
 import {logicalKey} from './delivery/manifest';
+import {id} from './delivery/validation';
 import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
 export {logicalKey} from './delivery/manifest';
 export type {ResolutionReference} from './delivery/manifest';
@@ -13,7 +14,7 @@ const str=(x:unknown)=>typeof x==='string'?x:undefined;
 const num=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&x>0?x:undefined;
 export interface TaskPatch {
     key:string;number:number;session:string;filename:string;manifest?:ChangeManifest|undefined;
-    subject?:string|undefined;revision?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;
+    subject?:string|undefined;message?:string|undefined;revision?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;
     batch?:VerificationBatch|undefined;state:string;started:string|null;completed:string|null;
 }
 export interface ResolutionResult {
@@ -32,9 +33,9 @@ const deliveryState=(d:Record<string,unknown>,live:boolean)=>live?str(d.phase)??
 
 /** Numbers belong to a logical change, not an attempt or a filename. Legacy
  * sessions use their first recorded sequence if available; allocation consumes
- * existing numbers before new ones. New receives persist the chosen number in
- * their ordinary delivery evidence under the existing transaction lock. */
-export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:unknown)=>ChangeManifest,project:string):TaskPatch[]{
+ * existing numbers before new ones. The durable registry reserves IDs even if
+ * their original sessions are no longer retained. */
+export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:unknown)=>ChangeManifest,project:string,reserved:Readonly<Record<string,number>>={}):TaskPatch[]{
     const oldest=selectSessionHistory(records,()=>true,null).reverse();
     const entries=oldest.flatMap(r=>{
         const d=recordedDelivery(r);if(!d||typeof d.filename!=='string')return [];
@@ -44,8 +45,12 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
         return [{r,d,manifest}];
     });
     const revisions=new Map(entries.flatMap(e=>e.manifest&&str(e.d.revision)?[[str(e.d.revision)!,logicalKey(e.manifest)] as const]:[]));
-    const keyed=entries.map(e=>({...e,key:e.manifest?logicalKey(e.manifest):revisions.get(str(e.d.revision)??'')??'session:'+e.r.session}));
-    const numbers=new Map<string,number>(),used=new Set<number>();
+    const keyed=entries.map(e=>{
+        const key=str(e.d.patchKey),parts=key?.split('/');
+        return {...e,key:e.manifest?logicalKey(e.manifest):revisions.get(str(e.d.revision)??'')??
+            (parts?.length===2&&parts.every(id)?key!:'session:'+e.r.session)};
+    });
+    const numbers=new Map(Object.entries(reserved)),used=new Set(numbers.values());
     for(const e of keyed){const n=num(e.d.patchNumber);if(n&&!numbers.has(e.key)&&!used.has(n)){numbers.set(e.key,n);used.add(n);}}
     for(const e of keyed)if(!numbers.has(e.key)){
         let n=num(Number(/^\d{4}-\d{2}-\d{2}-(\d+)-/.exec(e.r.session)?.[1]))??1;
@@ -53,7 +58,7 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
         numbers.set(e.key,n);used.add(n);
     }
     return keyed.map(({r,d,manifest,key})=>({key,number:numbers.get(key)!,session:r.session,filename:d.filename as string,manifest,
-        subject:str(d.subject),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
+        subject:str(d.subject),message:str(d.message),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
         batch:readVerificationBatch(d.batch),state:deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
 }
 export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):ResolutionActivity[]{

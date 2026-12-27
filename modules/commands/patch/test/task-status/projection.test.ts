@@ -5,11 +5,11 @@ import {taskOverview,formatTaskOverview} from '../../src/task-overview';
 import type {OverviewTask} from '../../src/task-overview';
 import type {TaskPatch} from '../../src/task-activity';
 
-const latest:TaskPatch={session:'s-patch-receive',key:'tasks/latest',number:25,filename:'latest.zip',state:'check running',revision:'a'.repeat(40),started:null,completed:null};
+const latest:TaskPatch={session:'s-patch-receive',key:'tasks/latest',number:15,filename:'latest.zip',subject:'feat: '+ 'x'.repeat(75),message:'feat: '+ 'x'.repeat(75)+'\n\nExplain purpose',state:'check running',revision:'a'.repeat(40),started:null,completed:null};
 const task:OverviewTask={id:'tasks',title:'Tasks and Patchs',history:[latest]};
 test('unfinished checks are not claimed to be running, and ambiguous standalone failures are not attributed to the last task',()=>{
     const actions=attentionActions([
-        {thread:'tasks',title:task.title,session:latest.session,number:25,filename:'latest.zip',state:'check running'},
+        {thread:'tasks',title:task.title,session:latest.session,number:15,filename:'latest.zip',subject:'feat: '+ 'x'.repeat(75),message:'feat: '+ 'x'.repeat(75)+'\n\nExplain purpose',state:'check running'},
         {thread:'tasks',title:task.title,session:'check',number:25,filename:'laoban check',state:'check failed',inspectSession:'check'},
     ],[]);
     const overview=taskOverview([task],actions,undefined,[]);
@@ -34,12 +34,17 @@ test('one row per outstanding delivery, including identical next actions; idle t
     ],[]);
     const overview=taskOverview([{...task,history:[latest,other,old]},idle],actions,undefined,[]);
     const text=formatTaskOverview({project:'@test/project',revision:latest.revision!,check:'pending',dirty:false,headMoved:false},overview,[]);
-    assert.match(text,/Tasks and Patchs.*#23 old\.zip.*check failed.*task resolve 23/);
+    assert.match(text,/Tasks and Patchs.*#15 latest\.zip.*awaiting verification.*Verify when ready/);
     assert.match(text,/^\s+#24 other\.zip.*awaiting verification.*Verify when ready/m);
-    assert.match(text,/^\s+#25 latest\.zip.*awaiting verification.*Verify when ready/m);
+    assert.match(text,/^\s+#23 old\.zip.*check failed.*task resolve 23/m);
     assert.match(text,/^\s+incoming\.zip.*ready.*patch receive/m);
     assert.match(text,/Idle task.*#22 idle\.zip.*recorded pass.*No outstanding action/);
     assert.equal(text.split('\n').filter(l=>l.includes('Tasks and Patchs')).length,1);
     assert.equal(text.split('\n').filter(l=>l.includes('Idle task')).length,1);
     assert.equal(text.split('\n').filter(l=>l.includes('Verify when ready (see HEAD)')).length,2);
+    assert.ok(text.indexOf('#15 latest.zip')<text.indexOf('#24 other.zip'));
+    assert.ok(text.indexOf('#24 other.zip')<text.indexOf('#23 old.zip'));
+    assert.match(text,/feat: x+…/);assert.doesNotMatch(text,/Explain purpose/);
+    const full=formatTaskOverview({project:'@test/project',revision:latest.revision!,check:'pending',dirty:false,headMoved:false},overview,[],true);
+    assert.ok(full.includes('feat: '+'x'.repeat(75)));assert.match(full,/Explain purpose/);
 });

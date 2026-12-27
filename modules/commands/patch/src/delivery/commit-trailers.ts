@@ -39,3 +39,14 @@ export function containsSupersession(messages:readonly string[],m:ChangeManifest
 }
 
 export const subject=(text:string)=>text.trim().split(/\r?\n/)[0]??'';
+
+/** The authored message excludes only an actual delivery trailer paragraph. */
+export function deliveryCommitDetails(raw:string){
+    const footer=commitTrailers(raw);
+    const thread=footer.find(line=>line.startsWith('Development-Thread: '))?.slice('Development-Thread: '.length);
+    const change=footer.find(line=>line.startsWith('Change-Id: '))?.slice('Change-Id: '.length);
+    const attempt=Number(footer.find(line=>line.startsWith('Change-Attempt: '))?.slice('Change-Attempt: '.length));
+    if(!id(thread)||!id(change)||!positive(attempt))return undefined;
+    const end=raw.trim().lastIndexOf(footer.join('\n'));
+    return {thread,change,attempt,key:thread+'/'+change,message:end>=0?raw.slice(0,end).trim():raw.trim()};
+}

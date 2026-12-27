@@ -6,23 +6,24 @@ import {compileSessionQuery,historyTable} from '@laoban/command-history';
 import type {PatchServices,DeliveryHistoryRecord} from './index';
 import {batchLabel,readVerificationBatch} from './delivery/verification-batch';
 import {parseManifest} from './delivery/manifest';
-import {taskPatches} from './task-activity';
+import {parsePatchIds} from './patch-ids';
+import {taskPatches,recordedDelivery} from './task-activity';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHistory} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
-export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'|'readPlannerEvidence'>{
+export function patchSessions(services:ScriptCommandServices & Pick<PatchServices,'patchAccess'>):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'|'readPlannerEvidence'>{
     const snapshot=async(root:string):Promise<GitSnapshot>=>{
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
     };
-    const readDeliverySessions=async(root:string)=>{
+    const readDeliverySessions=async(root:string,project?:string):Promise<readonly DeliveryHistoryRecord[]>=>{
         const files=services.configFiles,paths=files.paths;
         const records=reportOutcome(await readSessionHistory({paths,inspect:files.inspectEntry??files.inspect,
             readBytes:files.readBytes,list:directory=>services.cleanup.list(directory)},root),services.error);
         const inspect=files.inspectEntry??files.inspect;
-        return Promise.all(records.map(async(record):Promise<DeliveryHistoryRecord>=>{
+        const rows=await Promise.all(records.map(async(record):Promise<DeliveryHistoryRecord>=>{
             if(record.completed!==null)return record;
             const directory=paths.join(root,'.laoban','sessions',record.session);
             try{
@@ -37,10 +38,21 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
                 return {...record,active:true,...(live?{liveDelivery:live}:{})};
             }catch{return record;}
         }));
+        if(!project)return rows;
+        const registry=parsePatchIds(await services.patchAccess.readPatchIds(root));
+        if(!registry)return rows;
+        // One common read boundary for status, history, planner and resolution.
+        const numbers=new Map(taskPatches(rows,parseManifest,project,registry.numbers).map(p=>[p.session,p.number]));
+        return rows.map(r=>{
+            const d=recordedDelivery(r),number=numbers.get(r.session);
+            if(!d||number===undefined)return r;
+            const normalised={...d,patchNumber:number};
+            return r.liveDelivery?{...r,liveDelivery:normalised}:{...r,completionMetadata:{...r.completionMetadata as object,delivery:normalised}};
+        });
     };
     return {
         readDeliverySessions,
-        readPlannerEvidence:async(root,project,records)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root)),
+        readPlannerEvidence:async(root,project,records)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root,project)),
         recordDelivery:async(root,action,result,work)=>{
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);
@@ -80,7 +92,7 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
         },
         deliveryHistory:async(root,options,project)=>{
             const query=reportOutcome(compileSessionQuery(options.last===undefined?options:{...options,all:false}),services.error);
-            const records=await readDeliverySessions(root);
+            const records=await readDeliverySessions(root,project);
             const numbers=new Map(taskPatches(records,parseManifest,project).map(p=>[p.session,p.number]));
             const rows=selectSessionHistory(records,r=>{
                 const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
