@@ -38,6 +38,16 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         return response?[{link:l,response,target:items.find(i=>sameTarget(i,l))}]:[];
     });
     const covered=new Set(linked.flatMap(({response,target})=>target&&target!==response?[target]:[]));
+    // Keep individual delivery rows, but give the candidates of a single
+    // conversation/observation the same actionable handover command.
+    const selectable={items:items.filter(i=>!covered.has(i)),history};
+    const handovers=new Map<AttentionItem,number>(),anchors=new Map<string,number>();
+    for(const i of orderedFailures(selectable).filter(i=>!i.resolution?.copied)){
+        const group=investigationKey(i);
+        if(!group)continue;
+        const number=anchors.get(group)??i.number!;
+        anchors.set(group,number);handovers.set(i,number);
+    }
     for(const i of items){
         const ignored=!!i.resolution?.ignored;
         if(!ignored&&covered.has(i))continue;
@@ -46,7 +56,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
             i.resolution?.copied?'resolutionRequested':i.inspectSession?'needsAttention':'needsResolution':
             resolves.length||i.correctionNumber!==undefined?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
         actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state+(i.investigation?' — investigated, no change':i.checkedRevision?' — candidate':''))+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves,
-            nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});
+            nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':stage==='needsResolution'&&handovers.has(i)?'task resolve '+handovers.get(i):nextAction({...i,responses:undefined})});
     }
     return actions;
 }
@@ -65,6 +75,18 @@ function orderedFailures(view:FailureSelection,forIgnore=false):AttentionItem[]{
  * Explicit selectors continue to reach it for replay or a refreshed archive. */
 export function nextUnrequestedFailure(view:FailureSelection):AttentionItem|undefined{
     return orderedFailures(view).find(i=>!i.resolution?.copied);
+}
+/** Commission the same conversation once for a scoped observation. Rebase
+ * attempts and unscoped legacy failures still need individual handovers. */
+function investigationKey(i:AttentionItem):string|undefined{
+    return i.state==='check failed'&&i.thread&&i.checkedRevision&&i.failureIds?.length?
+        JSON.stringify([i.thread,i.session,i.checkedRevision]):undefined;
+}
+export function investigationMembers(view:FailureSelection,selected:AttentionItem,replay:boolean):AttentionItem[]{
+    const group=investigationKey(selected);
+    if(!group)return [selected];
+    return [selected,...orderedFailures(view).filter(i=>i!==selected&&investigationKey(i)===group&&
+        (!i.resolution?.copied||replay&&selected.resolution?.copied&&i.resolution.session===selected.resolution.session))];
 }
 export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
     const outstanding=orderedFailures(view,forIgnore);

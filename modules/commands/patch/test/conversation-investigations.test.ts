@@ -1,0 +1,140 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {defaultExecutionContext} from '@laoban/observability';
+import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
+import type {AttentionItem,DeliveryHistoryRecord,PatchServices} from '../src';
+import type {TaskPatch,ResolutionResult} from '../src/task-activity';
+import {resolutionActivities} from '../src/task-activity';
+import {identifyAttention,investigationMembers,attentionActions} from '../src/attention-actions';
+import {resolveTask} from '../src/task-resolution';
+import {noChangeResult} from '../src/planner/resolution-handover';
+import {normalisePlannerEvidence} from '../src/evidence/adapter';
+import {planResolution} from '../src/planner/resolution-planner';
+import {checkAttention} from '../src/planner/check-attention';
+import {parseManifest,commitMessage} from '../src';
+import type {CheckFact,IntegrationFact,PlannerEvidence,VerificationFact} from '../src/evidence/contract';
+import type {RevisionHistory} from '../src/planner/history';
+import type {Scope} from '../src/project-scope';
+
+const sha=(n:number)=>n.toString(16).padStart(40,'0');
+const known=<T>(value:T):Evidence<T>=>({kind:'known',value});
+const session=(n:number)=>'2026-12-27-'+n+'-patch-receive';
+const checkSession=session(55);
+const graph:SnapshotGraph={modules:['A','B','C'].map(name=>({name,file:name+'/module.laoban.yaml'})),edges:[]};
+const task={id:'tasks-and-patchs',title:'Tasks and Patchs'},other={id:'speeding-up-test',title:'Speeding up test'};
+const integration=(number:number,revision:number,affected:string[],thread=task):IntegrationFact=>({
+    key:thread.id+'/change-'+number,task:thread,number,session:session(number),attempt:1,revision:sha(revision),parent:sha(revision-1),
+    beforeGraph:known(graph),afterGraph:known(graph),paths:known([]),affected:known(affected)
+});
+const integrations=[integration(196,12,['A']),integration(197,13,['A','C'],other),integration(198,14,['B'])];
+const report=(module:string,failed:boolean):CheckFact=>({check:'test:2',module,outcome:failed?'failed':'passed',
+    failures:known(failed?[{id:module,check:'test:2',module,stable:true,label:module+'.test.ts'}]:[])});
+const check=(revision:number,failed:boolean):VerificationFact=>({revision:sha(revision),session:failed?checkSession:session(54),
+    completed:failed?'2026-12-27T10:01:00Z':'2026-12-27T10:00:00Z',outcome:failed?'failed':'passed',
+    wholeProject:true,checks:known(['A','B','C'].map(m=>report(m,failed)))});
+const evidence:PlannerEvidence={integrations,admissions:[],investigations:[],verification:[check(11,false),check(14,true)]};
+const ancestry:RevisionHistory={head:sha(14),complete:true,revisions:[11,12,13,14].map(n=>({revision:sha(n),parents:n===11?[]:[sha(n-1)]}))};
+const project='@laoban/laoban2';
+const history:TaskPatch[]=[...integrations].reverse().map(i=>({key:i.key,number:i.number,session:i.session,filename:'patch-'+i.number+'.zip',
+    manifest:{version:1,project,baseRevision:i.parent,thread:i.task!,change:{id:'change-'+i.number,attempt:1}},
+    revision:i.revision,state:'check failed',subject:'fix: '+i.number,started:null,completed:null}));
+const plan=planResolution(evidence,ancestry);
+const items=()=>checkAttention({revision:sha(14),session:checkSession,state:'failed',archive:'source.zip',failureReport:'report.md'},plan,history);
+const record=(request:string,result:ResolutionResult,succeeded=true):DeliveryHistoryRecord=>({
+    session:request,started:null,completed:'2026-12-27T10:02:00Z',succeeded,commandsSucceeded:succeeded,evidenceSucceeded:true,
+    invocation:{},completionMetadata:{resolution:result}
+});
+
+test('group only scoped, outstanding candidates of the same thread, check and revision',()=>{
+    const all=items(),anchor=all.find(i=>i.number===198)!;
+    assert.deepEqual(investigationMembers({items:all,history},anchor,false).map(i=>i.number),[198,196]);
+    const actions=attentionActions(all,[],history).needsResolution;
+    assert.equal(actions.find(a=>a.number===198)?.nextAction,'task resolve 198');
+    assert.equal(actions.find(a=>a.number===196)?.nextAction,'task resolve 198');
+    assert.equal(actions.find(a=>a.number===197)?.nextAction,'task resolve 197');
+    const variants:AttentionItem[]=[
+        {...anchor,number:201,session:'later'}, {...anchor,number:202,checkedRevision:sha(15)},
+        {...anchor,number:203,state:'rebase required'}, {...anchor,number:204,failureIds:undefined},
+        {...anchor,number:205,thread:other.id}, {...anchor,number:206,correctionNumber:210},
+        {...anchor,number:207,resolution:{session:'ignored',started:null,completed:null,targetSession:checkSession,key:anchor.key!,number:207,filename:'ignored.zip',ignored:true,copied:false}},
+    ];
+    assert.deepEqual(investigationMembers({items:[...all,...variants],history},anchor,false).map(i=>i.number),[198,196]);
+    assert.deepEqual(investigationMembers({items:all,history},variants[2]!,false),[variants[2]]);
+    const sibling=all.find(i=>i.number===196)!;
+    const prepared={...sibling,resolution:{session:'prior-request',started:null,completed:null,targetSession:checkSession,
+        key:sibling.key!,number:sibling.number!,filename:sibling.filename,copied:true}};
+    for(const replay of [false,true])assert.deepEqual(investigationMembers({items:[anchor,prepared],history},anchor,replay),[anchor]);
+});
+
+test('one clipboard handover per conversation, exact scopes survive sessions and a grouped no-change',async()=>{
+    const records:DeliveryHistoryRecord[]=[],prompts:string[]=[],output:string[]=[];
+    let failCopy=true;
+    const print=(line:string)=>{output.push(line);};
+    // Native binding construction only; all effects used by this handover are injected.
+    const {nativeCommandServices}=require('../test-support/commands.cjs') as {
+        nativeCommandServices:(output:PatchServices['output'],error:PatchServices['error'])=>Omit<PatchServices,'recordResolution'>
+    };
+    const base=nativeCommandServices(print,print);
+    const services:PatchServices={...base,patchAccess:{...base.patchAccess,head:async()=>sha(14),status:async()=>''},
+        configFiles:{...base.configFiles,inspect:async()=>'file',readBytes:async()=>new TextEncoder().encode('shared report')},
+        rebaseArchive:async()=>{throw Error('Must reuse the existing archive');},
+        copyToClipboard:async text=>{if(failCopy)throw Error('clipboard unavailable');prompts.push(text);},
+        recordResolution:async(_root,result,work)=>{
+            const id='request-'+(records.length+1);
+            let succeeded=false;
+            try{await work(id);succeeded=true;}finally{records.push(record(id,result,succeeded));}
+        }};
+    const q:Scope={project,root:'/repo',incoming:'/downloads',head:sha(14),depth:1,scanLimit:20,dispatch:false};
+    const context=defaultExecutionContext(print);
+    const view=()=>{
+        const rows=items();
+        identifyAttention(rows,history,resolutionActivities(records));
+        return {items:rows,history,plan,commits:new Map<string,string>(),normalised:evidence};
+    };
+    const resolve=(selector?:string)=>resolveTask(services,context,q,selector,view());
+    await assert.rejects(resolve(),/clipboard unavailable/);
+    assert.equal(view().items.filter(i=>i.resolution?.copied).length,0);
+    failCopy=false;
+    await resolve();
+    assert.match(output.join(''),/Selected investigation — Tasks and Patchs — #198, #196/);
+    assert.match(prompts[0]!,/Patch #198: patch-198.zip/);
+    assert.match(prompts[0]!,/Patch #196: patch-196.zip/);
+    assert.doesNotMatch(prompts[0]!,/Patch #197:/);
+    assert.match(prompts[0]!,/Other outstanding failures[^\n]*\n- test:2 C C\.test\.ts/);
+    assert.equal(prompts[0]!.split('Failure report:').length,2);
+    const requested=resolutionActivities(records).filter(r=>r.copied);
+    assert.deepEqual(requested.map(r=>[r.number,r.failureIds,r.targetSession,r.session]),[
+        [198,['B'],checkSession,'request-2'],[196,['A'],checkSession,'request-2']
+    ]);
+    assert.deepEqual(attentionActions(view().items,[],history).resolutionRequested.map(i=>i.number).sort(),[196,198]);
+    const refs=requested.map(r=>({number:r.number,session:r.targetSession,key:r.key}));
+    const manifest=parseManifest({...history[0]!.manifest,change:{id:'correction',attempt:1},resolves:refs});
+    assert.deepEqual(manifest.resolves,[refs[1],refs[0]]);
+    assert.equal(commitMessage({manifest,message:'fix: correction'}).match(/^Resolves:/gm)?.length,2);
+    assert.throws(()=>parseManifest({...manifest,resolves:[refs[0],refs[0]]}),/resolves/);
+    assert.throws(()=>parseManifest({...manifest,resolves:[refs[0],{...refs[0],number:99}]}),/resolves/);
+    await resolve();
+    assert.match(prompts[1]!,/Laoban task: Speeding up test/);
+    assert.match(prompts[1]!,/Patch #197:/);
+    await resolve();
+    assert.equal(prompts.length,2);
+    assert.match(output.at(-1)!,/No new resolution requests/);
+    // Explicit replay retains the group rather than commissioning the other conversation.
+    await resolve('196');assert.match(prompts[2]!,/Patch #198:/);
+    const noChange=noChangeResult(resolutionActivities(records),'request-4','Reviewed both changes; no defect attributable');
+    records.push(record('no-change',noChange));
+    const facts=normalisePlannerEvidence(records,[],project).investigations;
+    assert.deepEqual(facts.filter(f=>f.kind==='no-change').map(f=>[f.number,f.failureIds]).sort((a,b)=>Number(a[0])-Number(b[0])),[[196,['A']],[198,['B']]]);
+    assert.equal(planResolution({...evidence,investigations:facts},ancestry).failures.length,3);
+    assert.throws(()=>noChangeResult(resolutionActivities(records),'request-4','again'),/already recorded/);
+    // A response referencing both candidates is still assessed against each
+    // original failure's coverage, not the group or whole-check outcome.
+    const corrected:IntegrationFact={...integration(199,15,['A','B']),resolves:refs,started:'2026-12-27T10:03:00Z'};
+    const partial:VerificationFact={...check(15,true),session:session(60),completed:'2026-12-27T10:04:00Z',
+        checks:known([report('A',false),report('B',true),report('C',true)])};
+    const after=planResolution({...evidence,integrations:[...integrations,corrected],verification:[...evidence.verification,partial],investigations:facts},
+        {head:sha(15),complete:true,revisions:[...ancestry.revisions,{revision:sha(15),parents:[sha(14)]}]});
+    assert.equal(after.corrections.find(c=>c.target.number===196)?.proof?.session,partial.session);
+    assert.equal(after.corrections.find(c=>c.target.number===198)?.proof,undefined);
+    assert.deepEqual(after.failures.map(f=>f.failure.id),['B','C']);
+});

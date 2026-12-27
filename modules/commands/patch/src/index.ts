@@ -421,7 +421,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         arguments:[{syntax:'[pattern]',description:'Case-insensitive task title or ID regular expression'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'},{flags:'--json',description:'Structured task status and history'},{flags:'--full',description:'Show detailed histories for active tasks'},{flags:'--full-message',description:'Show complete commit messages'},{flags:'--all',description:'Include closed tasks'}],
         action:async([pattern]:[string|undefined],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>showTaskStatus(s,await scope(s,o),pattern,o))});
-    registerCommand(cli,task,{name:'resolve',description:'Prepare AI handover and copy instructions; defaults to the latest unrequested failure',
+    registerCommand(cli,task,{name:'resolve',description:'Prepare AI handover and copy instructions; defaults to the latest unrequested investigation',
         arguments:[{syntax:'[number]',description:'Patch number, session ID, or relative selector -1, -2'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([selector]:[string|undefined],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
@@ -436,7 +436,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             const requests=resolutionActivities(await s.readDeliverySessions(q.root,q.project));
             const result=noChangeResult(requests,requestSession,o.reason);
             await s.recordResolution(q.root,result,async()=>{});
-            s.output('Recorded no-change investigation for #'+result.number+' ('+requestSession+'). Failure evidence retained; verification unchanged.\n');
+            s.output('Recorded no-change investigation for '+[result,...result.additionalTargets??[]].map(r=>'#'+r.number).join(', ')+' ('+requestSession+'). Failure evidence retained; verification unchanged.\n');
         })});
     registerCommand(cli,task,{name:'ignore',description:'Accept outstanding failures without resolving them',
         arguments:[{syntax:'<numbers...>',description:'Patch number, comma-separated patch numbers, or exact failure session ID'}],

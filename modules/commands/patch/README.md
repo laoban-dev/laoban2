@@ -144,7 +144,7 @@ regex) and their recorded patch attempts, revisions and resolution sessions.
 the relevant evidence and copies an AI handover prompt to the clipboard.
 Without a selector, it selects the latest outstanding failure whose handover
 has not yet been copied successfully. Repeated calls advance through the
-unrequested failures. Once there are no new requests, the command leaves the
+unrequested investigations. Once there are no new requests, the command leaves the
 clipboard unchanged. Explicit patch numbers, exact session IDs and relative
 selectors (`-1` selects the previous outstanding failure, `-2` one further
 back) can still regenerate a prepared handover.
@@ -489,7 +489,13 @@ has been recorded, not that a process is necessarily running.
 
 A failed shared check is one observation, not a separate diagnosis for every
 delivery it included. When the planner has enough evidence, `task resolve`
-selects a candidate delivery and commissions its specific failure identities.
+selects the conversation of a candidate delivery and commissions the union of
+its still-unrequested candidate deliveries for the same check session and
+checked revision. One clipboard handover and session cover the group, retaining
+each delivery's own failure identities and exact reference. An explicit patch
+selector can regenerate the group's handover. Rebases, unscoped failures and
+different check observations retain separate handovers; task titles are not
+used as identities.
 The handover includes the checked revision, comparable passing revision(s),
 other failures from the observation and intervening authored commit messages
 from the recorded Git history. The full failure report is context, not a
@@ -505,7 +511,9 @@ scopes, the existing reference alone is ambiguous; keep the failures open until
 verification establishes the result.
 
 If a commissioned investigation finds no defect attributable to the delivery,
-record the reason against the exact request session printed in its handover:
+record the reason against the exact request session printed in its handover.
+For a grouped handover this means that no change is warranted for the entire
+commissioned scope, not just one candidate:
 
 ```powershell
 laoban task no-change 2026-12-27-031-task-resolve --reason "Reviewed the changed paths; failure is outside their impact"

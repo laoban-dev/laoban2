@@ -2,10 +2,10 @@ import type {PatchServices,AttentionItem} from './index';
 import type {ExecutionContext} from '@laoban/observability';
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {Scope} from './project-scope';
-import type {ResolutionResult,TaskPatch} from './task-activity';
-import {canResolve,itemTask,selectFailure,ignoredFailures,nextUnrequestedFailure} from './attention-actions';
+import type {ResolutionResult,ResolutionTarget,TaskPatch} from './task-activity';
+import {canResolve,itemTask,selectFailure,ignoredFailures,nextUnrequestedFailure,investigationMembers} from './attention-actions';
 import {resolutionContext} from './planner/resolution-handover';
-import {parseManifest,sameLogicalChange} from './delivery/manifest';
+import {parseManifest,sameLogicalChange,resolutionIdentity} from './delivery/manifest';
 import type {ResolutionReference} from './delivery/manifest';
 import {decodeUtf8,handoverMember} from './delivery/package';
 import type {Member} from './delivery/package';
@@ -54,11 +54,17 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
             [...new Set(prepared.map(i=>'#'+i.number))].join(', ')+'.\nUse task resolve <number> to prepare one again.\n');
         return;
     }
-    const i=selected,number=i.number!,targetSession=i.session!,key=i.key!;
-    const row=view.history.find(r=>r.session===(i.deliverySession??targetSession))??view.history.find(r=>r.key===key);
-    const result:ResolutionResult={targetSession,key,number,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false,
-        failureIds:i.failureIds,checkedRevision:i.checkedRevision??i.revision};
-    s.output('Selected '+(selector===undefined?'most recent outstanding failure ':selector.startsWith('-')?'previous outstanding failure ':'')+'#'+number+' — '+itemTask(i)+'\n'+
+    const i=selected,number=i.number!,targetSession=i.session!;
+    const members=investigationMembers(view,i,selector!==undefined);
+    const rowFor=(member:AttentionItem)=>view.history.find(r=>r.session===(member.deliverySession??member.session))??view.history.find(r=>r.key===member.key);
+    const row=rowFor(i);
+    const target=(member:AttentionItem):ResolutionTarget=>({targetSession:member.session!,key:member.key!,number:member.number!,task:member.thread,
+        title:member.title,filename:member.filename,attempt:member.attempt,revision:member.revision,
+        failureIds:member.failureIds,checkedRevision:member.checkedRevision??member.revision});
+    const result:ResolutionResult={...target(i),copied:false,...(members.length>1?{additionalTargets:members.slice(1).map(target)}:{})};
+    s.output(members.length>1?'Selected investigation — '+itemTask(i)+' — '+members.map(m=>'#'+m.number).join(', ')+'\n'+
+        members.map(m=>'  #'+m.number+' '+m.filename).join('\n')+'\nShared failed check: '+targetSession+'\n':
+        'Selected '+(selector===undefined?'most recent outstanding failure ':selector.startsWith('-')?'previous outstanding failure ':'')+'#'+number+' — '+itemTask(i)+'\n'+
         i.filename+' — '+i.state+' ('+targetSession+')\n');
     await s.recordResolution(q.root,result,async resolutionSession=>{
         s.output('Session: '+resolutionSession+'\n');
@@ -68,28 +74,35 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
         const manifest=row?.manifest;
         const rebase=i.state==='rebase required';
         const reportPath=i.failureReport??(i.checkedRevision?s.configFiles.paths.join(q.root,'.laoban','sessions',targetSession,'laoban-failure-'+targetSession+'.md'):undefined);
-        const context=resolutionContext(i,view.plan,view.commits,view.normalised?.integrations);
+        const context=resolutionContext(i,view.plan,view.commits,view.normalised?.integrations,members);
         const report=await readEvidence(s,reportPath);
         if(report)result.failureReport=reportPath;
-        const ref:ResolutionReference={number,session:targetSession,key};
-        const refs=[...(manifest?.resolves??[]).filter(r=>r.session!==targetSession&&!view.plan?.corrections.some(c=>c.proof&&
-            c.target.session===r.session&&c.target.key===r.key&&c.target.number===r.number)),ref];
+        const currentRefs:ResolutionReference[]=members.map(m=>({number:m.number!,session:m.session!,key:m.key!}));
+        const refs=[...new Map([...members.flatMap(m=>rowFor(m)?.manifest?.resolves??[]).filter(r=>rebase||!view.plan?.corrections.some(c=>c.proof&&
+            resolutionIdentity(c.target)===resolutionIdentity(r))),...currentRefs].map(r=>[resolutionIdentity(r),r])).values()];
         const resolutionYaml='resolves:\n'+refs.map(r=>'  - number: '+r.number+'\n    session: '+r.session+'\n    key: '+r.key+'\n').join('');
-        const prompt='Laoban task: '+itemTask(i)+'\nProject: '+q.project+'\nPatch #'+number+': '+i.filename+'\n'+
-            'Development thread: '+(i.thread??'unknown')+'\nChange: '+(i.change??manifest?.change.id??'unknown')+'\n'+
+        const grouped=members.length>1;
+        const deliveryDetails=grouped?'Candidate deliveries in this conversation:\n'+members.map(m=>
+            '- Patch #'+m.number+': '+m.filename+' — '+m.key+'\n  Integrated revision: '+(m.revision??'unknown')+
+            '\n  Commit: '+(m.subject??'unknown')+'\n  Failure identities: '+m.failureIds?.join(', ')).join('\n')+'\n':
+            'Patch #'+number+': '+i.filename+'\nChange: '+(i.change??manifest?.change.id??'unknown')+'\n'+
+            (i.revision?'Integrated revision: '+i.revision+'\n':'')+(i.subject?'Commit: '+i.subject+'\n':'');
+        const prompt='Laoban task: '+itemTask(i)+'\nProject: '+q.project+'\n'+
+            'Development thread: '+(i.thread??'unknown')+'\n'+deliveryDetails+
             'Original session: '+targetSession+'\nCurrent Git SHA: '+head+'\n'+
-            (i.revision?'Integrated revision: '+i.revision+'\n':'')+(i.subject?'Commit: '+i.subject+'\n':'')+
             (!rebase&&result.checkedRevision?'Checked revision: '+result.checkedRevision+'\nVerification session: '+targetSession+'\n'+
-                (i.failureScopes?.length?'Affected failure evidence: '+i.failureScopes.join('; ')+'\n':'')+
+                (i.failureScopes?.length?'Affected failure evidence: '+[...new Set(members.flatMap(m=>m.failureScopes??[]))].join('; ')+'\n':'')+
                 (i.candidateNumbers?.length?'Candidate deliveries: '+i.candidateNumbers.map(n=>'#'+n).join(', ')+'\n':''):'')+
+            (grouped?'Investigate these deliveries together; only correct defects attributable to this conversation. The same symptom may have candidates in other conversations.\n':'')+
             (!rebase?'Examine your contribution to the failure. Correct defects attributable to your change, but do not modify unrelated functionality to compensate for another delivery.\n':'')+
             context+
             (rebase?'Rebase the original delivery against the attached current source. Keep the project, thread and change IDs and supersedes list; increment attempt to '+((i.attempt??manifest?.change.attempt??1)+1)+'.\n':
                 i.state==='check inconclusive'?'Verification is inconclusive, not proof of a software defect. Investigate the evidence and establish a definitive check before proposing a code fix. The original commit is retained.\n':
-                'Investigate the reported verification failure. This does not establish that this patch caused the failure. The original commit is retained; fix forward with a new change ID in the same development thread.\n')+
-            (!rebase&&result.sourceRevision&&result.failureIds?.length?'If you determine no change is warranted, report the reason and evidence to the developer instead of returning a ZIP. Record that investigation with laoban task no-change '+resolutionSession+' --reason "<reason>". It does not clear the failure.\n':'')+
+                'Investigate the reported verification failure. '+(grouped?'This does not establish that any candidate caused the failure. The original commits are retained; ':'This does not establish that this patch caused the failure. The original commit is retained; ')+'fix forward with a new change ID in the same development thread.\n')+
+            (!rebase&&result.sourceRevision&&result.failureIds?.length?'If you determine no change is warranted for the entire requested scope, report the reason and evidence to the developer instead of returning a ZIP. Record that investigation with laoban task no-change '+resolutionSession+' --reason "<reason>". It does not clear the failure.\n':'')+
             'If a code change is required, return a Laoban delivery ZIP following the project AI_DELIVERY.md instructions.\n'+
-            'Include the following in change.yaml to link this response to the exact failed delivery. Preserve inherited references on rebase; for a fix forward retain earlier references only if still addressed. Do not change reference values.\n'+resolutionYaml;
+            'Include the following in change.yaml to link this response to the exact failed delivery or deliveries. Preserve inherited references on rebase; for a fix forward retain earlier references only if still addressed. Do not change reference values.\n'+
+            (grouped?'For a correction addressing only part of the commissioned scope, include only the candidate references that the change addresses and report the remaining investigation findings separately.\n':'')+resolutionYaml;
         let extra='';
         let optionalArchive:string|undefined;
         if(!rebase&&report){

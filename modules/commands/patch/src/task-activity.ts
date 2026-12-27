@@ -17,11 +17,16 @@ export interface TaskPatch {
     subject?:string|undefined;message?:string|undefined;revision?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;
     batch?:VerificationBatch|undefined;state:string;started:string|null;completed:string|null;
 }
-export interface ResolutionResult {
+export interface ResolutionTarget {
     targetSession:string;key:string;number:number;task?:string|undefined;title?:string|undefined;
     filename:string;attempt?:number|undefined;revision?:string|undefined;
+    failureIds?:readonly string[]|undefined;checkedRevision?:string|undefined;
+}
+export interface ResolutionResult extends ResolutionTarget {
+    /** Extra targets of the same clipboard handover, each with its own scope. */
+    additionalTargets?:readonly ResolutionTarget[]|undefined;
     archive?:string|undefined;failureReport?:string|undefined;copied:boolean;ignored?:boolean|undefined;
-    failureIds?:readonly string[]|undefined;sourceRevision?:string|undefined;checkedRevision?:string|undefined;
+    sourceRevision?:string|undefined;
     noChange?:{requestSession:string;reason:string}|undefined;
 }
 export interface ResolutionActivity extends ResolutionResult {session:string;started:string|null;completed:string|null}
@@ -63,17 +68,31 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
         subject:str(d.subject),message:str(d.message),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
         batch:readVerificationBatch(d.batch),state:deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
 }
+function readResolutionTarget(d:unknown):ResolutionTarget|undefined{
+    if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return;
+    return {targetSession:d.targetSession,key:d.key,number:num(d.number)!,filename:d.filename,task:str(d.task),title:str(d.title),
+        attempt:num(d.attempt),revision:str(d.revision),checkedRevision:sha(d.checkedRevision)?d.checkedRevision:undefined,
+        failureIds:Array.isArray(d.failureIds)&&d.failureIds.every((x:unknown):x is string=>typeof x==='string')?d.failureIds:undefined};
+}
 export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):ResolutionActivity[]{
     return selectSessionHistory(records,()=>true,null).flatMap(r=>{
         const d=isDocumentObject(r.completionMetadata)?r.completionMetadata.resolution:undefined;
-        if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return [];
-        return [{session:r.session,started:r.started,completed:r.completed,targetSession:d.targetSession,key:d.key,number:num(d.number)!,
-            filename:d.filename,task:str(d.task),title:str(d.title),attempt:num(d.attempt),revision:str(d.revision),
-            archive:str(d.archive),failureReport:str(d.failureReport),copied:d.copied===true&&r.succeeded===true,ignored:d.ignored===true&&r.succeeded===true,
-            failureIds:Array.isArray(d.failureIds)&&d.failureIds.every((x:unknown):x is string=>typeof x==='string')?d.failureIds:undefined,
-            sourceRevision:sha(d.sourceRevision)?d.sourceRevision:undefined,checkedRevision:sha(d.checkedRevision)?d.checkedRevision:undefined,
-            noChange:r.succeeded===true&&isDocumentObject(d.noChange)&&nonblank(d.noChange.requestSession)&&nonblank(d.noChange.reason)?
-                {requestSession:d.noChange.requestSession,reason:d.noChange.reason}:undefined}];
+        const primary=readResolutionTarget(d);
+        if(!primary||!isDocumentObject(d))return [];
+        const extra=Array.isArray(d.additionalTargets)?d.additionalTargets.map(readResolutionTarget):[];
+        const targets=[primary,...extra.filter((t):t is ResolutionTarget=>!!t&&!!primary.task&&!!primary.failureIds?.length&&t.task===primary.task&&t.key.startsWith(primary.task+'/')&&
+            t.targetSession===primary.targetSession&&!!t.checkedRevision&&t.checkedRevision===primary.checkedRevision&&!!t.failureIds?.length)];
+        const seen=new Set<string>();
+        return targets.flatMap(t=>{
+            const identity=JSON.stringify([t.targetSession,t.key,t.number]);
+            if(seen.has(identity))return [];
+            seen.add(identity);
+            return [{...t,session:r.session,started:r.started,completed:r.completed,
+                archive:str(d.archive),failureReport:str(d.failureReport),copied:d.copied===true&&r.succeeded===true,ignored:d.ignored===true&&r.succeeded===true,
+                sourceRevision:sha(d.sourceRevision)?d.sourceRevision:undefined,
+                noChange:r.succeeded===true&&isDocumentObject(d.noChange)&&nonblank(d.noChange.requestSession)&&nonblank(d.noChange.reason)?
+                    {requestSession:d.noChange.requestSession,reason:d.noChange.reason}:undefined}];
+        });
     });
 }
 
