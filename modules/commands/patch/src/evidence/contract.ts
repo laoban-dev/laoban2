@@ -16,6 +16,10 @@ export interface IntegrationFact extends DeliveryIdentity {
     readonly afterGraph:Evidence<SnapshotGraph>;
     readonly paths:Evidence<readonly string[]>;
     readonly affected:Evidence<readonly string[]>;
+    /** Recorded alongside affected: a workspace-wide validation scope is
+     * not by itself evidence of a particular module dependency. */
+    readonly changed?:readonly string[]|null;
+    readonly fullValidation?:boolean;
     readonly resolves?:readonly ResolutionReference[];
 }
 export interface AdmissionFact extends DeliveryIdentity {

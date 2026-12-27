@@ -11,7 +11,10 @@ const deliveryName=(d:DeliveryIdentity)=>'#'+d.number+' '+taskName(d)+' — '+ch
 function detail(f:FailureAttention):string{
     return (f.actionability==='investigate'?'INVESTIGATE ':f.actionability==='ignored'?'IGNORED ':'INSUFFICIENT EVIDENCE ')+describeFailure(f)+
         ' — '+f.confidence+'\n  Observed: '+f.observedAt.map(r=>r.slice(0,12)).join(', ')+
-        '\n  Candidates: '+(f.candidates.map(deliveryName).join(', ')||'(unknown)')+'\n';
+        '\n  Candidates: '+(f.candidates.map(deliveryName).join(', ')||'(none established)')+
+        (f.uncertainCandidates.length?'\n  Uncertain: '+f.uncertainCandidates.map(c=>deliveryName(c)+' ('+c.reason+')').join(', '):'')+
+        (f.excludedCandidates.length?'\n  Outside recorded impact: '+f.excludedCandidates.map(deliveryName).join(', '):'')+
+        (f.attributionGaps.length?'\n  Evidence gaps: '+f.attributionGaps.join(', '):'')+'\n';
 }
 
 function unverifiedLines(rows:readonly UnverifiedDelivery[],full:boolean):string[]{
@@ -33,7 +36,9 @@ function unverifiedLines(rows:readonly UnverifiedDelivery[],full:boolean):string
 
 /** The default projection is for the developer, not a trace of the planner. */
 export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=false):string{
-    const actionable=plan.failures.filter(f=>f.actionability==='investigate');
+    const recommended=new Set(plan.recommended.filter(a=>a.action==='investigate').map(a=>a.reference));
+    const actionable=plan.failures.filter(f=>f.actionability==='investigate'&&recommended.has(f.failure.id));
+    const commissioned=plan.failures.filter(f=>f.actionability==='investigate'&&!recommended.has(f.failure.id)).length;
     const insufficient=plan.failures.filter(f=>f.actionability==='insufficient-evidence').length;
     const ignored=plan.failures.filter(f=>f.actionability==='ignored').length;
     const lines=['Resolution plan — '+project,'HEAD '+(full?plan.head:plan.head.slice(0,12))+' — '+plan.headVerification.toUpperCase()];
@@ -46,16 +51,19 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
     }
     if(actionable.length){
         lines.push('', 'Investigate ('+actionable.length+')');
-        for(const f of actionable.slice(0,full?actionable.length:5))lines.push('  '+describeFailure(f)+' — '+(f.confidence==='ambiguous'?'attribution uncertain ('+f.candidates.length+' possible deliveries)':f.candidates.length+' candidate(s): '+
-            f.candidates.slice(0,3).map(c=>'#'+c.number+' '+taskName(c)).join(', ')+(f.candidates.length>3?', …':'')));
+        for(const f of actionable.slice(0,full?actionable.length:5))lines.push('  '+describeFailure(f)+' — '+f.candidates.length+' candidate(s): '+
+            f.candidates.slice(0,3).map(c=>'#'+c.number+' '+taskName(c)).join(', ')+(f.candidates.length>3?', …':'')+
+            (f.confidence==='ambiguous'?' (other evidence uncertain)':''));
         if(!full&&actionable.length>5)lines.push('  … '+(actionable.length-5)+' more; use --full.');
     }
+    if(commissioned)lines.push('',commissioned+' unresolved failure group(s) already commissioned; see task status.');
     if(insufficient)lines.push('',insufficient+' unresolved failure observation(s) lack enough evidence for attribution.');
     const currentUnattributed=plan.failures.filter(f=>f.actionability==='insufficient-evidence'&&f.failure.stable&&
         plan.headSession!==undefined&&f.observedSessions.includes(plan.headSession));
     if(currentUnattributed.length)lines.push('Current failed scope:',...currentUnattributed.slice(0,full?currentUnattributed.length:3).map(f=>'  '+describeFailure(f)));
     if(plan.ignoredRebases.length||ignored)lines.push('Ignored: '+plan.ignoredRebases.length+' rebase(s), '+ignored+' failure group(s) (evidence retained).');
-    if(plan.recommended.some(a=>a.action==='retry'))lines.push('Next: verify current HEAD (laoban check --all --build).');
+    if(actionable.length||plan.rebases.length)lines.push('Next: laoban task resolve');
+    else if(plan.recommended.some(a=>a.action==='retry'))lines.push('Next: verify current HEAD (laoban check --all --build).');
     else if(plan.recommended.some(a=>a.action==='wait'))lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');
     else if(plan.headVerification==='failed'&&plan.headSession)lines.push('Next: laoban log --failure --session '+plan.headSession+' --clip');
     else if(!plan.recommended.length)lines.push('No recommended actions from recorded evidence.');

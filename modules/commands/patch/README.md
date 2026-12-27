@@ -549,3 +549,26 @@ Different rendered command text (including partition arguments) is deliberately
 not treated as equivalent. This is conservative: an investigation can remain
 open until a comparable check runs. The digest establishes identity of the
 recorded definition, not semantic equivalence of toolchains or test coverage.
+
+### Module-impact attribution
+
+The planner consumes normalised integration and verification facts, not a Git
+or filesystem service. Each integration's recorded affected modules already
+use both of its own historical graphs. Graph mutations in another delivery
+do not invalidate that evidence. Missing impact only makes that delivery
+uncertain; a workspace-wide validation scope is not proof of a dependency
+on each module (a directly changed module is still a lead).
+
+For a stable module failure, known impact leads can be investigated, while
+missing and project-wide evidence remains visible as uncertain. Deliveries
+outside the recorded module impact are excluded from the leads, not declared
+innocent of every possible fault. Missing comparable passes, incomplete
+ancestry and unrecorded changes lower confidence independently and never
+manufacture a candidate. Only changes at or before the first observation
+can be leads for its introduction. No-change and prepared handovers remain
+evidence: automatic resolution advances to other known leads rather than
+requesting every uncertain delivery. Legacy direct failures without usable
+impact retain their existing inspection and resolution behaviour.
+
+Use `patch plan --full` to see the leads, uncertain deliveries, excluded
+deliveries and evidence gaps. A lead is not established root cause.

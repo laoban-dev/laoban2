@@ -18,6 +18,10 @@ const session=(id:string,delivery:object):DeliveryHistoryRecord=>({session:id,st
 test('normalises recorded impact only for exact revision identity, and legacy missing evidence',()=>{
     const evidence=normalisePlannerEvidence([session('first',{filename:'a.zip',manifest,revision:b,parentRevision:a,patchCheck:true,check:false,impact})],[],'@test/project');
     assert.deepEqual(evidence.integrations[0]?.affected,{kind:'known',value:['m']});
+    assert.deepEqual(evidence.integrations[0]?.changed,['m']);
+    assert.equal(evidence.integrations[0]?.fullValidation,false);
+    assert.equal(readIntegrationImpact({...impact,impact:{kind:'known',value:{changed:[],affected:['m'],fullValidation:true}}},a,b).fullValidation,true);
+    assert.equal(readIntegrationImpact(impact,a,c).fullValidation,undefined);
     assert.deepEqual(evidence.integrations[0]?.task,manifest.thread);
     assert.deepEqual(evidence.admissions[0]?.task,manifest.thread);
     assert.deepEqual(evidence.verification[0]?.delivery?.task,manifest.thread);

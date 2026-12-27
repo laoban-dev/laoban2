@@ -12,7 +12,7 @@ export function resolutionContext(item:AttentionItem,plan:ResolutionPlan|undefin
     if(!plan||!members.some(i=>i.failureIds?.length))return '';
     const selected=plan.failures.filter(f=>members.some(i=>i.failureIds?.includes(f.failure.id)&&f.observedSessions.includes(i.session??'')));
     if(!selected.length)return '';
-    const revisions=new Set(selected.filter(f=>f.lastKnownGood.length).flatMap(f=>[...f.candidates.map(c=>c.revision),...f.otherRevisions]));
+    const revisions=new Set(selected.filter(f=>f.lastKnownGood.length).flatMap(f=>[...f.candidates.map(c=>c.revision),...f.uncertainCandidates.map(c=>c.revision),...f.otherRevisions]));
     const unrelated=plan.failures.filter(f=>!selected.includes(f)&&f.actionability!=='ignored'&&
         (f.observedSessions.includes(item.session??'')||f.observedAt.includes(plan.head)));
     const lines=['Investigation scope (candidate, not established cause):'];
@@ -20,7 +20,9 @@ export function resolutionContext(item:AttentionItem,plan:ResolutionPlan|undefin
         lines.push('- '+describeFailure(f)+' ['+f.failure.id+']',
             '  Confidence: '+f.confidence+'; last comparable pass: '+(f.lastKnownGood.join(', ')||'unknown'),
             '  First observed: '+f.firstObserved.join(', '),
-            '  Candidates: '+(f.lastKnownGood.length?f.candidates.map(c=>'#'+c.number+' '+c.key).join(', ')||'unknown':'unbounded — no comparable pass'));
+            '  Recorded module-impact leads: '+(f.candidates.map(c=>'#'+c.number+' '+c.key).join(', ')||'none'),
+            ...(f.uncertainCandidates.length?['  Uncertain deliveries (not commissioned by this evidence): '+f.uncertainCandidates.map(c=>'#'+c.number+' '+c.key+' ('+c.reason+')').join(', ')]:[]),
+            ...(f.attributionGaps.length?['  Evidence gaps: '+f.attributionGaps.join(', ')]:[]));
         for(const member of members.filter(i=>i.failureIds?.includes(f.failure.id))){
             const contribution=integrations.find(i=>i.key===member.key&&i.session===(member.deliverySession??member.session));
             if(contribution)lines.push('  Recorded affected modules'+(members.length>1?' for #'+member.number:'')+': '+(contribution.affected.kind==='known'?contribution.affected.value.join(', ')||'(none)':'unknown'));

@@ -29,7 +29,7 @@ test('no-change uses the exact copied, scoped request and remains an investigati
 test('handover distinguishes commissioned scope, separate outstanding failure and authored commit bodies',()=>{
     const a:FailureAttention={failure:{id:'A',check:'test:2',module:'m',stable:true,label:'a.test.ts'},firstObserved:['checked'],observedAt:['checked'],
         observedSessions:['check'],lastKnownGood:['good'],candidates:[{number:12,session:'r12',key:'task/change',revision:'a'}],
-        otherRevisions:['b'],actionability:'investigate',confidence:'strong-lead',investigations:[]};
+        otherRevisions:['b'],uncertainCandidates:[],excludedCandidates:[],attributionGaps:[],actionability:'investigate',confidence:'strong-lead',investigations:[]};
     const b:FailureAttention={...a,failure:{...a.failure,id:'B',label:'b.test.ts'},candidates:[{number:13,session:'r13',key:'other/change',revision:'b'}]};
     const plan:ResolutionPlan={head:'checked',headVerification:'failed',outstandingChecks:[],verified:[],failures:[a,b],corrections:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]};
     const text=resolutionContext({filename:'a.zip',state:'check failed',session:'check',failureIds:['A']},plan,new Map([

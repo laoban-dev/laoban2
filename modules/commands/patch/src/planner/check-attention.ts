@@ -40,7 +40,7 @@ export function checkAttention(check:Verification,plan:ResolutionPlan|undefined,
     if(failures.some(f=>f.actionability==='insufficient-evidence')||result.length<candidates.size||!result.length&&(!plan||failures.length||
         !observed.length&&!plan.corrections.some(c=>c.failureSession===session)&&plan.outstandingChecks.some(v=>v.session===session))){
         result.push({filename:'laoban check',state:'check failed',session,revision:check.revision,inspectSession:session,
-            candidateNumbers:[...new Set(failures.flatMap(f=>f.candidates.map(c=>c.number)))],
+            candidateNumbers:[...new Set(failures.flatMap(f=>[...f.candidates,...f.uncertainCandidates].map(c=>c.number)))],
             failureScopes:failures.map(describeFailure),reason:'No reliable delivery attribution'});
     }
     return result;

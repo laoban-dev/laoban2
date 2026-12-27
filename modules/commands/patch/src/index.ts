@@ -339,7 +339,8 @@ async function attention(s:PatchServices,q:Scope){
     for(const e of verification.rows){
         const owner=e.batch?.session??e.session;
         const observed=plan?.failures.filter(f=>owner&&f.observedSessions.includes(owner))??[];
-        const scoped=observed.some(f=>f.actionability==='investigate')||plan?.corrections.some(c=>c.failureSession===owner);
+        const scoped=observed.some(f=>f.actionability==='investigate'||f.actionability==='insufficient-evidence'&&(f.excludedCandidates.length>0||
+            f.uncertainCandidates.some(c=>c.reason==='project-wide-validation')))||plan?.corrections.some(c=>c.failureSession===owner);
         if(e.state==='failed'&&owner&&scoped){
             if(!routedChecks.has(owner)){
                 routedChecks.add(owner);

@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {planResolution} from '../src/planner/resolution-planner';
 import {standaloneCheckAttention} from '../src/planner/check-attention';
 import {parseManifest} from '../src/delivery/manifest';
-import {attentionActions} from '../src/attention-actions';
+import {attentionActions,identifyAttention,nextUnrequestedFailure} from '../src/attention-actions';
+import type {TaskPatch,ResolutionActivity} from '../src/task-activity';
 import {formatResolutionPlan} from '../src/planner/format-plan';
 import type {RevisionHistory} from '../src/planner/history';
 import type {PlannerEvidence,IntegrationFact,VerificationFact,CheckFact,AdmissionFact,FailureIdentity} from '../src/evidence/contract';
@@ -58,18 +59,92 @@ test('Example C: late historical result, rebase, fix forward, revert, and replac
     assert.deepEqual(complete.rebases,[]);assert.equal(complete.failures.length,1);
     assert.deepEqual(planResolution({...e,verification:[...rows].reverse()},history(14)),fixed);
 });
-test('complete impact narrows a wider batch; partial/unknown coverage and graph mutations widen',()=>{
+test('revision-specific impact narrows a batch even when graphs change or other deliveries lack evidence',()=>{
     const e=facts([integration(12,['m']),integration(13,['other']),integration(14,['m'])],[observed(11,[checks([])]),observed(14,[checks(['A'])])]);
     assert.deepEqual(candidates(planResolution(e,history(14)),'A'),[12,14]);
     const partial=observed(15,[checks([],'test','other')],false);
     const p=planResolution({...e,verification:[...e.verification,partial]},history(15));
     assert.equal(p.headVerification,'partial');assert.equal(p.failures.length,1);
-    const widened=planResolution({...e,integrations:[integration(12),{...integration(13,['other']),beforeGraph:missing},integration(14)]},history(14));
-    assert.deepEqual(candidates(widened,'A'),[12,13,14]);assert.equal(widened.failures[0]?.confidence,'ambiguous');
-    assert.equal(widened.failures[0]?.actionability,'insufficient-evidence');
-    assert.ok(!widened.recommended.some(a=>a.action==='investigate'));
+    const changedGraph={...graph,edges:[{from:'m',to:'other',kinds:['links' as const]}]};
+    const changed=planResolution({...e,integrations:[integration(12),{...integration(13,['other']),afterGraph:known(changedGraph)},integration(14)]},history(14));
+    assert.deepEqual(candidates(changed,'A'),[12,14]);
+    assert.equal(changed.failures[0]?.confidence,'plausible');
+    assert.deepEqual(changed.failures[0]?.excludedCandidates.map(c=>c.number),[13]);
+    const widened=planResolution({...e,integrations:[integration(12),{...integration(13,['other']),affected:missing},integration(14)]},history(14));
+    assert.deepEqual(candidates(widened,'A'),[12,14]);assert.equal(widened.failures[0]?.confidence,'ambiguous');
+    assert.deepEqual(widened.failures[0]?.uncertainCandidates.map(c=>[c.number,c.reason]),[[13,'missing-impact']]);
+    assert.equal(widened.failures[0]?.actionability,'investigate');
+    assert.ok(widened.recommended.some(a=>a.action==='investigate'));
     assert.equal(widened.headSession,'check-14');
 });
+test('module attribution retains known leads, distinguishes project-wide validation and does not invent a last comparable pass',()=>{
+    const integrations=[
+        {...integration(11),affected:missing},
+        {...integration(12,['m','other']),fullValidation:true,changed:['other']},
+        {...integration(13,['other']),fullValidation:false,changed:['other']},
+        {...integration(14,['m','other']),fullValidation:false,changed:['other']},
+        {...integration(15,['m','other']),fullValidation:true,changed:['m']},
+        integration(16) // after first observation, cannot have introduced the failure
+    ];
+    const failed=observed(15,[checks(['A'])]);
+    const e=facts(integrations,[failed,observed(16,[checks(['A'])])]);
+    const plan=planResolution(e,history(16)),f=plan.failures[0]!;
+    assert.deepEqual(f.candidates.map(c=>c.number),[14,15]);
+    assert.deepEqual(f.uncertainCandidates.map(c=>[c.number,c.reason]),[[11,'missing-impact'],[12,'project-wide-validation']]);
+    assert.deepEqual(f.excludedCandidates.map(c=>c.number),[13]);
+    assert.ok(f.attributionGaps.includes('no-comparable-pass'));
+    assert.equal(f.confidence,'ambiguous');
+    assert.equal(f.actionability,'investigate');
+    assert.match(formatResolutionPlan('@test/project',plan,true),/project-wide-validation/);
+    assert.match(formatResolutionPlan('@test/project',plan,true),/Outside recorded impact: #13/);
+    const pendingRequest={session:'request-15',targetSession:failed.session,key:integrations[4]!.key,number:15,kind:'requested' as const,
+        checkedRevision:failed.revision,sourceRevision:failed.revision,failureIds:['A']};
+    const receipt={...pendingRequest,session:'receipt-15',kind:'no-change' as const,requestSession:pendingRequest.session,evidence:'No contribution'};
+    const after=planResolution({...e,investigations:[pendingRequest,receipt]},history(16));
+    assert.ok(after.recommended.some(r=>r.action==='investigate'));
+    assert.equal(after.failures.length,1);
+    const otherRequest={...pendingRequest,session:'request-14',key:integrations[3]!.key,number:14};
+    const exhausted=planResolution({...e,investigations:[pendingRequest,receipt,otherRequest]},history(16));
+    assert.ok(!exhausted.recommended.some(r=>r.action==='investigate'));
+    assert.equal(exhausted.failures.length,1);
+    assert.match(formatResolutionPlan('@test/project',exhausted),/already commissioned/);
+    assert.deepEqual(planResolution({...e,integrations:[...integrations].reverse()},history(16)),plan);
+});
+
+test('a shared failure routes to a recorded module lead despite missing impact and a later non-causal delivery',()=>{
+    const module='@laoban/command-workflows';
+    const quality={id:'quality-ratchets',title:'Quality Ratchets'};
+    const patchesTask={id:'tasks-and-patchs',title:'Tasks and Patchs'};
+    const make=(n:number,number:number,task:typeof quality,affected:string[]):IntegrationFact=>({...integration(n,affected),number,task,key:task.id+'/change-'+number});
+    const old={...make(11,201,{id:'speeding-up-test',title:'Speeding up test'},[]),affected:missing};
+    const lead=make(12,202,quality,[module]);
+    const unrelated=make(13,203,{id:'fixing-publish',title:'Fixing Publish'},['@laoban/command-publish']);
+    const broad={...make(14,204,patchesTask,[module]),fullValidation:true,changed:['@laoban/command-patch']};
+    const later=make(15,205,patchesTask,[module]);
+    const integrations=[old,lead,unrelated,broad,later];
+    const batch={revision:broad.revision,session:broad.session,members:[lead,unrelated,broad].map(i=>({revision:i.revision,session:i.session,filename:i.number+'.zip'}))};
+    const original={...observed(14,[checks(['architecture-quality'],'test:2',module)],true,broad.session),batch};
+    const repeat=observed(15,[checks(['architecture-quality'],'test:2',module)],true,later.session);
+    const evidence=facts(integrations,[original,repeat]);
+    const plan=planResolution(evidence,history(15));
+    const historyRows:TaskPatch[]=integrations.map(i=>({key:i.key,number:i.number,session:i.session,revision:i.revision,filename:i.number+'.zip',
+        manifest:parseManifest({version:1,project:'@test/project',baseRevision:i.parent,thread:i.task,change:{id:'change-'+i.number,attempt:1}}),
+        state:'check failed',started:null,completed:null})).reverse();
+    const project=()=>standaloneCheckAttention({revision:broad.revision,state:'failed',session:broad.session,batch},plan,historyRows);
+    const items=project();
+    assert.deepEqual(items.map(i=>i.number),[202]);
+    assert.equal(nextUnrequestedFailure({items,history:historyRows})?.title,'Quality Ratchets');
+    assert.deepEqual(standaloneCheckAttention({revision:later.revision,state:'failed',session:later.session},plan,historyRows),[]);
+    const request:ResolutionActivity={session:'request',targetSession:broad.session,key:lead.key,number:lead.number,filename:'202.zip',
+        copied:true,failureIds:['architecture-quality'],checkedRevision:broad.revision,sourceRevision:later.revision,started:null,completed:null};
+    const receipt:ResolutionActivity={...request,session:'receipt',copied:false,noChange:{requestSession:'request',reason:'No defect attributable'}};
+    identifyAttention(items,historyRows,[receipt,request]);
+    assert.equal(nextUnrequestedFailure({items,history:historyRows}),undefined);
+    assert.equal(attentionActions(items,[],historyRows).needsAttention[0]?.number,202);
+    assert.equal(plan.failures.length,1);
+    assert.match(formatResolutionPlan('@test/project',plan),/Next: laoban task resolve/);
+});
+
 test('investigation receipts are evidence, not suppression; unreachable observations are historical',()=>{
     const e=facts([integration(12)],[observed(11,[checks([])]),observed(12,[checks(['A'])]),observed(15,[checks([])])]);
     const p=planResolution({...e,investigations:[{session:'receipt',targetSession:'check-12',key:'thread/change-12',number:12,kind:'no-change',evidence:'diff reviewed'}]},history(12));
@@ -117,7 +192,7 @@ test('historical incomplete evidence produces one verification recommendation, n
     assert.equal(verified.failures.length,0);assert.deepEqual(verified.recommended,[]);
 });
 
-test('attribution requires comparable symptom, a bounded interval and recorded impact; actionable failures stay visible',()=>{
+test('attribution requires comparable symptom and recorded impact; actionable failures stay visible',()=>{
     const e=facts([integration(12),{...integration(13),affected:missing}],[observed(11,[checks([])]),observed(12,[checks(['A'])]),observed(13,[checks(['A','B'])])]);
     const plan=planResolution(e,history(13));
     assert.equal(plan.failures.find(f=>f.failure.id==='A')?.actionability,'investigate');
@@ -265,7 +340,7 @@ test('standalone check attention identifies actual candidates, not the last comm
     assert.equal(action[0]?.deliverySession,'receive-12');
     assert.equal(action[0]?.checkedRevision,sha(13));
     assert.equal(attentionActions(action,[]).needsResolution[0]?.nextAction,'task resolve 12');
-    const insufficient=planResolution(facts([integration(12),{...integration(13),beforeGraph:missing}],observations),history(13));
+    const insufficient=planResolution(facts([{...integration(12),affected:missing},integration(13,['other'])],observations),history(13));
     const unknown=standaloneCheckAttention(check,insufficient,patches);
     assert.equal(unknown.length,1);
     assert.equal(unknown[0]?.number,undefined);
