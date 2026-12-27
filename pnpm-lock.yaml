@@ -1518,6 +1518,17 @@ importers:
     linkDirectory: false
     publishDirectory: dist
 
+  modules/utils/validate:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@laoban/records':
+        specifier: workspace:*
+        version: link:../records
+    linkDirectory: false
+    publishDirectory: dist
+
 packages:
 
   '@babel/code-frame@7.29.20':

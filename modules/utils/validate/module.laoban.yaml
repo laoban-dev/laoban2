@@ -1,0 +1,10 @@
+name: '@laoban/validate'
+description: Composable runtime validation
+language: typescript
+template: typescript
+component: foundation
+links:
+- '@laoban/errors'
+- '@laoban/records'
+
+publish: true
