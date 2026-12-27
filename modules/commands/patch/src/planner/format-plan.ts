@@ -1,5 +1,6 @@
 import type {DeliveryIdentity} from '../evidence/contract';
 import type {FailureAttention,ResolutionPlan} from './resolution-planner';
+import {investigationQueue} from './investigation-order';
 import {pendingCorrections} from './corrections';
 import type {UnverifiedDelivery} from './delivery-attention';
 
@@ -9,8 +10,8 @@ const changeName=(d:DeliveryIdentity)=>d.task&&d.key.startsWith(d.task.id+'/')?d
 const deliveryName=(d:DeliveryIdentity)=>'#'+d.number+' '+taskName(d)+' — '+changeName(d);
 
 function detail(f:FailureAttention):string{
-    return (f.actionability==='investigate'?'INVESTIGATE ':f.actionability==='ignored'?'IGNORED ':'INSUFFICIENT EVIDENCE ')+describeFailure(f)+
-        ' — '+f.confidence+'\n  Observed: '+f.observedAt.map(r=>r.slice(0,12)).join(', ')+
+    return (f.actionability==='investigate'?'INVESTIGATE ':f.actionability==='ignored'?'IGNORED ':f.actionability==='historical'?'HISTORICAL (before green) ':'INSUFFICIENT EVIDENCE ')+describeFailure(f)+
+        ' — '+f.confidence+'\n  Last green or compatible scope pass: '+(f.lastKnownGood.map(r=>r.slice(0,12)).join(', ')||'unknown')+'\n  Observed: '+f.observedAt.map(r=>r.slice(0,12)).join(', ')+
         '\n  Candidates: '+(f.candidates.map(deliveryName).join(', ')||'(none established)')+
         (f.uncertainCandidates.length?'\n  Uncertain: '+f.uncertainCandidates.map(c=>deliveryName(c)+' ('+c.reason+')').join(', '):'')+
         (f.excludedCandidates.length?'\n  Outside recorded impact: '+f.excludedCandidates.map(deliveryName).join(', '):'')+
@@ -40,6 +41,7 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
     const actionable=plan.failures.filter(f=>f.actionability==='investigate'&&recommended.has(f.failure.id));
     const commissioned=plan.failures.filter(f=>f.actionability==='investigate'&&!recommended.has(f.failure.id)).length;
     const insufficient=plan.failures.filter(f=>f.actionability==='insufficient-evidence').length;
+    const historical=plan.failures.filter(f=>f.actionability==='historical').length;
     const ignored=plan.failures.filter(f=>f.actionability==='ignored').length;
     const lines=['Resolution plan — '+project,'HEAD '+(full?plan.head:plan.head.slice(0,12))+' — '+plan.headVerification.toUpperCase()];
     if(plan.rebases.length)lines.push('', 'Rebase required ('+plan.rebases.length+')',...plan.rebases.map(r=>'  '+deliveryName(r)+(full?' ('+r.session+')':'')));
@@ -49,20 +51,33 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
         lines.push('', 'Corrections awaiting verification');
         for(const c of awaiting)lines.push('  #'+c.target.number+' — response #'+c.response.number+' integrated; verify affected scope');
     }
+    const queue=investigationQueue(plan.failures);
     if(actionable.length){
-        lines.push('', 'Investigate ('+actionable.length+')');
-        for(const f of actionable.slice(0,full?actionable.length:5))lines.push('  '+describeFailure(f)+' — '+f.candidates.length+' candidate(s): '+
-            f.candidates.slice(0,3).map(c=>'#'+c.number+' '+taskName(c)).join(', ')+(f.candidates.length>3?', …':'')+
-            (f.confidence==='ambiguous'?' (other evidence uncertain)':''));
-        if(!full&&actionable.length>5)lines.push('  … '+(actionable.length-5)+' more; use --full.');
+        lines.push('', 'Investigate ('+actionable.length+') — earliest delivery first');
+        for(const f of actionable){
+            lines.push('  '+describeFailure(f),
+                '    Last green or compatible scope pass: '+(f.lastKnownGood.map(r=>r.slice(0,12)).join(', ')||'unknown'),
+                '    First failed: '+f.firstObserved.map(r=>r.slice(0,12)).join(', '),
+                '    '+f.candidates.length+' deliveries with recorded module impact; '+f.uncertainCandidates.length+' uncertain; '+f.excludedCandidates.length+' outside impact.');
+        }
+        lines.push('', 'Investigation queue ('+queue.length+' conversation handover(s))');
+        for(const g of queue){
+            const first=g.members[0]!.delivery;
+            lines.push('  '+taskName(first)+' — task resolve '+first.number);
+            for(const m of g.members)lines.push('    #'+m.delivery.number+' '+changeName(m.delivery));
+            const scopes=[...new Set(g.members.flatMap(m=>m.failures.map(describeFailure)))];
+            if(actionable.length>1)lines.push('    Scope: '+scopes.join('; '));
+        }
     }
+    if(historical)lines.push('',historical+' historical failure group(s) predate a later whole-project green; evidence retained, no new investigation.');
     if(commissioned)lines.push('',commissioned+' unresolved failure group(s) already commissioned; see task status.');
     if(insufficient)lines.push('',insufficient+' unresolved failure observation(s) lack enough evidence for attribution.');
     const currentUnattributed=plan.failures.filter(f=>f.actionability==='insufficient-evidence'&&f.failure.stable&&
         plan.headSession!==undefined&&f.observedSessions.includes(plan.headSession));
     if(currentUnattributed.length)lines.push('Current failed scope:',...currentUnattributed.slice(0,full?currentUnattributed.length:3).map(f=>'  '+describeFailure(f)));
     if(plan.ignoredRebases.length||ignored)lines.push('Ignored: '+plan.ignoredRebases.length+' rebase(s), '+ignored+' failure group(s) (evidence retained).');
-    if(actionable.length||plan.rebases.length)lines.push('Next: laoban task resolve');
+    if(queue.length)lines.push('Next: laoban task resolve '+queue[0]!.members[0]!.delivery.number+' (or laoban task resolve)');
+    else if(plan.rebases.length)lines.push('Next: laoban task resolve');
     else if(plan.recommended.some(a=>a.action==='retry'))lines.push('Next: verify current HEAD (laoban check --all --build).');
     else if(plan.recommended.some(a=>a.action==='wait'))lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');
     else if(plan.headVerification==='failed'&&plan.headSession)lines.push('Next: laoban log --failure --session '+plan.headSession+' --clip');

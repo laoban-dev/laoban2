@@ -1,3 +1,4 @@
+import {deliveryArrival,investigationGroupKey} from './planner/investigation-order';
 import {batchLabel} from './delivery/verification-batch';
 import type {AttentionItem} from './index';
 import {pendingCorrections} from './planner/corrections';
@@ -44,7 +45,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
     // conversation/observation the same actionable handover command.
     const selectable={items:items.filter(i=>!covered.has(i)),history};
     const handovers=new Map<AttentionItem,number>(),anchors=new Map<string,number>();
-    for(const i of orderedFailures(selectable).filter(unrequested)){
+    for(const i of requestOrder(selectable).filter(unrequested)){
         const group=investigationKey(i);
         if(!group)continue;
         const number=anchors.get(group)??i.number!;
@@ -67,7 +68,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
 // Selection uses the already acquired attention view; it does not inspect Git.
 interface FailureSelection {
     items:readonly AttentionItem[];
-    history:readonly Pick<TaskPatch,'session'>[];
+    history:readonly (Pick<TaskPatch,'session'>&Partial<Pick<TaskPatch,'started'|'completed'>>)[];
 }
 function orderedFailures(view:FailureSelection,forIgnore=false):AttentionItem[]{
     const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
@@ -75,25 +76,35 @@ function orderedFailures(view:FailureSelection,forIgnore=false):AttentionItem[]{
 }
 /** Prepared handovers and completed investigations are not new requests.
  * Explicit selectors still permit a deliberate replay; neither clears failure. */
+function requestOrder(view:FailureSelection):AttentionItem[]{
+    const outstanding=orderedFailures(view);
+    const history=new Map(view.history.map(r=>[r.session,r]));
+    const arrival=(i:AttentionItem)=>{
+        const session=i.deliverySession??i.session!,receipt=history.get(session);
+        return {session,number:i.number!,started:receipt?.started??null,completed:receipt?.completed??null};
+    };
+    const scoped=outstanding.filter(i=>investigationKey(i)).sort((a,b)=>deliveryArrival(arrival(a),arrival(b)));
+    return [...scoped,...outstanding.filter(i=>!investigationKey(i))];
+}
 export function nextUnrequestedFailure(view:FailureSelection):AttentionItem|undefined{
-    return orderedFailures(view).find(unrequested);
+    return requestOrder(view).find(unrequested);
 }
 /** Commission the same conversation once for a scoped observation. Rebase
  * attempts and unscoped legacy failures still need individual handovers. */
 function investigationKey(i:AttentionItem):string|undefined{
     return i.state==='check failed'&&i.thread&&i.checkedRevision&&i.failureIds?.length?
-        JSON.stringify([i.thread,i.session,i.checkedRevision]):undefined;
+        investigationGroupKey(i.thread,i.session!,i.checkedRevision):undefined;
 }
 export function investigationMembers(view:FailureSelection,selected:AttentionItem,replay:boolean):AttentionItem[]{
     const group=investigationKey(selected);
     if(!group)return [selected];
-    return [selected,...orderedFailures(view).filter(i=>i!==selected&&investigationKey(i)===group&&
+    return [selected,...requestOrder(view).filter(i=>i!==selected&&investigationKey(i)===group&&
         (unrequested(i)||replay&&!!requestSession(selected)&&requestSession(i)===requestSession(selected)))];
 }
 export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
     const outstanding=orderedFailures(view,forIgnore);
     let selected:AttentionItem|undefined;
-    if(selector===undefined)selected=forIgnore?outstanding[0]:outstanding.find(unrequested);
+    if(selector===undefined)selected=forIgnore?outstanding[0]:nextUnrequestedFailure(view);
     else if(/^-[1-9]\d*$/.test(selector))selected=outstanding[Number(selector.slice(1))];
     else if(/^[1-9]\d*$/.test(selector)){
         const matches=outstanding.filter(i=>i.number===Number(selector));

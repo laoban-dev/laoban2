@@ -6,7 +6,7 @@ import type {FailureOccurrence} from './failures';
 type Candidate=DeliveryIdentity&{readonly revision:string};
 export type UncertainCandidate=Candidate&{readonly reason:'missing-impact'|'project-wide-validation'};
 export type AttributionGap='no-comparable-pass'|'multiple-comparable-passes'|'incomplete-history'|'unrecorded-changes';
-export const deliveryIdentity=({key,number,revision,session,task}:IntegrationFact):Candidate=>({key,number,revision,session,...(task?{task}:{})});
+export const deliveryIdentity=({key,number,revision,session,task,started,completed}:IntegrationFact):Candidate=>({key,number,revision,session,...(task?{task}:{}),...(started?{started}:{}),...(completed?{completed}:{})});
 
 /** The integration receipt already includes the union of the two historical
  * module graphs' impacts. No current graph or comparison between deliveries

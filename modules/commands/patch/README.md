@@ -562,13 +562,27 @@ on each module (a directly changed module is still a lead).
 For a stable module failure, known impact leads can be investigated, while
 missing and project-wide evidence remains visible as uncertain. Deliveries
 outside the recorded module impact are excluded from the leads, not declared
-innocent of every possible fault. Missing comparable passes, incomplete
+innocent of every possible fault. Missing green/compatible scope passes, incomplete
 ancestry and unrecorded changes lower confidence independently and never
 manufacture a candidate. Only changes at or before the first observation
 can be leads for its introduction. No-change and prepared handovers remain
 evidence: automatic resolution advances to other known leads rather than
 requesting every uncertain delivery. Legacy direct failures without usable
 impact retain their existing inspection and resolution behaviour.
+
+A recorded whole-project green bounds attribution even if its verification
+definition differs. It is not proof of recovery of a differently defined
+failure. If the same symptom recurs after green, investigate the new interval
+rather than the historical one. A newer compatible scope pass can narrow it
+further. When no such observation exists, the boundary is unknown.
+
+The normal plan displays the failed module, baseline, first failed revision,
+impact counts and the conversation queue with exact resolution commands.
+Investigation order follows receipt order (oldest first), never patch number.
+Each conversation's earliest unrequested candidate anchors its grouped
+handover for that check. This is an investigation order, not a likelihood
+score. Automatic task resolution uses that same order; explicit selectors
+and legacy rebase selection retain their existing behaviour.
 
 Use `patch plan --full` to see the leads, uncertain deliveries, excluded
 deliveries and evidence gaps. A lead is not established root cause.

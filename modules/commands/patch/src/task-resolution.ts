@@ -68,7 +68,7 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
     const result:ResolutionResult={...target(i),copied:false,...(members.length>1?{additionalTargets:members.slice(1).map(target)}:{})};
     s.output(members.length>1?'Selected investigation — '+itemTask(i)+' — '+members.map(m=>'#'+m.number).join(', ')+'\n'+
         members.map(m=>'  #'+m.number+' '+m.filename).join('\n')+'\nShared failed check: '+targetSession+'\n':
-        'Selected '+(selector===undefined?'most recent outstanding failure ':selector.startsWith('-')?'previous outstanding failure ':'')+'#'+number+' — '+itemTask(i)+'\n'+
+        'Selected '+(selector===undefined?(i.checkedRevision&&i.failureIds?.length?'next investigation candidate ':'most recent outstanding failure '):selector.startsWith('-')?'previous outstanding failure ':'')+'#'+number+' — '+itemTask(i)+'\n'+
         i.filename+' — '+i.state+' ('+targetSession+')\n');
     await s.recordResolution(q.root,result,async resolutionSession=>{
         s.output('Session: '+resolutionSession+'\n');

@@ -33,8 +33,13 @@ export function outstandingFailures(verification:readonly VerificationFact[],anc
     const all=verification.flatMap(observedFailures);
     return all.filter(f=>!verification.some(v=>later(v,f.observation,ancestry)&&covers(v,f.failure)));
 }
+/** A clean whole-project green bounds diagnosis even when the check definition
+ * changed. It does not establish recovery of an earlier, differently defined symptom. */
+export function wholeGreenAfter(f:FailureOccurrence,verification:readonly VerificationFact[],ancestry:Ancestry):boolean{
+    return verification.some(v=>v.wholeProject&&v.outcome==='passed'&&later(v,f.observation,ancestry));
+}
 export function priorPasses(f:FailureOccurrence,verification:readonly VerificationFact[],ancestry:Ancestry):VerificationFact[]{
-    const prior=verification.filter(v=>later(f.observation,v,ancestry)&&covers(v,f.failure));
+    const prior=verification.filter(v=>later(f.observation,v,ancestry)&&(v.wholeProject&&v.outcome==='passed'||covers(v,f.failure)));
     return prior.filter(v=>!prior.some(other=>v!==other&&later(other,v,ancestry)));
 }
 export function firstOccurrences(failures:readonly FailureOccurrence[],ancestry:Ancestry):FailureOccurrence[]{

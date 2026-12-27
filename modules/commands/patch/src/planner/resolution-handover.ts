@@ -18,7 +18,7 @@ export function resolutionContext(item:AttentionItem,plan:ResolutionPlan|undefin
     const lines=['Investigation scope (candidate, not established cause):'];
     for(const f of selected){
         lines.push('- '+describeFailure(f)+' ['+f.failure.id+']',
-            '  Confidence: '+f.confidence+'; last comparable pass: '+(f.lastKnownGood.join(', ')||'unknown'),
+            '  Confidence: '+f.confidence+'; last green or compatible scope pass: '+(f.lastKnownGood.join(', ')||'unknown'),
             '  First observed: '+f.firstObserved.join(', '),
             '  Recorded module-impact leads: '+(f.candidates.map(c=>'#'+c.number+' '+c.key).join(', ')||'none'),
             ...(f.uncertainCandidates.length?['  Uncertain deliveries (not commissioned by this evidence): '+f.uncertainCandidates.map(c=>'#'+c.number+' '+c.key+' ('+c.reason+')').join(', ')]:[]),

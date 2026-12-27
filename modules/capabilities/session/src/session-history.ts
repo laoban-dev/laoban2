@@ -121,11 +121,12 @@ export async function readSessionHistory(access:SessionHistoryAccess,root:string
         return {...value(rows),...(warnings.length?{warnings:warnings.sort(cmp)}:{})};
     }catch(e){return makeErrorFromException('Read session history',e);}
 }
-const time=(r:SessionHistoryRecord)=>r.started??r.completed??(/^\d{4}-\d{2}-\d{2}/.test(r.session)?r.session.slice(0,10)+'T00:00:00Z':'0000-01-01T00:00:00Z');
+type SessionOrder=Pick<SessionHistoryRecord,'session'|'started'|'completed'>;
+const time=(r:SessionOrder)=>r.started??r.completed??(/^\d{4}-\d{2}-\d{2}/.test(r.session)?r.session.slice(0,10)+'T00:00:00Z':'0000-01-01T00:00:00Z');
 const sequence=(id:string)=>BigInt(/^\d{4}-\d{2}-\d{2}-(\d+)-/.exec(id)?.[1]??'0');
 /** Compare actual recorded times, not directory modification times. For
  * result-only sessions use completion time, then the identifier's date/sequence. */
-export function compareSessionHistory(a:SessionHistoryRecord,b:SessionHistoryRecord):number{
+export function compareSessionHistory(a:SessionOrder,b:SessionOrder):number{
     const order=compareTime(time(b),time(a));if(order)return order;
     const x=sequence(a.session),y=sequence(b.session);
     return x===y?cmp(b.session,a.session):x>y?-1:1;

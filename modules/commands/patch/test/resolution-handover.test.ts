@@ -35,7 +35,7 @@ test('handover distinguishes commissioned scope, separate outstanding failure an
     const text=resolutionContext({filename:'a.zip',state:'check failed',session:'check',failureIds:['A']},plan,new Map([
         ['a','feat: A\n\nReason for A\n\nDevelopment-Thread: task\nChange-Id: change\nChange-Attempt: 1\n'],
         ['b','feat: B\n\nReason for B']]));
-    assert.match(text,/a\.test\.ts \[A\]/);assert.match(text,/last comparable pass: good/);
+    assert.match(text,/a\.test\.ts \[A\]/);assert.match(text,/last green or compatible scope pass: good/);
     assert.match(text,/Other outstanding failures[^\n]*\n- test:2 m b\.test\.ts/);
     assert.match(text,/Reason for A/);assert.match(text,/Reason for B/);assert.doesNotMatch(text,/Development-Thread:/);
 });

@@ -3,13 +3,12 @@ import type {ResolutionReference} from '../delivery/manifest';
 import type {VerificationBatch} from '../delivery/verification-batch';
 
 export interface TaskIdentity {readonly id:string;readonly title:string}
-export interface DeliveryIdentity {readonly session:string;readonly key:string;readonly number:number;readonly task?:TaskIdentity}
+export interface DeliveryIdentity {readonly session:string;readonly key:string;readonly number:number;readonly task?:TaskIdentity;readonly started?:string;readonly completed?:string}
 
 /** Normalised facts for the read-only planner. Unknown scope is never a pass
  * for a larger scope. The session remains the authority. */
 export interface IntegrationFact extends DeliveryIdentity {
     readonly attempt:number|null;
-    readonly started?:string;
     readonly revision:string;
     readonly parent:string|null;
     readonly beforeGraph:Evidence<SnapshotGraph>;

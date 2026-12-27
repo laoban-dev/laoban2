@@ -5,7 +5,7 @@ import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
 import type {AttentionItem,DeliveryHistoryRecord,PatchServices} from '../src';
 import type {TaskPatch,ResolutionResult} from '../src/task-activity';
 import {resolutionActivities} from '../src/task-activity';
-import {identifyAttention,investigationMembers,attentionActions} from '../src/attention-actions';
+import {identifyAttention,investigationMembers,attentionActions,nextUnrequestedFailure} from '../src/attention-actions';
 import {resolveTask} from '../src/task-resolution';
 import {noChangeResult} from '../src/planner/resolution-handover';
 import {normalisePlannerEvidence} from '../src/evidence/adapter';
@@ -49,8 +49,8 @@ test('group only scoped, outstanding candidates of the same thread, check and re
     const all=items(),anchor=all.find(i=>i.number===198)!;
     assert.deepEqual(investigationMembers({items:all,history},anchor,false).map(i=>i.number),[198,196]);
     const actions=attentionActions(all,[],history).needsResolution;
-    assert.equal(actions.find(a=>a.number===198)?.nextAction,'task resolve 198');
-    assert.equal(actions.find(a=>a.number===196)?.nextAction,'task resolve 198');
+    assert.equal(actions.find(a=>a.number===198)?.nextAction,'task resolve 196');
+    assert.equal(actions.find(a=>a.number===196)?.nextAction,'task resolve 196');
     assert.equal(actions.find(a=>a.number===197)?.nextAction,'task resolve 197');
     const variants:AttentionItem[]=[
         {...anchor,number:201,session:'later'}, {...anchor,number:202,checkedRevision:sha(15)},
@@ -96,7 +96,7 @@ test('one clipboard handover per conversation, exact scopes survive sessions and
     assert.equal(view().items.filter(i=>i.resolution?.copied).length,0);
     failCopy=false;
     await resolve();
-    assert.match(output.join(''),/Selected investigation — Tasks and Patchs — #198, #196/);
+    assert.match(output.join(''),/Selected investigation — Tasks and Patchs — #196, #198/);
     assert.match(prompts[0]!,/Patch #198: patch-198.zip/);
     assert.match(prompts[0]!,/Patch #196: patch-196.zip/);
     assert.doesNotMatch(prompts[0]!,/Patch #197:/);
@@ -104,12 +104,12 @@ test('one clipboard handover per conversation, exact scopes survive sessions and
     assert.equal(prompts[0]!.split('Failure report:').length,2);
     const requested=resolutionActivities(records).filter(r=>r.copied);
     assert.deepEqual(requested.map(r=>[r.number,r.failureIds,r.targetSession,r.session]),[
-        [198,['B'],checkSession,'request-2'],[196,['A'],checkSession,'request-2']
+        [196,['A'],checkSession,'request-2'],[198,['B'],checkSession,'request-2']
     ]);
     assert.deepEqual(attentionActions(view().items,[],history).resolutionRequested.map(i=>i.number).sort(),[196,198]);
     const refs=requested.map(r=>({number:r.number,session:r.targetSession,key:r.key}));
     const manifest=parseManifest({...history[0]!.manifest,change:{id:'correction',attempt:1},resolves:refs});
-    assert.deepEqual(manifest.resolves,[refs[1],refs[0]]);
+    assert.deepEqual(manifest.resolves,refs);
     assert.equal(commitMessage({manifest,message:'fix: correction'}).match(/^Resolves:/gm)?.length,2);
     assert.throws(()=>parseManifest({...manifest,resolves:[refs[0],refs[0]]}),/resolves/);
     assert.throws(()=>parseManifest({...manifest,resolves:[refs[0],{...refs[0],number:99}]}),/resolves/);
@@ -142,4 +142,18 @@ test('one clipboard handover per conversation, exact scopes survive sessions and
     assert.equal(after.corrections.find(c=>c.target.number===196)?.proof?.session,partial.session);
     assert.equal(after.corrections.find(c=>c.target.number===198)?.proof,undefined);
     assert.deepEqual(after.failures.map(f=>f.failure.id),['B','C']);
+});
+
+test('automatic investigation order follows recorded session time, not patch ID or input order',()=>{
+    const all=items();
+    const older={...all.find(i=>i.number===196)!,number:900};
+    const middle={...all.find(i=>i.number===197)!,number:1};
+    const later={...all.find(i=>i.number===198)!,number:2};
+    const order=[later,middle,older].map((i,index)=>({session:i.deliverySession!,
+        started:'2026-12-27T10:0'+(3-index)+':00Z',completed:null}));
+    const view={items:[middle,later,older],history:order};
+    assert.equal(nextUnrequestedFailure(view),older);
+    assert.deepEqual(investigationMembers(view,older,false).map(i=>i.number),[900,2]);
+    const rows=attentionActions(view.items,[],history.map(r=>({...r,started:order.find(o=>o.session===r.session)!.started}))).needsResolution;
+    assert.equal(rows.find(r=>r.number===2)?.nextAction,'task resolve 900');
 });

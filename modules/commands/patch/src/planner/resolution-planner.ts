@@ -1,12 +1,13 @@
 import type {PlannerEvidence,IntegrationFact,VerificationFact,FailureIdentity,AdmissionFact,InvestigationFact,DeliveryIdentity} from '../evidence/contract';
 import type {RevisionHistory} from './history';
 import {revisionAncestry} from './history';
-import {outstandingFailures,firstOccurrences} from './failures';
+import {outstandingFailures,firstOccurrences,wholeGreenAfter} from './failures';
 import type {FailureOccurrence} from './failures';
 import {ignoredDeliveries,ignoredVerification,outstandingRebases,unverifiedDeliveries,latestVerificationByRevision} from './delivery-attention';
 import type {UnverifiedDelivery} from './delivery-attention';
 import {assessCorrections,pendingCorrections} from './corrections';
 import type {CorrectionAssessment} from './corrections';
+import {deliveryArrival,investigationQueue} from './investigation-order';
 import {attributeOccurrence,deliveryIdentity} from './module-attribution';
 import type {AttributionGap,UncertainCandidate} from './module-attribution';
 
@@ -15,12 +16,13 @@ export interface FailureAttention {
     readonly firstObserved:readonly string[];
     readonly observedAt:readonly string[];
     readonly observedSessions:readonly string[];
+    readonly investigationObservation?:{readonly session:string;readonly revision:string};
     readonly lastKnownGood:readonly string[];
     readonly candidates:readonly (DeliveryIdentity&{readonly revision:string})[];
     readonly uncertainCandidates:readonly UncertainCandidate[];
     readonly excludedCandidates:readonly (DeliveryIdentity&{readonly revision:string})[];
     readonly attributionGaps:readonly AttributionGap[];
-    readonly actionability:'investigate'|'insufficient-evidence'|'ignored';
+    readonly actionability:'investigate'|'insufficient-evidence'|'ignored'|'historical';
     readonly confidence:'strong-lead'|'plausible'|'ambiguous';
     readonly otherRevisions:readonly string[];
     readonly investigations:readonly InvestigationFact[];
@@ -44,22 +46,26 @@ const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
 type Ancestry=ReturnType<typeof revisionAncestry>;
 function failureAttention(group:readonly FailureOccurrence[],verification:readonly VerificationFact[],integrations:readonly IntegrationFact[],investigations:readonly InvestigationFact[],ancestry:Ancestry,complete:boolean):FailureAttention{
     const ordered=[...group].sort((a,b)=>cmp(a.observation.session,b.observation.session));
-    const origins=firstOccurrences(ordered,ancestry);
+    // A prior definition may remain unresolved for recovery purposes. It cannot
+    // commission deliveries from before a subsequent full green.
+    const active=ordered.filter(f=>!wholeGreenAfter(f,verification,ancestry));
+    const origins=firstOccurrences(active,ancestry);
     const failure=ordered[0]!.failure;
     // A session-specific fallback describes missing diagnostic evidence, not a
     // comparable symptom. Do not manufacture a historical blame interval for it.
     const analyses=failure.stable&&failure.module!==null?origins.map(f=>attributeOccurrence(f,verification,integrations,ancestry,complete)):[];
-    const unique=<T extends {number:number;revision:string}>(rows:readonly T[])=>[...new Map(rows.map(i=>[i.revision,i])).values()].sort((a,b)=>a.number-b.number||cmp(a.revision,b.revision));
+    const unique=<T extends {number:number;revision:string;session:string}>(rows:readonly T[])=>[...new Map(rows.map(i=>[i.revision,i])).values()].sort(deliveryArrival);
     const candidates=unique(analyses.flatMap(a=>a.candidates));
     const uncertainCandidates=unique(analyses.flatMap(a=>a.uncertainCandidates));
     const excludedCandidates=unique(analyses.flatMap(a=>a.excludedCandidates));
     const attributionGaps=[...new Set(analyses.flatMap(a=>a.gaps))].sort();
     const sessions=new Set(ordered.map(f=>f.observation.session));
+    const observation=active[0]?.observation;
     const ignored=ignoredDeliveries(investigations);
     const accepted=ordered.every(f=>ignoredVerification(f.observation,integrations,ignored));
     const actionable=candidates.length>0;
-    return {failure,actionability:accepted?'ignored':actionable?'investigate':'insufficient-evidence',firstObserved:sorted(origins.map(o=>o.observation.revision)),observedAt:sorted(ordered.map(o=>o.observation.revision)),
-        observedSessions:sorted(sessions),lastKnownGood:sorted(analyses.flatMap(a=>a.passes.map(p=>p.revision))),
+    return {failure,actionability:accepted?'ignored':!active.length?'historical':actionable?'investigate':'insufficient-evidence',firstObserved:sorted((origins.length?origins:firstOccurrences(ordered,ancestry)).map(o=>o.observation.revision)),observedAt:sorted(ordered.map(o=>o.observation.revision)),
+        observedSessions:sorted(sessions),...(observation?{investigationObservation:{session:observation.session,revision:observation.revision}}:{}),lastKnownGood:sorted(analyses.flatMap(a=>a.passes.map(p=>p.revision))),
         candidates:candidates.map(deliveryIdentity),uncertainCandidates,excludedCandidates:excludedCandidates.map(deliveryIdentity),attributionGaps,
         confidence:!failure.stable||failure.module===null||attributionGaps.length>0||uncertainCandidates.length>0||!candidates.length?'ambiguous':candidates.length===1?'strong-lead':'plausible',
         otherRevisions:sorted(analyses.flatMap(a=>a.otherRevisions)),
@@ -109,13 +115,11 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const verified=integrations.filter(i=>wholePass(i.revision)&&!unresolvedDefinitions.some(f=>
         f.observation.revision===i.revision||f.observation.batch?.members.some(m=>m.revision===i.revision&&m.session===i.session))).map(({session,key,number,task,revision})=>({session,key,number,revision,...(task?{task}:{})}))
         .sort((a,b)=>cmp(b.session,a.session)||a.number-b.number);
-    const newInvestigation=(f:FailureAttention)=>f.actionability==='investigate'&&f.candidates.some(c=>
-        !f.investigations.some(i=>(i.kind==='requested'||i.kind==='ignored')&&i.targetSession===f.observedSessions[0]&&
-            i.key===c.key&&i.number===c.number&&(!i.failureIds||i.failureIds.includes(f.failure.id))&&
-            (!i.checkedRevision||verification.some(v=>v.session===i.targetSession&&v.revision===i.checkedRevision))));
+    const queue=investigationQueue(failures);
+    const newInvestigation=(f:FailureAttention)=>queue.some(g=>g.members.some(m=>m.failures.includes(f)));
     const recommended:ResolutionPlan['recommended'][number][]=[
         ...rebases.map(r=>({action:'rebase' as const,reference:r.session})),
-        ...failures.filter(newInvestigation).map(f=>({action:'investigate' as const,reference:f.failure.id})),
+        ...[...new Set(queue.flatMap(g=>g.members.flatMap(m=>m.failures.map(f=>f.failure.id))))].map(reference=>({action:'investigate' as const,reference})),
         ...(headVerification==='pending'?[{action:'wait' as const,reference:history.head}]:
             ['inconclusive','partial','unverified'].includes(headVerification)?[{action:'retry' as const,reference:history.head}]:
                 headVerification==='failed'&&failures.some(f=>f.actionability==='insufficient-evidence'||f.actionability==='investigate'&&!newInvestigation(f))?[{action:'inspect' as const,reference:history.head}]:[])

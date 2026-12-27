@@ -403,3 +403,36 @@ test('a correction deduplicates inherited failures on pre-correction revisions, 
     const recurrence=planResolution({...input,verification:[input.verification[0]!,old,observed(13,[checks([])]),observed(14,[checks(['A'])])]},history(14));
     assert.deepEqual(recurrence.failures[0]?.observedSessions,['check-14']);
 });
+
+test('last green bounds the investigation despite changed definitions; old failures remain historical evidence',()=>{
+    const defined=(name:string,failed:boolean):CheckFact=>({check:'test',module:'m',definition:name,outcome:failed?'failed':'passed',
+        failures:known(failed?[{...failure('A'),definition:name}]:[])});
+    const old=observed(11,[defined('new',true)]);
+    const green=observed(12,[defined('old',false)]);
+    const partial=observed(13,[checks([],'test','other')],false);
+    const failed=observed(15,[defined('new',true)]);
+    const first={...integration(13),number:900,session:'2026-12-27-010-patch-receive',task:{id:'a',title:'Alpha'},key:'a/first'};
+    const second={...integration(14),number:12,session:'2026-12-27-011-patch-receive',task:{id:'b',title:'Beta'},key:'b/second'};
+    const third={...integration(15),number:5,session:'2026-12-27-012-patch-receive',task:first.task,key:'a/third'};
+    const e=facts([integration(10),{...integration(11),affected:missing},integration(12),third,second,first],[old,green,partial,failed]);
+    const p=planResolution(e,history(15)),f=p.failures[0]!;
+    assert.deepEqual(f.lastKnownGood,[sha(12)]);
+    assert.deepEqual(f.firstObserved,[sha(15)]);
+    assert.deepEqual(f.observedAt,[sha(11),sha(15)]);
+    assert.deepEqual(f.candidates.map(c=>c.number),[900,12,5]);
+    assert.deepEqual(f.uncertainCandidates,[]);
+    const text=formatResolutionPlan('@test/project',p);
+    assert.match(text,/3 deliveries with recorded module impact; 0 uncertain; 0 outside impact/);
+    assert.match(text,/Alpha — task resolve 900\n    #900 first\n    #5 third\n  Beta — task resolve 12/);
+    assert.match(text,/Next: laoban task resolve 900/);
+    assert.doesNotMatch(text,/#11/);
+    const oldOnly=planResolution({...e,verification:[old,green,partial]},history(15));
+    assert.equal(oldOnly.failures.length,1);
+    assert.equal(oldOnly.failures[0]?.candidates.length,0);
+    assert.equal(oldOnly.failures[0]?.actionability,'historical');
+    assert.deepEqual(standaloneCheckAttention({revision:old.revision,session:old.session,state:'failed'},oldOnly,[]),[]);
+    assert.ok(!oldOnly.recommended.some(r=>r.action==='investigate'));
+    const request={session:'request',targetSession:failed.session,key:first.key,number:first.number,kind:'requested' as const,checkedRevision:failed.revision,failureIds:['A']};
+    const advanced=formatResolutionPlan('@test/project',planResolution({...e,investigations:[request]},history(15)));
+    assert.match(advanced,/Beta — task resolve 12[\s\S]*Alpha — task resolve 5/);
+});

@@ -13,7 +13,7 @@ export function checkAttention(check:Verification,plan:ResolutionPlan|undefined,
     if(!session)return [];
     const observed=plan?.failures.filter(f=>f.observedSessions.includes(session))??[];
     // One action per inherited failure group, not one per repeated check.
-    const failures=observed.filter(f=>f.actionability!=='ignored'&&f.observedSessions[0]===session);
+    const failures=observed.filter(f=>f.actionability!=='ignored'&&f.actionability!=='historical'&&(f.investigationObservation?.session??f.observedSessions[0])===session);
     const actionable=failures.filter(f=>f.actionability==='investigate');
     const candidates=new Map(actionable.flatMap(f=>f.candidates.map(c=>[JSON.stringify([c.key,c.session]),c] as const)));
     const numbers=[...new Set(actionable.flatMap(f=>f.candidates.map(c=>c.number)))];
