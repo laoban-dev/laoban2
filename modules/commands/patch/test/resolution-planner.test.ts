@@ -221,3 +221,27 @@ test('a historical whole pass verifies only its ancestors; a later pending head 
     assert.equal(plan.headVerification,'pending');
     assert.deepEqual(plan.outstandingChecks.map(v=>v.session),['check-14']);
 });
+
+test('a corrective response is not itself a pass; missing, blocked, stale and repeated observations remain distinct',()=>{
+    const old=integration(12),ref={session:old.session,key:old.key,number:old.number};
+    const response={...integration(13),resolves:[ref]};
+    const original={...observed(12,[checks(['inventory'])],true,old.session),delivery:ref};
+    const migration=observed(14,[checks(['migration'],'test','other'),blocked]);
+    const before=facts([old,response],[original,migration]);
+    const waiting=planResolution(before,history(14));
+    assert.equal(waiting.corrections.length,1);
+    assert.equal(waiting.corrections[0]?.proof,undefined);
+    assert.deepEqual(waiting.failures.map(f=>f.failure.id),['migration']);
+    const passedScope=observed(14,[checks([]),checks(['migration'],'test','other')]);
+    const checked=planResolution({...before,verification:[original,passedScope]},history(14));
+    assert.equal(checked.headVerification,'failed');
+    assert.deepEqual(checked.corrections[0]?.proof,{session:'check-14',revision:sha(14)});
+    assert.deepEqual(checked.failures.map(f=>f.failure.id),['migration']);
+    const again=planResolution({...before,verification:[original,passedScope,observed(15,[checks(['inventory'])])]},history(15));
+    assert.deepEqual(again.failures.find(f=>f.failure.id==='inventory')?.observedSessions,['check-15']);
+    const wrong=planResolution({...before,integrations:[old,{...response,resolves:[{...ref,number:99}]}]},history(14));
+    assert.equal(wrong.corrections.length,0);
+    assert.ok(wrong.failures.some(f=>f.failure.id==='inventory'));
+    const stale=planResolution({...before,verification:[original,observed(11,[checks([])]),migration]},history(14));
+    assert.equal(stale.corrections[0]?.proof,undefined);
+});

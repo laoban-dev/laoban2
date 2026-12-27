@@ -2,8 +2,8 @@ import {batchLabel} from './delivery/verification-batch';
 import type {AttentionItem} from './index';
 import type {ResolutionLink} from './task-activity';
 
-export const canResolve=(i:AttentionItem)=>!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
-export const nextAction=(i:AttentionItem)=>i.responses?.some(l=>l.state==='received — new')?'patch receive':
+export const canResolve=(i:AttentionItem)=>i.correctionNumber===undefined&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
+export const nextAction=(i:AttentionItem)=>i.correctionNumber!==undefined?'laoban check --all --build':i.responses?.some(l=>l.state==='received — new')?'patch receive':
     i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':i.inspectSession?'laoban log --failure --session '+i.inspectSession+' --clip':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
     ['check required','check inconclusive','check pending'].includes(i.state)?'laoban check --all':
     i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover'?'Wait / check status':
@@ -41,8 +41,8 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         const resolves=[...new Set(linked.filter(x=>x.response===i).map(x=>x.link.target.number))];
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
             i.resolution?.copied?'resolutionRequested':i.inspectSession?'needsAttention':'needsResolution':
-            resolves.length?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
-        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),status:i.state+(i.batch?' ('+batchLabel(i.batch,i.session??'')+')':''),resolves,
+            resolves.length||i.correctionNumber!==undefined?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
+        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state)+(i.batch?' ('+batchLabel(i.batch,i.session??'')+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});
     }
     return actions;

@@ -5,6 +5,8 @@ import {outstandingFailures,priorPasses,firstOccurrences} from './failures';
 import type {FailureOccurrence} from './failures';
 import {ignoredDeliveries,ignoredVerification,outstandingRebases,unverifiedDeliveries,latestVerificationByRevision} from './delivery-attention';
 import type {UnverifiedDelivery} from './delivery-attention';
+import {assessCorrections} from './corrections';
+import type {CorrectionAssessment} from './corrections';
 
 export interface FailureAttention {
     readonly failure:FailureIdentity;
@@ -25,6 +27,7 @@ export interface ResolutionPlan {
     readonly outstandingChecks:readonly VerificationFact[];
     readonly verified:readonly (DeliveryIdentity&{readonly revision:string})[];
     readonly failures:readonly FailureAttention[];
+    readonly corrections:readonly CorrectionAssessment[];
     readonly rebases:readonly AdmissionFact[];
     readonly ignoredRebases:readonly AdmissionFact[];
     readonly unverified:readonly UnverifiedDelivery[];
@@ -76,8 +79,11 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const verification=evidence.verification.filter(v=>reachable.has(v.revision));
     const integrations=evidence.integrations.filter(i=>reachable.has(i.revision));
     const open=outstandingFailures(verification,ancestry);
+    const corrections=assessCorrections(integrations,verification,evidence.investigations,ancestry);
+    const answered=new Set(corrections.map(c=>c.failureSession));
     const groups=new Map<string,FailureOccurrence[]>();
     for(const f of open){
+        if(answered.has(f.observation.session))continue;
         const group=groups.get(f.failure.id)??[];group.push(f);groups.set(f.failure.id,group);
     }
     const failures=[...groups].sort(([a],[b])=>cmp(a,b)).map(([,group])=>
@@ -104,6 +110,6 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
             ['inconclusive','partial','unverified'].includes(headVerification)?[{action:'retry' as const,reference:history.head}]:
                 headVerification==='failed'&&failures.some(f=>f.actionability==='insufficient-evidence')?[{action:'inspect' as const,reference:history.head}]:[])
     ];
-    return {head:history.head,headVerification,...(current?{headSession:current.session}:{}),outstandingChecks,verified,failures,rebases,ignoredRebases,unverified,recommended,
+    return {head:history.head,headVerification,...(current?{headSession:current.session}:{}),outstandingChecks,verified,failures,corrections,rebases,ignoredRebases,unverified,recommended,
         historicalSessions:sorted(evidence.verification.filter(v=>!reachable.has(v.revision)).map(v=>v.session))};
 }

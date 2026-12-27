@@ -1,4 +1,5 @@
 import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
+import type {ResolutionReference} from '../delivery/manifest';
 import type {VerificationBatch} from '../delivery/verification-batch';
 
 export interface TaskIdentity {readonly id:string;readonly title:string}
@@ -14,6 +15,7 @@ export interface IntegrationFact extends DeliveryIdentity {
     readonly afterGraph:Evidence<SnapshotGraph>;
     readonly paths:Evidence<readonly string[]>;
     readonly affected:Evidence<readonly string[]>;
+    readonly resolves?:readonly ResolutionReference[];
 }
 export interface AdmissionFact extends DeliveryIdentity {
     readonly attempt:number;

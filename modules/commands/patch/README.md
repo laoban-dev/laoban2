@@ -418,6 +418,16 @@ A single revision graph and commit history snapshot is reused for status,
 ancestry and inbox history lookup. Status never writes or backfills evidence.
 The diagnostic plan remains available for inspecting the underlying evidence.
 
+An integrated delivery with an exact resolution reference answers the old
+investigation without proving it fixed. The planner tracks that response
+until a check of its revision or a descendant covers the original failure.
+A failed project check can supply positive evidence for a module that
+actually passed; missing or blocked observations cannot. An explicit
+`task resolve <number>` of an answered failure reports the correction and
+its verification state without creating another clipboard request. A later
+observation of the same failure remains independently actionable. The
+original check and all response references remain in session history.
+
 Use `laoban patch plan --full` for per-failure attribution details. The normal
 output groups observations that lack sufficient evidence, instead of proposing
 an investigation for each historical unknown. A failed current check with no

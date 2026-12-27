@@ -26,7 +26,7 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         const task=title?{task:title}:{};
         if(revision&&d.patchCheck===true){
             integrations.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest?.change.attempt??null,
-                revision,parent,...readIntegrationImpact(d.impact,parent,revision)});
+                revision,parent,...(patch.manifest?.resolves?.length?{resolves:patch.manifest.resolves}:{}),...readIntegrationImpact(d.impact,parent,revision)});
         }
         if(patch.manifest&&(d.patchCheck===false||revision&&d.patchCheck===true)){
             admissions.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest.change.attempt,

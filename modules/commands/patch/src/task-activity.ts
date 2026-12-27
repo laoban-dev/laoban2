@@ -69,7 +69,7 @@ export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):R
 interface ResponseDelivery {
     manifest:ChangeManifest;filename:string;state:string;batch?:VerificationBatch|undefined;number?:number|undefined;session?:string|undefined;revision?:string|undefined;
 }
-export interface ResolutionLink {target:ResolutionReference;response:ResponseDelivery;state:string}
+export interface ResolutionLink {target:ResolutionReference;response:ResponseDelivery;state:string;proof?:{session:string;revision:string}}
 
 /** Correlate evidence, never merely the patch number. A declaration is only
  * a response until its integrated revision has definitive successful evidence. */

@@ -17,6 +17,7 @@ import {recentRecoveries,recoveryStatus} from './recent-recoveries';
 import {planResolution} from './planner/resolution-planner';
 import {revisionAncestry} from './planner/history';
 import {projectVerification} from './planner/status-verification';
+import {describeFailure} from './planner/format-plan';
 
 import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
 import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
@@ -333,7 +334,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
 export interface AttentionItem {
     thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number|undefined;filename:string;state:string;
     revision?:string|undefined;session?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;subject?:string|undefined;reason?:string|undefined;
-    number?:number|undefined;key?:string|undefined;batch?:VerificationBatch|undefined;resolution?:ResolutionActivity|undefined;responses?:ResolutionLink[]|undefined;inspectSession?:string|undefined;
+    number?:number|undefined;key?:string|undefined;batch?:VerificationBatch|undefined;resolution?:ResolutionActivity|undefined;responses?:ResolutionLink[]|undefined;inspectSession?:string|undefined;correctionNumber?:number|undefined;
 }
 async function attention(s:PatchServices,q:Scope){
     const a=s.patchAccess;
@@ -407,7 +408,7 @@ async function attention(s:PatchServices,q:Scope){
         const checkedSession=e.batch?.session??e.session;
         const uncertain=e.state==='failed'&&checkedSession&&plan?.failures.some(f=>f.failure.stable&&
             f.observedSessions.includes(checkedSession)&&f.actionability==='insufficient-evidence');
-        items.push({...(uncertain?{inspectSession:checkedSession}:{}),thread:e.thread??thread?.id??trailer,title:thread?.title??threads.find(t=>t.id===(e.thread??trailer))?.title,filename:e.filename??thread?.deliveryFile??'laoban check',
+        items.push({...(uncertain?{inspectSession:checkedSession}:{}),thread:e.thread??thread?.id??trailer,title:thread?.title??threads.find(t=>t.id===(e.thread??trailer))?.title,filename:uncertain&&!e.filename?'laoban check':e.filename??thread?.deliveryFile??'laoban check',
             change,attempt:positive(attempt)?attempt:undefined,revision:e.revision,state:e.state==='failed'?'check failed':e.state==='inconclusive'?'check inconclusive':'check required',
             session:e.session,archive:e.archive,failureReport:e.failureReport,subject:e.subject??subject(message),batch:e.batch});
     }
@@ -432,10 +433,19 @@ async function attention(s:PatchServices,q:Scope){
         const matches=resolutions.filter(r=>r.targetSession===i.session&&r.key===i.key&&r.number===i.number);
         i.resolution=matches.find(r=>r.ignored)??matches[0];
     }
-    const links=await resolutionLinks(history,resolutions,candidates.flatMap(c=>c.manifest&&c.manifest.project===q.project&&
+    const rawLinks=await resolutionLinks(history,resolutions,candidates.flatMap(c=>c.manifest&&c.manifest.project===q.project&&
         !['committed','superseded','wrong-project','already-applied','applied','invalid'].includes(c.state)?
         [{manifest:c.manifest,filename:a.fileName(c.path),state:c.state}]:[]),evidence,revision=>ancestor(revision,q.head));
-    for(const i of items)i.responses=links.filter(l=>l.target.session===i.session&&l.target.key===i.key);
+    const links=rawLinks.map(l=>{
+        const correction=plan?.corrections.find(c=>c.target.session===l.target.session&&c.target.key===l.target.key&&
+            c.target.number===l.target.number&&c.response.session===l.response.session);
+        return correction?.proof?{...l,state:'verified',proof:correction.proof}:l;
+    });
+    for(const i of items){
+        i.responses=links.filter(l=>l.target.session===i.session&&l.target.key===i.key);
+        const correction=plan?.corrections.find(c=>c.target.session===i.session&&c.target.key===i.key&&c.target.number===i.number);
+        if(correction)i.correctionNumber=correction.response.number;
+    }
     // Only explicit, verified corrective deliveries close historical failures.
     // A received or failed correction must never conceal an unresolved conflict.
     const outstanding=items.filter(i=>!i.responses?.some(l=>l.state==='verified'));
@@ -454,7 +464,11 @@ async function showAttention(s:PatchServices,q:Scope,o:Options){
     if(o.json){s.output(JSON.stringify({...view,recent,recovered,actions},null,2)+'\n');return;}
     s.output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
     if(!o.full){
-        if(plan?.headVerification==='failed'&&view.session)s.output('Failure report: laoban log --failure --session '+view.session+' --clip\n');
+        if(plan?.headVerification==='failed'&&view.session){
+            for(const f of plan.failures.filter(f=>f.failure.stable&&f.observedSessions.includes(view.session!)).slice(0,3))
+                s.output('Failed scope: '+describeFailure(f)+'\n');
+            s.output('Failure report: laoban log --failure --session '+view.session+' --clip\n');
+        }
         const groups=Object.entries(actions).filter(([stage])=>stage!=='ignored') as [Exclude<keyof typeof actions,'ignored'>,typeof actions.incoming][];
         if(!groups.some(([,rows])=>rows.length))s.output('No outstanding deliveries\n');
         for(const [stage,rows] of groups){
@@ -585,6 +599,16 @@ async function ignoreTasks(s:PatchServices,q:Scope,selector:string){
 }
 async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:string|undefined){
     const view=await attention(s,q),a=s.patchAccess;
+    if(selector){
+        const matched=view.plan?.corrections.filter(c=>String(c.target.number)===selector||c.target.session===selector);
+        if(matched?.length&&!view.items.some(i=>canResolve(i)&&(String(i.number)===selector||i.session===selector))){
+            const correction=matched.find(c=>c.proof)??matched.at(-1)!;
+            s.output('Patch #'+correction.target.number+' already has integrated correction #'+correction.response.number+
+                (correction.proof?' — affected failure verified by '+correction.proof.session:' — awaiting verification of the affected scope')+
+                '. No new resolution requested.\nUse patch status for current actions.\n');
+            return;
+        }
+    }
     const selected=selectFailure(view,selector);
     const i=selected,number=i.number!,targetSession=i.session!,key=i.key!;
     const row=view.history.find(r=>r.session===targetSession)??view.history.find(r=>r.key===key);
@@ -599,7 +623,8 @@ async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:s
         const report=await readEvidence(s,i.failureReport);
         if(report)result.failureReport=i.failureReport;
         const ref:ResolutionReference={number,session:targetSession,key};
-        const refs=[...(manifest?.resolves??[]).filter(r=>r.session!==targetSession),ref];
+        const refs=[...(manifest?.resolves??[]).filter(r=>r.session!==targetSession&&!view.plan?.corrections.some(c=>c.proof&&
+            c.target.session===r.session&&c.target.key===r.key&&c.target.number===r.number)),ref];
         const resolutionYaml='resolves:\n'+refs.map(r=>'  - number: '+r.number+'\n    session: '+r.session+'\n    key: '+r.key+'\n').join('');
         const prompt='Laoban task: '+itemTask(i)+'\nProject: '+q.project+'\nPatch #'+number+': '+i.filename+'\n'+
             'Development thread: '+(i.thread??'unknown')+'\nChange: '+(i.change??manifest?.change.id??'unknown')+'\n'+

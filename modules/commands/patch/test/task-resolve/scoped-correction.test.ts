@@ -1,0 +1,78 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import type {StatusRecord} from '@laoban/session';
+import {fixture,runCli} from '../../test-support/typed-fixture';
+import {linkedStatus,reference,resolve} from '../../test-support/task-resolve-support';
+
+const report=(session:string,module:string,failedFile?:string,invocationId?:string):StatusRecord=>({
+    schemaVersion:1,session,instance:'report-'+module,invocation:'check',...(invocationId?{invocationId}:{}),script:'test',step:2,
+    directory:'modules/'+module,finishedAt:'2026-12-27T10:00:00Z',succeeded:!failedFile,exitCode:null,
+    errors:failedFile?['test case — '+failedFile+':12:4\nAssertion failed']:[],warnings:[],
+    attribution:{module,project:'@test/project',component:null},
+    reportSource:{instance:'producer-'+module,file:'test-results.json',module,project:'@test/project'}
+});
+
+async function recordReports(path:string,observations:readonly StatusRecord[]){
+    const result=JSON.parse(await readFile(path,'utf8'));
+    await writeFile(path,JSON.stringify({...result,statusObservations:observations}));
+}
+
+test('an integrated correction for #99 is not requested again; a failed full check verifies inventory but reports migration',async t=>{
+    const f=await fixture(t,{fail:true});
+    await f.make('restore-migrated-test-typecheck.zip');await f.bad('receive');
+    const sessions=join(f.root,'.laoban','sessions');
+    // Use the production patch number while retaining the fixture's real session ID.
+    const received=(await readdir(sessions)).find(s=>s.endsWith('-patch-receive'))!;
+    const receipt=join(sessions,received,'result.json');
+    const originalResult=JSON.parse(await readFile(receipt,'utf8'));
+    originalResult.completionMetadata.delivery.patchNumber=99;
+    await writeFile(receipt,JSON.stringify(originalResult));
+    const original=(await linkedStatus(f)).items[0]!,ref=reference(original);
+    assert.equal(ref.number,99);
+    const invocation=(await readdir(join(sessions,ref.session,'invocations'))).find(s=>s.endsWith('-check'))!;
+    assert.ok(invocation);
+    const originalPath=join(sessions,ref.session,'invocations',invocation,'result.json');
+    await recordReports(originalPath,[report(ref.session,'@laoban/node-execution','test/workspace-inventory.test.ts',invocation)]);
+    await resolve(f,String(ref.number),async()=>{});
+    await f.make('laoban-fast-workspace-inventory-tests.zip',{change:{id:'fast-workspace-inventory-tests',attempt:1},
+        thread:{id:'speeding-up-test',title:'Speeding up test'},resolves:[ref]},'other.txt');
+    await f.ok('receive','--defer-check');
+    const before=await linkedStatus(f);
+    const response=before.links.find(l=>l.target.number===ref.number)!;
+    assert.ok(response.response.number);
+    let copies=0;
+    const pending=await resolve(f,String(ref.number),async()=>{copies++;});
+    assert.equal(pending.status,0,pending.stderr);
+    assert.match(pending.stdout,/already has integrated correction.*awaiting verification/);
+    assert.equal(copies,0);
+    assert.ok(before.actions.resolutionReceived.some(a=>a.resolves.includes(ref.number)));
+    const failed=await runCli(f.root,['check','--all','--build']);
+    assert.notEqual(failed.status,0);
+    const checkId=(await readdir(sessions)).find(s=>s.endsWith('-check'))!;
+    assert.ok(checkId);
+    const path=join(sessions,checkId,'result.json');
+    // The session itself failed, but its individual reports are authoritative.
+    await recordReports(path,[report(checkId,'@laoban/node-execution'),report(checkId,'@laoban/command-migration','test/migration-status.test.mjs')]);
+    const status=await f.ok('status');
+    assert.match(status,/HEAD .* — FAILED/);
+    assert.match(status,/Failed scope: test:2 @laoban\/command-migration test\/migration-status.test.mjs/);
+    assert.doesNotMatch(status,/Failed scope:.*workspace-inventory/);
+    assert.match(status,new RegExp('laoban log --failure --session '+checkId+' --clip'));
+    assert.match(status,/Recently recovered[\s\S]*restore-migrated-test-typecheck.zip[\s\S]*resolved by #/);
+    const plan=JSON.parse(await f.ok('plan','--json'));
+    assert.equal(plan.plan.failures.length,1);
+    assert.equal(plan.plan.failures[0].failure.module,'@laoban/command-migration');
+    assert.equal(plan.plan.corrections[0].proof.session,checkId);
+    assert.ok(plan.evidence.verification.some((v:{session:string;outcome:string})=>v.session===ref.session&&v.outcome==='failed'));
+    const view=await linkedStatus(f);
+    assert.equal(view.links.find(l=>l.target.number===ref.number)?.state,'verified');
+    assert.equal(view.recovered.find(r=>r.patch.number===ref.number)?.proof.session,checkId);
+    const beforeResolve=await readdir(sessions);
+    const resolved=await resolve(f,String(ref.number),async()=>{copies++;});
+    assert.equal(resolved.status,0,resolved.stderr);
+    assert.match(resolved.stdout,new RegExp('affected failure verified by '+checkId));
+    assert.equal(copies,0);
+    assert.deepEqual(await readdir(sessions),beforeResolve);
+});

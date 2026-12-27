@@ -46,7 +46,7 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
         seen.add(patch.key);
         const link=links.find(l=>l.state==='verified'&&l.target.session===failureSession&&l.target.key===patch.key&&l.target.number===patch.number);
         if(link?.response.revision){
-            rows.push({patch,failureSession,failure,kind:'resolved',proof:{session:link.response.batch?.session??link.response.session,revision:link.response.batch?.revision??link.response.revision,
+            rows.push({patch,failureSession,failure,kind:'resolved',proof:{session:link.proof?.session??link.response.batch?.session??link.response.session,revision:link.proof?.revision??link.response.batch?.revision??link.response.revision,
                 number:link.response.number,filename:link.response.filename,attempt:link.response.manifest.change.attempt}});
             continue;
         }
