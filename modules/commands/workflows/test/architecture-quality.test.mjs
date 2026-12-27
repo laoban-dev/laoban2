@@ -200,7 +200,7 @@ test('quality subcommands honour directory, reject history selectors, and retain
     await write('.laoban/metrics.yaml',policy('gate'));
     const redirected=await runCli(tmpdir(),['admin','metrics','check','--directory',root,'--json']);
     assert.equal(redirected.status,1);assert.equal(JSON.parse(redirected.stdout).metrics['architecture.hexagonal.core'],1);
-    const selector=await runCli(root,['admin','metrics','check','--module','a']);
+    const selector=await runCli(root,['admin','metrics','check','--script','qualityCheck']);
     assert.equal(selector.status,1);assert.match(selector.stderr,/complete workspace/);
     const failed=await runCli(root,['admin','metrics','check','--record'],{createQualityReport:async()=>{throw Error('disk full');}});
     assert.equal(failed.status,1);assert.match(failed.stderr,/Quality metrics check failed/);assert.match(failed.stderr,/disk full/);

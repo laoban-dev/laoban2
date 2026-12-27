@@ -106,3 +106,48 @@ test('complexity monitors use existing check, history, ignore and ratchet semant
     assert.equal(ignored.status,0,ignored.stderr);
     assert.equal((JSON.parse(ignored.stdout) as QualityResult).evidence.complexity,undefined);
 });
+
+test('selected complexity text never limits architecture enforcement or recorded workspace evidence',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-quality-selection-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const write=async(file:string,text:string)=>{
+        const path=join(root,file);await mkdir(dirname(path),{recursive:true});await writeFile(path,text);
+    };
+    await write('.laoban/laoban.yaml','name: selection-demo\n');
+    await write('.laoban/components.yaml','core: {dependsOn: []}\nother: {dependsOn: []}\n');
+    await write('a/module.laoban.yaml','name: a\nlanguage: typescript\ncomponent: core\n');
+    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: other\n');
+    await write('a/src/index.ts','function f() { if (true) {} }');
+    await write('b/src/index.ts','import fs from "node:fs";\nfunction g() { if (true) {} if (false) {} }');
+    await write('.laoban/metrics.yaml','architecture: {hexagonal: {enforcement: gate}}\ncomplexity: {if-statements: {enforcement: monitor}}\n');
+    const run=(...args:string[])=>runCli(root,['admin','metrics',...args]);
+    const live=await run('check','--json');
+    assert.equal(live.status,1);
+    assert.match(live.stderr,/architecture.hexagonal \[other\]: actual 1, limit 0/);
+    const full=JSON.parse(live.stdout) as QualityResult;
+    assert.equal(full.status,false);
+    assert.equal(full.metrics['complexity.if-statements.production:core'],1);
+    assert.equal(full.metrics['complexity.if-statements.production:other'],2);
+    const cases=[
+        {selection:['--module','^a$'],visible:/a\/src\/index.ts/},
+        {selection:['--component','^core$'],visible:/a\/src\/index.ts/},
+        {selection:['--module','^missing$'],visible:/No modules match the selection/}
+    ];
+    const report=join(root,'.laoban/metrics-result.json');
+    for(const {selection,visible} of cases){
+        const selected=await run('check','--by','module',...selection,'--record');
+        assert.equal(selected.status,1,selected.stderr);
+        assert.equal(selected.stderr,live.stderr);
+        assert.match(selected.stdout,/Selected complexity presentation only; enforcement and recording cover the complete workspace/);
+        assert.match(selected.stdout,/SELECTED TOTAL/);
+        assert.match(selected.stdout,visible);
+        assert.doesNotMatch(selected.stdout,/b\/src\/index.ts/);
+        const recorded=JSON.parse(await readFile(report,'utf8')) as QualityResult;
+        assert.deepEqual(recorded,full);
+        // The script runner acquires this create-only report between runs.
+        await rm(report);
+        const ratchet=await run('ratchet','--tighten',...selection);
+        assert.equal(ratchet.status,1);
+        assert.match(ratchet.stderr,/complete workspace/);
+    }
+});
