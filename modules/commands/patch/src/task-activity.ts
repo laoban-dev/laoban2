@@ -33,8 +33,8 @@ const deliveryState=(d:Record<string,unknown>,live:boolean)=>live?str(d.phase)??
 
 /** Numbers belong to a logical change, not an attempt or a filename. Legacy
  * sessions use their first recorded sequence if available; allocation consumes
- * existing numbers before new ones. The durable registry reserves IDs even if
- * their original sessions are no longer retained. */
+ * existing numbers before new ones. The optional reserved assignments are a
+ * compatibility input during migration of the old registry. */
 export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:unknown)=>ChangeManifest,project:string,reserved:Readonly<Record<string,number>>={}):TaskPatch[]{
     const oldest=selectSessionHistory(records,()=>true,null).reverse();
     const entries=oldest.flatMap(r=>{

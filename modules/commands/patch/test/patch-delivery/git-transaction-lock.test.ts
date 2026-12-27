@@ -19,8 +19,10 @@ test('concurrent receives wait briefly for the actual Git transaction and refres
     assert.equal(f.git('rev-list','--count','HEAD'),'3');
     assert.equal(f.git('status','--porcelain'),'');
     const registry=parsePatchIds(await adapter.readPatchIds(f.root))!;
-    assert.equal(Object.keys(registry.numbers).length,2);
-    assert.ok(registry.numbers['other/second']!>registry.numbers['review/first']!);
+    const history=JSON.parse(await f.ok('status','--all','--json')) as {rows:{filename:string;number:number}[]};
+    const firstNumber=history.rows.find(r=>r.filename==='one.zip')!.number,secondNumber=history.rows.find(r=>r.filename==='two.zip')!.number;
+    assert.ok(secondNumber>firstNumber);
+    assert.deepEqual(registry,{version:1,next:secondNumber+1});
     const threads=(JSON.parse(await f.ok('threads','--json')) as ThreadView[]);
     // The Git operations are serialised, but the checks are intentionally not.
     // A fast second commit can make the first check inconclusive.

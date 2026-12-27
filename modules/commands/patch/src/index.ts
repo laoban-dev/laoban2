@@ -10,9 +10,9 @@ import {historyTable,compileSessionQuery} from '@laoban/command-history';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
 import type {VerificationState} from './attention';
 import {loadTaskInit,taskHandover,taskId} from './task-init';
-import {allocatePatchId,parsePatchIds} from './patch-ids';
+import {allocatePatchId,parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
 import {taskPatches,resolutionActivities,resolutionLinks,resolutionSummary} from './task-activity';
-import type {ResolutionResult,ResolutionActivity,ResolutionLink} from './task-activity';
+import type {ResolutionResult,ResolutionActivity,ResolutionLink,TaskPatch} from './task-activity';
 import {attentionActions,actionHeadings,canResolve,nextAction,itemTask} from './attention-actions';
 import {recentRecoveries,recoveryStatus} from './recent-recoveries';
 import {planResolution} from './planner/resolution-planner';
@@ -90,6 +90,7 @@ export interface PatchServices extends ScopeServices,InboxServices {
     readonly copyToClipboard?:ClipboardWriter;
     readonly recordResolution:(root:string,result:ResolutionResult,work:(session:string)=>Promise<void>)=>Promise<void>;
     readonly readDeliverySessions:(root:string,project?:string)=>Promise<readonly DeliveryHistoryRecord[]>;
+    readonly persistLegacyPatchNumbers:(root:string,history:readonly TaskPatch[])=>Promise<void>;
     readonly readPlannerEvidence?:(root:string,project:string,records?:readonly DeliveryHistoryRecord[])=>Promise<PlannerEvidence>;
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean},project:string)=>Promise<string>;
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
@@ -101,7 +102,7 @@ async function assertPending(s:PatchServices,q:Scope,r:Receipt){
     if(r.manifest.project!==q.project||r.head!==await a.head(q.root)||r.tree!==await a.tree(q.root)||
         !changedOnlyInIndex(await a.status(q.root)))throw Error('Pending delivery no longer matches HEAD, staged tree, or working tree; commit refused');
 }
-type VerificationJob={readonly kind:'verify';readonly revision:string;readonly filename?:string};
+type VerificationJob={readonly kind:'verify';readonly revision:string;readonly filename?:string;readonly message?:string};
 type RebaseJob={readonly kind:'rebase';readonly revision:string;readonly pkg:Package;readonly problem?:string;readonly conflicts?:readonly string[]};
 type AfterTransaction=VerificationJob|RebaseJob|undefined;
 const handoverMember=(name:string,text:string):Member=>({path:'.laoban/handover/'+name,bytes:new TextEncoder().encode(text)});
@@ -118,17 +119,14 @@ async function verificationFilename(s:PatchServices,q:Scope,commit:string,filena
 const deliveryFooter=(s:PatchServices,filename:string,commit:string)=>s.output('Patch: '+filename+'\nCommit: '+subject(commit)+'\n');
 async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:VerificationJob,result:DeliveryResult,session:DeliverySession,beforeHandover?:()=>Promise<void>){
     const a=s.patchAccess,{revision}=job;
-    const commit=await a.commitInfo(q.root,revision);
-    const filename=await verificationFilename(s,q,commit.message,job.filename);
+    const message=job.message??(await a.commitInfo(q.root,revision)).message;
+    const filename=await verificationFilename(s,q,message,job.filename);
     let sessionId=session.id;
-    result.filename=filename;result.revision=revision;result.subject=subject(commit.message);
+    result.filename=filename;result.revision=revision;result.subject=subject(message);
     if(!result.manifest){
-        const details=deliveryCommitDetails(commit.message);
+        const details=deliveryCommitDetails(message);
         if(details){
             result.patchKey=details.key;result.message=details.message;
-            const registry=parsePatchIds(await a.readPatchIds(q.root));
-            const number=registry?.numbers[result.patchKey];
-            if(positive(number))result.patchNumber=number;
         }
     }
     result.phase=q.dispatch?'check queued':'check running';result.verificationScope='whole-project';await session.update?.();
@@ -140,7 +138,7 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     try{
         // Ordinary check, either locally or on an explicitly enabled environment worker.
         // The worker is offered the integrated revision, not a moving HEAD.
-        await s.verifyPatch(c,q.root,id=>{sessionId=id;},session,{delivery:{filename,revision,subject:subject(commit.message),
+        await s.verifyPatch(c,q.root,id=>{sessionId=id;},session,{delivery:{filename,revision,subject:subject(message),
             ...(result.batch?{batch:result.batch.members}:{}),...(result.manifest?{thread:result.manifest.thread.id,change:result.manifest.change.id,attempt:result.manifest.change.attempt}:{})},onReport:path=>{result.failureReport=path;},onWorkerDispatch:()=>{result.workerDispatch=true;},
             onWorkerRevision:sha=>{result.workerRevision=sha;},onWorkerAssigned:async worker=>{result.worker=worker;result.phase='check offered';await session.update?.();}},q.dispatch);
     }catch(e){failed=true;failure=e;}
@@ -150,7 +148,7 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     result.headMoved=moved;
     await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed');
     if(moved)s.output(result.workerDispatch?'Worker did not return definitive revision evidence.\n':result.batch?'HEAD or working tree changed before/during shared check; result is not proof for a single revision.\n':'HEAD changed before/during check; result is not proof for a single revision.\n');
-    if(!failed){s.output('Delivery integrated; check PASSED.\n');deliveryFooter(s,filename,commit.message);return;}
+    if(!failed){s.output('Delivery integrated; check PASSED.\n');deliveryFooter(s,filename,message);return;}
     result.phase='check failed — handover';await session.update?.();
     s.output('Delivery integrated; check FAILED. Commit '+revision+' retained. Fix forward.\n');
     try{
@@ -159,13 +157,13 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
             +'Project: '+q.project+'\nPatch: '+filename+'\nIntegrated revision: '+revision+'\nHEAD at check start: '+start+'\nHEAD at check end: '+end
             +(result.failureReport?'\nFailure report: '+result.failureReport:'')
             +(result.batch?'\nShared local check includes: '+result.batch.members.map(m=>m.filename+' @ '+m.revision).join(', ')+'\nNo individual patch is established as the cause.':'')
-            +'\nArchive contains the current working tree, not a historical checkout.\nCommit message:\n'+commit.message+'\nVerification error:\n'+errorDetails(failure)+'\n';
+            +'\nArchive contains the current working tree, not a historical checkout.\nCommit message:\n'+message+'\nVerification error:\n'+errorDetails(failure)+'\n';
         const handover:Handover={members:[handoverMember('FOR_AI.md',note)],...(sessionId?{sessionId}:{})};
         const path=await s.rebaseArchive(c,q.root,handover);
         result.archive=path;
         s.output('AI handover ZIP: '+path+'\n'+(result.failureReport?'Upload the failure report first; use the ZIP if source is needed.':'Upload this ZIP to the development conversation.')+'\n');
     }catch(e){s.error('Could not create handover ZIP: '+reason(e)+'\n');}
-    deliveryFooter(s,filename,commit.message);
+    deliveryFooter(s,filename,message);
     throw failure;
 }
 async function deferVerification(s:PatchServices,result:DeliveryResult,session:DeliverySession){
@@ -193,19 +191,38 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
     deliveryFooter(s,s.patchAccess.fileName(p.path),p.message);
     throw Error('Patch does not apply; working tree unchanged');
 }
-async function reservePatchId(s:PatchServices,q:Scope,manifest:ChangeManifest,result:DeliveryResult,session?:DeliverySession){
-    const registry=parsePatchIds(await s.patchAccess.readPatchIds(q.root));
-    // Existing identities are sufficient after the one-time legacy seed.
-    const records=registry?[]:await s.readDeliverySessions(q.root,q.project);
+async function reservePatchId(s:PatchServices,q:Scope,key:string,result:DeliveryResult,session?:DeliverySession){
+    const saved=parsePatchIds(await s.patchAccess.readPatchIds(q.root));
+    const records=await s.readDeliverySessions(q.root,q.project);
     const history=taskPatches(records.filter(r=>r.session!==session?.id),parseManifest,q.project);
-    const allocated=allocatePatchId(registry,history,records.length,logicalKey(manifest));
-    await s.patchAccess.writePatchIds(q.root,allocated.registry);
+    const allocated=allocatePatchId(saved,history,records.length,key);
+    // Do not discard the old mapping until all retained assignments are
+    // durably recorded. Retrying a partially migrated registry is harmless.
+    if(!saved||legacyNumbers(saved))await s.persistLegacyPatchNumbers(q.root,history);
+    if(!saved||legacyNumbers(saved)||saved.next!==allocated.counter.next)await s.patchAccess.writePatchIds(q.root,allocated.counter);
     result.patchNumber=allocated.number;
 }
-async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,result:DeliveryResult,full=false){
+/** A fresh receive can migrate even with no eligible ZIP. Status stays read-only. */
+async function migratePatchIds(s:PatchServices,q:Scope){
     const a=s.patchAccess;
+    if(!legacyNumbers(parsePatchIds(await a.readPatchIds(q.root))))return;
+    await a.lock(q.root,async()=>{
+        const saved=parsePatchIds(await a.readPatchIds(q.root));
+        if(!legacyNumbers(saved))return;
+        const records=await s.readDeliverySessions(q.root,q.project);
+        const history=taskPatches(records,parseManifest,q.project);
+        const next=nextPatchId(saved,history,records.length);
+        if(!positive(next))throw Error('Patch identity registry exhausted');
+        await s.persistLegacyPatchNumbers(q.root,history);
+        await a.writePatchIds(q.root,{version:1,next});
+    });
+}
+async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,result:DeliveryResult,full=false,session?:DeliverySession){
+    const a=s.patchAccess;
+    const recovering=result.patchNumber===undefined;
+    if(recovering)await reservePatchId(s,q,logicalKey(r.manifest),result,session);
     result.filename=a.fileName(r.path);result.manifest=r.manifest;result.subject=subject(r.message);result.message=r.message;
-    if(result.patchNumber===undefined)await reservePatchId(s,q,r.manifest,result);
+    if(recovering)await session?.update?.();
     const thread=(await threadViews(a,q.root)).find(t=>t.id===r.manifest.thread.id);
     if(thread?.state==='closed')throw Error('Thread is closed; reopen it before recovering the delivery');
     let committed=await a.head(q.root);
@@ -232,14 +249,14 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const a=s.patchAccess;
     await a.idle(q.root);
     const interrupted=parseReceipt(await a.readReceipt(q.root));
-    if(interrupted){if(o.file)throw Error('Interrupted delivery pending; run patch receive without --file to recover');s.output('Recovering interrupted delivery\n');return integrate(s,c,q,interrupted,result,o.full);}
+    if(interrupted){if(o.file)throw Error('Interrupted delivery pending; run patch receive without --file to recover');s.output('Recovering interrupted delivery\n');return integrate(s,c,q,interrupted,result,o.full,session);}
     if(await a.status(q.root))throw Error('Working tree or index is not clean; no delivery applied');
     const rows=await scan(s,q,o,found),eligible=eligibleDeliveries(rows);
     const historical=rows.filter(r=>['already-applied','likely-applied'].includes(r.state));
     if(historical.length)show(s,historical,o);
     if(!eligible.length){const remaining=relevant(rows,o).filter(r=>!['already-applied','likely-applied'].includes(r.state));if(remaining.length||!historical.length)show(s,remaining,o);if(rows.some(r=>!['committed','wrong-project','superseded','already-applied','likely-applied'].includes(r.state))||o.file&&!rows.some(r=>['committed','superseded','already-applied','likely-applied'].includes(r.state)))throw Error('No eligible delivery');return;}
     const row=selectDelivery(eligible,o.file)!,p=row.pkg!;
-    await reservePatchId(s,q,p.manifest,result,session);
+    await reservePatchId(s,q,logicalKey(p.manifest),result,session);
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.message=p.message;result.phase='integrating';
     await session?.update?.();
     s.output('Receiving '+a.fileName(p.path)+'\nCommit: '+subject(p.message)+'\n');
@@ -259,7 +276,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const r:Receipt={version:1,manifest:p.manifest,path:p.path,message:p.message,head:q.head,tree,phase:'applied'};
     await a.writeReceipt(q.root,r);
     if(o.full)s.output('Applied '+p.manifest.thread.id+'/'+p.manifest.change.id+'\n');
-    return integrate(s,c,q,r,result,o.full);
+    return integrate(s,c,q,r,result,o.full,session);
 }
 /** One intake snapshot, oldest arrival first. Every actual applicability check
  * is repeated against HEAD inside its own transaction. Local checks are batched;
@@ -335,16 +352,23 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
         if(failures.length)throw failures[0];
     }
 }
-async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify'|'commit'|'discard',result:DeliveryResult):Promise<AfterTransaction>{
+async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify'|'commit'|'discard',result:DeliveryResult,session?:DeliverySession):Promise<AfterTransaction>{
     const a=s.patchAccess,r=parseReceipt(await a.readReceipt(q.root));
     if(action==='verify'){
         if(r)throw Error('Interrupted delivery pending; recover with patch receive before checking');
         const matches=(await threadViews(a,q.root)).filter(t=>t.revision===q.head&&t.check?.revision===q.head);
         if(matches.length!==1)throw Error('HEAD is not a uniquely identified delivery revision; run laoban check');
-        return {kind:'verify',revision:q.head,...(matches[0]!.deliveryFile?{filename:matches[0]!.deliveryFile}:{})};
+        const info=await a.commitInfo(q.root,q.head),details=deliveryCommitDetails(info.message);
+        if(details){
+            await reservePatchId(s,q,details.key,result,session);
+            result.patchKey=details.key;result.filename=matches[0]!.deliveryFile??'Unknown (original delivery not available)';
+            result.revision=q.head;result.subject=subject(info.message);result.message=details.message;
+            await session?.update?.();
+        }
+        return {kind:'verify',revision:q.head,message:info.message,...(matches[0]!.deliveryFile?{filename:matches[0]!.deliveryFile}:{})};
     }
     if(!r)throw Error('No pending delivery');
-    if(action==='commit')return integrate(s,c,q,r,result);
+    if(action==='commit')return integrate(s,c,q,r,result,false,session);
     await assertPending(s,q,r);
     await a.discard(q.root);
     await a.clearReceipt(q.root);
@@ -358,8 +382,8 @@ export interface AttentionItem {
 }
 async function attention(s:PatchServices,q:Scope){
     const a=s.patchAccess;
-    const [records,threads,receipt,revisionHistory,registry]=await Promise.all([
-        s.readDeliverySessions(q.root,q.project),threadViews(a,q.root),a.readReceipt(q.root).then(parseReceipt),a.revisionHistory?.(q.root,q.head),a.readPatchIds(q.root).then(parsePatchIds)]);
+    const [records,threads,receipt,revisionHistory]=await Promise.all([
+        s.readDeliverySessions(q.root,q.project),threadViews(a,q.root),a.readReceipt(q.root).then(parseReceipt),a.revisionHistory?.(q.root,q.head)]);
     const ancestry=revisionHistory&&revisionAncestry(revisionHistory);
     const reachable=ancestry?.ancestors(q.head);
     // A single revision snapshot replaces the per-pair merge-base processes.
@@ -371,10 +395,16 @@ async function attention(s:PatchServices,q:Scope){
         revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records)]);
     const plan=normalised&&revisionHistory?planResolution(normalised,revisionHistory):undefined;
     const commits=new Map(revisionHistory?.commits?.map(c=>[c.revision,c.message]));
+    const history=taskPatches(records,parseManifest,q.project).map(p=>{
+        const raw=p.revision?commits.get(p.revision):undefined;
+        const message=p.message??(raw?deliveryCommitDetails(raw)?.message??raw:undefined);
+        return {...p,message,subject:p.subject??(message?subject(message):undefined)};
+    }),resolutions=resolutionActivities(records);
+    const historyNumbers=new Map(history.map(p=>[p.key,p.number] as const));
     const threadDeliveries=new Map(threads.flatMap(t=>{
         const raw=t.revision?commits.get(t.revision):undefined,details=raw?deliveryCommitDetails(raw):undefined;
         if(!details||details.thread!==t.id||!t.deliveryFile)return [];
-        return [[t.id,{...details,filename:t.deliveryFile,number:registry?.numbers[details.key]}] as const];
+        return [[t.id,{...details,filename:t.deliveryFile,number:historyNumbers.get(details.key)}] as const];
     }));
     const evidence=verificationEvidence(records);
     // Existing thread verification metadata remains useful after session pruning.
@@ -385,11 +415,7 @@ async function attention(s:PatchServices,q:Scope){
     const legacyNeeded=!plan||!plan.headSession||evidence.some(e=>!e.session);
     const legacy=legacyNeeded?await unresolvedVerification(evidence,q.head,ancestor):{current:'unverified' as const,rows:[]};
     const verification=plan&&normalised?projectVerification(plan,normalised,evidence,legacy):legacy;
-    const history=taskPatches(records,parseManifest,q.project).map(p=>{
-        const raw=p.revision?commits.get(p.revision):undefined;
-        const message=p.message??(raw?deliveryCommitDetails(raw)?.message??raw:undefined);
-        return {...p,message,subject:p.subject??(message?subject(message):undefined)};
-    }),resolutions=resolutionActivities(records);
+
     const items:AttentionItem[]=[];
     const byManifest=(m:ChangeManifest)=>({thread:m.thread.id,title:threads.find(t=>t.id===m.thread.id)?.title??m.thread.title,change:m.change.id,attempt:m.change.attempt});
     const plannedRebases=plan&&new Set([...plan.rebases,...plan.ignoredRebases].map(r=>r.session));
@@ -467,7 +493,6 @@ async function attention(s:PatchServices,q:Scope){
             i.deliverySession??=delivery.session;
             if(i.filename==='laoban check'&&!i.inspectSession)i.filename=delivery.filename;
         }
-        else if(key&&registry&&Object.hasOwn(registry.numbers,key)){i.key=key;i.number=registry.numbers[key];}
         // A request is specific to a failed attempt/check session. A replacement
         // or a later failed check is new evidence and must demand attention again.
         const matches=resolutions.filter(r=>r.targetSession===i.session&&r.key===i.key&&r.number===i.number);
@@ -828,12 +853,13 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                 }else if(name==='threads'){await showThreads(s,q,o);}
                 else {
                     // File enumeration and ZIP decoding are not Git transactions.
+                    if(name==='receive')await migratePatchIds(s,q);
                     const found=name==='receive'?await discover(s,q,o):[];
                     if(name==='receive'&&!o.file){await receiveBatch(s,c,q,o,found);return;}
                     const result:DeliveryResult={};
                     const transaction=(session?:DeliverySession)=>s.patchAccess.lock(q.root,async()=>{
                         const current={...q,head:await s.patchAccess.head(q.root)};
-                        return name==='receive'?receive(s,c,current,o,found,result,session):pending(s,c,current,name,result);
+                        return name==='receive'?receive(s,c,current,o,found,result,session):pending(s,c,current,name,result,session);
                     });
                     if(name==='discard'){await transaction();return;}
                     await s.recordDelivery(q.root,name,result,async session=>{

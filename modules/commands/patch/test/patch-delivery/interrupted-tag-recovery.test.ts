@@ -14,5 +14,7 @@ test('retry recovers exact committed delivery if the thread tag update was inter
     assert.equal(interrupted.revision,committed);assert.equal(interrupted.patchCheck,true);assert.equal(interrupted.check,null);
     f.git('tag','-d','laoban/thread');await f.ok('receive');
     assert.equal(f.sha(),committed);assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
+    const recovered=JSON.parse(await f.ok('status','--all','--json')).rows[0];
+    assert.equal(recovered.number,interrupted.number);
     assert.deepEqual((JSON.parse(await f.ok('threads','--json')) as ThreadView[])[0]!.check,{revision:committed,state:'passed'});
 });

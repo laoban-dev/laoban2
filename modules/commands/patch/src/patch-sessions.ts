@@ -6,52 +6,70 @@ import {compileSessionQuery,historyTable} from '@laoban/command-history';
 import type {PatchServices,DeliveryHistoryRecord} from './index';
 import {batchLabel,readVerificationBatch} from './delivery/verification-batch';
 import {parseManifest} from './delivery/manifest';
-import {parsePatchIds} from './patch-ids';
+import {legacyNumbers,parsePatchIds} from './patch-ids';
 import {taskPatches,recordedDelivery} from './task-activity';
+import {positive} from './delivery/validation';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHistory} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
-export function patchSessions(services:ScriptCommandServices & Pick<PatchServices,'patchAccess'>):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'|'readPlannerEvidence'>{
+export function patchSessions(services:ScriptCommandServices & Pick<PatchServices,'patchAccess'>):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'|'readPlannerEvidence'|'persistLegacyPatchNumbers'>{
     const snapshot=async(root:string):Promise<GitSnapshot>=>{
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
     };
     const readDeliverySessions=async(root:string,project?:string):Promise<readonly DeliveryHistoryRecord[]>=>{
         const files=services.configFiles,paths=files.paths;
+        // Read the old counter before its session evidence: a concurrent
+        // migration may only replace it after recording every assignment.
+        const reserved=project?legacyNumbers(parsePatchIds(await services.patchAccess.readPatchIds(root))):undefined;
         const records=reportOutcome(await readSessionHistory({paths,inspect:files.inspectEntry??files.inspect,
             readBytes:files.readBytes,list:directory=>services.cleanup.list(directory)},root),services.error);
         const inspect=files.inspectEntry??files.inspect;
         const rows=await Promise.all(records.map(async(record):Promise<DeliveryHistoryRecord>=>{
-            if(record.completed!==null)return record;
+            const completedDelivery=recordedDelivery(record);
+            if(!completedDelivery&&(!/-patch-(receive|verify|commit)$/.test(record.session)||record.completed!==null))return record;
             const directory=paths.join(root,'.laoban','sessions',record.session);
+            const eventFile=paths.join(directory,'events.jsonl');
             try{
-                if(await inspect(paths.join(directory,'.active'))!=='file')return record;
-                const eventFile=paths.join(directory,'events.jsonl');
-                if(await inspect(eventFile)!=='file')return {...record,active:true};
-                let live:Record<string,unknown>|undefined;
+                const active=record.completed===null&&await inspect(paths.join(directory,'.active'))==='file';
+                if(await inspect(eventFile)!=='file')return active?{...record,active}:record;
+                let live:Record<string,unknown>|undefined,migrated:number|undefined;
                 for(const line of new TextDecoder().decode(await files.readBytes(eventFile)).split('\n')){
-                    try{const e:unknown=JSON.parse(line);if(isDocumentObject(e)&&e.kind==='delivery-progress'&&isDocumentObject(e.delivery))live=e.delivery;}
-                    catch{/* An incomplete trailing event is not evidence. */}
+                    try{
+                        const e:unknown=JSON.parse(line);
+                        if(isDocumentObject(e)&&e.kind==='delivery-progress'&&isDocumentObject(e.delivery))live=e.delivery;
+                        if(isDocumentObject(e)&&e.kind==='patch-number-migrated'&&positive(e.number))migrated=e.number;
+                    }catch{/* An incomplete trailing event is not evidence. */}
                 }
-                return {...record,active:true,...(live?{liveDelivery:live}:{})};
+                const delivery=completedDelivery??live;
+                const row=record.completed===null?{...record,...(active?{active}:{}),...(live?{liveDelivery:live}:{})}:record;
+                return delivery&&migrated!==undefined?withNumber(row,migrated):row;
             }catch{return record;}
         }));
-        if(!project)return rows;
-        const registry=parsePatchIds(await services.patchAccess.readPatchIds(root));
-        if(!registry)return rows;
-        // One common read boundary for status, history, planner and resolution.
-        const numbers=new Map(taskPatches(rows,parseManifest,project,registry.numbers).map(p=>[p.session,p.number]));
-        return rows.map(r=>{
-            const d=recordedDelivery(r),number=numbers.get(r.session);
-            if(!d||number===undefined)return r;
-            const normalised={...d,patchNumber:number};
-            return r.liveDelivery?{...r,liveDelivery:normalised}:{...r,completionMetadata:{...r.completionMetadata as object,delivery:normalised}};
-        });
+        if(!project||!reserved)return rows;
+        const numbers=new Map(taskPatches(rows,parseManifest,project,reserved).map(p=>[p.session,p.number]));
+        return rows.map(r=>{const number=numbers.get(r.session);return number===undefined?r:withNumber(r,number);});
+    };
+    const withNumber=(r:DeliveryHistoryRecord,number:number):DeliveryHistoryRecord=>{
+        const d=recordedDelivery(r);if(!d)return r;
+        const delivery={...d,patchNumber:number};
+        return r.liveDelivery?{...r,liveDelivery:delivery}:{...r,completionMetadata:{...r.completionMetadata as object,delivery}};
     };
     return {
         readDeliverySessions,
+        persistLegacyPatchNumbers:async(root,history)=>{
+            const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
+            for(const p of history)await store.appendEvent(p.session,{kind:'patch-number-migrated',number:p.number});
+            // A truncated trailing event can prevent an append from being
+            // readable. Verify the exact assignment before dropping the map.
+            const rows=new Map((await readDeliverySessions(root)).map(r=>[r.session,r]));
+            for(const p of history){
+                const row=rows.get(p.session);
+                if(!row||recordedDelivery(row)?.patchNumber!==p.number)throw Error('Unable to persist patch number in session '+p.session+'; retry migration');
+            }
+        },
         readPlannerEvidence:async(root,project,records)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root,project)),
         recordDelivery:async(root,action,result,work)=>{
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;

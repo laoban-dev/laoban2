@@ -108,17 +108,17 @@ subject and next action identify what the developer needs to do. Use `--full`
 for exact revisions, session IDs, diagnostics and archive paths,
 or `--json` for structured evidence.
 
-Patch numbers identify logical changes, not download names or rebase attempts.
-The first attempted delivery assigns a number under the existing short Git
-transaction lock and records it in the delivery session and durable
-`laoban-patch-ids.json` in the Git metadata directory (alongside the delivery
-receipt and thread registry). On the first receive after upgrade, retained
-legacy numbers seed the registry; the next allocation is at least the session
-count and greater than every assigned number. New attempts reuse their number,
-including across date boundaries and session cleanup. New changes never reuse
-an allocated number. Unattempted incoming ZIPs have no new number yet. Retain
-the registry during cleanup; initialise it by receiving a delivery before
-pruning legacy sessions. It stores identities, not deleted verification evidence.
+Patch numbers identify logical changes while their delivery sessions remain.
+The existing short Git transaction lock protects allocation from the durable
+`laoban-patch-ids.json` counter in the Git metadata directory. It contains
+only `version` and `next`; the assigned number belongs to the delivery
+session. On upgrade, the next receive migrates retained assignments from the
+old registry into the existing session event logs before replacing the map
+with the counter. This works even when there are no new ZIPs. Keep the counter
+during cleanup; gaps after an interrupted allocation are harmless. Rebases and
+verification retries reuse numbers from retained sessions. When those sessions
+are deliberately deleted, the association is lost; a later attempt receives
+a fresh number, never a recycled number. Unattempted incoming ZIPs are unnumbered.
 
 `laoban task status` shows the current HEAD, each active task's latest
 delivery and recorded outcome when there is no outstanding work. Tasks with
