@@ -19,7 +19,7 @@ const deferred=()=>{
 };
 const harness=(ids:string[],fail:string[]=[])=>{
     let ns=0;
-    const lines:string[]=[];
+    const chunks:string[]=[];
     const gates=new Map(ids.map(id=>[id,{started:deferred(),complete:deferred()}]));
     const visit:CommandVisitor=async c=>{
         const gate=gates.get(c.id)!;
@@ -27,7 +27,9 @@ const harness=(ids:string[],fail:string[]=[])=>{
         await gate.complete.promise;
         return fail.includes(c.id)?errors('failed '+c.id):value({kind:'completed'});
     };
-    return {lines,visit,clock:{monotonicNanoseconds:()=>ns},output:(s:string)=>lines.push(s.trim()),
+    return {get lines(){return chunks.join('').trim().split('\n').map(line=>line.trim());},
+        get text(){return chunks.join('');},
+        visit,clock:{monotonicNanoseconds:()=>ns},output:(s:string)=>chunks.push(s),
         start:(id:string)=>gates.get(id)!.started.promise,
         finish:async(id:string,seconds:number)=>{
             ns=seconds*1e9;gates.get(id)!.complete.release();
@@ -41,15 +43,16 @@ test('parallel producers share a wall-clock span and complete before their depen
     const h=harness(['a','b','c']);
     const running=runWithValidationProgress(p,h.visit,2,h.clock,h.output);
     await Promise.all([h.start('a'),h.start('b')]);
-    assert.deepEqual(h.lines,['test (step 1)…']);
+    assert.deepEqual(h.lines,['0.00s test (step 1)…']);
+    assert.ok(h.text.endsWith('test (step 1)…'));
     await h.finish('a',2);
-    assert.deepEqual(h.lines,['test (step 1)…']);
+    assert.deepEqual(h.lines,['0.00s test (step 1)…']);
     await h.finish('b',5);
     await h.start('c');
-    assert.deepEqual(h.lines,['test (step 1)…','test (step 1): 5.00s','test (step 2)…']);
+    assert.deepEqual(h.lines,['0.00s test (step 1)… 5.00s','5.00s test (step 2)…']);
     await h.finish('c',8);
     assert.equal(valueOrThrow(await running).succeeded,true);
-    assert.deepEqual(h.lines,['test (step 1)…','test (step 1): 5.00s','test (step 2)…','test (step 2): 3.00s','Execution elapsed: 8.00s']);
+    assert.deepEqual(h.lines,['0.00s test (step 1)… 5.00s','5.00s test (step 2)… 3.00s','Execution elapsed: 8.00s']);
 });
 
 test('partially blocked phase uses last real finish, not unrelated work; never-started phases have no fabricated duration',async()=>{
@@ -64,15 +67,15 @@ test('partially blocked phase uses last real finish, not unrelated work; never-s
     await h.finish('good',2);
     await h.start('a');
     await h.finish('a',3);
-    assert.ok(h.lines.includes('compile: 2.00s'));
-    assert.ok(!h.lines.some(line=>line.startsWith('test:')));
+    assert.ok(h.lines.includes('2.00s compile: 2.00s'));
+    assert.ok(!h.lines.some(line=>line.includes(' test:')));
     await h.finish('long',10);
     const result=valueOrThrow(await running);
     assert.equal(result.succeeded,false);
     assert.deepEqual(result.results.filter(r=>r.kind==='blocked').map(r=>r.id).sort(),['b','never']);
-    assert.ok(h.lines.includes('test: 1.00s (1 blocked)'));
-    assert.ok(h.lines.includes('other: 10.00s'));
-    assert.ok(!h.lines.some(line=>line.startsWith('summary')));
+    assert.ok(h.lines.includes('10.00s test: 1.00s (1 blocked)'));
+    assert.ok(h.lines.includes('10.00s other: 10.00s'));
+    assert.ok(!h.lines.some(line=>line.includes(' summary')));
     assert.equal(h.lines.at(-1),'Execution elapsed: 10.00s');
 });
 
@@ -83,5 +86,45 @@ test('repeated invocations of the same script step have distinct timings, even a
     await h.start('a');await h.finish('a',0);
     await h.start('b');await h.finish('b',2);
     assert.equal(valueOrThrow(await running).succeeded,true);
-    assert.deepEqual(h.lines,['test (step 1)…','test (step 1): 0.00s','test (step 1) #2…','test (step 1) #2: 2.00s','Execution elapsed: 2.00s']);
+    assert.deepEqual(h.lines,['0.00s test (step 1)… 0.00s','0.00s test (step 1) #2… 2.00s','Execution elapsed: 2.00s']);
+});
+
+
+test('overlapping phases put elapsed and labelled completions on separate lines without mixing them',async()=>{
+    const p=plan([candidate('a','test',1,1),candidate('b','test',2,2)]);
+    const h=harness(['a','b']);
+    const running=runWithValidationProgress(p,h.visit,2,h.clock,h.output);
+    await Promise.all([h.start('a'),h.start('b')]);
+    assert.deepEqual(h.lines,['0.00s test (step 1)…','0.00s test (step 2)…']);
+    await h.finish('a',0.21);
+    await h.finish('b',2);
+    assert.equal(valueOrThrow(await running).succeeded,true);
+    assert.deepEqual(h.lines,['0.00s test (step 1)…','0.00s test (step 2)…',
+        '0.21s test (step 1): 0.21s','2.00s test (step 2): 2.00s','Execution elapsed: 2.00s']);
+});
+
+test('line-oriented progress leaves room for other output',async()=>{
+    const p=plan([candidate('a','compile',1,1)]);
+    const h=harness(['a']);
+    const visit:CommandVisitor=async(...args)=>{
+        h.output('command details\n');
+        return h.visit(...args);
+    };
+    const running=runWithValidationProgress(p,visit,1,h.clock,h.output,false);
+    await h.start('a');
+    await h.finish('a',3);
+    assert.equal(valueOrThrow(await running).succeeded,true);
+    assert.deepEqual(h.lines,['0.00s compile…','command details','3.00s compile: 3.00s','Execution elapsed: 3.00s']);
+});
+
+
+test('the most recently started phase can finish inline while an earlier phase is still running',async()=>{
+    const p=plan([candidate('a','compile',1,1),candidate('b','test',1,2,2)]);
+    const h=harness(['a','b']);
+    const running=runWithValidationProgress(p,h.visit,2,h.clock,h.output);
+    await Promise.all([h.start('a'),h.start('b')]);
+    await h.finish('b',2);
+    await h.finish('a',5);
+    assert.equal(valueOrThrow(await running).succeeded,true);
+    assert.deepEqual(h.lines,['0.00s compile…','0.00s test… 2.00s','5.00s compile: 5.00s','Execution elapsed: 5.00s']);
 });

@@ -24,13 +24,17 @@ test('compact check, compile and test print live phase timings; verbose and plan
         assert.equal(result.status,0,result.stderr);
         const lines=result.stdout.split('\n');
         const phase=name==='check'?'compile':name==='test'?'test (step 1)':name;
-        assert.ok(lines.includes('  '+phase+'…'),result.stdout);
-        const finish=lines.findIndex(line=>line.startsWith('  '+phase+': '));
-        assert.ok(finish>lines.indexOf('  '+phase+'…'),result.stdout);
-        assert.match(lines[finish]!,/\d+\.\d{2}s$/);
+        const timing=lines.find(line=>line.includes(' '+phase+'… '));
+        assert.ok(timing,result.stdout);
+        assert.match(timing,/^\s+\d+\.\d{2}s .*… \d+\.\d{2}s$/);
+        assert.ok(!lines.some(line=>line.includes(' '+phase+': ')),result.stdout);
         assert.match(result.stdout,/^Execution elapsed: \d+\.\d{2}s$/m);
         assert.match(result.stdout,/PASSED/);
     }
+    const show=await runCli(root,['check','--build','--show-command']);
+    assert.equal(show.status,0,show.stderr);
+    assert.match(show.stdout,/^\s+\d+\.\d{2}s compile…$/m);
+    assert.match(show.stdout,/^\s+\d+\.\d{2}s compile: \d+\.\d{2}s$/m);
     const verbose=await runCli(root,['check','--build','--verbose']);
     assert.equal(verbose.status,0,verbose.stderr);
     assert.doesNotMatch(verbose.stdout,/Execution elapsed:|compile…/);

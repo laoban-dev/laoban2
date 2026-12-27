@@ -36,19 +36,34 @@ function phases(candidates:Iterable<ReadyCandidate>):Map<string,Phase>{
 
 /** Console timing only: one span per logical occurrence, not a sum of
  * concurrent command durations. No changes to the scheduler or its results. */
-export async function runWithValidationProgress(plan:ExecutionPlan,visit:CommandVisitor,workers:number,clock:Pick<Clock,'monotonicNanoseconds'>,output:Output){
+export async function runWithValidationProgress(plan:ExecutionPlan,visit:CommandVisitor,workers:number,clock:Pick<Clock,'monotonicNanoseconds'>,output:Output,inline=true){
     const groups=phases(plan.graph.nodes.values());
     const now=()=>clock.monotonicNanoseconds();
     const started=now();
+    // Append only while this phase owns the unfinished console line.
+    let open:Phase|undefined;
+    const prefix=(at:number)=>'  '+seconds(at-started).padStart(7)+' ';
+    const closeLine=()=>{
+        if(open){output('\n');open=undefined;}
+    };
     const announceFinish=(phase:Phase,suffix='')=>{
-        if(phase.start!==undefined&&phase.finish!==undefined)
-            output('  '+phase.label+': '+seconds(phase.finish-phase.start)+suffix+'\n');
+        if(phase.start===undefined||phase.finish===undefined)return;
+        const duration=seconds(phase.finish-phase.start)+suffix+'\n';
+        if(open===phase){
+            output(' '+duration);
+            open=undefined;
+        }else{
+            closeLine();
+            output(prefix(now())+phase.label+': '+duration);
+        }
     };
     const timed:CommandVisitor=async(candidate,signal,task)=>{
         const phase=groups.get(occurrence(candidate))!;
         if(phase.start===undefined){
             phase.start=now();
-            output('  '+phase.label+'…\n');
+            closeLine();
+            output(prefix(phase.start)+phase.label+'…'+(inline?'':'\n'));
+            if(inline)open=phase;
         }
         try{return await visit(candidate,signal,task);}
         finally{
@@ -75,6 +90,7 @@ export async function runWithValidationProgress(plan:ExecutionPlan,visit:Command
             const count=blocked.get(phase.key)??0;
             announceFinish(phase,count===phase.total-phase.completed?' ('+count+' blocked)':' (incomplete)');
         }
+        closeLine();
         output('Execution elapsed: '+seconds(elapsed)+'\n');
     };
     let results:readonly TerminalResult[]|undefined;

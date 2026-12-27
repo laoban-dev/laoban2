@@ -311,7 +311,8 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                 evidence.set(candidate.id,[...result.evidence,...observations]);
                 return result.command;
             };
-            const commands=compactValidation?await runWithValidationProgress(plan,visit,workers,context.clock,context.output)
+            // Explicit command details and inherited sessions may share the output stream.
+            const commands=compactValidation?await runWithValidationProgress(plan,visit,workers,context.clock,context.output,!options.showCommand&&!parent)
                 :await runExecutionPlan(plan,visit,workers);
             decoder?.flush();
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
