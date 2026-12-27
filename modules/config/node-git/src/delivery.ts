@@ -1,9 +1,7 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {execute,gitAt,gitInputAt} from './git-process';
 import {lstat,readFile,readdir,writeFile,mkdir,rm,mkdtemp,rename,rmdir} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {join,resolve,isAbsolute,basename} from 'node:path';
-const execute=promisify(execFile);
+import {join,resolve,isAbsolute,basename,dirname} from 'node:path';
 const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 const missing=(e:unknown)=>(e as {code?:string}).code==='ENOENT';
 const limit=64*1024*1024;
@@ -34,18 +32,15 @@ export type ThreeWayPatch = {readonly alreadyPresent?:readonly string[]} & (
     | {readonly kind:'failed';readonly problem:string;readonly conflicts:readonly string[]});
 
 export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
-    const git=(root:string,...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
-        {encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}).then(r=>r.stdout);
+    const git=(root:string,...args:string[])=>gitAt(root)(...args);
+    const applyInput=(root:string,bytes:Uint8Array,...options:string[])=>gitInputAt(root)(bytes,'apply',...options,'--','-');
     const logEntries=(raw:string)=>{
         const fields=raw.split('\0'),entries:{revision:string;message:string}[]=[];
         for(let i=0;i+1<fields.length;i+=2)if(fields[i])entries.push({revision:fields[i]!,message:fields[i+1]!});
         return entries;
     };
     // patch-id is computed by Git, not by comparing context-sensitive text.
-    const patchIds=(root:string,input:Uint8Array|string)=>new Promise<string>((resolve,reject)=>{
-        const child=execFile('git',['--no-optional-locks','-C',root,'patch-id','--stable'],{encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024},(error,stdout)=>error?reject(error):resolve(stdout));
-        child.stdin?.on('error',()=>{});child.stdin?.end(input);
-    });
+    const patchIds=(root:string,input:Uint8Array|string)=>gitInputAt(root)(input,'patch-id','--stable');
     const gitPath=async(root:string,name:string)=>resolve(root,(await git(root,'rev-parse','--git-path',name)).trim());
     const receiptPath=(root:string)=>gitPath(root,'laoban-delivery.json');
     const head=async(root:string)=>(await git(root,'rev-parse','--verify','HEAD')).trim();
@@ -54,19 +49,20 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     const branch=async(root:string)=>(await git(root,'symbolic-ref','--quiet','HEAD')).trim();
     const idle=async(root:string)=>{
         await branch(root); // do not integrate on detached HEAD
-        for(const name of ['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer']){
-            try{await lstat(await gitPath(root,name));throw Error('Git operation in progress: '+name);}
+        const names=['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer'];
+        const lines=(await git(root,'rev-parse',...names.flatMap(name=>['--git-path',name]))).replace(/\r?\n$/,'').split(/\r?\n/);
+        // Git's paths are newline-delimited. An unusual path containing a
+        // newline is ambiguous in a batch; fall back to individual queries.
+        const locations=lines.length===names.length&&lines.every(Boolean)
+            ?lines.map(path=>resolve(root,path)):await Promise.all(names.map(name=>gitPath(root,name)));
+        for(const [i,name] of names.entries()){
+            try{await lstat(locations[i]!);throw Error('Git operation in progress: '+name);}
             catch(e){if(!missing(e))throw e;}
         }
     };
-    const withPatch=async<T>(root:string,bytes:Uint8Array,work:(file:string)=>Promise<T>)=>{
-        const dir=await mkdtemp(await gitPath(root,'laoban-patch-'));
-        try{const path=join(dir,'change.patch');await writeFile(path,bytes,{flag:'wx'});return await work(path);}
-        finally{await rm(dir,{recursive:true,force:true});}
-    };
     const applyOptions=['--index','--no-ignore-whitespace','--whitespace=warn'];
     const strictCheck=async(root:string,bytes:Uint8Array,reverse:boolean):Promise<string|null>=>{
-        try{await withPatch(root,bytes,path=>git(root,'apply','--check',...applyOptions,...(reverse?['--reverse']:[]),'--',path));return null;}
+        try{await applyInput(root,bytes,'--check',...applyOptions,...(reverse?['--reverse']:[]));return null;}
         catch(e){return (e as {stderr?:string}).stderr?.trim()||String(e);}
     };
     const checkedPatch=async(root:string,bytes:Uint8Array,reverse=false):Promise<CheckedPatch>=>{
@@ -102,8 +98,8 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     // Git resolves quoted paths, while the caller preserves the original bytes.
     // A unique destination per section is required for either omission rule.
     const sectionPaths=async(root:string,bytes:Uint8Array,count:number)=>{
-        const paths=await withPatch(root,bytes,async file=>(await git(root,'apply','--numstat','-z','--',file))
-            .split('\0').filter(Boolean).map(record=>/^[-\d]+\t[-\d]+\t([\s\S]+)$/.exec(record)?.[1]));
+        const paths=(await applyInput(root,bytes,'--numstat','-z'))
+            .split('\0').filter(Boolean).map(record=>/^[-\d]+\t[-\d]+\t([\s\S]+)$/.exec(record)?.[1]);
         if(paths.length!==count||paths.some(path=>!path||path.includes('\uFFFD'))||new Set(paths).size!==paths.length)return undefined;
         return paths as string[];
     };
@@ -162,7 +158,8 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     // Reapply every non-resolved section from HEAD to prove Git did not leave a
     // partial result when its first apply returned a failure.
     const resolveConflicts=async(root:string,revision:string,bytes:Uint8Array,unmerged:string,
-                                 dir:string,atIndex:(...args:string[])=>Promise<string>):Promise<boolean>=>{
+                                 dir:string,atIndex:(...args:string[])=>Promise<string>,
+                                 applyAtIndex:(bytes:Uint8Array,...options:string[])=>Promise<string>):Promise<boolean>=>{
         const raw=Buffer.from(bytes).toString('latin1');
         if(!raw.startsWith('diff --git '))return false;
         const sections=raw.split(/(?<=\n)(?=diff --git )/);
@@ -229,8 +226,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         await atIndex('read-tree',revision);
         const other=sections.filter((_,i)=>!byPath.has(paths[i]!)).join('');
         if(other){
-            const file=join(dir,'remaining.patch');await writeFile(file,Buffer.from(other,'latin1'),{flag:'wx'});
-            await atIndex('apply','--cached','--3way','--no-ignore-whitespace','--whitespace=warn','--',file);
+            await applyAtIndex(Buffer.from(other,'latin1'),'--cached','--3way','--no-ignore-whitespace','--whitespace=warn');
         }
         if(await atIndex('ls-files','--unmerged','-z'))return false;
         for(const proposal of proposals){
@@ -245,25 +241,23 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         const dir=await mkdtemp(await gitPath(root,'laoban-merge-'));
         try{
             const env={...process.env,GIT_INDEX_FILE:join(dir,'index')};
-            const atIndex=(...args:string[])=>execute('git',['--no-optional-locks','-C',root,...args],
-                {env,encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}).then(r=>r.stdout);
+            const atIndex=gitAt(root,env);
+            const applyAtIndex=(input:Uint8Array,...options:string[])=>gitInputAt(root,env)(input,'apply',...options,'--','-');
             await atIndex('read-tree',revision);
             const remaining=await remainingPatch(root,revision,bytes,async present=>{
-                const file=join(dir,'present.patch');await writeFile(file,present,{flag:'wx'});
-                await atIndex('apply','--cached','--check','--reverse','--no-ignore-whitespace','--whitespace=warn','--',file);
+                await applyAtIndex(present,'--cached','--check','--reverse','--no-ignore-whitespace','--whitespace=warn');
             }).catch(()=>({bytes,alreadyPresent:[] as string[]}));
             const evidence=remaining.alreadyPresent.length?{alreadyPresent:remaining.alreadyPresent}:{};
             if(!remaining.bytes.length)return {kind:'unchanged',...evidence};
-            const path=join(dir,'change.patch');await writeFile(path,remaining.bytes,{flag:'wx'});
             let problem:string|undefined,conflictExit=true;
-            try{await atIndex('apply','--cached','--3way','--no-ignore-whitespace','--whitespace=warn','--',path);}
+            try{await applyAtIndex(remaining.bytes,'--cached','--3way','--no-ignore-whitespace','--whitespace=warn');}
             catch(e){const failure=e as {code?:unknown;stderr?:string};problem=failure.stderr?.trim()||String(e);conflictExit=failure.code===1;}
             // Even Git versions that return success with unmerged entries must
             // not permit a real apply. -z preserves spaces and unusual filenames.
             const unmerged=await atIndex('ls-files','--unmerged','-z');
             const conflicts=[...new Set(unmerged.split('\0').filter(Boolean).map(line=>line.slice(line.indexOf('\t')+1)))].sort();
             if(problem||conflicts.length){
-                const resolved=conflictExit&&conflicts.length>0&&await resolveConflicts(root,revision,remaining.bytes,unmerged,dir,atIndex).catch(()=>false);
+                const resolved=conflictExit&&conflicts.length>0&&await resolveConflicts(root,revision,remaining.bytes,unmerged,dir,atIndex,applyAtIndex).catch(()=>false);
                 if(!resolved)return {kind:'failed',problem:problem??'Git left unresolved index entries',conflicts,...evidence};
             }
             const merged=(await atIndex('write-tree')).trim();
@@ -284,7 +278,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         catch(e){if(missing(e))return undefined;throw e;}
     };
     const writeMetadata=async(root:string,name:string,data:unknown)=>{
-        const target=await gitPath(root,name),dir=await mkdtemp(await gitPath(root,'laoban-metadata-'));
+        const target=await gitPath(root,name),dir=await mkdtemp(join(dirname(target),'laoban-metadata-'));
         try{const path=join(dir,'data.json');await writeFile(path,JSON.stringify(data,null,2)+'\n',{flag:'wx'});await rename(path,target);}
         finally{await rm(dir,{recursive:true,force:true});}
     };
@@ -345,7 +339,12 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             const commits=logEntries(await git(root,'log','--format=%H%x00%B','-z',revision));
             return {head:revision,complete,revisions,commits};
         },
-        commitInfo:async(root:string,sha:string)=>({parents:(await git(root,'show','-s','--format=%P',sha)).trim().split(' ').filter(Boolean),message:await git(root,'show','-s','--format=%B',sha)}),
+        commitInfo:async(root:string,sha:string)=>{
+            const raw=await git(root,'show','-s','--no-notes','--no-show-signature','--format=%P%x00%B',sha);
+            const separator=raw.indexOf('\0');
+            if(separator<0)throw Error('Invalid Git commit information');
+            return {parents:raw.slice(0,separator).trim().split(' ').filter(Boolean),message:raw.slice(separator+1)};
+        },
         threadDelta:async(root:string,thread:string)=>{
             const revision=(await git(root,'rev-parse','--verify','refs/tags/laoban/thread/'+thread+'^{commit}')).trim(),current=await head(root);
             return {revision,head:current,commits:await git(root,'log','--format=%h %s',revision+'..'+current),files:await git(root,'diff','--stat',revision,current,'--')};
@@ -365,7 +364,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         apply:async(root:string,bytes:Uint8Array)=>{
             const checked=await checkedPatch(root,bytes);
             if(checked.problem)throw Error(checked.problem);
-            await withPatch(root,checked.bytes,path=>git(root,'apply',...applyOptions,'--',path));
+            await applyInput(root,checked.bytes,...applyOptions);
         },
         readReceipt:(root:string)=>readMetadata(root,'laoban-delivery.json'),
         writeReceipt:(root:string,data:unknown)=>writeMetadata(root,'laoban-delivery.json',data),
@@ -387,7 +386,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             }
             try{return await work();}finally{await rmdir(lock);}
         },
-        commit:async(root:string,message:string)=>{await withPatch(root,new TextEncoder().encode(message),file=>git(root,'commit','--file='+file,'--cleanup=verbatim'));return head(root);},
+        commit:async(root:string,message:string)=>{await gitInputAt(root)(new TextEncoder().encode(message),'commit','--file=-','--cleanup=verbatim');return head(root);},
         tag:async(root:string,thread:string,sha:string)=>{await git(root,'update-ref','refs/tags/laoban/thread/'+thread,sha);},
         threads:async(root:string)=>(await git(root,'for-each-ref','--format=%(refname:strip=4)%09%(objectname)','refs/tags/laoban/thread/')).split(/\r?\n/).filter(Boolean),
     };

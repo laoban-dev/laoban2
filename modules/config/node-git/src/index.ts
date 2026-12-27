@@ -13,12 +13,22 @@ export async function localGitSnapshot(directory:string):Promise<GitSnapshot>{
             if(!/^[ MADRCU?!T]{2} /.test(entry)||entry.length<4)throw Error('Invalid Git status entry');
             return entry.slice(3);
         }))].sort();
-        let commitSha:string|null;
-        try{commitSha=(await git('rev-parse','--verify','--quiet','HEAD')).trim();}
-        catch(e){if((e as {code?:unknown}).code!==1)throw e;commitSha=null;}
-        if(commitSha!==null&&!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commitSha))throw Error('Invalid Git commit identity');
-        // Read by the captured SHA, not HEAD again, and retain the whole message.
-        const commitMessage=commitSha===null?null:await git('show','--no-patch','--no-notes','--no-show-signature','--format=format:%B',commitSha);
+        // Acquire identity and the full message from the same resolved HEAD.
+        // Only probe separately on failure, distinguishing unborn HEAD from
+        // a failed read of an existing commit.
+        const raw=await git('show','--no-patch','--no-notes','--no-show-signature','--format=format:%H%x00%B','HEAD').catch(async error=>{
+            try{await git('rev-parse','--verify','--quiet','HEAD');}
+            catch(e){if((e as {code?:unknown}).code===1)return undefined;throw e;}
+            throw error;
+        });
+        let commitSha:string|null=null,commitMessage:string|null=null;
+        if(raw!==undefined){
+            const separator=raw.indexOf('\0');
+            if(separator<0)throw Error('Invalid Git commit information');
+            commitSha=raw.slice(0,separator);
+            if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commitSha))throw Error('Invalid Git commit identity');
+            commitMessage=raw.slice(separator+1);
+        }
         return {kind:'repository',commitSha,commitMessage,dirty:changedFiles.length>0,changedFiles};
     }catch{
         // Git is optional for script execution. Unknown must not mean clean.
@@ -34,14 +44,13 @@ export async function localGitChanges(directory:string):Promise<ChangeSet>{
     try {
         if((await git('rev-parse','--is-inside-work-tree')).trim()!=='true')
             return {kind:'all',reason:'Not a Git working tree'};
-        await git('rev-parse','--verify','HEAD');
+        // Explicit HEAD and HEAD^ operands already fail if the baseline is missing.
         const dirty=[...new Set([
             ...paths(await git(...diff,'--cached','HEAD','--','.')),
             ...paths(await git(...diff,'--','.')),
             ...paths(await git('ls-files','--others','--exclude-standard','-z','--','.'))
         ])].sort();
         if(dirty.length)return {kind:'paths',baseline:'working-tree',paths:dirty};
-        await git('rev-parse','--verify','HEAD^');
         return {kind:'paths',baseline:'last-commit',paths:paths(await git(...diff,'HEAD^','HEAD','--','.')).sort()};
     } catch {
         // Missing Git, unborn/initial commit, shallow history or inaccessible
