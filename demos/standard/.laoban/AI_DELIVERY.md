@@ -95,7 +95,8 @@ resolves:
 ```
 
 The number is for the developer; the session and key identify the exact failed
-delivery. Several references may be listed, one per failed session. Do not
+delivery. Several references may be listed, one per failed delivery and observation (several keys may share a check
+session). Do not
 invent references, change their values, or confuse them with supersession.
 Preserve references on rebase (including a response to the same logical change).
 When fixing forward, retain earlier references only if still addressing them.
