@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,relative} from 'node:path';
 import {systemClock,newInMemoryProfiling} from '../../modules/utils/observability/src';
 import {installProcessProfiler} from './process-profile';
+import {installTestStageProfiler} from './test-stage-profile';
 import {formatTestProcessProfiles} from './process-profile-report';
 import type {FileProfile} from './process-profile-report';
 
@@ -17,7 +18,10 @@ function profileTestRun():void{
     const collector=newInMemoryProfiling();
     // Parent launches test workers; their whole lifetimes are not extra work
     // to add to the child process totals. Measure parent only for overall wall.
-    if(!parent||process.execArgv.includes('--test-isolation=none'))installProcessProfiler(systemClock,collector.profiling);
+    if(!parent||process.execArgv.includes('--test-isolation=none')){
+        installProcessProfiler(systemClock,collector.profiling);
+        installTestStageProfiler(collector.profiling);
+    }
     process.once('exit',()=>{
         const elapsedNs=systemClock.monotonicNanoseconds()-started;
         const samples=[...collector.snapshot()];

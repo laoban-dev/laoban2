@@ -10,6 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {nativeWorkerServices} from '../src/worker-command';
 import type {WorkerView} from '@laoban/worker';
 import {runCli} from '../test-support/cli-fixture';
+import {testStages} from '../../../.laoban/tools/test-stage-profile';
 
 const git=(root:string,...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8',windowsHide:true}).trim();
 async function until<T>(f:()=>Promise<T|undefined>,timeout=20000):Promise<T>{
@@ -17,12 +18,18 @@ async function until<T>(f:()=>Promise<T|undefined>,timeout=20000):Promise<T>{
     for(;;){const result=await f();if(result!==undefined)return result;if(Date.now()>=end)throw Error('Timed out waiting for worker');await delay(30);}
 }
 test('native CLI sync: two projects, full/delta/none, persistent and temporary cache lifecycles; no command execution', {timeout:90000},async t=>{
+    const stage=testStages();
+    t.after(()=>stage());
+    stage('fixture setup and initial commits');
     const root=await mkdtemp(join(tmpdir(),'laoban worker sync ')),communication=join(root,'shared'),cache=join(root,'private');
     const children:ChildProcess[]=[];
     const temporaryParent=join(root,'temp');await mkdir(temporaryParent);
     t.after(async()=>{
-        for(const child of children)if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill('SIGKILL');await exited;}
-        await rm(root,{recursive:true,force:true});
+        stage('fixture cleanup');
+        try{
+            for(const child of children)if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill('SIGKILL');await exited;}
+            await rm(root,{recursive:true,force:true});
+        }finally{stage();}
     });
     async function project(name:string){
         const path=join(root,name);await mkdir(join(path,'.laoban'),{recursive:true});
@@ -59,6 +66,7 @@ test('native CLI sync: two projects, full/delta/none, persistent and temporary c
         await store.requestStop(view.registration.id);
         const [code]=await exit;assert.equal(code,0);
     }
+    stage('named worker startup');
     const initial=await start('stable'),id=initial.view.registration.id;
     assert.deepEqual(initial.view.heartbeat.repositories,{});
     async function sync(path:string,sha:string,mode:string,workerId=id){
@@ -70,12 +78,17 @@ test('native CLI sync: two projects, full/delta/none, persistent and temporary c
         const hb=(await idle(workerId)).heartbeat;
         return hb.repositories;
     }
+    stage('alpha full transfer');
     assert.deepEqual(await sync(a.path,first,'full'),{'@test/alpha':first});
+    stage('alpha no transfer');
     assert.deepEqual(await sync(a.path,first,'none'),{'@test/alpha':first});
+    stage('alpha second commit and dirty identity');
     const second=await a.commit('two');
     // A changed working-tree project name cannot change the committed identity.
     await writeFile(join(a.path,'.laoban','laoban.yaml'),'name: wrong-name\n');
+    stage('alpha incremental transfer');
     assert.deepEqual(await sync(a.path,second,'incremental'),{'@test/alpha':second});
+    stage('beta full transfer and bundle evidence');
     assert.deepEqual(await sync(b.path,other,'full'),{'@test/alpha':second,'@test/beta':other});
     // Four JCLs, one of them no-transfer, and no filesystem command execution.
     const jobs=await readdir(join(communication,'jcl'));
@@ -84,23 +97,29 @@ test('native CLI sync: two projects, full/delta/none, persistent and temporary c
     let bundles=0;
     for(const job of jobs)if((await readdir(join(communication,'jcl',job))).includes('repository.bundle'))bundles++;
     assert.equal(bundles,3);
+    stage('reject ordinary command');
     await store.submit({workerId:id,sessionId:'ordinary-command',project:'@test/alpha',sha:second,args:['check']});
     const rejected=await until(async()=> (await store.state('ordinary-command')).admission);
     assert.deepEqual(rejected,{status:'rejected',reason:'Production execution is not configured'});
     await idle(id);
+    stage('invalid bundle and retained repositories');
     await store.submit({workerId:id,sessionId:'invalid-bundle',project:'@test/alpha',sha:'f'.repeat(40),args:[],sync:'full'},
         path=>writeFile(path,'not a Git bundle'));
     const failed=await until(async()=> (await store.state('invalid-bundle')).result);
     assert.equal(failed.status,'failed');
     assert.deepEqual((await idle(id)).heartbeat.repositories,{'@test/alpha':second,'@test/beta':other});
+    stage('named worker stop');
     await stop(initial.child,initial.view);
     assert.deepEqual(await store.workers(),[]);
+    stage('named worker restart and retained cache');
     const restarted=await start('stable');
     assert.notEqual(restarted.view.registration.id,id);
     assert.deepEqual(restarted.view.heartbeat.repositories,{'@test/alpha':second,'@test/beta':other});
+    stage('duplicate named startup rejection');
     const duplicate=await runCli(a.path,['admin','worker','start','--name','stable']);
     assert.notEqual(duplicate.status,0);
     assert.match(duplicate.stderr,/already in use/);
+    stage('named worker stop and cache inspection');
     await stop(restarted.child,restarted.view);
     assert.deepEqual(await readdir(cache),['w001']);
     const namedCache=join(cache,'w001');
@@ -109,23 +128,30 @@ test('native CLI sync: two projects, full/delta/none, persistent and temporary c
     assert.deepEqual(contents.sort(),['other','two']);
     // Unnamed workers ignore the named-cache root, synchronise once per
     // lifetime, and remove only their temporary checkout on graceful stop.
+    stage('unnamed worker startup');
     const unnamed=await start();
     const autoId=unnamed.view.registration.id;
     assert.equal(unnamed.view.registration.name,autoId);
     assert.deepEqual(unnamed.view.heartbeat.repositories,{});
+    stage('unnamed full transfer');
     assert.deepEqual(await sync(a.path,second,'full',autoId),{'@test/alpha':second});
+    stage('unnamed no transfer and temporary cache');
     assert.deepEqual(await sync(a.path,second,'none',autoId),{'@test/alpha':second});
     const temporary=(await readdir(temporaryParent)).filter(name=>name.startsWith('lw-'));
     assert.equal(temporary.length,1);
     assert.equal(await readFile(join(temporaryParent,temporary[0]!,'w001','p001','contents.txt'),'utf8'),'two');
     const retainedJobs=await readdir(join(communication,'jcl'));
+    stage('unnamed worker stop and cleanup');
     await stop(unnamed.child,unnamed.view);
     assert.deepEqual((await readdir(temporaryParent)).filter(name=>name.startsWith('lw-')),[]);
     assert.deepEqual(await readdir(cache),['w001']);
     assert.deepEqual(await readdir(join(communication,'jcl')),retainedJobs);
+    stage('fresh unnamed worker startup');
     const fresh=await start();
     assert.notEqual(fresh.view.registration.id,autoId);
     assert.deepEqual(fresh.view.heartbeat.repositories,{});
+    stage('fresh unnamed worker stop');
     await stop(fresh.child,fresh.view);
     assert.deepEqual((await readdir(temporaryParent)).filter(name=>name.startsWith('lw-')),[]);
+    stage();
 });

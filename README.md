@@ -358,6 +358,19 @@ are not counted again. Raw command arguments and environment values are
 not recorded. The ordinary test command, test results and session history
 are unchanged. For a single test file append its path after the flags.
 
+For the worker integration scenarios, the same preload also reports named
+stage wall times (setup, startup/readiness, local and remote invocations,
+transfers, verification, shutdown and cleanup). These timings are separate
+from cumulative subprocess totals; the long-lived worker process may overlap
+many stages. Run just the two worker test files with:
+
+```powershell
+pnpm --filter laoban test --test-concurrency=10 --require $profile test/worker-script.test.ts test/worker-sync.test.ts
+```
+
+The stage checkpoints are inert without the preload. Failure teardown closes
+any active stage so that failed scenarios still provide timing evidence.
+
 Completed process lifetimes are cumulative, not CPU time. Overlapping lifetimes may exceed elapsed time. A launched
 process that itself launches subprocesses is measured only at the launch
 boundary, unless the preload also runs in that child. In-process CLI
