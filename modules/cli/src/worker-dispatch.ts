@@ -9,6 +9,7 @@ import type {Jcl} from '@laoban/worker';
 import {workerConsole,importWorkerEvidence} from '@laoban/node-worker';
 import {gitProjectRoot} from '@laoban/node-git';
 import type {ScriptExecutor,ScriptOptions} from '@laoban/command-script';
+import {isPublicationScript} from '@laoban/command-script';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import type {WorkerCommandServices} from './worker-command';
 
@@ -31,6 +32,10 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
         const executeLocal=()=>local(context,services,request,args,options,onSession,failure);
         if(options.local&&options.worker)throw Error('Choose --local or --worker, not both');
         if(options.runtimeConfig&&!options.local)throw Error('--runtime-config requires --local');
+        if('name' in request&&isPublicationScript(request.name)){
+            if(options.worker)throw Error(request.name+' requires the local release checkout; --worker is not supported');
+            return executeLocal();
+        }
         const dispatchable='name' in request&&!options.dryRun&&options.plan===undefined&&
             !options.generationalPlan&&!options.failing&&!options.json&&!options.full&&!options.runtimeConfig;
         if(options.worker&&!dispatchable)throw Error('--worker requires an ordinary committed-source named script');
@@ -42,7 +47,18 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
         if(isErrors(found)){if(options.worker)report(found);return executeLocal();}
         const start=found.value,discovered=await findWorkspaceRoot(services.configFiles,start);
         if(isErrors(discovered)){if(options.worker)report(discovered);return executeLocal();}
-        const workspace=discovered.value,loaded=await loadRuntimeConfig(services.configFiles,workspace,services.formats,services.defaultWorkers);
+        const workspace=discovered.value;
+        // A child check must build artifacts in the same release checkout,
+        // not a worker's separate checkout. Ignore unrelated inherited sessions.
+        const parentSession=services.inheritedSession?.();
+        if(parentSession&&isPublicationScript(parentSession.rootCommand)){
+            const canonical=await services.configFiles.canonicalPath(workspace);
+            if(services.platform()==='win32'?parentSession.root.toLowerCase()===canonical.toLowerCase():parentSession.root===canonical){
+                if(options.worker)throw Error('Publication validation requires the local release checkout; --worker is not supported');
+                return executeLocal();
+            }
+        }
+        const loaded=await loadRuntimeConfig(services.configFiles,workspace,services.formats,services.defaultWorkers);
         if(isErrors(loaded)){if(options.worker)report(loaded);return executeLocal();}
         const runtime=loaded.value;
         const config=runtime.workers;

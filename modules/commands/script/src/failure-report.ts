@@ -4,6 +4,9 @@ import type {RunResult} from '@laoban/script-runner';
 import {isErrors} from '@laoban/errors';
 import type {GitSnapshot} from '@laoban/module-discovery';
 
+import type {PublicationLifecycle,PublicationScript} from './publication-lifecycle';
+import {isPublicationScript} from './publication-lifecycle';
+export {isPublicationScript} from './publication-lifecycle';
 import type {ScriptInvocationEvidence} from './index';
 import {failureLogCommands} from '@laoban/command-support';
 
@@ -17,9 +20,6 @@ export const exceptionDetails=(error:unknown):string[]=>{
 };
 export type ValidationScript = 'check'|'compile'|'test';
 export const isValidationScript=(name:string|undefined):name is ValidationScript=>name==='check'||name==='compile'||name==='test';
-export type PublicationScript='publish'|'preparePublish'|'publishPackages'|'cleanupRelease';
-export const isPublicationScript=(name:string|undefined):name is PublicationScript=>
-    name==='publish'||name==='preparePublish'||name==='publishPackages'||name==='cleanupRelease';
 type DiagnosticScript=ValidationScript|PublicationScript;
 const scriptLabel=(script:DiagnosticScript)=>script.charAt(0).toUpperCase()+script.slice(1);
 interface FailedReport {
@@ -52,6 +52,7 @@ const commandText=(r:FailedCommand,session:string|undefined)=>[r.id,'Session log
 export interface FailureEvidence {
     readonly script:DiagnosticScript;
     releaseVersion?:string;
+    lifecycle?:PublicationLifecycle;
     root?:string;
     project?:string;
     selection?:string;
@@ -126,12 +127,14 @@ export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnaps
         lines.push('HEAD changed; this result does not establish the quality of a single revision.');
     lines.push('','The '+e.script+' failed. Diagnose with the evidence below'+(delivery?'; this does not establish that the delivered change caused the failure.':'.'));
     if(isPublicationScript(e.script)){
+        if(e.lifecycle?.operations.length)lines.push('','## Release operations (this invocation)',...e.lifecycle.operations.map(bullet));
         lines.push('','## Before retrying',
             ...(e.releaseVersion?['Configured release version: '+e.releaseVersion]:[]),
             'A failed publication can leave committed source, Git tags or uploaded packages. Do not assume that a failed exit code means nothing changed.',
             'From the project directory, inspect Git state with git status --short and inspect the recorded session before making further changes.',
             ...(e.releaseVersion?['Check registry visibility without publishing: laoban verifyPublish --version '+e.releaseVersion]:[]),
-            'Do not repeat publish or upload commands until the actual state has been checked.');
+            'Do not repeat publish or upload commands until the actual state has been checked.',
+            ...(e.lifecycle?.recovery??[]));
     }
     const section=(title:string,items:readonly string[])=>{
         if(items.length)lines.push('','## '+title,...unique(items).slice(0,limit).map(bullet));

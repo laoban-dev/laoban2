@@ -29,11 +29,16 @@ if(name==='cleanupRelease')fs.rmSync('dist',{recursive:true,force:true});`);
     await writeFile(join(dir,'app','new.txt'),'authored change');
     const run=fail=>spawnSync(process.execPath,[...args,'publish'],{cwd:dir,encoding:'utf8',timeout:60000,env:{...process.env,FAIL_RELEASE:fail??''}});
     const trace=async()=> (await readFile(join(dir,'trace.txt'),'utf8')).trim().split('\n');
-    let result=run('preparePublish');assert.notEqual(result.status,0,result.stdout);assert.equal(git('rev-parse','HEAD'),initial);assert.equal(git('tag','--list'),'');assert.deepEqual(await trace(),['preparePublish']);
+    let result=run('preparePublish');assert.notEqual(result.status,0,result.stdout);assert.equal(git('rev-parse','HEAD'),initial);assert.equal(git('tag','--list'),'');assert.deepEqual(await trace(),['preparePublish']);assert.match(result.stdout,/Preparation: 1 failed/);assert.match(result.stdout,/Package upload: 1 not run/);
     result=run('publishPackages');assert.notEqual(result.status,0,result.stdout);const committed=git('rev-parse','HEAD');assert.notEqual(committed,initial);assert.equal(git('tag','--list'),'');assert.ok((await stat(join(dir,'dist'))).isDirectory());
-    assert.deepEqual(await trace(),['preparePublish','preparePublish','publishPackages']);
+    assert.deepEqual(await trace(),['preparePublish','preparePublish','publishPackages']);assert.match(result.stdout,/Package upload may be partial/);assert.match(result.stdout,/Tag and push: 2 not run/);
+    const reportPath=result.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();assert.ok(reportPath,result.stdout);
+    const report=await readFile(reportPath,'utf8');
+    assert.match(report,/Push release commit: 1 completed/);assert.match(report,/Package upload: 1 failed/);
+    assert.match(report,/Create release tag: 1 not run/);assert.match(report,/laoban publishPackages --build/);
     // Verification would fail if invoked, but registry visibility is not part of publication.
     result=run('verifyPublish');assert.equal(result.status,0,result.stderr+'\n'+result.stdout);assert.equal(git('rev-parse','HEAD'),committed);assert.equal(git('rev-parse','v1.2.3^{}'),committed);assert.equal(git('ls-remote','origin','refs/tags/v1.2.3^{}').split('\t')[0],committed);
+    assert.match(result.stdout,/Release 1.2.3 operations: all six phases completed/);assert.match(result.stdout,/laoban verifyPublish --version 1.2.3/);
     assert.deepEqual(await trace(),['preparePublish','preparePublish','publishPackages','preparePublish','publishPackages','cleanupRelease']);await assert.rejects(stat(join(dir,'dist')));
     const before=await trace();result=run();assert.notEqual(result.status,0);assert.match(result.stdout+result.stderr,/Release tag already exists/);assert.deepEqual(await trace(),before);
 });

@@ -99,3 +99,5 @@ export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:Scr
 export * from './script-command';
 export * from './script-results';
 export * from './dry-run';
+
+export {isPublicationScript} from './publication-lifecycle';

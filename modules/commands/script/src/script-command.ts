@@ -25,6 +25,7 @@ import {isValidationScript,isPublicationScript,createFailureEvidence,renderFailu
 import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {runWithValidationProgress} from './validation-progress';
+import {publicationLifecycle} from './publication-lifecycle';
 import {releaseVersion} from '@laoban/script-config';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
@@ -275,6 +276,8 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,wholeProject,...(git?{git}:{})}},planDocument,async session=>{
             if(capture)capture.session=session;
+            if(capture&&isPublicationScript(capture.script)&&!parent&&!options.verbose)
+                context.output('Release version: '+(capture.releaseVersion??'unavailable')+'\n');
             onSession?.(session.id);
             debugMessage(context,'scripts',()=> 'Session: '+session.id);
             const logPath=(n:Candidate)=>services.logPaths.sessionLogPath(session,baseLogPath(n));
@@ -354,6 +357,15 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     }
     const script='name' in request?request.name:undefined;
     const publication=script!==undefined&&isPublicationScript(script)&&!options.verbose;
+    if(capture&&isPublicationScript(capture.script)){
+        capture.lifecycle=publicationLifecycle(capture.script,capture.releaseVersion,plan,result);
+        if(publication&&!parent){
+            context.output(capture.lifecycle.summary+'\n');
+            if(!result.succeeded&&capture.lifecycle.recovery.length)context.output(capture.lifecycle.recovery[0]+'\n');
+            if(result.succeeded&&!recordingErrors.length&&capture.script==='publish'&&capture.releaseVersion)
+                context.output('Registry visibility is separate: laoban verifyPublish --version '+capture.releaseVersion+'\n');
+        }
+    }
     if(publication&&(!result.succeeded||recordingErrors.length)){
         const problems=result.results.flatMap(r=>{
             if(r.kind!=='failed')return [];

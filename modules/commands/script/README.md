@@ -33,3 +33,27 @@ Publication keeps successful quality checks, Git preflight probes, internal dry 
 
 Publication failures (including preflight, artifact preparation, upload and cleanup) write the same session-local Markdown evidence even when no validation command ran. Use the root
 `laoban log --failure --session <id> --clip` hint to copy all root and nested reports; use the exact `laoban log --session <id> --path <log>` command in a report to replay only the failed instance. Reports include the configured release version when known and advise inspecting Git and registry state before retrying a possibly partial release. Registry verification is read-only; no automatic retry, rollback or publication is performed.
+
+### Release lifecycle and recovery
+
+Actual publication invocations identify the configured release version.
+The root publish outcome summarizes the six standard phases from the actual
+terminal command results; failure reports retain individual completed,
+failed and not-executed operations. A completed upload command can mean
+that an exact version was already visible, not that a new tarball was
+uploaded. For a custom release layout the report retains the actual
+operation counts without assuming the standard recovery sequence.
+
+Resume advice depends on the observed stage, not a new release database:
+fix preflight/preparation before starting again; inspect Git after an
+interrupted commit or push; retain original dist artifacts after an upload
+failure and confirm their versions before explicitly resuming uploads.
+After a tagging failure inspect local and remote tags rather than
+republishing; after successful tagging retry only cleanup if appropriate.
+Registry visibility is independent and may lag. No command is replayed
+automatically, no tag is overwritten, and no rollback is inferred.
+
+Mutating release scripts and their nested validation use the local release
+checkout, even if ordinary scripts default to worker dispatch. Explicit
+`--worker` is rejected for these scripts. Read-only registry verification
+does not have this special restriction.
