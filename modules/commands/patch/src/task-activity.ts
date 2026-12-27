@@ -5,7 +5,7 @@ import {readVerificationBatch} from './delivery/verification-batch';
 import type {VerificationBatch} from './delivery/verification-batch';
 import {checkedRevision} from './attention';
 import {logicalKey} from './delivery/manifest';
-import {id} from './delivery/validation';
+import {id,sha,nonblank} from './delivery/validation';
 import type {ChangeManifest,ResolutionReference} from './delivery/manifest';
 export {logicalKey} from './delivery/manifest';
 export type {ResolutionReference} from './delivery/manifest';
@@ -21,6 +21,8 @@ export interface ResolutionResult {
     targetSession:string;key:string;number:number;task?:string|undefined;title?:string|undefined;
     filename:string;attempt?:number|undefined;revision?:string|undefined;
     archive?:string|undefined;failureReport?:string|undefined;copied:boolean;ignored?:boolean|undefined;
+    failureIds?:readonly string[]|undefined;sourceRevision?:string|undefined;checkedRevision?:string|undefined;
+    noChange?:{requestSession:string;reason:string}|undefined;
 }
 export interface ResolutionActivity extends ResolutionResult {session:string;started:string|null;completed:string|null}
 export function recordedDelivery(r:DeliveryHistoryRecord):Record<string,unknown>|undefined {
@@ -67,7 +69,11 @@ export function resolutionActivities(records:readonly DeliveryHistoryRecord[]):R
         if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return [];
         return [{session:r.session,started:r.started,completed:r.completed,targetSession:d.targetSession,key:d.key,number:num(d.number)!,
             filename:d.filename,task:str(d.task),title:str(d.title),attempt:num(d.attempt),revision:str(d.revision),
-            archive:str(d.archive),failureReport:str(d.failureReport),copied:d.copied===true&&r.succeeded===true,ignored:d.ignored===true&&r.succeeded===true}];
+            archive:str(d.archive),failureReport:str(d.failureReport),copied:d.copied===true&&r.succeeded===true,ignored:d.ignored===true&&r.succeeded===true,
+            failureIds:Array.isArray(d.failureIds)&&d.failureIds.every((x:unknown):x is string=>typeof x==='string')?d.failureIds:undefined,
+            sourceRevision:sha(d.sourceRevision)?d.sourceRevision:undefined,checkedRevision:sha(d.checkedRevision)?d.checkedRevision:undefined,
+            noChange:r.succeeded===true&&isDocumentObject(d.noChange)&&nonblank(d.noChange.requestSession)&&nonblank(d.noChange.reason)?
+                {requestSession:d.noChange.requestSession,reason:d.noChange.reason}:undefined}];
     });
 }
 
@@ -89,7 +95,7 @@ export async function resolutionLinks(history:readonly TaskPatch[],requests:read
         for(const target of response.manifest.resolves??[]){
             const original=history.find(r=>r.session===target.session&&r.key===target.key&&r.number===target.number&&
                 ['rebase required','check failed','check inconclusive'].includes(r.state));
-            const request=requests.find(r=>!r.ignored&&r.targetSession===target.session&&r.key===target.key&&r.number===target.number);
+            const request=requests.find(r=>r.copied&&!r.ignored&&r.targetSession===target.session&&r.key===target.key&&r.number===target.number);
             // No forward/self references. For standalone check failures the
             // original request supplies the exact session identity.
             const responseRow=history.find(r=>r.session===response.session);

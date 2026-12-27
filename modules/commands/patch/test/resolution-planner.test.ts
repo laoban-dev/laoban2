@@ -276,3 +276,55 @@ test('standalone check attention identifies actual candidates, not the last comm
     assert.equal(standaloneCheckAttention(check,repeated,patches)[0]?.number,12);
     assert.deepEqual(standaloneCheckAttention({revision:sha(14),state:'failed',session:'check-14'},repeated,patches),[]);
 });
+
+test('shared verification routes each independent symptom and a correction retires only its commissioned scope',()=>{
+    const a=integration(12),b=integration(13,['other']);
+    const batch={revision:b.revision,session:b.session,members:[{session:a.session,revision:a.revision,filename:'a.zip'},{session:b.session,revision:b.revision,filename:'b.zip'}]};
+    const original={...observed(13,[checks(['A']),checks(['B'],'test','other')],true,b.session),batch};
+    const prior=observed(11,[checks([]),checks([],'test','other')]);
+    const request={session:'request-13',targetSession:b.session,key:a.key,number:a.number,kind:'requested' as const,
+        failureIds:['A'],sourceRevision:b.revision,checkedRevision:b.revision};
+    const response={...integration(14),session:'response-14',resolves:[{session:b.session,key:a.key,number:a.number}]};
+    const initial=facts([a,b],[prior,original]);
+    const plan=planResolution(initial,history(13));
+    assert.deepEqual(candidates(plan,'A'),[12]);assert.deepEqual(candidates(plan,'B'),[13]);
+    const patches=[a,b].map(i=>({key:i.key,number:i.number,session:i.session,revision:i.revision,
+        manifest:parseManifest({version:1,project:'@test/project',baseRevision:sha(11),thread:{id:'thread',title:'Review'},change:{id:'change-'+i.number,attempt:1}}),
+        filename:i.number+'.zip',state:'check failed',started:null,completed:null}));
+    const actions=standaloneCheckAttention({revision:b.revision,state:'failed',session:b.session,batch},plan,patches);
+    assert.deepEqual(actions.map(i=>[i.number,i.session,i.failureIds]),[[12,b.session,['A']],[13,b.session,['B']]]);
+    const awaiting=planResolution({...initial,integrations:[a,b,response],investigations:[request]},history(14));
+    assert.deepEqual(awaiting.failures.map(f=>f.failure.id),['B']);
+    assert.deepEqual(awaiting.corrections[0]?.failureIds,['A']);
+    assert.equal(awaiting.corrections[0]?.proof,undefined);
+    const proof=observed(14,[checks([]),checks(['B'],'test','other')]);
+    const verified=planResolution({...initial,integrations:[a,b,response],investigations:[request],verification:[prior,original,proof]},history(14));
+    assert.equal(verified.corrections[0]?.proof?.session,proof.session);
+    assert.deepEqual(verified.failures.map(f=>f.failure.id),['B']);
+    const unscoped=planResolution({...initial,integrations:[a,b,response]},history(14));
+    assert.equal(unscoped.corrections.length,0);
+    assert.deepEqual(unscoped.failures.map(f=>f.failure.id),['A','B']);
+    const ambiguous=planResolution({...initial,integrations:[a,b,response],investigations:[request,{...request,session:'request-13b',failureIds:['B']}]},history(14));
+    assert.equal(ambiguous.corrections.length,0);
+    assert.deepEqual(ambiguous.failures.map(f=>f.failure.id),['A','B']);
+    const direct={...observed(13,[checks(['A']),checks(['B'],'test','other')],true,b.session),delivery:{session:b.session,key:b.key,number:b.number}};
+    const directResponse={...response,resolves:[{session:b.session,key:b.key,number:b.number}]};
+    const legacy=planResolution(facts([a,b,directResponse],[prior,direct]),history(14));
+    assert.equal(legacy.corrections.length,0);
+    assert.deepEqual(legacy.failures.map(f=>f.failure.id),['A','B']);
+});
+
+test('a correction deduplicates inherited failures on pre-correction revisions, not a fresh recurrence',()=>{
+    const a=integration(12),ref={session:a.session,key:a.key,number:a.number};
+    const old={...observed(12,[checks(['A'])],true,a.session),delivery:ref};
+    const repeat=observed(13,[checks(['A'])]);
+    const response={...integration(14),resolves:[ref]};
+    const input=facts([a,integration(13),response],[observed(11,[checks([])]),old,repeat]);
+    const waiting=planResolution(input,history(14));
+    assert.deepEqual(waiting.failures,[]);
+    assert.deepEqual(waiting.outstandingChecks.map(v=>v.session),[a.session]);
+    const fresh=planResolution({...input,verification:[...input.verification,observed(14,[checks(['A'])])]},history(14));
+    assert.deepEqual(fresh.failures[0]?.observedSessions,['check-14']);
+    const recurrence=planResolution({...input,verification:[input.verification[0]!,old,observed(13,[checks([])]),observed(14,[checks(['A'])])]},history(14));
+    assert.deepEqual(recurrence.failures[0]?.observedSessions,['check-14']);
+});

@@ -9,6 +9,7 @@ export interface DeliveryIdentity {readonly session:string;readonly key:string;r
  * for a larger scope. The session remains the authority. */
 export interface IntegrationFact extends DeliveryIdentity {
     readonly attempt:number|null;
+    readonly started?:string;
     readonly revision:string;
     readonly parent:string|null;
     readonly beforeGraph:Evidence<SnapshotGraph>;
@@ -44,6 +45,11 @@ export interface InvestigationFact {
     readonly session:string;readonly targetSession:string;readonly key:string;readonly number:number;
     readonly kind:'requested'|'ignored'|'no-change';
     readonly evidence?:string;
+    readonly failureIds?:readonly string[];
+    readonly sourceRevision?:string;
+    readonly checkedRevision?:string;
+    readonly requestSession?:string;
+    readonly completed?:string;
 }
 export interface PlannerEvidence {
     readonly integrations:readonly IntegrationFact[];

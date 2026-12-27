@@ -90,3 +90,30 @@ test('an integrated correction for #99 is not requested again; a failed full che
     assert.equal(copies,0);
     assert.deepEqual(await readdir(sessions),beforeResolve);
 });
+
+test('no-change receipt uses the handover revision and scope without a new archive or check',async t=>{
+    const f=await fixture(t,{fail:true});
+    await f.make('red.zip');await f.bad('receive');
+    const sessions=join(f.root,'.laoban','sessions');
+    const received=(await readdir(sessions)).find(s=>s.endsWith('-patch-receive'))!;
+    const invocation=(await readdir(join(sessions,received,'invocations'))).find(s=>s.endsWith('-check'))!;
+    await recordReports(join(sessions,received,'invocations',invocation,'result.json'),[report(received,'@laoban/node-execution','test/inventory.test.ts',invocation)]);
+    const ref=reference((await linkedStatus(f)).items[0]!);
+    let clipboard='';
+    const prepared=await resolve(f,String(ref.number),async text=>{clipboard=text;});
+    assert.equal(prepared.status,0,prepared.stderr);
+    const request=(await readdir(sessions)).find(s=>s.endsWith('-task-resolve'))!;
+    assert.ok(clipboard.includes('laoban task no-change '+request));
+    const sha=f.sha(),archives=(await readdir(f.root)).filter(x=>x.endsWith('.zip'));
+    const result=await runCli(f.root,['task','no-change',request,'--reason','Reviewed the contribution; no defect found']);
+    assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/verification unchanged/);
+    assert.equal(f.sha(),sha);assert.deepEqual((await readdir(f.root)).filter(x=>x.endsWith('.zip')),archives);
+    const plan=JSON.parse(await f.ok('plan','--json'));
+    assert.equal(plan.plan.failures.length,1);
+    const receipt=plan.evidence.investigations.find((x:{kind:string})=>x.kind==='no-change');
+    assert.equal(receipt.requestSession,request);assert.equal(receipt.sourceRevision,sha);assert.ok(receipt.failureIds.length);
+    const view=await linkedStatus(f);
+    assert.ok(view.items.some(i=>i.number===ref.number&&i.state==='check failed'&&!i.resolution?.copied));
+    const duplicate=await runCli(f.root,['task','no-change',request,'--reason','again']);
+    assert.notEqual(duplicate.status,0);assert.match(duplicate.stderr,/already recorded/);
+});

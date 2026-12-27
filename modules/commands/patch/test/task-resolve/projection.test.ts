@@ -79,3 +79,16 @@ test('attention gets patch numbers only from retained session evidence',()=>{
     assert.equal(recorded.key,red.key);
     assert.equal(recorded.resolution,undefined);
 });
+
+test('a no-change investigation ends only its exact scoped request, not the outstanding failure',()=>{
+    const scoped={...request,failureIds:['compile-a']};
+    const receipt:ResolutionActivity={...scoped,session:'investigation',copied:false,noChange:{requestSession:scoped.session,reason:'No change warranted'}};
+    const matching:AttentionItem={...item(red),failureIds:['compile-a']};
+    const independent:AttentionItem={...item(red),failureIds:['compile-b']};
+    identifyAttention([matching,independent],[red],[receipt,scoped]);
+    assert.equal(matching.investigation,receipt);
+    assert.equal(matching.resolution,undefined);
+    assert.equal(independent.investigation,undefined);
+    assert.equal(independent.resolution,undefined);
+    assert.deepEqual(attentionActions([matching,independent],[]).needsResolution.map(a=>a.number),[17,17]);
+});

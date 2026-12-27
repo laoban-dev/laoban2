@@ -1,5 +1,6 @@
 import type {DeliveryIdentity} from '../evidence/contract';
 import type {FailureAttention,ResolutionPlan} from './resolution-planner';
+import {pendingCorrections} from './corrections';
 import type {UnverifiedDelivery} from './delivery-attention';
 
 export const describeFailure=(f:FailureAttention)=>[f.failure.check,f.failure.module??'(unknown module)',f.failure.label].filter(Boolean).join(' ');
@@ -38,7 +39,7 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
     const lines=['Resolution plan — '+project,'HEAD '+(full?plan.head:plan.head.slice(0,12))+' — '+plan.headVerification.toUpperCase()];
     if(plan.rebases.length)lines.push('', 'Rebase required ('+plan.rebases.length+')',...plan.rebases.map(r=>'  '+deliveryName(r)+(full?' ('+r.session+')':'')));
     lines.push(...unverifiedLines(plan.unverified,full));
-    const awaiting=plan.corrections.filter(c=>!c.proof&&!plan.corrections.some(other=>other.failureSession===c.failureSession&&other.proof));
+    const awaiting=pendingCorrections(plan.corrections);
     if(awaiting.length){
         lines.push('', 'Corrections awaiting verification');
         for(const c of awaiting)lines.push('  #'+c.target.number+' — response #'+c.response.number+' integrated; verify affected scope');

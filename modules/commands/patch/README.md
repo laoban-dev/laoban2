@@ -476,3 +476,35 @@ it verified or deleting evidence. A newer failed attempt still needs attention.
 Likewise a subsequent check can produce fresh failure evidence; a no-change
 investigation is not an ignore. Pending indicates that no completed result
 has been recorded, not that a process is necessarily running.
+
+### Scoped investigations
+
+A failed shared check is one observation, not a separate diagnosis for every
+delivery it included. When the planner has enough evidence, `task resolve`
+selects a candidate delivery and commissions its specific failure identities.
+The handover includes the checked revision, comparable passing revision(s),
+other failures from the observation and intervening authored commit messages
+from the recorded Git history. The full failure report is context, not a
+request to repair every failure in it. If attribution is unknown, inspect the
+check report rather than assigning the entire batch to its latest delivery.
+
+An integrated correction answers only the failure identities recorded in its
+request; it does not retire unrelated failures from that check. Verify the
+affected scope to establish recovery. Legacy single-delivery references to one symptom remain compatible; an
+unscoped shared check or multi-symptom reference cannot establish a scoped
+correction. If several requests for the same reference specify different
+scopes, the existing reference alone is ambiguous; keep the failures open until
+verification establishes the result.
+
+If a commissioned investigation finds no defect attributable to the delivery,
+record the reason against the exact request session printed in its handover:
+
+```powershell
+laoban task no-change 2026-12-27-031-task-resolve --reason "Reviewed the changed paths; failure is outside their impact"
+```
+
+This writes an ordinary investigation session, linked to the copied request,
+failure identities and inspected source revision. No source archive, check,
+ignore or delivery is created. The failure remains in the plan until actual
+verification or another explicit action resolves it. A no-change receipt does
+not prevent a developer from commissioning a fresh investigation.

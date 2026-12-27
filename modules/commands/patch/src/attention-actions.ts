@@ -1,9 +1,10 @@
 import {batchLabel} from './delivery/verification-batch';
 import type {AttentionItem} from './index';
+import {pendingCorrections} from './planner/corrections';
 import type {ResolutionPlan} from './planner/resolution-planner';
 import type {ResolutionLink,TaskPatch,ResolutionResult,ResolutionActivity} from './task-activity';
 
-export const canResolve=(i:AttentionItem)=>i.correctionNumber===undefined&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
+export const canResolve=(i:AttentionItem)=>i.correctionNumber===undefined&&!(i.batch&&i.inspectSession)&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
 export const nextAction=(i:AttentionItem)=>i.correctionNumber!==undefined?'laoban check --all --build':i.responses?.some(l=>l.state==='received — new')?'patch receive':
     i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':i.inspectSession?'laoban log --failure --session '+i.inspectSession+' --clip':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
     ['check required','check inconclusive','check pending'].includes(i.state)?'laoban check --all':
@@ -17,7 +18,7 @@ const sameResponse=(i:AttentionItem,l:ResolutionLink)=>{
     return i.thread===m.thread.id&&i.change===m.change.id&&i.attempt===m.change.attempt&&
         (r.session?i.session===r.session||!!r.revision&&i.revision===r.revision:!i.session&&i.filename===r.filename);
 };
-const sameTarget=(i:AttentionItem,l:ResolutionLink)=>i.session===l.target.session&&i.key===l.target.key&&i.number===l.target.number;
+const sameTarget=(i:AttentionItem,l:ResolutionLink)=>i.session===l.target.session&&i.key===l.target.key&&i.number===l.target.number&&(!i.responses||i.responses.includes(l));
 export type AttentionStage='needsResolution'|'resolutionRequested'|'resolutionReceived'|'incoming'|'inProgress'|'needsAttention'|'ignored';
 export interface AttentionAction {
     filename:string;number?:number|undefined;task:string;taskId?:string|undefined;session?:string|undefined;deliverySession?:string|undefined;status:string;subject?:string|undefined;message?:string|undefined;nextAction:string;resolves:number[];
@@ -44,7 +45,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
             i.resolution?.copied?'resolutionRequested':i.inspectSession?'needsAttention':'needsResolution':
             resolves.length||i.correctionNumber!==undefined?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
-        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state+(i.checkedRevision?' — candidate':''))+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves,
+        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state+(i.investigation?' — investigated, no change':i.checkedRevision?' — candidate':''))+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});
     }
     return actions;
@@ -56,9 +57,9 @@ interface FailureSelection {
     items:readonly AttentionItem[];
     history:readonly Pick<TaskPatch,'session'>[];
 }
-export function selectFailure(view:FailureSelection,selector:string|undefined){
+export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
     const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
-    const outstanding=view.items.filter(i=>canResolve(i)&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
+    const outstanding=view.items.filter(i=>(canResolve(i)||forIgnore&&!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed')&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
     let selected:AttentionItem|undefined;
     if(selector===undefined)selected=outstanding[0];
     else if(/^-[1-9]\d*$/.test(selector))selected=outstanding[Number(selector.slice(1))];
@@ -78,7 +79,7 @@ export function selectFailure(view:FailureSelection,selector:string|undefined){
 export function ignoredFailures(view:FailureSelection,selector:string):ResolutionResult[]{
     const values=selector.split(',').map(v=>v.trim());
     if(values.length>1&&values.some(v=>!/^[1-9]\d*$/.test(v)))throw Error('Supply comma-separated positive patch numbers');
-    const selected=values.map(v=>selectFailure(view,v));
+    const selected=values.map(v=>selectFailure(view,v,true));
     const sessions=new Set<string>();
     for(const i of selected){
         const identity=JSON.stringify([i.session,i.key,i.number]);
@@ -104,7 +105,9 @@ export function identifyAttention(items:readonly AttentionItem[],history:readonl
         // A request is specific to a failed attempt/check session. A replacement
         // or a later failed check is new evidence and must demand attention again.
         const matches=resolutions.filter(r=>r.targetSession===i.session&&r.key===i.key&&r.number===i.number);
-        i.resolution=matches.find(r=>r.ignored)??matches[0];
+        const request=matches.find(r=>r.copied&&(!i.failureIds?.length||!r.failureIds||i.failureIds.every(id=>r.failureIds!.includes(id))));
+        i.investigation=request&&matches.find(r=>r.noChange?.requestSession===request.session);
+        i.resolution=matches.find(r=>r.ignored)??(i.investigation?undefined:request??matches.find(r=>!r.copied&&!r.noChange));
     }
 }
 /** Apply verified links without hiding failures merely because a response
@@ -113,12 +116,18 @@ export function resolveAttention(items:readonly AttentionItem[],history:readonly
     const links=rawLinks.map(l=>{
         const correction=plan?.corrections.find(c=>c.target.session===l.target.session&&c.target.key===l.target.key&&
             c.target.number===l.target.number&&c.response.session===l.response.session);
-        return correction?.proof?{...l,state:'verified',proof:correction.proof}:l;
+        return correction?.proof?{...l,state:'verified',proof:correction.proof}:correction&&l.state==='verified'?{...l,state:'received — verification inconclusive'}:l;
     });
     for(const i of items){
-        i.responses=links.filter(l=>l.target.session===i.session&&l.target.key===i.key);
-        const correction=plan?.corrections.find(c=>c.target.session===i.session&&c.target.key===i.key&&c.target.number===i.number);
-        if(correction)i.correctionNumber=correction.response.number;
+        const corrections=plan?.corrections.filter(c=>c.target.session===i.session&&c.target.key===i.key&&c.target.number===i.number)??[];
+        // An integrated answer must not hide another open scope of the same
+        // delivery/session. The planner has already removed answered identities.
+        const openScope=!!i.failureIds?.length&&corrections.length>0;
+        const pending=pendingCorrections(corrections)[0];
+        i.responses=links.filter(l=>l.target.session===i.session&&l.target.key===i.key&&
+            (!openScope||!corrections.some(c=>c.response.session===l.response.session))&&
+            (!pending||l.state!=='verified'));
+        if(!openScope&&(pending??corrections[0]))i.correctionNumber=(pending??corrections[0])!.response.number;
     }
     // Only explicit, verified corrective deliveries close historical failures.
     // A received or failed correction must never conceal an unresolved conflict.

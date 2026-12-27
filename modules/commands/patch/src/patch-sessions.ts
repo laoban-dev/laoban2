@@ -87,14 +87,14 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
             if(!session.succeeded)throw Error('Delivery session evidence could not be recorded');
         },
         recordResolution:async(root,result,work)=>{
-            const action=result.ignored?'ignore':'resolve';
+            const action=result.noChange?'no-change':result.ignored?'ignore':'resolve';
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);
             let failure:unknown,failed=false;
             const session=reportOutcome(await runSession(store,{...defaultSessionRecording,events:true},
                 {request:{name:'task'},args:[action,String(result.number)],metadata:{command:'task',git}},undefined,
                 async session=>{
-                    try{await session.event({kind:result.ignored?'resolution-ignored':'resolution-requested',resolution:{...result}});await work(session.id);}
+                    try{await session.event({kind:result.noChange?'resolution-no-change':result.ignored?'resolution-ignored':'resolution-requested',resolution:{...result}});await work(session.id);}
                     catch(e){failed=true;failure=e;}
                     return {commands:failed?makeErrorFromException('Task '+action,failure):value({succeeded:true}),evidence:[]};
                 },undefined,'task-'+action,{completionMetadata:async()=>({git:await snapshot(root),resolution:result})}),services.error);

@@ -15,3 +15,5 @@ export function parsePackage(path:string,files:readonly Member[],parse:(file:str
     if(!patch.length)throw Error('Empty change.patch');
     return {path,manifest:parseManifest(parse(path+':change.yaml',bytes('change.yaml'))),patch,message:validateCommitMessage(decodeUtf8(bytes('commit.txt')))};
 }
+
+export const handoverMember=(name:string,text:string):Member=>({path:'.laoban/handover/'+name,bytes:new TextEncoder().encode(text)});

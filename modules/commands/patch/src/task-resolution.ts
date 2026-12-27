@@ -1,0 +1,139 @@
+import type {PatchServices,AttentionItem} from './index';
+import type {ExecutionContext} from '@laoban/observability';
+import {isDocumentObject} from '@laoban/config-discovery';
+import type {Scope} from './project-scope';
+import type {ResolutionResult,TaskPatch} from './task-activity';
+import {canResolve,itemTask,selectFailure,ignoredFailures} from './attention-actions';
+import {resolutionContext} from './planner/resolution-handover';
+import {parseManifest,sameLogicalChange} from './delivery/manifest';
+import type {ResolutionReference} from './delivery/manifest';
+import {decodeUtf8,handoverMember} from './delivery/package';
+import type {Member} from './delivery/package';
+import {discover} from './inbox/discovery';
+import {reason} from './diagnostics';
+import type {ResolutionPlan} from './planner/resolution-planner';
+import {pendingCorrections} from './planner/corrections';
+import type {PlannerEvidence} from './evidence/contract';
+
+interface AttentionView {
+    readonly items:readonly AttentionItem[];
+    readonly history:readonly TaskPatch[];
+    readonly plan:ResolutionPlan|undefined;
+    readonly commits:ReadonlyMap<string,string>;
+    readonly normalised:PlannerEvidence|undefined;
+}
+
+
+async function readEvidence(s:PatchServices,path:string|undefined):Promise<Uint8Array|undefined>{
+    if(!path)return undefined;
+    try{return await s.configFiles.inspect(path)==='file'?await s.configFiles.readBytes(path):undefined;}catch{return undefined;}
+}
+export async function ignoreTasks(s:PatchServices,q:Scope,selector:string,view:AttentionView){
+    for(const result of ignoredFailures(view,selector)){
+        await s.recordResolution(q.root,result,async()=>{});
+        s.output('Ignored #'+result.number+' — '+result.filename+' (failure retained in history; verification unchanged).\n');
+    }
+}
+export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:string|undefined,view:AttentionView){
+    const a=s.patchAccess;
+    if(selector){
+        const matched=view.plan?.corrections.filter(c=>String(c.target.number)===selector||c.target.session===selector);
+        if(matched?.length&&!view.items.some(i=>canResolve(i)&&(String(i.number)===selector||i.session===selector))){
+            const correction=pendingCorrections(matched).at(-1)??matched.at(-1)!;
+            s.output('Patch #'+correction.target.number+' already has integrated correction #'+correction.response.number+
+                (correction.proof?' — affected failure verified by '+correction.proof.session:' — awaiting verification of the affected scope')+
+                '. No new resolution requested.\nUse patch status for current actions.\n');
+            return;
+        }
+    }
+    const selected=selectFailure(view,selector);
+    const i=selected,number=i.number!,targetSession=i.session!,key=i.key!;
+    const row=view.history.find(r=>r.session===(i.deliverySession??targetSession))??view.history.find(r=>r.key===key);
+    const result:ResolutionResult={targetSession,key,number,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false,
+        failureIds:i.failureIds,checkedRevision:i.checkedRevision??i.revision};
+    s.output('Selected '+(selector===undefined?'most recent outstanding failure ':selector.startsWith('-')?'previous outstanding failure ':'')+'#'+number+' — '+itemTask(i)+'\n'+
+        i.filename+' — '+i.state+' ('+targetSession+')\n');
+    await s.recordResolution(q.root,result,async resolutionSession=>{
+        s.output('Session: '+resolutionSession+'\n');
+        const head=await a.head(q.root);
+        if(head!==q.head)throw Error('HEAD changed since planning; run task resolve again.');
+        if(!await a.status(q.root))result.sourceRevision=head;
+        const manifest=row?.manifest;
+        const rebase=i.state==='rebase required';
+        const reportPath=i.failureReport??(i.checkedRevision?s.configFiles.paths.join(q.root,'.laoban','sessions',targetSession,'laoban-failure-'+targetSession+'.md'):undefined);
+        const context=resolutionContext(i,view.plan,view.commits,view.normalised?.integrations);
+        const report=await readEvidence(s,reportPath);
+        if(report)result.failureReport=reportPath;
+        const ref:ResolutionReference={number,session:targetSession,key};
+        const refs=[...(manifest?.resolves??[]).filter(r=>r.session!==targetSession&&!view.plan?.corrections.some(c=>c.proof&&
+            c.target.session===r.session&&c.target.key===r.key&&c.target.number===r.number)),ref];
+        const resolutionYaml='resolves:\n'+refs.map(r=>'  - number: '+r.number+'\n    session: '+r.session+'\n    key: '+r.key+'\n').join('');
+        const prompt='Laoban task: '+itemTask(i)+'\nProject: '+q.project+'\nPatch #'+number+': '+i.filename+'\n'+
+            'Development thread: '+(i.thread??'unknown')+'\nChange: '+(i.change??manifest?.change.id??'unknown')+'\n'+
+            'Original session: '+targetSession+'\nCurrent Git SHA: '+head+'\n'+
+            (i.revision?'Integrated revision: '+i.revision+'\n':'')+(i.subject?'Commit: '+i.subject+'\n':'')+
+            (!rebase&&result.checkedRevision?'Checked revision: '+result.checkedRevision+'\nVerification session: '+targetSession+'\n'+
+                (i.failureScopes?.length?'Affected failure evidence: '+i.failureScopes.join('; ')+'\n':'')+
+                (i.candidateNumbers?.length?'Candidate deliveries: '+i.candidateNumbers.map(n=>'#'+n).join(', ')+'\n':''):'')+
+            (!rebase?'Examine your contribution to the failure. Correct defects attributable to your change, but do not modify unrelated functionality to compensate for another delivery.\n':'')+
+            context+
+            (rebase?'Rebase the original delivery against the attached current source. Keep the project, thread and change IDs and supersedes list; increment attempt to '+((i.attempt??manifest?.change.attempt??1)+1)+'.\n':
+                i.state==='check inconclusive'?'Verification is inconclusive, not proof of a software defect. Investigate the evidence and establish a definitive check before proposing a code fix. The original commit is retained.\n':
+                'Investigate the reported verification failure. This does not establish that this patch caused the failure. The original commit is retained; fix forward with a new change ID in the same development thread.\n')+
+            (!rebase&&result.sourceRevision&&result.failureIds?.length?'If you determine no change is warranted, report the reason and evidence to the developer instead of returning a ZIP. Record that investigation with laoban task no-change '+resolutionSession+' --reason "<reason>". It does not clear the failure.\n':'')+
+            'If a code change is required, return a Laoban delivery ZIP following the project AI_DELIVERY.md instructions.\n'+
+            'Include the following in change.yaml to link this response to the exact failed delivery. Preserve inherited references on rebase; for a fix forward retain earlier references only if still addressed. Do not change reference values.\n'+resolutionYaml;
+        let extra='';
+        let optionalArchive:string|undefined;
+        if(!rebase&&report){
+            for(const path of [i.resolution?.archive,i.archive])if(path){
+                try{if(await s.configFiles.inspect(path)==='file'){optionalArchive=path;break;}}catch{/* Recreate if the earlier file has gone. */}
+            }
+        }
+        if(rebase||!report||!optionalArchive){
+            // Preserve original delivery material, including when the download
+            // has been removed. Never construct a missing patch from a subject.
+            let members:Member[]=[],reusable:string|undefined;
+            if(rebase){
+                for(const path of [i.resolution?.archive,i.archive]){
+                    if(!path)continue;
+                    try{
+                        const old=s.decodeDelivery(await a.read(path));
+                        const snapshot=old.find(m=>m.path==='.laoban/review.json');
+                        const meta:unknown=snapshot?JSON.parse(decodeUtf8(snapshot.bytes)):undefined;
+                        const source=old.filter(m=>['.laoban/handover/change.yaml','.laoban/handover/change.patch','.laoban/handover/commit.txt'].includes(m.path));
+                        if(source.length!==3)continue;
+                        const originalManifest=parseManifest(JSON.parse(decodeUtf8(source.find(m=>m.path.endsWith('/change.yaml'))!.bytes)));
+                        if(!manifest||!sameLogicalChange(originalManifest,manifest)||originalManifest.change.attempt!==manifest.change.attempt)continue;
+                        members=source;
+                        if(isDocumentObject(meta)&&meta.commitSha===head&&meta.dirty===false&&!await a.status(q.root)&&old.some(m=>m.path==='.laoban/handover/FOR_AI.md'&&decodeUtf8(m.bytes).includes(resolutionYaml))){reusable=path;break;}
+                    }catch{/* Unavailable, stale or oversized earlier archive: rebuild using the download if possible. */}
+                }
+                const found=members.length?[]:await discover(s,q,{});
+                const original=found.find(e=>e.pkg&&manifest&&sameLogicalChange(e.pkg.manifest,manifest)&&e.pkg.manifest.change.attempt===manifest.change.attempt)?.pkg;
+                if(original)members=[handoverMember('change.yaml',JSON.stringify(original.manifest,null,2)+'\n'),handoverMember('commit.txt',original.message),{path:'.laoban/handover/change.patch',bytes:original.patch}];
+                if(!members.length)extra='Original patch unavailable in this workspace; use the original delivery from the AI conversation.\n';
+            }
+            const taskMember=i.thread?[handoverMember('task.json',JSON.stringify({version:1,project:q.project,thread:{id:i.thread,title:itemTask(i)}},null,2)+'\n')]:[];
+            const current=reusable??await s.rebaseArchive(c,q.root,{sessionId:targetSession,members:[handoverMember('FOR_AI.md',prompt+extra),...taskMember,...members]});
+            result.archive=current;
+            s.output((rebase||!report?'Upload current source ZIP: ':'Current source ZIP (if needed): ')+current+'\n');
+        }else{
+            // Report is the compact handover. An earlier source snapshot is
+            // optional, not represented as the current revision.
+            result.archive=optionalArchive;s.output('Earlier source ZIP (if needed): '+optionalArchive+'\n');
+        }
+        if(report)s.output('Failure report: '+reportPath+'\n');
+        const details=report?new TextDecoder().decode(report):'';
+        const limit=24000;
+        const clipboard=prompt+extra+(result.archive?'Review ZIP: '+result.archive+'\n':'')+
+            (details?'\nFailure report:\n'+details.slice(0,limit)+(details.length>limit?'\n[Trimmed; upload full report: '+reportPath+']\n':''):'');
+        if(await a.head(q.root)!==head)throw Error('HEAD changed while preparing the handover; run task resolve again for current source.');
+        if(!s.copyToClipboard)throw Error('Clipboard unavailable; prepared files and instructions are listed above.\n'+clipboard);
+        try{await s.copyToClipboard(clipboard);}
+        catch(error){throw Error('Clipboard failed: '+reason(error)+'\nCopy these instructions manually:\n'+clipboard);}
+        if(result.sourceRevision&&await a.status(q.root))result.sourceRevision=undefined;
+        result.copied=true;
+        s.output('AI instructions copied to clipboard. Paste into the '+itemTask(i)+' conversation'+(rebase||!report?' after uploading the source ZIP':'')+'.\n');
+    });
+}

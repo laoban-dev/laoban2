@@ -26,7 +26,7 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         const task=title?{task:title}:{};
         if(revision&&d.patchCheck===true){
             integrations.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest?.change.attempt??null,
-                revision,parent,...(patch.manifest?.resolves?.length?{resolves:patch.manifest.resolves}:{}),...readIntegrationImpact(d.impact,parent,revision)});
+                revision,parent,...(patch.started?{started:patch.started}:{}),...(patch.manifest?.resolves?.length?{resolves:patch.manifest.resolves}:{}),...readIntegrationImpact(d.impact,parent,revision)});
         }
         if(patch.manifest&&(d.patchCheck===false||revision&&d.patchCheck===true)){
             admissions.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest.change.attempt,
@@ -76,8 +76,11 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
     // Live/unfinalised committed sessions are pending, even if a check was offered.
     for(const i of integrations)if(!records.find(r=>r.session===i.session)?.completed&&!verification.has(i.session+'/'+i.revision))
         verification.set(i.session+'/'+i.revision,{session:i.session,revision:i.revision,completed:null,outcome:'pending',wholeProject:false,checks:{kind:'missing',reasons:['Integration not finalised']}});
-    return {integrations,admissions,verification:[...verification.values()],investigations:resolutionActivities(records).map(r=>({
-        session:r.session,targetSession:r.targetSession,key:r.key,number:r.number,kind:r.ignored?'ignored':'requested'
+    return {integrations,admissions,verification:[...verification.values()],investigations:resolutionActivities(records).filter(r=>r.copied||r.ignored||r.noChange).map(r=>({
+        session:r.session,targetSession:r.targetSession,key:r.key,number:r.number,kind:r.ignored?'ignored':r.noChange?'no-change':'requested',
+        ...(r.completed?{completed:r.completed}:{}),...(r.failureIds?{failureIds:r.failureIds}:{}),...(r.sourceRevision?{sourceRevision:r.sourceRevision}:{}),
+        ...(r.checkedRevision?{checkedRevision:r.checkedRevision}:{}),
+        ...(r.noChange?{evidence:r.noChange.reason,requestSession:r.noChange.requestSession}:{})
     }))};
 }
 
