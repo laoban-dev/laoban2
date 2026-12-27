@@ -35,7 +35,7 @@ test('without worker dispatch, all deliveries commit before one shared local che
     assert.equal(new Set(history.rows.map(r=>r.revision)).size,2);
     assert.equal(f.git('rev-parse','laoban/thread/first-task'),f.git('rev-parse','HEAD~1'));
     assert.equal(f.git('rev-parse','laoban/thread/remote-workers'),f.sha());
-    assert.match(await f.ok('status'),/included with/);
+    assert.match(await f.ok('status'),/shared with #\d+/);
     assert.deepEqual((await status(f)).items,[]);
 });
 
@@ -58,7 +58,7 @@ test('one failed local batch check marks every integrated member, preserves conf
     assert.deepEqual(failed.map(r=>r.filename).sort(),['first.zip','last.zip']);
     assert.equal(new Set(failed.map(r=>r.archive)).size,1);assert.ok(failed[0]!.archive);
     assert.ok(rows.some(r=>r.filename==='conflict.zip'&&r.state==='rebase required'));
-    assert.match(await f.ok('status'),/included with/);
+    assert.match(await f.ok('status'),/shared with #\d+/);
     assert.match(await f.ok('inbox'),/REBASE ALREADY REQUESTED  conflict.zip/);
     assert.match(await f.ok('receive'),/REBASE ALREADY REQUESTED  conflict.zip/);
     assert.equal(f.git('status','--porcelain'),'');

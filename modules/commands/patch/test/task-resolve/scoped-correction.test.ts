@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile,readdir,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {StatusRecord} from '@laoban/session';
+import {compactPatchName} from '../../src/task-overview';
 import {fixture,runCli} from '../../test-support/typed-fixture';
 import {linkedStatus,reference,resolve} from '../../test-support/task-resolve-support';
 
@@ -70,10 +71,15 @@ test('an integrated correction for #99 is not requested again; a failed full che
     assert.ok(plan.evidence.verification.some((v:{session:string;outcome:string})=>v.session===ref.session&&v.outcome==='failed'));
     const view=await linkedStatus(f);
     assert.equal(view.links.find(l=>l.target.number===ref.number)?.state,'verified');
+    const unattributed=view.items.find(i=>i.session===checkId);
+    assert.equal(unattributed?.filename,'laoban check');
+    assert.equal(unattributed?.number,undefined);
+    assert.ok(!view.actions.needsResolution.some(a=>a.session===checkId));
     assert.equal(view.recovered.find(r=>r.patch.number===ref.number)?.proof.session,checkId);
     const overview=await runCli(f.root,['task','status']);
     assert.equal(overview.status,0,overview.stderr);
-    assert.match(overview.stdout,/Review.*#99 restore-migrated-test-typecheck\.zip.*resolved by #/);
+    assert.ok(overview.stdout.includes(compactPatchName('#99 restore-migrated-test-typecheck.zip')));
+    assert.match(overview.stdout,/Review.*resolved by #/);
     assert.match(overview.stdout,/Speeding up test.*scope verified for #99/);
     assert.match(overview.stdout,/Failed scope: test:2 @laoban\/command-migration/);
     assert.doesNotMatch(overview.stdout,/task resolve 99/);

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {planResolution} from '../src/planner/resolution-planner';
+import {standaloneCheckAttention} from '../src/planner/check-attention';
+import {parseManifest} from '../src/delivery/manifest';
+import {attentionActions} from '../src/attention-actions';
 import {formatResolutionPlan} from '../src/planner/format-plan';
 import type {RevisionHistory} from '../src/planner/history';
 import type {PlannerEvidence,IntegrationFact,VerificationFact,CheckFact,AdmissionFact,FailureIdentity} from '../src/evidence/contract';
@@ -244,4 +247,32 @@ test('a corrective response is not itself a pass; missing, blocked, stale and re
     assert.ok(wrong.failures.some(f=>f.failure.id==='inventory'));
     const stale=planResolution({...before,verification:[original,observed(11,[checks([])]),migration]},history(14));
     assert.equal(stale.corrections[0]?.proof,undefined);
+});
+
+test('standalone check attention identifies actual candidates, not the last committed patch',()=>{
+    const integrations=[integration(12),integration(13,['other'])];
+    const observations=[observed(11,[checks([])]),observed(13,[checks(['A'])])];
+    const plan=planResolution(facts(integrations,observations),history(13));
+    const patches=integrations.map(i=>({key:i.key,number:i.number,session:i.session,revision:i.revision,
+        manifest:parseManifest({version:1,project:'@test/project',baseRevision:sha(11),thread:{id:'thread',title:'Review'},change:{id:'change-'+i.number,attempt:1}}),
+        filename:i.number+'.zip',state:'check pending',started:null,completed:null})).reverse();
+    const check={revision:sha(13),state:'failed' as const,session:'check-13'};
+    const action=standaloneCheckAttention(check,plan,patches);
+    assert.equal(action.length,1);
+    assert.equal(action[0]?.number,12);
+    assert.equal(action[0]?.filename,'12.zip');
+    assert.equal(action[0]?.session,'check-13');
+    assert.equal(action[0]?.deliverySession,'receive-12');
+    assert.equal(action[0]?.checkedRevision,sha(13));
+    assert.equal(attentionActions(action,[]).needsResolution[0]?.nextAction,'task resolve 12');
+    const insufficient=planResolution(facts([integration(12),{...integration(13),beforeGraph:missing}],observations),history(13));
+    const unknown=standaloneCheckAttention(check,insufficient,patches);
+    assert.equal(unknown.length,1);
+    assert.equal(unknown[0]?.number,undefined);
+    assert.equal(unknown[0]?.thread,undefined);
+    assert.equal(attentionActions(unknown,[]).needsAttention[0]?.nextAction,'laoban log --failure --session check-13 --clip');
+    assert.equal(standaloneCheckAttention(check,undefined,patches)[0]?.number,undefined);
+    const repeated=planResolution(facts(integrations,[...observations,observed(14,[checks(['A'])])]),history(14));
+    assert.equal(standaloneCheckAttention(check,repeated,patches)[0]?.number,12);
+    assert.deepEqual(standaloneCheckAttention({revision:sha(14),state:'failed',session:'check-14'},repeated,patches),[]);
 });

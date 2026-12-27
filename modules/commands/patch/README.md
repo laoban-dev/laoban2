@@ -124,8 +124,15 @@ pruning legacy sessions. It stores identities, not deleted verification evidence
 delivery and recorded outcome when there is no outstanding work. Tasks with
 outstanding work show one row for every action and its delivery, newest session
 first within each task. Patch filenames and commit subjects identify the work.
-Use `--full-message` on task status or compact patch status to see the original
-commit message instead of its first 60 characters. An unfinished
+Compact tables limit filenames and first-line commit subjects to 36 characters,
+with an ellipsis for clipping. Subjects prefer a word boundary; filenames
+retain their identifying suffix. Use `--full-message` to see the original
+message (including its body), or `--full` for detailed evidence and filenames.
+Shared checks refer to other patch numbers rather than long filenames.
+Recent recoveries are ordered by the verification event, then delivery session.
+Standalone failed checks name only planner-supported candidates; otherwise
+they remain project actions with a log command, not arbitrarily attributed
+to the last commit. An unfinished
 check is not evidence of a running process; verify when no check is running.
 Resolution prompts prepared for the clipboard are not proof that a conversation
 has received them. Recent recoveries remain visible. Use `--all` to include

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {attentionActions} from '../../src/attention-actions';
-import {taskOverview,formatTaskOverview} from '../../src/task-overview';
+import {taskOverview,formatTaskOverview,compactPatchName,compactSubject,messageRows} from '../../src/task-overview';
 import type {OverviewTask} from '../../src/task-overview';
 import type {TaskPatch} from '../../src/task-activity';
 
@@ -47,4 +47,18 @@ test('one row per outstanding delivery, including identical next actions; idle t
     assert.match(text,/feat: x+…/);assert.doesNotMatch(text,/Explain purpose/);
     const full=formatTaskOverview({project:'@test/project',revision:latest.revision!,check:'pending',dirty:false,headMoved:false},overview,[],true);
     assert.ok(full.includes('feat: '+'x'.repeat(75)));assert.match(full,/Explain purpose/);
+});
+
+test('compact columns bound filenames and first-line subjects, preferring natural breaks',()=>{
+    const file='laoban-persistent-patch-ids-and-task-context.zip';
+    const compact=compactPatchName(file);
+    assert.equal(compact.length,36);
+    assert.ok(compact.startsWith('laoban-'));
+    assert.ok(compact.endsWith('.zip'));
+    assert.ok(compact.includes('…'));
+    assert.equal(compactSubject('feat(patch): preserve compact status using planner\n\nbody'),'feat(patch): preserve compact…');
+    assert.equal(compactSubject('short subject\r\nlong body'),'short subject');
+    assert.equal(compactSubject('x'.repeat(80)).length,36);
+    assert.equal(compactPatchName('short.zip'),'short.zip');
+    assert.deepEqual(messageRows(['x'],1,'subject\nbody',true),[['x','subject'],['','body']]);
 });

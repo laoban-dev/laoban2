@@ -16,6 +16,12 @@ export function readVerificationBatch(raw:unknown):VerificationBatch|undefined {
     if(!members.some(m=>m.revision===raw.revision&&m.session===raw.session))return;
     return {revision:raw.revision,session:raw.session,members};
 }
-export function batchLabel(batch:VerificationBatch,session:string):string {
-    return 'included with '+batch.members.filter(m=>m.session!==session).map(m=>m.filename).join(', ');
+export function batchLabel(batch:VerificationBatch,session:string,numbers?:ReadonlyMap<string,number>):string {
+    const others=batch.members.filter(m=>m.session!==session);
+    if(!numbers)return 'included with '+others.map(m=>m.filename).join(', ');
+    const known=others.flatMap(m=>{const n=numbers.get(m.session);return n===undefined?[]:['#'+n];});
+    const unknown=others.length-known.length;
+    const visible=known.slice(0,3);
+    const remaining=unknown+known.length-visible.length;
+    return 'shared with '+[...visible,...(remaining?[remaining+' more']:[])].join(', ');
 }

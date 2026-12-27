@@ -93,3 +93,17 @@ test('recent recoveries are limited after ordering by verification completion, n
     const result=await recentRecoveries([newer,older],evidence,[],head,async(x,y)=>x===y||y===head,1);
     assert.equal(result[0]?.patch.number,99);
 });
+
+test('recoveries with the same proof are grouped in session order, not ID order; standalone checks do not blame HEAD',async()=>{
+    const patch=(number:number,revision:string,session:string):TaskPatch=>({key:'review/'+number,number,session,filename:number+'.zip',revision,state:'check failed',started:null,completed:null});
+    const a=patch(99,'a','old'),b=patch(5,'b','newer'),c=patch(7,'c','newest');
+    const evidence:Verification[]=[
+        {revision:'head',session:'pass',state:'passed',completed:'2026-12-27T12:00:00Z'},
+        {revision:'c',session:'standalone-check',state:'failed'},
+        {revision:'b',session:b.session,state:'failed'},
+        {revision:'a',session:a.session,state:'failed'},
+    ];
+    const result=await recentRecoveries([c,b,a],evidence,[],'head',async(x,y)=>x===y||y==='head');
+    assert.deepEqual(result.map(r=>r.patch.number),[5,99]);
+    assert.deepEqual(result.map(r=>r.proof.session),['pass','pass']);
+});

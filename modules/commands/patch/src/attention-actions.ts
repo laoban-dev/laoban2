@@ -1,6 +1,6 @@
 import {batchLabel} from './delivery/verification-batch';
 import type {AttentionItem} from './index';
-import type {ResolutionLink} from './task-activity';
+import type {ResolutionLink,TaskPatch} from './task-activity';
 
 export const canResolve=(i:AttentionItem)=>i.correctionNumber===undefined&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
 export const nextAction=(i:AttentionItem)=>i.correctionNumber!==undefined?'laoban check --all --build':i.responses?.some(l=>l.state==='received — new')?'patch receive':
@@ -19,7 +19,7 @@ const sameResponse=(i:AttentionItem,l:ResolutionLink)=>{
 const sameTarget=(i:AttentionItem,l:ResolutionLink)=>i.session===l.target.session&&i.key===l.target.key&&i.number===l.target.number;
 export type AttentionStage='needsResolution'|'resolutionRequested'|'resolutionReceived'|'incoming'|'inProgress'|'needsAttention'|'ignored';
 export interface AttentionAction {
-    filename:string;number?:number|undefined;task:string;taskId?:string|undefined;session?:string|undefined;status:string;subject?:string|undefined;message?:string|undefined;nextAction:string;resolves:number[];
+    filename:string;number?:number|undefined;task:string;taskId?:string|undefined;session?:string|undefined;deliverySession?:string|undefined;status:string;subject?:string|undefined;message?:string|undefined;nextAction:string;resolves:number[];
 }
 export const actionHeadings:Readonly<Record<AttentionStage,string>>={
     needsResolution:'Needs resolution',resolutionRequested:'Resolution requested (clipboard prepared)',resolutionReceived:'Resolution received',
@@ -27,8 +27,9 @@ export const actionHeadings:Readonly<Record<AttentionStage,string>>={
 };
 /** Presentation only. Keep original failures in the evidence until actually
  * verified. Fold them into the actionable response, not a separate duplicate. */
-export function attentionActions(items:readonly AttentionItem[],links:readonly ResolutionLink[]):Record<AttentionStage,AttentionAction[]>{
+export function attentionActions(items:readonly AttentionItem[],links:readonly ResolutionLink[],history:readonly TaskPatch[]=[]):Record<AttentionStage,AttentionAction[]>{
     const actions:Record<AttentionStage,AttentionAction[]>={needsResolution:[],resolutionRequested:[],resolutionReceived:[],incoming:[],inProgress:[],needsAttention:[],ignored:[]};
+    const numbers=new Map(history.map(p=>[p.session,p.number] as const));
     const linked=links.flatMap(l=>{
         if(!l.state.startsWith('received — '))return [];
         const response=items.find(i=>sameResponse(i,l)&&!i.resolution?.ignored);
@@ -42,7 +43,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
             i.resolution?.copied?'resolutionRequested':i.inspectSession?'needsAttention':'needsResolution':
             resolves.length||i.correctionNumber!==undefined?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
-        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state)+(i.batch?' ('+batchLabel(i.batch,i.session??'')+')':''),resolves,
+        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state+(i.checkedRevision?' — candidate':''))+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});
     }
     return actions;
