@@ -5,8 +5,10 @@ import type {ResolutionPlan} from './planner/resolution-planner';
 import type {ResolutionLink,TaskPatch,ResolutionResult,ResolutionActivity} from './task-activity';
 
 export const canResolve=(i:AttentionItem)=>i.correctionNumber===undefined&&!(i.batch&&i.inspectSession)&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
+const unrequested=(i:AttentionItem)=>!i.resolution?.copied&&!i.investigation;
+const requestSession=(i:AttentionItem)=>i.investigation?.noChange?.requestSession??(i.resolution?.copied?i.resolution.session:undefined);
 export const nextAction=(i:AttentionItem)=>i.correctionNumber!==undefined?'laoban check --all --build':i.responses?.some(l=>l.state==='received — new')?'patch receive':
-    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':i.inspectSession?'laoban log --failure --session '+i.inspectSession+' --clip':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
+    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':i.inspectSession?'laoban log --failure --session '+i.inspectSession+' --clip':i.investigation?'laoban log --failure --session '+i.session+' --clip':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
     ['check required','check inconclusive','check pending'].includes(i.state)?'laoban check --all':
     i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover'?'Wait / check status':
     i.state==='closed-thread'?'Reopen task':i.state.startsWith('interrupted')?'patch receive':i.reason??'Inspect';
@@ -42,7 +44,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
     // conversation/observation the same actionable handover command.
     const selectable={items:items.filter(i=>!covered.has(i)),history};
     const handovers=new Map<AttentionItem,number>(),anchors=new Map<string,number>();
-    for(const i of orderedFailures(selectable).filter(i=>!i.resolution?.copied)){
+    for(const i of orderedFailures(selectable).filter(unrequested)){
         const group=investigationKey(i);
         if(!group)continue;
         const number=anchors.get(group)??i.number!;
@@ -53,7 +55,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         if(!ignored&&covered.has(i))continue;
         const resolves=[...new Set(linked.filter(x=>x.response===i).map(x=>x.link.target.number))];
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
-            i.resolution?.copied?'resolutionRequested':i.inspectSession?'needsAttention':'needsResolution':
+            i.resolution?.copied?'resolutionRequested':i.inspectSession||i.investigation?'needsAttention':'needsResolution':
             resolves.length||i.correctionNumber!==undefined?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
         actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state+(i.investigation?' — investigated, no change':i.checkedRevision?' — candidate':''))+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':stage==='needsResolution'&&handovers.has(i)?'task resolve '+handovers.get(i):nextAction({...i,responses:undefined})});
@@ -71,10 +73,10 @@ function orderedFailures(view:FailureSelection,forIgnore=false):AttentionItem[]{
     const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
     return view.items.filter(i=>(canResolve(i)||forIgnore&&!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed')&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
 }
-/** A prepared handover is outstanding evidence, but not a new request.
- * Explicit selectors continue to reach it for replay or a refreshed archive. */
+/** Prepared handovers and completed investigations are not new requests.
+ * Explicit selectors still permit a deliberate replay; neither clears failure. */
 export function nextUnrequestedFailure(view:FailureSelection):AttentionItem|undefined{
-    return orderedFailures(view).find(i=>!i.resolution?.copied);
+    return orderedFailures(view).find(unrequested);
 }
 /** Commission the same conversation once for a scoped observation. Rebase
  * attempts and unscoped legacy failures still need individual handovers. */
@@ -86,12 +88,12 @@ export function investigationMembers(view:FailureSelection,selected:AttentionIte
     const group=investigationKey(selected);
     if(!group)return [selected];
     return [selected,...orderedFailures(view).filter(i=>i!==selected&&investigationKey(i)===group&&
-        (!i.resolution?.copied||replay&&selected.resolution?.copied&&i.resolution.session===selected.resolution.session))];
+        (unrequested(i)||replay&&!!requestSession(selected)&&requestSession(i)===requestSession(selected)))];
 }
 export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
     const outstanding=orderedFailures(view,forIgnore);
     let selected:AttentionItem|undefined;
-    if(selector===undefined)selected=forIgnore?outstanding[0]:outstanding.find(i=>!i.resolution?.copied);
+    if(selector===undefined)selected=forIgnore?outstanding[0]:outstanding.find(unrequested);
     else if(/^-[1-9]\d*$/.test(selector))selected=outstanding[Number(selector.slice(1))];
     else if(/^[1-9]\d*$/.test(selector)){
         const matches=outstanding.filter(i=>i.number===Number(selector));
@@ -135,8 +137,16 @@ export function identifyAttention(items:readonly AttentionItem[],history:readonl
         // A request is specific to a failed attempt/check session. A replacement
         // or a later failed check is new evidence and must demand attention again.
         const matches=resolutions.filter(r=>r.targetSession===i.session&&r.key===i.key&&r.number===i.number);
-        const request=matches.find(r=>r.copied&&(!i.failureIds?.length||!r.failureIds||i.failureIds.every(id=>r.failureIds!.includes(id))));
-        i.investigation=request&&matches.find(r=>r.noChange?.requestSession===request.session);
+        const checkedRevision=i.checkedRevision??i.revision;
+        const requests=matches.filter(r=>r.copied&&(!r.checkedRevision||r.checkedRevision===checkedRevision)&&
+            (!i.failureIds?.length||!r.failureIds||i.failureIds.every(id=>r.failureIds!.includes(id))));
+        const request=requests[0];
+        // A duplicate handover of unchanged evidence cannot undo a completed
+        // investigation. A different check, source or expanded scope can.
+        i.investigation=request?.sourceRevision&&checkedRevision&&i.failureIds?.length?
+            matches.find(r=>r.noChange&&r.checkedRevision===checkedRevision&&r.sourceRevision===request.sourceRevision&&
+                !!r.failureIds&&i.failureIds!.every(id=>r.failureIds!.includes(id))&&requests.some(q=>q.session===r.noChange!.requestSession&&
+                    q.checkedRevision===checkedRevision&&q.sourceRevision===r.sourceRevision&&!!q.failureIds)):undefined;
         i.resolution=matches.find(r=>r.ignored)??(i.investigation?undefined:request??matches.find(r=>!r.copied&&!r.noChange));
     }
 }

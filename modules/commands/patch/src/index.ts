@@ -436,7 +436,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             const requests=resolutionActivities(await s.readDeliverySessions(q.root,q.project));
             const result=noChangeResult(requests,requestSession,o.reason);
             await s.recordResolution(q.root,result,async()=>{});
-            s.output('Recorded no-change investigation for '+[result,...result.additionalTargets??[]].map(r=>'#'+r.number).join(', ')+' ('+requestSession+'). Failure evidence retained; verification unchanged.\n');
+            s.output('Recorded no-change investigation for '+[result,...result.additionalTargets??[]].map(r=>'#'+r.number).join(', ')+' ('+requestSession+'). Failure evidence retained; verification unchanged.\nNext: laoban task resolve (advance to another eligible investigation).\n');
         })});
     registerCommand(cli,task,{name:'ignore',description:'Accept outstanding failures without resolving them',
         arguments:[{syntax:'<numbers...>',description:'Patch number, comma-separated patch numbers, or exact failure session ID'}],

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attentionActions,identifyAttention,resolveAttention} from '../../src/attention-actions';
+import {attentionActions,identifyAttention,resolveAttention,selectFailure,nextUnrequestedFailure} from '../../src/attention-actions';
 import {resolutionLinks} from '../../src/task-activity';
 import type {ResolutionActivity,TaskPatch} from '../../src/task-activity';
 import type {AttentionItem,ChangeManifest} from '../../src';
@@ -81,7 +81,7 @@ test('attention gets patch numbers only from retained session evidence',()=>{
 });
 
 test('a no-change investigation ends only its exact scoped request, not the outstanding failure',()=>{
-    const scoped={...request,failureIds:['compile-a']};
+    const scoped={...request,failureIds:['compile-a'],checkedRevision:red.revision,sourceRevision:red.revision};
     const receipt:ResolutionActivity={...scoped,session:'investigation',copied:false,noChange:{requestSession:scoped.session,reason:'No change warranted'}};
     const matching:AttentionItem={...item(red),failureIds:['compile-a']};
     const independent:AttentionItem={...item(red),failureIds:['compile-b']};
@@ -90,5 +90,32 @@ test('a no-change investigation ends only its exact scoped request, not the outs
     assert.equal(matching.resolution,undefined);
     assert.equal(independent.investigation,undefined);
     assert.equal(independent.resolution,undefined);
-    assert.deepEqual(attentionActions([matching,independent],[]).needsResolution.map(a=>a.number),[17,17]);
+    const view={items:[matching,independent],history:[red]};
+    assert.equal(nextUnrequestedFailure(view),independent);
+    assert.equal(selectFailure({items:[matching],history:[red]},'17'),matching);
+    const actions=attentionActions(view.items,[]);
+    assert.deepEqual(actions.needsResolution.map(a=>a.number),[17]);
+    assert.match(actions.needsAttention[0]!.status,/investigated, no change/);
+    assert.match(actions.needsAttention[0]!.nextAction,/laoban log --failure/);
+    // New observation, revised checked tree or an expanded scope are new work.
+    for(const changed of [
+        {...item(red),session:'later-check',failureIds:['compile-a']},
+        {...item(red),checkedRevision:'b'.repeat(40),failureIds:['compile-a']},
+        {...item(red),failureIds:['compile-a','compile-b']}
+    ] satisfies AttentionItem[]){
+        identifyAttention([changed],[red],[receipt,scoped]);
+        assert.equal(changed.investigation,undefined);
+        assert.equal(nextUnrequestedFailure({items:[changed],history:[red]}),changed);
+    }
+    assert.equal(nextUnrequestedFailure({items:[matching],history:[red]}),undefined);
+    // The developer already went around the loop once before upgrading.
+    // A duplicate clipboard handover cannot erase the earlier conclusion.
+    const duplicate={...scoped,session:'duplicate'};
+    identifyAttention([matching],[red],[duplicate,receipt,scoped]);
+    assert.equal(matching.investigation,receipt);
+    assert.equal(nextUnrequestedFailure({items:[matching],history:[red]}),undefined);
+    const refreshed={...duplicate,sourceRevision:'c'.repeat(40)};
+    identifyAttention([matching],[red],[refreshed,receipt,scoped]);
+    assert.equal(matching.investigation,undefined);
+    assert.equal(matching.resolution,refreshed);
 });

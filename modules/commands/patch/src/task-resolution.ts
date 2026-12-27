@@ -49,9 +49,13 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
     const selected=selector===undefined?nextUnrequestedFailure(view):selectFailure(view,selector);
     if(!selected){
         const prepared=view.items.filter(i=>canResolve(i)&&i.resolution?.copied&&!i.resolution.ignored);
-        if(!prepared.length)throw Error('No matching outstanding failed delivery; use patch status to see actions');
-        s.output('No new resolution requests. Handover already prepared for '+
-            [...new Set(prepared.map(i=>'#'+i.number))].join(', ')+'.\nUse task resolve <number> to prepare one again.\n');
+        const investigated=view.items.filter(i=>canResolve(i)&&i.investigation&&!i.resolution?.ignored);
+        if(!prepared.length&&!investigated.length)throw Error('No matching outstanding failed delivery; use patch status to see actions');
+        const numbers=(items:readonly AttentionItem[])=>[...new Set(items.map(i=>'#'+i.number))].join(', ');
+        s.output('No new resolution requests.\n'+
+            (prepared.length?'Handover already prepared for '+numbers(prepared)+'.\n':'')+
+            (investigated.length?'Investigation completed (no change) for '+numbers(investigated)+'. Failure remains unresolved; inspect other candidates or the failed check (patch status).\n':'')+
+            'Use task resolve <number> to deliberately prepare one again.\n');
         return;
     }
     const i=selected,number=i.number!,targetSession=i.session!;

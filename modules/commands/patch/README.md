@@ -523,7 +523,11 @@ This writes an ordinary investigation session, linked to the copied request,
 failure identities and inspected source revision. No source archive, check,
 ignore or delivery is created. The failure remains in the plan until actual
 verification or another explicit action resolves it. A no-change receipt does
-not prevent a developer from commissioning a fresh investigation.
+not automatically commission the same investigation again. Automatic resolution
+advances to the next eligible candidate; if none remains, it reports completed
+investigations and outstanding evidence. A different check or expanded failure
+scope is eligible again. An explicit patch selector can deliberately replay
+a completed investigation.
 
 ### Comparable verification evidence
 

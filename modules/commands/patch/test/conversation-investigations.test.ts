@@ -113,6 +113,7 @@ test('one clipboard handover per conversation, exact scopes survive sessions and
     assert.equal(commitMessage({manifest,message:'fix: correction'}).match(/^Resolves:/gm)?.length,2);
     assert.throws(()=>parseManifest({...manifest,resolves:[refs[0],refs[0]]}),/resolves/);
     assert.throws(()=>parseManifest({...manifest,resolves:[refs[0],{...refs[0],number:99}]}),/resolves/);
+    records.push(record('receipt-2',noChangeResult(resolutionActivities(records),'request-2','Reviewed both changes')));
     await resolve();
     assert.match(prompts[1]!,/Laoban task: Speeding up test/);
     assert.match(prompts[1]!,/Patch #197:/);
@@ -121,12 +122,16 @@ test('one clipboard handover per conversation, exact scopes survive sessions and
     assert.match(output.at(-1)!,/No new resolution requests/);
     // Explicit replay retains the group rather than commissioning the other conversation.
     await resolve('196');assert.match(prompts[2]!,/Patch #198:/);
-    const noChange=noChangeResult(resolutionActivities(records),'request-4','Reviewed both changes; no defect attributable');
+    const noChange=noChangeResult(resolutionActivities(records),'request-5','Reviewed both changes; no defect attributable');
     records.push(record('no-change',noChange));
     const facts=normalisePlannerEvidence(records,[],project).investigations;
-    assert.deepEqual(facts.filter(f=>f.kind==='no-change').map(f=>[f.number,f.failureIds]).sort((a,b)=>Number(a[0])-Number(b[0])),[[196,['A']],[198,['B']]]);
+    assert.deepEqual(facts.filter(f=>f.kind==='no-change'&&f.requestSession==='request-5').map(f=>[f.number,f.failureIds]).sort((a,b)=>Number(a[0])-Number(b[0])),[[196,['A']],[198,['B']]]);
     assert.equal(planResolution({...evidence,investigations:facts},ancestry).failures.length,3);
-    assert.throws(()=>noChangeResult(resolutionActivities(records),'request-4','again'),/already recorded/);
+    assert.throws(()=>noChangeResult(resolutionActivities(records),'request-5','again'),/already recorded/);
+    await resolve();
+    assert.equal(prompts.length,3);
+    assert.match(output.at(-1)!,/Investigation completed \(no change\) for #196, #198/);
+    assert.deepEqual(attentionActions(view().items,[],history).needsAttention.map(a=>a.number).sort(),[196,198]);
     // A response referencing both candidates is still assessed against each
     // original failure's coverage, not the group or whole-check outcome.
     const corrected:IntegrationFact={...integration(199,15,['A','B']),resolves:refs,started:'2026-12-27T10:03:00Z'};

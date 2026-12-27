@@ -114,6 +114,14 @@ test('no-change receipt uses the handover revision and scope without a new archi
     assert.equal(receipt.requestSession,request);assert.equal(receipt.sourceRevision,sha);assert.ok(receipt.failureIds.length);
     const view=await linkedStatus(f);
     assert.ok(view.items.some(i=>i.number===ref.number&&i.state==='check failed'&&!i.resolution?.copied));
+    assert.ok(view.actions.needsAttention.some(a=>a.number===ref.number&&a.status.includes('investigated, no change')));
+    const beforeRepeat=await readdir(sessions);
+    let repeatedCopies=0;
+    const repeat=await resolve(f,undefined,async()=>{repeatedCopies++;});
+    assert.equal(repeat.status,0,repeat.stderr);
+    assert.match(repeat.stdout,/Investigation completed \(no change\).*Failure remains unresolved/);
+    assert.equal(repeatedCopies,0);
+    assert.deepEqual(await readdir(sessions),beforeRepeat);
     const duplicate=await runCli(f.root,['task','no-change',request,'--reason','again']);
     assert.notEqual(duplicate.status,0);assert.match(duplicate.stderr,/already recorded/);
 });
