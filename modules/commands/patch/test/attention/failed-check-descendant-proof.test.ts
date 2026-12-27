@@ -11,6 +11,9 @@ test('failed project check retains archive and is cleared by a full successful d
     await f.put('source.txt','fixed\n');f.git('add','.');f.git('commit','-qm','fix forward');
     const partial=await runCli(f.root,['check','--module','a']);assert.equal(partial.status,0,partial.stderr);
     s=await state(f);assert.equal(s.check,'unverified');assert.equal(s.items.length,1);
+    assert.equal(s.items[0]?.filename,'red.zip');
+    assert.match(await f.ok('plan'),/HEAD .* — PARTIAL/);
+    assert.match(await f.ok('status'),/HEAD .* — UNVERIFIED/);
     const full=await runCli(f.root,['check','--all']);assert.equal(full.status,0,full.stderr);
     s=await state(f);assert.equal(s.check,'passed');assert.deepEqual(s.items,[]);
     assert.equal((await threads(f))[0]!.summary,'no outstanding deliveries');

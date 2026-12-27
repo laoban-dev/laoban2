@@ -20,6 +20,9 @@ export function projectVerification(plan:ResolutionPlan,facts:PlannerEvidence,ev
         rows.push({...e,state:state(v)});
     }
     for(const e of legacy.rows)if(!owner(e)||!known.has(owner(e)!))rows.push(e);
-    const current=plan.headSession?plan.headVerification==='partial'?'inconclusive':plan.headVerification:legacy.current;
+    // A successful scoped check is definitive for its scope, but the whole
+    // revision remains unverified. Inconclusive means evidence could not
+    // establish the outcome, not that only a subset was checked.
+    const current=plan.headSession?plan.headVerification==='partial'?'unverified':plan.headVerification:legacy.current;
     return {rows,current,session:plan.headSession??legacy.session};
 }
