@@ -252,8 +252,9 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const failedPackages=new Set<string>();
     const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
         directory:options.directory,all:options.all,workers:options.workers,...(verification?{version:verificationVersion}: {})};
+    const wholeProject=options.all===true&&!options.module&&!options.component&&!options.project&&!options.folder&&intent.mode!=='failing'&&impact.fullValidation===true;
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
-        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,...(git?{git}:{})}},planDocument,async session=>{
+        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,wholeProject,...(git?{git}:{})}},planDocument,async session=>{
             if(capture)capture.session=session;
             onSession?.(session.id);
             debugMessage(context,'scripts',()=> 'Session: '+session.id);

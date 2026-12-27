@@ -1,3 +1,4 @@
+import {acquirePlannerEvidence} from './evidence/acquire';
 import {reportOutcome} from '@laoban/command-support';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {value,makeErrorFromException} from '@laoban/errors';
@@ -11,7 +12,7 @@ import {defaultSessionRecording,readSessionHistory,runSession,selectSessionHisto
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
-export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'>{
+export function patchSessions(services:ScriptCommandServices):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'|'readPlannerEvidence'>{
     const snapshot=async(root:string):Promise<GitSnapshot>=>{
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
@@ -39,6 +40,7 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
     };
     return {
         readDeliverySessions,
+        readPlannerEvidence:async(root,project)=>acquirePlannerEvidence(services,root,project,await readDeliverySessions(root)),
         recordDelivery:async(root,action,result,work)=>{
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);

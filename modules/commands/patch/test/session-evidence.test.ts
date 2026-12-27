@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {revisionSnapshot,missingImpact} from '@laoban/module-discovery';
+import type {ImpactService} from '@laoban/module-discovery';
+import type {StatusRecord} from '@laoban/session';
+import {normalisePlannerEvidence} from '../src/evidence/adapter';
+import {readIntegrationImpact} from '../src/evidence/impact-record';
+import {deliveryFixture,runCli} from '../test-support/typed-fixture';
+import type {DeliveryHistoryRecord} from '../src';
+import {failureIdentity} from '../src/evidence/check-observations';
+
+const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40);
+const manifest={version:1,project:'@test/project',baseRevision:a,thread:{id:'test',title:'Test'},change:{id:'first',attempt:1}};
+const impact={...missingImpact(revisionSnapshot(a),revisionSnapshot(b),'missing'),beforeGraph:{kind:'known',value:{modules:[{name:'m',file:'m/module.laoban.yaml'}],edges:[]}},afterGraph:{kind:'known',value:{modules:[{name:'m',file:'m/module.laoban.yaml'}],edges:[]}},paths:{kind:'known',value:['m/test.ts']},impact:{kind:'known',value:{changed:['m'],affected:['m'],fullValidation:false}}} as const;
+const session=(id:string,delivery:object):DeliveryHistoryRecord=>({session:id,started:'2026-12-26T00:00:00Z',completed:'2026-12-26T00:01:00Z',succeeded:false,commandsSucceeded:false,evidenceSucceeded:true,invocation:{metadata:{command:'patch'}},completionMetadata:{delivery:{headMoved:false,...delivery},git:{kind:'repository',commitSha:b,commitMessage:'test',dirty:false,changedFiles:[]}}});
+test('normalises recorded impact only for exact revision identity, and legacy missing evidence',()=>{
+    const evidence=normalisePlannerEvidence([session('first',{filename:'a.zip',manifest,revision:b,parentRevision:a,patchCheck:true,check:false,impact})],[],'@test/project');
+    assert.deepEqual(evidence.integrations[0]?.affected,{kind:'known',value:['m']});
+    assert.equal(evidence.verification[0]?.checks.kind,'missing');
+    assert.equal(evidence.verification[0]?.wholeProject,false);
+    assert.equal(readIntegrationImpact(impact,a,c).affected.kind,'missing');
+    assert.equal(readIntegrationImpact(undefined,a,b).affected.kind,'missing');
+    assert.equal(readIntegrationImpact({...impact,afterGraph:{kind:'known',value:{modules:[],edges:[{from:'m',to:'a',kinds:['links']}]}}},a,b).affected.kind,'missing');
+});
+test('batch owner alone supplies verification evidence; file symptoms ignore shifting line numbers',()=>{
+    const batch={revision:b,session:'last',members:[{revision:a,session:'first',filename:'a.zip'},{revision:b,session:'last',filename:'b.zip'}]};
+    const record:StatusRecord={schemaVersion:1,session:'last',instance:'report',invocation:'check',script:'test',step:1,directory:'m',finishedAt:'2026-12-26T00:00:00Z',succeeded:false,exitCode:null,errors:['case — test/a.test.ts:12:4\nBad'],warnings:[],attribution:{module:'m',project:'@test/project',component:null},reportSource:{instance:'producer',file:'test-results.json',module:'m',project:'@test/project'}};
+    const first=session('first',{filename:'a.zip',manifest,revision:a,patchCheck:true,check:false,batch});
+    const last=session('last',{filename:'b.zip',manifest:{...manifest,change:{id:'second',attempt:1}},revision:b,patchCheck:true,check:false,batch});
+    const result=normalisePlannerEvidence([first,last],[record],'@test/project',new Map([['last',b]]));
+    assert.equal(result.verification.length,1);assert.equal(result.verification[0]?.revision,b);
+    assert.equal(result.verification[0]?.wholeProject,true);
+    assert.equal(normalisePlannerEvidence([first,last],[record],'@test/project',new Map([['last',a]])).verification[0]?.wholeProject,false);
+    assert.equal(failureIdentity(record,record.errors[0]!,0).id,failureIdentity({...record,session:'another'},'case — test/a.test.ts:25:8\nDifferent',0).id);
+    assert.equal(failureIdentity(record,'No diagnostic file',0).stable,false);
+});
+test('capture once after commit, retain the exact parent and evidence in delivery session; failure is non-fatal',async t=>{
+    const f=await deliveryFixture(runCli,t);const parent=f.sha();await f.make();
+    let calls=0;
+    const service:ImpactService=async(root,before,after)=>{
+        calls++;assert.equal(root,f.root);assert.deepEqual(before,revisionSnapshot(parent));assert.deepEqual(after,revisionSnapshot(f.sha()));
+        throw Error('snapshot unavailable');
+    };
+    const receive=await runCli(f.root,['patch','receive'],{impactService:service});
+    assert.equal(receive.status,0,receive.stderr+receive.stdout);assert.equal(calls,1);
+    const dir=join(f.root,'.laoban','sessions');
+    const names=await readdir(dir);
+    const results=await Promise.all(names.filter(n=>n.includes('patch-receive')).map(async n=>JSON.parse(await readFile(join(dir,n,'result.json'),'utf8'))));
+    const delivery=results[0].completionMetadata.delivery;
+    assert.equal(delivery.parentRevision,parent);assert.equal(delivery.revision,f.sha());
+    assert.equal(delivery.impact.impact.kind,'missing');
+    assert.equal(delivery.check,true);
+    assert.equal((await runCli(f.root,['patch','status'],{impactService:service})).status,0);
+    assert.equal(calls,1);
+});

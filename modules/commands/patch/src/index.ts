@@ -39,6 +39,9 @@ import {requestedRebase,annotateRequestedRebases,rebaseRequestMessage} from './i
 import {reason,errorDetails} from './diagnostics';
 import {localVerificationBatch} from './delivery/local-batch';
 import {batchLabel} from './delivery/verification-batch';
+import {captureIntegrationImpact} from './evidence/integration';
+import type {PlannerEvidence} from './evidence/contract';
+import type {ImpactService,ImpactComparison} from '@laoban/module-discovery';
 import type {VerificationBatch} from './delivery/verification-batch';
 
 export {parseManifest} from './delivery/manifest';
@@ -63,6 +66,7 @@ export interface PatchAccess extends ScopeAccess,InboxAccess,ThreadWriter {
 export type DeliveryPhase='integrating'|'rebase handover'|'check queued'|'check running'|'check offered'|'check failed — handover';
 export interface DeliveryResult {
     phase?:DeliveryPhase;worker?:string;patchNumber?:number;batch?:VerificationBatch;
+    parentRevision?:string;impact?:ImpactComparison;
     filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;workerRevision?:string;workerDispatch?:boolean;
     manifest?:ChangeManifest;archive?:string;subject?:string;failureReport?:string;integration?:'direct'|'three-way';
 }
@@ -71,11 +75,13 @@ export interface DeliverySession {readonly id:string;readonly rootCommand:string
 export interface DeliveryHistoryRecord extends SessionHistoryRecord {readonly liveDelivery?:Record<string,unknown>}
 export interface PatchServices extends ScopeServices,InboxServices {
     readonly patchAccess:PatchAccess;readonly output:Output;
+    readonly impactService?:ImpactService;
     readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession,failureContext?:ScriptInvocationEvidence,forceWorker?:boolean)=>Promise<void>;
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
     readonly copyToClipboard?:ClipboardWriter;
     readonly recordResolution:(root:string,result:ResolutionResult,work:(session:string)=>Promise<void>)=>Promise<void>;
     readonly readDeliverySessions:(root:string)=>Promise<readonly DeliveryHistoryRecord[]>;
+    readonly readPlannerEvidence?:(root:string,project:string)=>Promise<PlannerEvidence>;
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean},project:string)=>Promise<string>;
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }
@@ -181,7 +187,7 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,re
     const info=await a.commitInfo(q.root,committed);
     if(info.parents.length!==1||info.parents[0]!==r.head||info.message.trim()!==commitMessage(r).trim())throw Error('HEAD is not the exact pending delivery commit; inspect before advancing thread');
     if(await a.commitTree(q.root,committed)!==r.tree||await a.tree(q.root)!==r.tree||await a.status(q.root))throw Error('Commit completed at '+committed+' but workspace/index changed; inspect before advancing thread');
-    result.revision=committed;
+    result.revision=committed;result.parentRevision=r.head;
     await a.tag(q.root,r.manifest.thread.id,committed);
     const record:ThreadRecord={id:r.manifest.thread.id,title:thread?.title===thread?.id?r.manifest.thread.title:thread?.title??r.manifest.thread.title,state:'active',deliveryFile:a.fileName(r.path),check:{revision:committed,state:'pending'}};
     await saveThread(a,q.root,record);
@@ -255,6 +261,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
                 return receive(s,c,current,o,entries,result,session);
             });
             transactionFinished=true;
+            await captureIntegrationImpact(s.impactService,q.root,result,session);
             if(!q.dispatch&&job?.kind==='verify'){
                 const joined=local.join({revision:job.revision,filename:job.filename??result.filename!,result,session});
                 signal(job);await joined;return;
@@ -713,6 +720,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                     if(name==='discard'){await transaction();return;}
                     await s.recordDelivery(q.root,name,result,async session=>{
                         const job=await transaction(session);
+                        await captureIntegrationImpact(s.impactService,q.root,result,session);
                         await afterTransaction(s,c,q,job,result,session,o.full);
                     });
                 }

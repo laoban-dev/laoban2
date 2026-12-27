@@ -1,0 +1,75 @@
+import {isDocumentObject} from '@laoban/config-discovery';
+import {isGitSnapshot} from '@laoban/module-discovery';
+import type {StatusRecord} from '@laoban/session';
+import type {DeliveryHistoryRecord} from '../index';
+import {taskPatches,recordedDelivery,resolutionActivities} from '../task-activity';
+import {parseManifest} from '../delivery/manifest';
+import {sha} from '../delivery/validation';
+import {checkedRevision,verificationEvidence} from '../attention';
+import {readIntegrationImpact} from './impact-record';
+import {checkObservations} from './check-observations';
+import type {PlannerEvidence,IntegrationFact,AdmissionFact,VerificationFact,CheckFact} from './contract';
+
+/** Existing session records are the authority; do not invent graphs for old
+ * deliveries. Details of a shared check belong only to its actual owner. */
+export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[],observations:readonly StatusRecord[],project:string,
+    wholeProjectSessions:ReadonlyMap<string,string>=new Map(),blockedBySession:ReadonlyMap<string,readonly CheckFact[]>=new Map()):PlannerEvidence{
+    const bySession=new Map(records.map(r=>[r.session,r])),patches=taskPatches(records,parseManifest,project);
+    const integrations:IntegrationFact[]=[],admissions:AdmissionFact[]=[];
+    for(const patch of patches){
+        const raw=bySession.get(patch.session),d=raw&&recordedDelivery(raw);
+        if(!d)continue;
+        const revision=sha(patch.revision)?patch.revision:null,parent=sha(d.parentRevision)?d.parentRevision:null;
+        if(revision&&d.patchCheck===true){
+            integrations.push({session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest?.change.attempt??null,
+                revision,parent,...readIntegrationImpact(d.impact,parent,revision)});
+        }
+        if(patch.manifest&&(d.patchCheck===false||revision&&d.patchCheck===true)){
+            admissions.push({session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest.change.attempt,
+                outcome:d.patchCheck===false?'rebase':'integrated',revision,supersedes:patch.manifest.supersedes??[]});
+        }
+    }
+    const verification=new Map<string,VerificationFact>();
+    const allowed=records.filter(r=>{
+        const d=recordedDelivery(r);
+        if(!d?.manifest)return true;
+        try{return parseManifest(d.manifest).project===project;}catch{return false;}
+    });
+    for(const v of verificationEvidence(allowed)){
+        const session=v.batch?.session??v.session;
+        if(!session)continue;
+        const owner=bySession.get(session),revision=checkedRevision(v),key=session+'/'+revision;
+        // An intermediate batch member repeating the owner's outcome cannot
+        // create a second observation or substitute for missing owner evidence.
+        if(v.batch&&v.session!==session)continue;
+        if(verification.has(key))continue;
+        const delivery=owner&&recordedDelivery(owner);
+        const completion=isDocumentObject(owner?.completionMetadata)?owner.completionMetadata.git:undefined;
+        const pinned=!delivery||delivery.headMoved===false&&(delivery.workerDispatch===true?
+            delivery.workerRevision===revision:cleanRevision(completion)===revision);
+        const outcome=v.state==='passed'||v.state==='failed'?pinned?v.state:'inconclusive':v.state==='inconclusive'?'inconclusive':'pending';
+        const observed=checkObservations(observations,session,project),blocked=blockedBySession.get(session)??[];
+        const checks=blocked.length?{kind:'known' as const,value:[...(observed.kind==='known'?observed.value:[]),...blocked]}:observed;
+        verification.set(key,{session,revision,completed:owner?.completed??null,outcome,
+            wholeProject:wholeProjectSessions.get(session)===revision,
+            checks:outcome==='inconclusive'||outcome==='pending'?{kind:'missing',reasons:['No definitive revision observation']}:checks});
+    }
+    // Live/unfinalised committed sessions are pending, even if a check was offered.
+    for(const i of integrations)if(!records.find(r=>r.session===i.session)?.completed&&!verification.has(i.session+'/'+i.revision))
+        verification.set(i.session+'/'+i.revision,{session:i.session,revision:i.revision,completed:null,outcome:'pending',wholeProject:false,checks:{kind:'missing',reasons:['Integration not finalised']}});
+    return {integrations,admissions,verification:[...verification.values()],investigations:resolutionActivities(records).map(r=>({
+        session:r.session,targetSession:r.targetSession,key:r.key,number:r.number,kind:r.ignored?'ignored':'requested'
+    }))};
+}
+
+/** Only explicit coverage acquired by the actual invocation counts. Older
+ * sessions and worker results without invocation metadata stay unknown. */
+export function wholeProjectRevision(invocation:unknown):string|undefined{
+    if(!isDocumentObject(invocation)||!isDocumentObject(invocation.metadata))return;
+    const m=invocation.metadata,git=m.git;
+    if(m.command==='check'&&m.wholeProject===true)return cleanRevision(git);
+}
+
+function cleanRevision(value:unknown):string|undefined{
+    if(isGitSnapshot(value)&&value.kind==='repository'&&!value.dirty&&sha(value.commitSha))return value.commitSha;
+}
