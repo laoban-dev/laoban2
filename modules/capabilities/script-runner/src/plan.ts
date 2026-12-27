@@ -22,6 +22,7 @@ export interface Candidate {
     readonly rootScript: string;
     readonly path: readonly CallSite[];
     readonly step: number;
+    readonly stepName?: string;
     readonly target: {readonly scope: Scope; readonly module: string | null};
     readonly members: readonly string[];
     readonly singleton: boolean;

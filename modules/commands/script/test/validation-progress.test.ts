@@ -128,3 +128,65 @@ test('the most recently started phase can finish inline while an earlier phase i
     assert.equal(valueOrThrow(await running).succeeded,true);
     assert.deepEqual(h.lines,['0.00s compile…','0.00s test… 2.00s','5.00s compile: 5.00s','Execution elapsed: 5.00s']);
 });
+
+test('publication names steps, counts actual outcomes and retains wall time for partially blocked phases',async()=>{
+    const p=plan([
+        {...candidate('bad','preflight',1,1),stepName:'Check Git state'},
+        {...candidate('a','publishPackages',2,2),stepName:'Upload packages'},
+        {...candidate('b','publishPackages',2,3),stepName:'Upload packages'},
+        {...candidate('c','publishPackages',2,4),stepName:'Upload packages'},
+        {...candidate('never','cleanupRelease',1,5),stepName:'Clean artifacts'}
+    ],[edge('c','bad','script'),edge('never','bad','script')]);
+    const h=harness(['bad','a','b','c','never'],['bad']);
+    const visit:CommandVisitor=async(...args)=>{
+        const result=await h.visit(...args);
+        return args[0].id==='b'?value({kind:'exited',code:5}):result;
+    };
+    const running=runWithValidationProgress(p,visit,3,h.clock,h.output,false,'publish');
+    await Promise.all([h.start('bad'),h.start('a'),h.start('b')]);
+    assert.deepEqual(h.lines,['0.00s Check Git state…','0.00s Upload packages… (3 commands)']);
+    await h.finish('bad',1);
+    await h.finish('a',3);
+    await h.finish('b',5);
+    const result=valueOrThrow(await running);
+    assert.equal(result.succeeded,false);
+    assert.deepEqual(h.lines,[
+        '0.00s Check Git state…','0.00s Upload packages… (3 commands)',
+        '1.00s Check Git state: 1.00s (0 passed, 1 failed)',
+        '5.00s Upload packages: 5.00s (1 passed, 1 failed, 1 blocked)',
+        'publish elapsed: 5.00s (1 passed, 2 failed, 2 blocked)'
+    ]);
+});
+
+test('publication counts all successful members once and falls back to existing labels for unnamed steps',async()=>{
+    const p=plan([candidate('a','preparePublish',1,1),candidate('b','preparePublish',1,2)]);
+    const h=harness(['a','b']);
+    const running=runWithValidationProgress(p,h.visit,2,h.clock,h.output,false,'preparePublish');
+    await Promise.all([h.start('a'),h.start('b')]);
+    await h.finish('a',1);
+    await h.finish('b',4);
+    assert.equal(valueOrThrow(await running).succeeded,true);
+    assert.deepEqual(h.lines,['0.00s preparePublish… (2 commands)','4.00s preparePublish: 4.00s (2 passed)','preparePublish elapsed: 4.00s (2 passed)']);
+});
+
+
+test('large quiet publication phases give bounded live completion milestones, not one line per member',async()=>{
+    const ids=Array.from({length:53},(_,i)=>String(i));
+    const p=plan(ids.map((id,i)=>({...candidate(id,'publishPackages',1,i),stepName:'Upload packages'})));
+    const h=harness(ids);
+    const running=runWithValidationProgress(p,h.visit,1,h.clock,h.output,false,'publishPackages');
+    for(const [i,id] of ids.entries()){
+        await h.start(id);
+        await h.finish(id,i+1);
+        if(i===13)assert.deepEqual(h.lines,['0.00s Upload packages… (53 commands)','14.00s Upload packages: 14/53 finished']);
+    }
+    assert.equal(valueOrThrow(await running).succeeded,true);
+    assert.deepEqual(h.lines,[
+        '0.00s Upload packages… (53 commands)',
+        '14.00s Upload packages: 14/53 finished',
+        '28.00s Upload packages: 28/53 finished',
+        '42.00s Upload packages: 42/53 finished',
+        '53.00s Upload packages: 53.00s (53 passed)',
+        'publishPackages elapsed: 53.00s (53 passed)'
+    ]);
+});

@@ -345,8 +345,11 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                 evidence.set(candidate.id,[...result.evidence,...observations]);
                 return result.command;
             };
+            const publicationName='name' in request&&isPublicationScript(request.name)&&!options.verbose?request.name:undefined;
+            if(publicationName&&!parent)context.output('Session: '+session.id+' — '+publicationName+' '+workspace.projects.map(p=>p.identity.name).join(', ')+' ('+plan.graph.nodes.size+' command(s))\n');
             // Explicit command details and inherited sessions may share the output stream.
             const commands=compactValidation?await runWithValidationProgress(plan,visit,workers,context.clock,context.output,!options.showCommand&&(!parent||services.exclusiveValidationOutput===true))
+                :publicationName?await runWithValidationProgress(plan,visit,workers,context.clock,context.output,false,publicationName)
                 :await runExecutionPlan(plan,visit,workers);
             decoder?.flush();
             return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[]),

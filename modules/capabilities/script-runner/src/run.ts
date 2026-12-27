@@ -9,6 +9,7 @@ import type {ExecutionPlan,ReadyCandidate} from './plan';
 export type CommandVisitor=(candidate:ReadyCandidate,signal:AbortSignal,context:TaskContext)=>Promise<ErrorsOr<ExecutionResult>>;
 type CompletedResult={readonly id:string;readonly kind:'success'|'failed';readonly outcome:ErrorsOr<ExecutionResult>};
 export type TerminalResult = CompletedResult|{readonly id:string;readonly kind:'blocked';readonly prerequisites:readonly string[]};
+export const commandFailed=(outcome:ErrorsOr<ExecutionResult>)=>isErrors(outcome)||outcome.value.kind==='exited'&&outcome.value.code!==0;
 export interface RunResult {readonly results:readonly TerminalResult[];readonly skipped:number;readonly succeeded:boolean}
 /** Classify command outcomes at the domain boundary. The generic scheduler
  * has no knowledge of exit codes, guards, singleton or selection policies. */
@@ -36,7 +37,7 @@ export async function runExecutionPlan(plan:ExecutionPlan,visit:CommandVisitor,w
         }
         const candidate=node.candidate;
         const outcome=await visit(candidate,abort,context);
-        const failed=isErrors(outcome)||outcome.value.kind==='exited'&&outcome.value.code!==0;
+        const failed=commandFailed(outcome);
         if(failed)failedCommands.add(id);
         const disposition=failed&&candidate.action.stopOnError&&!node.continueOnFail?'block':'release';
         dispositions.set(id,disposition);

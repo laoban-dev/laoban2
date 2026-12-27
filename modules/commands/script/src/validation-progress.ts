@@ -1,5 +1,5 @@
 import {isValue} from '@laoban/errors';
-import {occurrence,runExecutionPlan} from '@laoban/script-runner';
+import {commandFailed,occurrence,runExecutionPlan} from '@laoban/script-runner';
 import type {CommandVisitor,ExecutionPlan,ReadyCandidate,TerminalResult} from '@laoban/script-runner';
 import type {Clock,Output} from '@laoban/observability';
 
@@ -10,18 +10,19 @@ interface Phase {
     label:string;
     total:number;
     completed:number;
+    failed:number;
     start?:number;
     finish?:number;
 }
 const seconds=(ns:number)=> (ns/1e9).toFixed(2)+'s';
 
-function phases(candidates:Iterable<ReadyCandidate>):Map<string,Phase>{
+function phases(candidates:Iterable<ReadyCandidate>,named:boolean):Map<string,Phase>{
     const groups=new Map<string,Phase>();
     for(const candidate of candidates){
         const key=occurrence(candidate),existing=groups.get(key);
         if(existing){existing.total++;continue;}
-        const name=candidate.path.at(-1)?.script??candidate.rootScript;
-        groups.set(key,{key,name,step:candidate.step,label:name,total:1,completed:0});
+        const name=(named?candidate.stepName:undefined)??candidate.path.at(-1)?.script??candidate.rootScript;
+        groups.set(key,{key,name,step:candidate.step,label:name,total:1,completed:0,failed:0});
     }
     const counts=new Map<string,number>(),labels=new Map<string,number>();
     for(const phase of groups.values())counts.set(phase.name,(counts.get(phase.name)??0)+1);
@@ -36,8 +37,8 @@ function phases(candidates:Iterable<ReadyCandidate>):Map<string,Phase>{
 
 /** Console timing only: one span per logical occurrence, not a sum of
  * concurrent command durations. No changes to the scheduler or its results. */
-export async function runWithValidationProgress(plan:ExecutionPlan,visit:CommandVisitor,workers:number,clock:Pick<Clock,'monotonicNanoseconds'>,output:Output,inline=true){
-    const groups=phases(plan.graph.nodes.values());
+export async function runWithValidationProgress(plan:ExecutionPlan,visit:CommandVisitor,workers:number,clock:Pick<Clock,'monotonicNanoseconds'>,output:Output,inline=true,publication?:string){
+    const groups=phases(plan.graph.nodes.values(),publication!==undefined);
     const now=()=>clock.monotonicNanoseconds();
     const started=now();
     // Append only while this phase owns the unfinished console line.
@@ -46,7 +47,11 @@ export async function runWithValidationProgress(plan:ExecutionPlan,visit:Command
     const closeLine=()=>{
         if(open){output('\n');open=undefined;}
     };
-    const announceFinish=(phase:Phase,suffix='')=>{
+    const counts=(passed:number,failed:number,blocked:number)=>' ('+[
+        passed+' passed',...(failed?[failed+' failed']:[]),...(blocked?[blocked+' blocked']:[])
+    ].join(', ')+')';
+    const outcomeSuffix=(phase:Phase,blocked=0)=>publication===undefined?(blocked?' ('+blocked+' blocked)':''):counts(phase.completed-phase.failed,phase.failed,blocked);
+    const announceFinish=(phase:Phase,suffix=outcomeSuffix(phase))=>{
         if(phase.start===undefined||phase.finish===undefined)return;
         const duration=seconds(phase.finish-phase.start)+suffix+'\n';
         if(open===phase){
@@ -62,14 +67,27 @@ export async function runWithValidationProgress(plan:ExecutionPlan,visit:Command
         if(phase.start===undefined){
             phase.start=now();
             closeLine();
-            output(prefix(phase.start)+phase.label+'…'+(inline?'':'\n'));
+            const size=publication!==undefined&&phase.total>1?' ('+phase.total+' commands)':'';
+            output(prefix(phase.start)+phase.label+'…'+size+(inline?'':'\n'));
             if(inline)open=phase;
         }
-        try{return await visit(candidate,signal,task);}
+        let passed=false;
+        try{
+            const result=await visit(candidate,signal,task);
+            passed=!commandFailed(result);
+            return result;
+        }
         finally{
             phase.finish=now();
             phase.completed++;
+            if(!passed)phase.failed++;
             if(phase.completed===phase.total)announceFinish(phase);
+            // Large phases can be quiet for a long time. At most three
+            // intermediate milestones, never one console line per package.
+            else if(publication!==undefined&&phase.completed%Math.max(10,Math.ceil(phase.total/4))===0){
+                closeLine();
+                output(prefix(phase.finish)+phase.label+': '+phase.completed+'/'+phase.total+' finished\n');
+            }
         }
     };
     const finish=(results:readonly TerminalResult[]|undefined)=>{
@@ -88,10 +106,13 @@ export async function runWithValidationProgress(plan:ExecutionPlan,visit:Command
         for(const phase of groups.values()){
             if(phase.completed===phase.total||phase.start===undefined)continue;
             const count=blocked.get(phase.key)??0;
-            announceFinish(phase,count===phase.total-phase.completed?' ('+count+' blocked)':' (incomplete)');
+            const incomplete=count!==phase.total-phase.completed;
+            announceFinish(phase,outcomeSuffix(phase,incomplete&&publication===undefined?0:count)+(incomplete?' (incomplete)':''));
         }
         closeLine();
-        output('Execution elapsed: '+seconds(elapsed)+'\n');
+        const totals=publication!==undefined&&results?counts(
+            results.filter(r=>r.kind==='success').length,results.filter(r=>r.kind==='failed').length,results.filter(r=>r.kind==='blocked').length):'';
+        output((publication??'Execution')+' elapsed: '+seconds(elapsed)+totals+'\n');
     };
     let results:readonly TerminalResult[]|undefined;
     try{

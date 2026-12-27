@@ -37,6 +37,7 @@ export function createStepMaterialiser(rootScript:string,options:CompositionOpti
     const effectiveOrder=(step:Step,scope:Scope)=>scope==='module'||partitionable(step)?intent.linksOrder??step.policy.linksOrder:step.policy.linksOrder;
     const candidate=(group:Group,path:readonly CallSite[],step:Step,scope:Scope,module:string|null,action:Candidate['action']):Candidate=>({
         id:JSON.stringify([rootScript,path,step.id,group.id,module]),group:group.id,rootScript,path,step:step.id,
+        ...(step.name!==null?{stepName:step.name}:{}),
         ...(step.policy.profilePartition?{profilePartition:true}:{}),
         ...(scope==='workspace'&&partitionable(step)&&action.kind==='ready'?{workspacePartition:true}:{}),
         ...(scope==='workspace'&&step.policy.nativeLinksOrder&&intent.linksOrder===undefined?{exactLinksSelection:true}:{}),

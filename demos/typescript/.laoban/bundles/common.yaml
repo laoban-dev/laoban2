@@ -34,6 +34,7 @@ scripts:
   qualityCheck:
     description: Measure and enforce workspace quality metrics
     script: &qualityMetricStep
+      name: Check quality metrics
       command: 'global:${releaseCli} admin metrics check --record'
       singleton: true
       guard: '${qualityMetrics|default(false)}'
@@ -54,13 +55,16 @@ scripts:
     description: Verify, commit, publish and tag the current project version
     script:
       - script:releasePreflight
-      - command: 'global:${releaseCli} preparePublish --build'
+      - name: Prepare release
+        command: 'global:${releaseCli} preparePublish --build'
         singleton: true
       - script:commitRelease
-      - command: 'global:${releaseCli} publishPackages --build'
+      - name: Publish prepared packages
+        command: 'global:${releaseCli} publishPackages --build'
         singleton: true
       - script:tagRelease
-      - command: 'global:${releaseCli} cleanupRelease --build'
+      - name: Clean release artifacts
+        command: 'global:${releaseCli} cleanupRelease --build'
         singleton: true
 
   releasePreflight:
@@ -68,31 +72,41 @@ scripts:
     script:
       - *qualityMetricStep
       # The explicit git dir refuses an init example inside another repository.
-      - command: 'global:git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD'
+      - name: Check Git branch
+        command: 'global:git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD'
         singleton: true
-      - command: 'global:git fetch --tags origin'
+      - name: Fetch release tags
+        command: 'global:git fetch --tags origin'
         singleton: true
-      - command: 'global:git show-ref --verify --quiet refs/tags/v${version} && echo Release tag already exists: v${version} && exit 1 || exit 0'
+      - name: Check release tag
+        command: 'global:git show-ref --verify --quiet refs/tags/v${version} && echo Release tag already exists: v${version} && exit 1 || exit 0'
         singleton: true
-      - command: 'global:${releaseCli} publishPackages --build --dry-run'
+      - name: Preview package uploads
+        command: 'global:${releaseCli} publishPackages --build --dry-run'
         singleton: true
-      - command: 'global:${releaseCli} cleanupRelease --build --dry-run'
+      - name: Preview cleanup
+        command: 'global:${releaseCli} cleanupRelease --build --dry-run'
         singleton: true
 
   commitRelease:
     description: Commit and push the validated source
     script:
-      - command: 'global:git add -A'
+      - name: Stage release changes
+        command: 'global:git add -A'
         singleton: true
-      - command: 'global:git diff --cached --quiet || git commit -m "Release ${version}"'
+      - name: Commit release changes
+        command: 'global:git diff --cached --quiet || git commit -m "Release ${version}"'
         singleton: true
-      - command: 'global:git push origin HEAD'
+      - name: Push release commit
+        command: 'global:git push origin HEAD'
         singleton: true
 
   tagRelease:
     description: Tag and push a successfully published version
     script:
-      - command: 'global:git tag -a v${version} -m "Release ${version}"'
+      - name: Create release tag
+        command: 'global:git tag -a v${version} -m "Release ${version}"'
         singleton: true
-      - command: 'global:git push origin refs/tags/v${version}'
+      - name: Push release tag
+        command: 'global:git push origin refs/tags/v${version}'
         singleton: true

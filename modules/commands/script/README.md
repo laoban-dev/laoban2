@@ -10,6 +10,20 @@ Run its tests with:
 pnpm --filter @laoban/command-script test
 ```
 
+## Publication progress
+
+Compact publication timings use the same logical step spans as validation.
+Use the existing step `name` in the script configuration to give release
+phases readable names; unnamed steps use their script and occurrence. Each
+phase shows a start and completion, including command outcomes. Larger
+phases show their command count and up to three intermediate completion
+milestones. A failed prerequisite never produces a fabricated timing for
+a phase that did not start. Each publication invocation reports its own
+elapsed execution time and passed, failed and blocked command totals;
+nested durations are included in the parent duration, not added to it.
+Timing does not change command selection, dependency order, logs or release
+semantics. Use `--verbose` for the original live output.
+
 ## Validation output and failure reports
 
 An actual failed `laoban check`, `laoban compile` or `laoban test` writes and prints a compact `laoban-failure-<session>.md` in its existing session directory. Upload this file first when asking an AI to diagnose the failure. It contains the validation invocation identity, Git start/end evidence, failed module reports, failed commands, missing evidence (not invented failures), bounded output tails when no structured details exist, and a reference to the full logs. Successful invocations and planning previews do not create a report. Nested validation invocations use their invocation directory. The original command outcome is unchanged.

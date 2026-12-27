@@ -99,21 +99,26 @@ scripts:
   preparePublish:
     description: Update, install, compile, test and prepare release artifacts
     script:
-      - command: 'global:${releaseCli} update'
+      - name: Update managed files
+        command: 'global:${releaseCli} update'
         singleton: true
-      - command: 'global:${releaseCli} check --build'
+      - name: Validate release
+        command: 'global:${releaseCli} check --build'
         singleton: true
-      - command: 'npm-prepare:${version}'
+      - name: Prepare package artifacts
+        command: 'npm-prepare:${version}'
         guard: {value: '${module.publish}', default: true, equals: true}
         linksOrder: true
 
   publishPackages:
     description: Upload prepared packages in dependency order
     script:
-      - command: npm-publish:validate-git
+      - name: Check release Git state
+        command: npm-publish:validate-git
         scope: workspace
         singleton: true
-      - command: npm-publish:pnpm publish --ignore-scripts --no-git-checks
+      - name: Upload packages
+        command: npm-publish:pnpm publish --ignore-scripts --no-git-checks
         status: true
         guard: {value: '${module.publish}', default: true, equals: true}
         linksOrder: true
@@ -127,4 +132,6 @@ scripts:
 
   cleanupRelease:
     description: Remove compiled artifacts after successful publication
-    script: file:rmDir(dist)
+    script:
+      name: Remove release artifacts
+      command: file:rmDir(dist)
