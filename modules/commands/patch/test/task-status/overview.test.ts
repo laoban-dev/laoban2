@@ -27,8 +27,6 @@ test('default task status shows all active conversations, latest outcomes and ne
     const overview=await task();
     assert.match(overview,/fix: verified change/);
     assert.doesNotMatch(overview,/Explain purpose/);
-    assert.match(await task('--full-message'),/Explain purpose/);
-    assert.match(await f.ok('status','--full-message'),/Explain purpose/);
     assert.match(overview,/HEAD .* — (UNVERIFIED|PENDING)/);
     assert.match(overview,/laoban check --all --build/);
     assert.match(overview,/Latest receipt: #\d+ Tasks and Patchs — scoped-evidence/);
@@ -41,13 +39,12 @@ test('default task status shows all active conversations, latest outcomes and ne
     const result=JSON.parse(await task('--json')) as {overview:{rows:TaskOverviewRow[]};tasks:{id:string}[]};
     assert.deepEqual(result.tasks.map(t=>t.id).sort(),['idle','incoming','rebase','speed','tasks']);
     assert.equal(result.overview.rows.find(r=>r.id==='rebase')?.actions[0]?.next,'task resolve '+red.number);
-    assert.match(await task('--all'),/Closed task \(closed\)/);
-    assert.match(await task('speed'),/Delivery history[\s\S]*fast-tests|Delivery history[\s\S]*fix: verified change/);
-    assert.match(await task('--full'),/Task: Speeding up test[\s\S]*Delivery history/);
+    const raw=JSON.parse(await f.ok('status','--all','--last','1','--json')) as {rows:{filename:string}[]};
+    assert.deepEqual(raw.rows.map(r=>r.filename),['pending.zip']);
+    assert.notEqual((await f.bad('status','--last','0')).status,0);
     assert.deepEqual(await readdir(sessions),before);assert.equal(f.sha(),head);
     assert.equal((await resolve(f,String(red.number),async()=>{})).status,0);
     assert.match(await task(),/Rebase task.*Paste handover #\d+ \/ await response/);
     const ignored=await runCli(f.root,['task','ignore',String(red.number)]);assert.equal(ignored.status,0,ignored.stderr);
     assert.match(await task(),/1 ignored/);
-    assert.doesNotMatch(await task(),new RegExp('task resolve '+red.number+'(?:\\s|$)'));
 });

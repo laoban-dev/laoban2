@@ -111,25 +111,31 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
         deliveryHistory:async(root,options,project)=>{
             const query=reportOutcome(compileSessionQuery(options.last===undefined?options:{...options,all:false}),services.error);
             const records=await readDeliverySessions(root,project);
-            const numbers=new Map(taskPatches(records,parseManifest,project).map(p=>[p.session,p.number]));
-            const rows=selectSessionHistory(records,r=>{
-                const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
-                return isDocumentObject(d)&&typeof d.filename==='string'&&(!options.failed||r.succeeded===false);
-            },query.count).map(r=>{
-                const d=r.liveDelivery??(r.completionMetadata as {delivery:Record<string,unknown>}).delivery;
-                const manifest=isDocumentObject(d.manifest)?d.manifest:undefined,thread=isDocumentObject(manifest?.thread)?manifest.thread:undefined;
-                return {session:r.session,number:numbers.get(r.session)??null,filename:d.filename as string,revision:typeof d.revision==='string'?d.revision:null,
-                    patchCheck:typeof d.patchCheck==='boolean'?d.patchCheck:null,check:typeof d.check==='boolean'?d.check:null,
-                    headMoved:d.headMoved===true,task:typeof thread?.title==='string'?thread.title:null,thread:typeof thread?.id==='string'?thread.id:null,
-                    ...(Array.isArray(manifest?.resolves)&&manifest.resolves.length?{resolves:manifest.resolves}:{}),
-                    batch:readVerificationBatch(d.batch),phase:r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
-            });
-            const yesNo=(v:boolean|null)=>v===null?'—':v?'yes':'no';
-            if(options.json)return JSON.stringify({root,rows},null,2)+'\n';
-            const withResolutions=rows.some(r=>r.resolves?.length);
-            return rows.length?historyTable([['#','PATCH FILE','TASK','GIT COMMIT','PATCH CHECK','LAOBAN CHECK','SESSION',...(withResolutions?['RESOLVES']:[])],...rows.map(r=>[
-                String(r.number??'—'),r.filename,r.task??r.thread??'—',r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),(r.phase??yesNo(r.check))+(r.batch?' ('+batchLabel(r.batch,r.session)+')':'')+(r.headMoved?' (HEAD moved)':'')+(r.phase&&r.worker?' ('+r.worker+')':''),r.session,...(withResolutions?[r.resolves?.filter(isDocumentObject).map(x=>'#'+String(x.number)).join(', ')||'—']:[])
-            ])]):'No recorded deliveries\n';
+            return formatDeliveryHistory(root,project,records,options,query.count);
         }
     };
+}
+
+
+/** History presentation consumes session records, not a second Git traversal. */
+export function formatDeliveryHistory(root:string,project:string,records:readonly DeliveryHistoryRecord[],options:{failed?:boolean;json?:boolean},count:number|null):string{
+    const numbers=new Map(taskPatches(records,parseManifest,project).map(p=>[p.session,p.number]));
+    const rows=selectSessionHistory(records,r=>{
+        const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
+        return isDocumentObject(d)&&typeof d.filename==='string'&&(!options.failed||r.succeeded===false);
+    },count).map(r=>{
+        const d=r.liveDelivery??(r.completionMetadata as {delivery:Record<string,unknown>}).delivery;
+        const manifest=isDocumentObject(d.manifest)?d.manifest:undefined,thread=isDocumentObject(manifest?.thread)?manifest.thread:undefined;
+        return {session:r.session,number:numbers.get(r.session)??null,filename:d.filename as string,revision:typeof d.revision==='string'?d.revision:null,
+            patchCheck:typeof d.patchCheck==='boolean'?d.patchCheck:null,check:typeof d.check==='boolean'?d.check:null,
+            headMoved:d.headMoved===true,task:typeof thread?.title==='string'?thread.title:null,thread:typeof thread?.id==='string'?thread.id:null,
+            ...(Array.isArray(manifest?.resolves)&&manifest.resolves.length?{resolves:manifest.resolves}:{}),
+            batch:readVerificationBatch(d.batch),phase:r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
+    });
+    const yesNo=(v:boolean|null)=>v===null?'—':v?'yes':'no';
+    if(options.json)return JSON.stringify({root,rows},null,2)+'\n';
+    const withResolutions=rows.some(r=>r.resolves?.length);
+    return rows.length?historyTable([['#','PATCH FILE','TASK','GIT COMMIT','PATCH CHECK','LAOBAN CHECK','SESSION',...(withResolutions?['RESOLVES']:[])],...rows.map(r=>[
+        String(r.number??'—'),r.filename,r.task??r.thread??'—',r.revision?.slice(0,12)??'—',yesNo(r.patchCheck),(r.phase??yesNo(r.check))+(r.batch?' ('+batchLabel(r.batch,r.session)+')':'')+(r.headMoved?' (HEAD moved)':'')+(r.phase&&r.worker?' ('+r.worker+')':''),r.session,...(withResolutions?[r.resolves?.filter(isDocumentObject).map(x=>'#'+String(x.number)).join(', ')||'—']:[])
+    ])]):'No recorded deliveries\n';
 }

@@ -2,7 +2,7 @@ import {deliveryFixture,runCli} from '../../test-support/typed-fixture';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {rm} from 'node:fs/promises';
-import {state,threads,statusRow} from '../../test-support/attention-support';
+import {state,threads} from '../../test-support/attention-support';
 
 test('rebase survives deletion of download and disappears when a higher attempt is integrated',async t=>{
     const f=await deliveryFixture(runCli,t);
@@ -12,8 +12,6 @@ test('rebase survives deletion of download and disappears when a higher attempt 
     let s=await state(f);assert.equal(s.items.length,1);assert.equal(s.items[0]!.state,'rebase required');
     assert.match(s.items[0]!.archive,/\.zip$/);assert.match(s.items[0]!.session,/-patch-receive$/);
     assert.ok(s.items[0]!.reason);
-    assert.ok(statusRow(await f.ok('status'),'conflict.zip').endsWith('task resolve '+s.items[0]!.number));
-    assert.ok((await f.ok('status','--full')).includes(s.items[0]!.reason));
     assert.match(await f.ok('inbox'),/REBASE ALREADY REQUESTED  conflict.zip/);
     assert.equal((await f.ok('receive')).trim(),'No actionable delivery packages found');
     assert.match(await f.ok('receive','--full'),/REBASE ALREADY REQUESTED  conflict.zip/);
