@@ -23,3 +23,11 @@ the remaining sections from HEAD in the private index and stage the proven
 resolution blobs. The usual live-tree delta validation and commit-before-check
 workflow are unchanged. It does not globally prefer either side or apply
 Git's union merge driver to arbitrary files.
+
+Patch commands acquire the repository root and its worktree administrative
+directory together. The invocation passes that location for Laoban's fixed
+metadata filenames and operation markers. The adapter does not retain it
+between commands, and does not cache metadata, marker existence, HEAD,
+index or working-tree state. Standalone calls keep Git path resolution.
+Commit information includes the exact tree and ordered parents with the
+message, avoiding a second process after committing a delivery.

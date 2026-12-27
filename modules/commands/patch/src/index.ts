@@ -63,15 +63,15 @@ export type {Handover} from './delivery/package';
 export type {ThreeWayPatch} from './inbox/candidate';
 export interface PatchAccess extends ScopeAccess,InboxAccess,ThreadWriter {
     fileName(path:string):string;
-    tree(root:string):Promise<string>;idle(root:string):Promise<void>;
+    tree(root:string):Promise<string>;idle(root:string,gitDirectory?:string):Promise<void>;
     apply(root:string,patch:Uint8Array):Promise<void>;
-    readPatchIds(root:string):Promise<unknown>;writePatchIds(root:string,registry:unknown):Promise<void>;
-    writeReceipt(root:string,receipt:Receipt):Promise<void>;clearReceipt(root:string):Promise<void>;
-    lock<T>(root:string,work:()=>Promise<T>):Promise<T>;
-    recordCheck(root:string,revision:string,state:CheckState):Promise<void>;
+    readPatchIds(root:string,gitDirectory?:string):Promise<unknown>;writePatchIds(root:string,registry:unknown,gitDirectory?:string):Promise<void>;
+    writeReceipt(root:string,receipt:Receipt,gitDirectory?:string):Promise<void>;clearReceipt(root:string,gitDirectory?:string):Promise<void>;
+    lock<T>(root:string,work:()=>Promise<T>,gitDirectory?:string):Promise<T>;
+    recordCheck(root:string,revision:string,state:CheckState,gitDirectory?:string):Promise<void>;
     isAncestor(root:string,ancestor:string,descendant:string):Promise<boolean>;
     revisionHistory?(root:string,sha:string):Promise<RevisionHistory>;
-    commitInfo(root:string,sha:string):Promise<{parents:readonly string[];message:string}>;
+    commitInfo(root:string,sha:string):Promise<{tree:string;parents:readonly string[];message:string}>;
     threadDelta(root:string,thread:string):Promise<{revision:string;head:string;commits:string;files:string}>;
     commitTree(root:string,sha:string):Promise<string>;discard(root:string):Promise<void>;commit(root:string,message:string):Promise<string>;tag(root:string,thread:string,sha:string):Promise<void>;
 }
@@ -92,16 +92,16 @@ export interface PatchServices extends ScopeServices,InboxServices {
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
     readonly copyToClipboard?:ClipboardWriter;
     readonly recordResolution:(root:string,result:ResolutionResult,work:(session:string)=>Promise<void>)=>Promise<void>;
-    readonly readDeliverySessions:(root:string,project?:string)=>Promise<readonly DeliveryHistoryRecord[]>;
+    readonly readDeliverySessions:(root:string,project?:string,gitDirectory?:string)=>Promise<readonly DeliveryHistoryRecord[]>;
     readonly persistLegacyPatchNumbers:(root:string,history:readonly TaskPatch[])=>Promise<void>;
-    readonly readPlannerEvidence?:(root:string,project:string,records?:readonly DeliveryHistoryRecord[])=>Promise<PlannerEvidence>;
-    readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean},project:string)=>Promise<string>;
+    readonly readPlannerEvidence?:(root:string,project:string,records?:readonly DeliveryHistoryRecord[],gitDirectory?:string)=>Promise<PlannerEvidence>;
+    readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean},project:string,gitDirectory?:string)=>Promise<string>;
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }
 type Options={directory?:string;file?:string;json?:boolean;all?:boolean;full?:boolean;fullMessage?:boolean;deferCheck?:boolean;last?:string;failed?:boolean};
 const changedOnlyInIndex=(status:string)=>status.split('\0').filter(Boolean).every(e=>/^[AMDRCT]  /.test(e));
 async function assertPending(s:PatchServices,q:Scope,r:Receipt){
-    const a=s.patchAccess;await a.idle(q.root);
+    const a=s.patchAccess;await a.idle(q.root,q.gitDirectory);
     if(r.manifest.project!==q.project||r.head!==await a.head(q.root)||r.tree!==await a.tree(q.root)||
         !changedOnlyInIndex(await a.status(q.root)))throw Error('Pending delivery no longer matches HEAD, staged tree, or working tree; commit refused');
 }
@@ -143,30 +143,30 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
     throw Error('Patch does not apply; working tree unchanged');
 }
 async function reservePatchId(s:PatchServices,q:Scope,key:string,result:DeliveryResult,session?:DeliverySession){
-    const saved=parsePatchIds(await s.patchAccess.readPatchIds(q.root));
-    const records=await s.readDeliverySessions(q.root,q.project);
+    const saved=parsePatchIds(await s.patchAccess.readPatchIds(q.root,q.gitDirectory));
+    const records=await s.readDeliverySessions(q.root,q.project,q.gitDirectory);
     const history=taskPatches(records.filter(r=>r.session!==session?.id),parseManifest,q.project);
     const allocated=allocatePatchId(saved,history,records.length,key);
     // Do not discard the old mapping until all retained assignments are
     // durably recorded. Retrying a partially migrated registry is harmless.
     if(!saved||legacyNumbers(saved))await s.persistLegacyPatchNumbers(q.root,history);
-    if(!saved||legacyNumbers(saved)||saved.next!==allocated.counter.next)await s.patchAccess.writePatchIds(q.root,allocated.counter);
+    if(!saved||legacyNumbers(saved)||saved.next!==allocated.counter.next)await s.patchAccess.writePatchIds(q.root,allocated.counter,q.gitDirectory);
     result.patchNumber=allocated.number;
 }
 /** A fresh receive can migrate even with no eligible ZIP. Status stays read-only. */
 async function migratePatchIds(s:PatchServices,q:Scope){
     const a=s.patchAccess;
-    if(!legacyNumbers(parsePatchIds(await a.readPatchIds(q.root))))return;
+    if(!legacyNumbers(parsePatchIds(await a.readPatchIds(q.root,q.gitDirectory))))return;
     await a.lock(q.root,async()=>{
-        const saved=parsePatchIds(await a.readPatchIds(q.root));
+        const saved=parsePatchIds(await a.readPatchIds(q.root,q.gitDirectory));
         if(!legacyNumbers(saved))return;
-        const records=await s.readDeliverySessions(q.root,q.project);
+        const records=await s.readDeliverySessions(q.root,q.project,q.gitDirectory);
         const history=taskPatches(records,parseManifest,q.project);
         const next=nextPatchId(saved,history,records.length);
         if(!positive(next))throw Error('Patch identity registry exhausted');
         await s.persistLegacyPatchNumbers(q.root,history);
-        await a.writePatchIds(q.root,{version:1,next});
-    });
+        await a.writePatchIds(q.root,{version:1,next},q.gitDirectory);
+    },q.gitDirectory);
 }
 async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,result:DeliveryResult,full=false,session?:DeliverySession){
     const a=s.patchAccess;
@@ -174,7 +174,7 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,re
     if(recovering)await reservePatchId(s,q,logicalKey(r.manifest),result,session);
     result.filename=a.fileName(r.path);result.manifest=r.manifest;result.subject=subject(r.message);result.message=r.message;
     if(recovering){await session?.update?.();s.output('Recovering '+deliveryProgressLabel(result)+'\n  Patch: '+result.filename+'\n  Commit: '+result.subject+'\n');}
-    const thread=(await threadViews(a,q.root)).find(t=>t.id===r.manifest.thread.id);
+    const thread=(await threadViews(a,q.root,q.gitDirectory)).find(t=>t.id===r.manifest.thread.id);
     if(thread?.state==='closed')throw Error('Thread is closed; reopen it before recovering the delivery');
     let committed=await a.head(q.root);
     if(committed===r.head){
@@ -183,23 +183,23 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,re
         if(containsChange(messages,r.manifest))throw Error('Delivery already integrated');
         if(containsSupersession(messages,r.manifest))throw Error('Delivery superseded by an integrated delivery');
         committed=await a.commit(q.root,commitMessage(r));
-    }else await a.idle(q.root);
+    }else await a.idle(q.root,q.gitDirectory);
     const info=await a.commitInfo(q.root,committed);
     if(info.parents.length!==1||info.parents[0]!==r.head||info.message.trim()!==commitMessage(r).trim())throw Error('HEAD is not the exact pending delivery commit; inspect before advancing thread');
-    if(await a.commitTree(q.root,committed)!==r.tree||await a.tree(q.root)!==r.tree||await a.status(q.root))throw Error('Commit completed at '+committed+' but workspace/index changed; inspect before advancing thread');
+    if(info.tree!==r.tree||await a.tree(q.root)!==r.tree||await a.status(q.root))throw Error('Commit completed at '+committed+' but workspace/index changed; inspect before advancing thread');
     result.revision=committed;result.parentRevision=r.head;
     await a.tag(q.root,r.manifest.thread.id,committed);
     const record:ThreadRecord={id:r.manifest.thread.id,title:thread?.title===thread?.id?r.manifest.thread.title:thread?.title??r.manifest.thread.title,state:'active',deliveryFile:a.fileName(r.path),check:{revision:committed,state:'pending'}};
-    await saveThread(a,q.root,record);
-    await a.clearReceipt(q.root);
+    await saveThread(a,q.root,record,q.gitDirectory);
+    await a.clearReceipt(q.root,q.gitDirectory);
     result.patchCheck=true;
     s.output('Committed '+committed+'\n');if(full)s.output('Thread: laoban/thread/'+r.manifest.thread.id+'\n');
     return {kind:'verify',revision:committed,filename:a.fileName(r.path)} as const;
 }
 async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,found:readonly Discovered[],result:DeliveryResult,session?:DeliverySession):Promise<AfterTransaction>{
     const a=s.patchAccess;
-    await a.idle(q.root);
-    const interrupted=parseReceipt(await a.readReceipt(q.root));
+    await a.idle(q.root,q.gitDirectory);
+    const interrupted=parseReceipt(await a.readReceipt(q.root,q.gitDirectory));
     if(interrupted){if(o.file)throw Error('Interrupted delivery pending; run patch receive without --file to recover');s.output('Recovering interrupted delivery\n');return integrate(s,c,q,interrupted,result,o.full,session);}
     if(await a.status(q.root))throw Error('Working tree or index is not clean; no delivery applied');
     const rows=await scan(s,q,o,found),eligible=eligibleDeliveries(rows);
@@ -225,7 +225,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     if(row.merged)s.output('Concurrent changes merged automatically.\n');
     if(tree===await a.commitTree(q.root,q.head))throw Error('Delivery produced no staged change');
     const r:Receipt={version:1,manifest:p.manifest,path:p.path,message:p.message,head:q.head,tree,phase:'applied'};
-    await a.writeReceipt(q.root,r);
+    await a.writeReceipt(q.root,r,q.gitDirectory);
     if(o.full)s.output('Applied '+p.manifest.thread.id+'/'+p.manifest.change.id+'\n');
     return integrate(s,c,q,r,result,o.full,session);
 }
@@ -237,10 +237,10 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
     });
 }
 async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify'|'commit'|'discard',result:DeliveryResult,session?:DeliverySession):Promise<AfterTransaction>{
-    const a=s.patchAccess,r=parseReceipt(await a.readReceipt(q.root));
+    const a=s.patchAccess,r=parseReceipt(await a.readReceipt(q.root,q.gitDirectory));
     if(action==='verify'){
         if(r)throw Error('Interrupted delivery pending; recover with patch receive before checking');
-        const matches=(await threadViews(a,q.root)).filter(t=>t.revision===q.head&&t.check?.revision===q.head);
+        const matches=(await threadViews(a,q.root,q.gitDirectory)).filter(t=>t.revision===q.head&&t.check?.revision===q.head);
         if(matches.length!==1)throw Error('HEAD is not a uniquely identified delivery revision; run laoban check');
         const info=await a.commitInfo(q.root,q.head),details=deliveryCommitDetails(info.message);
         if(details){
@@ -255,7 +255,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
     if(action==='commit')return integrate(s,c,q,r,result,false,session);
     await assertPending(s,q,r);
     await a.discard(q.root);
-    await a.clearReceipt(q.root);
+    await a.clearReceipt(q.root,q.gitDirectory);
     s.output('Discarded only the pending delivery; HEAD unchanged\n');
 }
 export interface AttentionItem {
@@ -267,7 +267,7 @@ export interface AttentionItem {
 async function attention(s:PatchServices,q:Scope){
     const a=s.patchAccess;
     const [records,threads,receipt,revisionHistory]=await Promise.all([
-        s.readDeliverySessions(q.root,q.project),threadViews(a,q.root),a.readReceipt(q.root).then(parseReceipt),a.revisionHistory?.(q.root,q.head)]);
+        s.readDeliverySessions(q.root,q.project,q.gitDirectory),threadViews(a,q.root,q.gitDirectory),a.readReceipt(q.root,q.gitDirectory).then(parseReceipt),a.revisionHistory?.(q.root,q.head)]);
     const ancestry=revisionHistory&&revisionAncestry(revisionHistory);
     const reachable=ancestry?.ancestors(q.head);
     // A single revision snapshot replaces the per-pair merge-base processes.
@@ -276,7 +276,7 @@ async function attention(s:PatchServices,q:Scope){
     const rebases=rebaseEvidence(records,parseManifest);
     const [candidates,normalised]=await Promise.all([
         scan(s,q,{},undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined),
-        revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records)]);
+        revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records,q.gitDirectory)]);
     const plan=normalised&&revisionHistory?planResolution(normalised,revisionHistory):undefined;
     const commits=new Map(revisionHistory?.commits?.map(c=>[c.revision,c.message]));
     const history=taskPatches(records,parseManifest,q.project).map(p=>{
@@ -409,13 +409,13 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             const thread=o.id??taskId(title);
             if(!nonblank(title)||!id(thread))throw Error('Invalid task title or ID; use --id with a valid development thread ID');
             const q=await scope(s,o),a=s.patchAccess;
-            if((await threadViews(a,q.root)).some(t=>t.id===thread))throw Error('Thread already exists: '+thread+'; choose a distinct --id');
+            if((await threadViews(a,q.root,q.gitDirectory)).some(t=>t.id===thread))throw Error('Thread already exists: '+thread+'; choose a distinct --id');
             const init=await loadTaskInit(s.configFiles,q.root,s.formats);
             const {prompt,handover}=await taskHandover(s.configFiles,q.root,init,{project:q.project,id:thread,title});
             // A failed context acquisition or ZIP must not create a thread.
             // Archive outside the transaction lock; only registry mutation is serialised.
             const archive=await s.rebaseArchive(context,q.root,handover);
-            await a.lock(q.root,()=>changeThread(a,q.root,s.output,thread,'start',title));
+            await a.lock(q.root,()=>changeThread(a,q.root,s.output,thread,'start',title,q.gitDirectory),q.gitDirectory);
             s.output('Task: '+title+' ('+thread+')\nStarter ZIP: '+archive+'\n\n'+prompt);
         })});
     registerCommand(cli,task,{name:'status',description:'Overview of active tasks; supply a pattern for detailed task history',
@@ -434,7 +434,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         options:[{flags:'--reason <text>',description:'Evidence explaining why no change is warranted'},{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([requestSession]:[string],o:Options&{reason?:string})=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             const q=await scope(s,o);
-            const requests=resolutionActivities(await s.readDeliverySessions(q.root,q.project));
+            const requests=resolutionActivities(await s.readDeliverySessions(q.root,q.project,q.gitDirectory));
             const result=noChangeResult(requests,requestSession,o.reason);
             await s.recordResolution(q.root,result,async()=>{});
             s.output('Recorded no-change investigation for '+[result,...result.additionalTargets??[]].map(r=>'#'+r.number).join(', ')+' ('+requestSession+'). Failure evidence retained; verification unchanged.\nNext: laoban task resolve (advance to another eligible investigation).\n');
@@ -466,7 +466,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         registerCommand(cli,threadCommand,{name:action,description:action+' a development thread',arguments:[{syntax:'<id>',description:'Development thread ID'}],
             options:[{flags:'--directory <path>',description:'Directory within the target Git project'},...(action==='start'?[{flags:'--title <title>',description:'Human-readable thread title'}]:[])],
             action:async([thread]:[string],o:Options&{title?:string})=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
-                const q=await scope(s,o);await s.patchAccess.lock(q.root,()=>changeThread(s.patchAccess,q.root,s.output,thread,action,o.title));
+                const q=await scope(s,o);await s.patchAccess.lock(q.root,()=>changeThread(s.patchAccess,q.root,s.output,thread,action,o.title,q.gitDirectory),q.gitDirectory);
             })});
     }
     for(const name of ['status','inbox','receive','verify','commit','discard','threads'] as const){
@@ -476,12 +476,12 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                 ...(['status','inbox','threads'].includes(name)?[{flags:'--json',description:'Emit structured states'}]:[]),...(name==='inbox'?[{flags:'--all',description:'Include integrated, superseded and other-project deliveries in the scan window'}]:[]),...(name==='threads'?[{flags:'--all',description:'Include closed threads without outstanding work'}]:[]),...(name==='status'?[{flags:'--full-message',description:'Show complete commit messages'},{flags:'--all',description:'Show all recorded delivery sessions'},{flags:'--last <count>',description:'Recent outcomes per section (default: 5); with --all/--failed, limit raw sessions'},{flags:'--failed',description:'Show only failed delivery sessions'}]:[])],
             action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
                 const q=await scope(s,o);
-                if(name==='status'){if(o.all||o.failed)s.output(await s.deliveryHistory(q.root,o,q.project));else await showAttention(s,q,o);}
+                if(name==='status'){if(o.all||o.failed)s.output(await s.deliveryHistory(q.root,o,q.project,q.gitDirectory));else await showAttention(s,q,o);}
                 else if(name==='inbox'){
                     const candidates=relevant(await scan(s,q,o),o);
-                    const rebases=candidates.some(r=>r.manifest&&['new','conflict'].includes(r.state))?rebaseEvidence(await s.readDeliverySessions(q.root,q.project),parseManifest):[];
-                    const rows=annotateRequestedRebases(candidates,rebases),r=parseReceipt(await s.patchAccess.readReceipt(q.root));
-                    const checks=(await threadViews(s.patchAccess,q.root)).filter(t=>t.check?.revision===q.head).map(t=>({thread:t.id,...t.check!}));
+                    const rebases=candidates.some(r=>r.manifest&&['new','conflict'].includes(r.state))?rebaseEvidence(await s.readDeliverySessions(q.root,q.project,q.gitDirectory),parseManifest):[];
+                    const rows=annotateRequestedRebases(candidates,rebases),r=parseReceipt(await s.patchAccess.readReceipt(q.root,q.gitDirectory));
+                    const checks=(await threadViews(s.patchAccess,q.root,q.gitDirectory)).filter(t=>t.check?.revision===q.head).map(t=>({thread:t.id,...t.check!}));
                     if(o.json)s.output(JSON.stringify({project:q.project,revision:q.head,pending:r?{manifest:r.manifest,path:r.path,phase:r.phase}:null,checks,deliveries:rows.map(({pkg,merged,...row})=>({...row,...(merged?{integration:'three-way'}:{})}))},null,2)+'\n');
                     else {show(s,rows,o);if(r)s.output('Pending: '+r.manifest.thread.id+'/'+r.manifest.change.id+' ('+r.phase+')\n');for(const check of checks)s.output('HEAD check: '+check.state.toUpperCase()+' ('+check.thread+')\n');}
                 }else if(name==='threads'){await showThreads(s,q,o);}
@@ -494,7 +494,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                     const transaction=(session?:DeliverySession)=>s.patchAccess.lock(q.root,async()=>{
                         const current={...q,head:await s.patchAccess.head(q.root)};
                         return name==='receive'?receive(s,c,current,o,found,result,session):pending(s,c,current,name,result,session);
-                    });
+                    },q.gitDirectory);
                     if(name==='discard'){await transaction();return;}
                     await s.recordDelivery(q.root,name,result,async session=>{
                         const job=await transaction(session);

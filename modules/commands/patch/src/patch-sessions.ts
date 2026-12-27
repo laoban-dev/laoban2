@@ -20,10 +20,10 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
     };
-    const readDeliverySessions=async(root:string,project?:string):Promise<readonly DeliveryHistoryRecord[]>=>{
+    const readDeliverySessions=async(root:string,project?:string,gitDirectory?:string):Promise<readonly DeliveryHistoryRecord[]>=>{
         // Read the old counter before its session evidence: a concurrent
         // migration may only replace it after recording every assignment.
-        const reserved=project?legacyNumbers(parsePatchIds(await services.patchAccess.readPatchIds(root))):undefined;
+        const reserved=project?legacyNumbers(parsePatchIds(await services.patchAccess.readPatchIds(root,gitDirectory))):undefined;
         const records=reportOutcome(await services.sessionData.history(root),services.error);
         const rows=await Promise.all(records.map(async(record):Promise<DeliveryHistoryRecord>=>{
             const completedDelivery=recordedDelivery(record);
@@ -62,7 +62,7 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
                 if(!row||recordedDelivery(row)?.patchNumber!==p.number)throw Error('Unable to persist patch number in session '+p.session+'; retry migration');
             }
         },
-        readPlannerEvidence:async(root,project,records)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root,project)),
+        readPlannerEvidence:async(root,project,records,gitDirectory)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root,project,gitDirectory)),
         recordDelivery:async(root,action,result,work)=>{
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);
@@ -100,9 +100,9 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
             await services.scriptExecutor(context,{...services,exclusiveValidationOutput:!forceWorker,inheritedSession:()=>({root,session:parentSession.id,rootCommand:parentSession.rootCommand,parentInstance:'patch-delivery'})},
                 {name:'check'},[],{directory,all:true,...(forceWorker?{worker:true}:{local:true})},onSession,failureContext);
         },
-        deliveryHistory:async(root,options,project)=>{
+        deliveryHistory:async(root,options,project,gitDirectory)=>{
             const query=reportOutcome(compileSessionQuery(options.last===undefined?options:{...options,all:false}),services.error);
-            const records=await readDeliverySessions(root,project);
+            const records=await readDeliverySessions(root,project,gitDirectory);
             return formatDeliveryHistory(root,project,records,options,query.count);
         }
     };

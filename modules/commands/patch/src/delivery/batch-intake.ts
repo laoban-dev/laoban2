@@ -35,7 +35,7 @@ export async function deferVerification(s:Pick<PatchServices,'output'>,result:De
  * committed-revision worker checks can overlap both intake and other checks. */
 export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,found:readonly Discovered[],jobs:BatchJobs){
     const a=s.patchAccess;
-    const records=await s.readDeliverySessions(q.root,q.project);
+    const records=await s.readDeliverySessions(q.root,q.project,q.gitDirectory);
     const rebases=rebaseEvidence(records,parseManifest);
     const {groups,invalid}=groupArrivals(found,q.project);
     for(const entry of invalid)show(s,[entry],o);
@@ -56,7 +56,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
             const job=await a.lock(q.root,async()=>{
                 const current={...q,head:await a.head(q.root)};
                 return jobs.receive(current,entries,result,session);
-            });
+            },q.gitDirectory);
             transactionFinished=true;
             await captureIntegrationImpact(s.impactService,q.root,result,session);
             if(job?.kind==='verify'&&o.deferCheck){
@@ -82,7 +82,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
     };
     try{
         // Recover a pending receipt independently of whether its download exists.
-        if(parseReceipt(await a.readReceipt(q.root))){attempted++;if(!await launch([]))return;}
+        if(parseReceipt(await a.readReceipt(q.root,q.gitDirectory))){attempted++;if(!await launch([]))return;}
         for(const entries of groups.values()){
             const m=entries[0]!.pkg!.manifest;
             const messages=(await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
@@ -93,12 +93,12 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
             // independent work. A dirty tree or receipt, however, is unsafe.
             attempted++;
             const ok=await launch(entries);
-            if(!ok&&(await a.readReceipt(q.root)||await a.status(q.root)))break;
+            if(!ok&&(await a.readReceipt(q.root,q.gitDirectory)||await a.status(q.root)))break;
         }
         if(!attempted)s.output('No actionable delivery packages found\n');
     }finally{
         closeIntake();
-        if(!q.dispatch&&!o.deferCheck)await local.verify(async()=>!await a.readReceipt(q.root)&&!await a.status(q.root),
+        if(!q.dispatch&&!o.deferCheck)await local.verify(async()=>!await a.readReceipt(q.root,q.gitDirectory)&&!await a.status(q.root),
             m=>jobs.verify({kind:'verify',revision:m.revision,filename:m.filename},m.result,m.session),s.output);
         await Promise.all(scheduled);
         if(attempted>1)s.output('Batch: '+integrated+' integrated, '+rebased+' rebase required, '+failures.length+' unsuccessful delivery session(s).\n');

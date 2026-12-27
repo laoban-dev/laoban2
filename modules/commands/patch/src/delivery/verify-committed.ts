@@ -26,7 +26,7 @@ export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,
         }
     }
     result.phase=q.dispatch?'check queued':'check running';result.verificationScope='whole-project';await session.update?.();
-    await a.recordCheck(q.root,revision,'pending');
+    await a.recordCheck(q.root,revision,'pending',q.gitDirectory);
     const start=await a.head(q.root);
     const label=deliveryProgressLabel(result,job.task);
     const verification=result.batch?'Shared local check ('+result.batch.members.length+' deliveries)':label;
@@ -44,7 +44,7 @@ export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,
     const end=await a.head(q.root);
     const moved=result.workerDispatch?result.workerRevision!==revision:start!==revision||end!==revision||!!result.batch&&!!await a.status(q.root);
     result.headMoved=moved;
-    await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed');
+    await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed',q.gitDirectory);
     if(moved)s.output(result.workerDispatch?'Worker did not return definitive revision evidence.\n':result.batch?'HEAD or working tree changed before/during shared check; result is not proof for a single revision.\n':'HEAD changed before/during check; result is not proof for a single revision.\n');
     if(!failed){s.output(verification+': check '+(moved?'INCONCLUSIVE':'PASSED')+'.\n');deliveryFooter(s,filename,message);return;}
     result.phase='check failed — handover';await session.update?.();

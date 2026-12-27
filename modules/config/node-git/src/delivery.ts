@@ -1,5 +1,5 @@
 import {execute,gitAt,gitInputAt} from './git-process';
-import {lstat,readFile,readdir,writeFile,mkdir,rm,mkdtemp,rename,rmdir} from 'node:fs/promises';
+import {lstat,readFile,readdir,writeFile,mkdir,rm,mkdtemp,rename,rmdir,realpath} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join,resolve,isAbsolute,basename,dirname} from 'node:path';
 const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
@@ -41,20 +41,32 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     // patch-id is computed by Git, not by comparing context-sensitive text.
     const patchIds=(root:string,input:Uint8Array|string)=>gitInputAt(root)(input,'patch-id','--stable');
-    const gitPath=async(root:string,name:string)=>resolve(root,(await git(root,'rev-parse','--git-path',name)).trim());
-    const receiptPath=(root:string)=>gitPath(root,'laoban-delivery.json');
+    // Resolve the worktree's administrative directory once as part of the
+    // command's repository location. Only fixed, worktree-local names use it.
+    // Standalone adapter calls without a location retain Git's path resolution.
+    const repository=async(directory:string)=>{
+        const lines=(await git(directory,'rev-parse','--show-toplevel','--absolute-git-dir')).replace(/\r?\n$/,'').split(/\r?\n/);
+        if(lines.length===2&&lines.every(isAbsolute))return {root:await realpath(lines[0]!),gitDirectory:lines[1]!};
+        // A newline in a legal Unix path makes the two-line response ambiguous.
+        return {root:await root(directory),gitDirectory:(await git(directory,'rev-parse','--absolute-git-dir')).replace(/\r?\n$/,'')};
+    };
+    const gitPath=async(root:string,name:string,gitDirectory?:string)=>gitDirectory===undefined
+        ?resolve(root,(await git(root,'rev-parse','--git-path',name)).replace(/\r?\n$/,'')):join(gitDirectory,name);
+    const receiptPath=(root:string,gitDirectory?:string)=>gitPath(root,'laoban-delivery.json',gitDirectory);
     const head=async(root:string)=>(await git(root,'rev-parse','--verify','HEAD')).trim();
     const status=(root:string)=>git(root,'status','--porcelain=v1','-z','--untracked-files=all','--no-renames','--ignore-submodules=none');
     const tree=async(root:string)=>(await git(root,'write-tree')).trim();
     const branch=async(root:string)=>(await git(root,'symbolic-ref','--quiet','HEAD')).trim();
-    const idle=async(root:string)=>{
+    const operationPaths=async(root:string,names:readonly string[])=>{
+        const lines=(await git(root,'rev-parse',...names.flatMap(name=>['--git-path',name]))).replace(/\r?\n$/,'').split(/\r?\n/);
+        // Git's paths are newline-delimited. Fall back for ambiguous output.
+        return lines.length===names.length&&lines.every(Boolean)
+            ?lines.map(path=>resolve(root,path)):Promise.all(names.map(name=>gitPath(root,name)));
+    };
+    const idle=async(root:string,gitDirectory?:string)=>{
         await branch(root); // do not integrate on detached HEAD
         const names=['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer'];
-        const lines=(await git(root,'rev-parse',...names.flatMap(name=>['--git-path',name]))).replace(/\r?\n$/,'').split(/\r?\n/);
-        // Git's paths are newline-delimited. An unusual path containing a
-        // newline is ambiguous in a batch; fall back to individual queries.
-        const locations=lines.length===names.length&&lines.every(Boolean)
-            ?lines.map(path=>resolve(root,path)):await Promise.all(names.map(name=>gitPath(root,name)));
+        const locations=gitDirectory!==undefined?names.map(name=>join(gitDirectory,name)):await operationPaths(root,names);
         for(const [i,name] of names.entries()){
             try{await lstat(locations[i]!);throw Error('Git operation in progress: '+name);}
             catch(e){if(!missing(e))throw e;}
@@ -237,8 +249,8 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     // Ask Git to merge into a private index seeded from the exact inspected HEAD.
     // No checkout, environment mutation, real-index writes or working-tree writes.
-    const mergePatch=async(root:string,revision:string,bytes:Uint8Array):Promise<ThreeWayPatch>=>{
-        const dir=await mkdtemp(await gitPath(root,'laoban-merge-'));
+    const mergePatch=async(root:string,revision:string,bytes:Uint8Array,gitDirectory?:string):Promise<ThreeWayPatch>=>{
+        const dir=await mkdtemp(await gitPath(root,'laoban-merge-',gitDirectory));
         try{
             const env={...process.env,GIT_INDEX_FILE:join(dir,'index')};
             const atIndex=gitAt(root,env);
@@ -273,12 +285,12 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             return {kind:'merged',patch:checked.bytes,tree:merged,...evidence};
         }finally{await rm(dir,{recursive:true,force:true});}
     };
-    const readMetadata=async(root:string,name:string):Promise<unknown>=>{
-        try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(await gitPath(root,name))));}
+    const readMetadata=async(root:string,name:string,gitDirectory?:string):Promise<unknown>=>{
+        try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(await gitPath(root,name,gitDirectory))));}
         catch(e){if(missing(e))return undefined;throw e;}
     };
-    const writeMetadata=async(root:string,name:string,data:unknown)=>{
-        const target=await gitPath(root,name),dir=await mkdtemp(join(dirname(target),'laoban-metadata-'));
+    const writeMetadata=async(root:string,name:string,data:unknown,gitDirectory?:string)=>{
+        const target=await gitPath(root,name,gitDirectory),dir=await mkdtemp(join(dirname(target),'laoban-metadata-'));
         try{const path=join(dir,'data.json');await writeFile(path,JSON.stringify(data,null,2)+'\n',{flag:'wx'});await rename(path,target);}
         finally{await rm(dir,{recursive:true,force:true});}
     };
@@ -288,14 +300,14 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision))throw Error('Invalid check revision');
         return 'laoban-check-'+revision+'.json';
     };
-    const verificationState=async(root:string,revision:string):Promise<'pending'|'passed'|'failed'|'inconclusive'|undefined>=>{
-        const value=await readMetadata(root,checkFile(revision)) as {state?:unknown}|undefined;
+    const verificationState=async(root:string,revision:string,gitDirectory?:string):Promise<'pending'|'passed'|'failed'|'inconclusive'|undefined>=>{
+        const value=await readMetadata(root,checkFile(revision),gitDirectory) as {state?:unknown}|undefined;
         const state=value?.state;
         return state==='pending'||state==='passed'||state==='failed'||state==='inconclusive'?state:undefined;
     };
-    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive')=>writeMetadata(root,checkFile(revision),{revision,state});
+    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive',gitDirectory?:string)=>writeMetadata(root,checkFile(revision),{revision,state},gitDirectory);
     return {
-        root,fileName:basename,
+        root,repository,fileName:basename,
         defaultDirectory:()=>join(homedir(),'Downloads'),
         directory:(root:string,path:string)=>isAbsolute(path)?path:resolve(root,path),
         read:ordinaryBytes,
@@ -340,10 +352,11 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             return {head:revision,complete,revisions,commits};
         },
         commitInfo:async(root:string,sha:string)=>{
-            const raw=await git(root,'show','-s','--no-notes','--no-show-signature','--format=%P%x00%B',sha);
-            const separator=raw.indexOf('\0');
-            if(separator<0)throw Error('Invalid Git commit information');
-            return {parents:raw.slice(0,separator).trim().split(' ').filter(Boolean),message:raw.slice(separator+1)};
+            const raw=await git(root,'show','-s','--no-notes','--no-show-signature','--format=%T%x00%P%x00%B',sha);
+            const first=raw.indexOf('\0'),second=raw.indexOf('\0',first+1);
+            const tree=raw.slice(0,first);
+            if(first<0||second<0||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tree))throw Error('Invalid Git commit information');
+            return {tree,parents:raw.slice(first+1,second).trim().split(' ').filter(Boolean),message:raw.slice(second+1)};
         },
         threadDelta:async(root:string,thread:string)=>{
             const revision=(await git(root,'rev-parse','--verify','refs/tags/laoban/thread/'+thread+'^{commit}')).trim(),current=await head(root);
@@ -366,15 +379,15 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             if(checked.problem)throw Error(checked.problem);
             await applyInput(root,checked.bytes,...applyOptions);
         },
-        readReceipt:(root:string)=>readMetadata(root,'laoban-delivery.json'),
-        writeReceipt:(root:string,data:unknown)=>writeMetadata(root,'laoban-delivery.json',data),
-        readPatchIds:(root:string)=>readMetadata(root,'laoban-patch-ids.json'),
-        writePatchIds:(root:string,data:unknown)=>writeMetadata(root,'laoban-patch-ids.json',data),
-        readThreads:(root:string)=>readMetadata(root,'laoban-threads.json'),
-        writeThreads:(root:string,data:unknown)=>writeMetadata(root,'laoban-threads.json',data),
-        clearReceipt:async(root:string)=>rm(await receiptPath(root),{force:true}),
-        lock:async<T>(root:string,work:()=>Promise<T>):Promise<T>=>{
-            const lock=await gitPath(root,'laoban-delivery.lock');
+        readReceipt:(root:string,gitDirectory?:string)=>readMetadata(root,'laoban-delivery.json',gitDirectory),
+        writeReceipt:(root:string,data:unknown,gitDirectory?:string)=>writeMetadata(root,'laoban-delivery.json',data,gitDirectory),
+        readPatchIds:(root:string,gitDirectory?:string)=>readMetadata(root,'laoban-patch-ids.json',gitDirectory),
+        writePatchIds:(root:string,data:unknown,gitDirectory?:string)=>writeMetadata(root,'laoban-patch-ids.json',data,gitDirectory),
+        readThreads:(root:string,gitDirectory?:string)=>readMetadata(root,'laoban-threads.json',gitDirectory),
+        writeThreads:(root:string,data:unknown,gitDirectory?:string)=>writeMetadata(root,'laoban-threads.json',data,gitDirectory),
+        clearReceipt:async(root:string,gitDirectory?:string)=>rm(await receiptPath(root,gitDirectory),{force:true}),
+        lock:async<T>(root:string,work:()=>Promise<T>,gitDirectory?:string):Promise<T>=>{
+            const lock=await gitPath(root,'laoban-delivery.lock',gitDirectory);
             const deadline=Date.now()+30000;
             for(;;){
                 try{await mkdir(lock);break;}

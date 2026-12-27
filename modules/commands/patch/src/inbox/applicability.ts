@@ -12,18 +12,18 @@ import type {Candidate,GitEntry,ThreeWayPatch} from './candidate';
 import {matchHistory,matchLegacySubject,mergeCandidate,preferLatestAttempts} from './decisions';
 
 export interface InboxAccess extends DiscoveryAccess,ThreadReader {
-    readReceipt(root:string):Promise<unknown>;
+    readReceipt(root:string,gitDirectory?:string):Promise<unknown>;
     status(root:string):Promise<string>;
     recent(root:string,depth:number):Promise<readonly GitEntry[]>;
     history(root:string,id:string,thread?:string):Promise<readonly GitEntry[]>;
     patchId(root:string,patch:Uint8Array):Promise<string|undefined>;
     recentPatchIds(root:string,depth:number):Promise<readonly {patchId:string;revision:string}[]>;
     applyCheck(root:string,patch:Uint8Array,reverse?:boolean):Promise<string|null>;
-    mergePatch(root:string,revision:string,patch:Uint8Array):Promise<ThreeWayPatch>;
+    mergePatch(root:string,revision:string,patch:Uint8Array,gitDirectory?:string):Promise<ThreeWayPatch>;
 }
 export interface InboxServices extends DiscoveryServices {readonly patchAccess:InboxAccess}
 export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:readonly Discovered[],snapshot?:{history:readonly GitEntry[];threads:ThreadView[];rebases?:readonly ChangeManifest[]}):Promise<Candidate[]>{
-    const a=s.patchAccess,raw=await a.readReceipt(q.root),pending=parseReceipt(raw);
+    const a=s.patchAccess,raw=await a.readReceipt(q.root,q.gitDirectory),pending=parseReceipt(raw);
     // Only acquire repository state when a recognised, relevant delivery
     // exists. An empty inbox should not walk the whole working tree.
     let status:string|undefined,recent:readonly GitEntry[]|undefined,threads:ThreadView[]|undefined,patchIds:readonly {patchId:string;revision:string}[]|undefined;
@@ -36,7 +36,7 @@ export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:reado
             recent??=snapshot?snapshot.history.slice(0,q.depth):await a.recent(q.root,q.depth);
             const historical=matchHistory(base,recent)??matchHistory(base,snapshot?.history??await a.history(q.root,m.change.id,m.thread.id));
             if(historical){candidates.push(historical);continue;}
-            threads??=snapshot?.threads??await threadViews(a,q.root);
+            threads??=snapshot?.threads??await threadViews(a,q.root,q.gitDirectory);
             const threadState:NonNullable<Candidate['threadState']>=threads.find(t=>t.id===m.thread.id)?.state??'unknown';
             const delivery={...base,threadState};
             if(threadState==='closed'){candidates.push({...delivery,state:'closed-thread',reason:'Thread is closed; use patch thread reopen '+m.thread.id});continue;}
@@ -62,7 +62,7 @@ export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:reado
             if(entry){candidates.push({...delivery,state:'likely-applied',matchedCommit:{revision:entry.revision,subject:subject(entry.message),evidence:'subject'},reason:'Recent commit has the same subject; inspect before requesting a rebase\n'+problem});continue;}
             if(!await a.applyCheck(q.root,p.patch,true))candidates.push({...delivery,state:'present',reason:'Changes appear present without delivery metadata; inspect manually'});
             else {
-                const merged=await a.mergePatch(q.root,q.head,p.patch);
+                const merged=await a.mergePatch(q.root,q.head,p.patch,q.gitDirectory);
                 candidates.push(mergeCandidate(delivery,merged,problem));
             }
         }catch(e){candidates.push({path,state:'invalid',reason:reason(e)});}

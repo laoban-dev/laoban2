@@ -1,13 +1,13 @@
 import {exact,id,nonblank,sha} from '../delivery/validation';
 
 export interface ThreadReader {
-    readThreads(root:string):Promise<unknown>;
+    readThreads(root:string,gitDirectory?:string):Promise<unknown>;
     threads(root:string):Promise<readonly string[]>;
-    verificationState(root:string,revision:string):Promise<CheckState|undefined>;
+    verificationState(root:string,revision:string,gitDirectory?:string):Promise<CheckState|undefined>;
 }
 export interface ThreadWriter {
-    readThreads(root:string):Promise<unknown>;
-    writeThreads(root:string,data:ThreadRegistry):Promise<void>;
+    readThreads(root:string,gitDirectory?:string):Promise<unknown>;
+    writeThreads(root:string,data:ThreadRegistry,gitDirectory?:string):Promise<void>;
 }
 export type CheckState='pending'|'passed'|'failed'|'inconclusive';
 export interface ThreadRecord {readonly id:string;readonly title:string;readonly state:'active'|'closed';readonly deliveryFile?:string;readonly check?:{readonly revision:string;readonly state:CheckState}}
@@ -31,15 +31,15 @@ export function mergeThreadViews(registry:ThreadRegistry,tags:readonly string[])
     for(const t of registry.threads)views.set(t.id,{...t,...(views.get(t.id)?.revision?{revision:views.get(t.id)!.revision}:{})});
     return [...views.values()].sort((a,b)=>a.id.localeCompare(b.id));
 }
-export async function threadViews(a:ThreadReader,root:string):Promise<ThreadView[]> {
-    const registry=parseThreads(await a.readThreads(root)),tags=await a.threads(root);
+export async function threadViews(a:ThreadReader,root:string,gitDirectory?:string):Promise<ThreadView[]> {
+    const registry=parseThreads(await a.readThreads(root,gitDirectory)),tags=await a.threads(root);
     return Promise.all(mergeThreadViews(registry,tags).map(async t=>{
         if(!t.check)return t;
-        const state=await a.verificationState(root,t.check.revision);
+        const state=await a.verificationState(root,t.check.revision,gitDirectory);
         return state?{...t,check:{revision:t.check.revision,state}}:t;
     }));
 }
-export async function saveThread(a:ThreadWriter,root:string,record:ThreadRecord){
-    const registry=parseThreads(await a.readThreads(root));
-    await a.writeThreads(root,{version:1,threads:[...registry.threads.filter(t=>t.id!==record.id),record]});
+export async function saveThread(a:ThreadWriter,root:string,record:ThreadRecord,gitDirectory?:string){
+    const registry=parseThreads(await a.readThreads(root,gitDirectory));
+    await a.writeThreads(root,{version:1,threads:[...registry.threads.filter(t=>t.id!==record.id),record]},gitDirectory);
 }
