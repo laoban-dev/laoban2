@@ -69,3 +69,5 @@ export * from "./delivery";
 export * from './worker-bundle';
 
 export * from './impact-source';
+
+export {profileGitProcesses} from './process-profile';

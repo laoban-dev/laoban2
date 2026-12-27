@@ -9,7 +9,7 @@ import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
 import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,failingModuleScripts,moduleProfileEstimates,defaultSessionRecording} from '@laoban/session';
-import type {Session,StatusRecord} from '@laoban/session';
+import type {Session,StatusRecord,OperationProfile} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {SelectionOptions} from '@laoban/module-discovery';
@@ -315,12 +315,20 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                     async sink=>{
                         const prepared=await prepareReports(services.cleanup,reports);
                         if(isErrors(prepared))return prepared;
+                        let operations:OperationProfile|undefined;
+                        const gitProfile=context.profiling('git');
+                        const execute=(env:Readonly<Record<string,string>>={})=>dispatch(services.executors,candidate.action.executor,
+                            {...candidate.action,env:{...sessionEnvironment(session,canonicalRoot,identity.instance,options.verbose),...env}},capture?async chunk=>{
+                                tail=(tail+tailDecoder!.decode(chunk.content,{stream:true})).slice(-2400);await sink(chunk);
+                            }:sink);
                         const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),
                             candidate.target.scope==='workspace'?{...identity,workspaceStep:occurrence(candidate)}:identity,
-                            ()=>dispatch(services.executors,candidate.action.executor,{...candidate.action,env:sessionEnvironment(session,canonicalRoot,identity.instance,options.verbose)},capture?async chunk=>{
-                                tail=(tail+tailDecoder!.decode(chunk.content,{stream:true})).slice(-2400);await sink(chunk);
-                            }:sink),
-                            displayDirectory(owner?moduleDirectoryAbsolute(paths,owner.project,owner.module):project.directory));
+                            ()=>gitProfile.enabled&&services.profileGitProcesses?services.profileGitProcesses(execute,profile=>{
+                                operations=profile;
+                                for(const [name,samples] of Object.entries(profile.samples))for(const ns of samples)gitProfile.report(name,ns);
+                                if(profile.incomplete)services.error('Git process profile incomplete ('+profile.incomplete+' trace issue(s))\n');
+                            }):execute(),
+                            displayDirectory(owner?moduleDirectoryAbsolute(paths,owner.project,owner.module):project.directory),()=>operations);
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{
                             if(!status.succeeded&&status.attribution?.module)failedPackages.add(status.attribution.module);
                             if(capture){capture.status(status);if(!status.succeeded)structured ||= status.errors.length>0;}

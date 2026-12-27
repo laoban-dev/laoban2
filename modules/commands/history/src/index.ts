@@ -57,6 +57,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
                 {flags:'--against <id>',description:'Compare against this exact earlier session instead'}
             ]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
             ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
+                {flags:'--operation <system>',description:'Inspect recorded Git process counts and durations (git)'},
                 {flags:'--timeline',description:'Show actual workspace command intervals and overlapping groups (latest matching step)'},
                 {flags:'--critical-path',description:'Estimate the longest dependency chain from one workspace execution (default script: compile)'},
                 {flags:'--last <count>',description:'Recent sessions per directory, script and step (default: 10)'},

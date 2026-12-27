@@ -31,7 +31,7 @@ import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit,nativeInitServices} from '@laoban/node-init';
-import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess} from '@laoban/node-git';
+import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess,profileGitProcesses} from '@laoban/node-git';
 import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive,archiveContainsMember} from '@laoban/zip-io';
@@ -131,7 +131,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         architectureLanguages:()=>new Map([['typescript',typescriptArchitecture]]),
         complexityLanguages:()=>new Map([['typescript',typescriptComplexity]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
-        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
+        ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,profileGitProcesses,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
             nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
         ...nativeCleanServices(localFileAccess,cleanup),
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};

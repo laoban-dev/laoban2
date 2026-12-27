@@ -16,6 +16,7 @@ import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {ProjectFragment} from '@laoban/module-discovery';
 import {inspectCriticalPath} from './critical-path';
 import {inspectTimeline} from './timeline';
+import {renderOperationProfile} from './operation-profile';
 import {historyTable,formatHistoryDuration} from './history-format';
 import {renderMetricTables} from './metrics-format';
 import {compareQualityHistory,renderQualityComparison} from './quality-comparison';
@@ -28,6 +29,7 @@ export interface HistoryOptions extends SelectionOptions,ListingPresentationOpti
     readonly full?:boolean;
     readonly criticalPath?:boolean;
     readonly timeline?:boolean;
+    readonly operation?:string;
     readonly failed?:boolean;
     readonly last?:string;
     readonly successful?:boolean;
@@ -38,6 +40,10 @@ export interface HistoryOptions extends SelectionOptions,ListingPresentationOpti
 export type HistoryDetail='status'|'profile'|'metrics';
 export interface HistoryQuery {readonly selection:ModuleSelection;readonly count:number;readonly order:ProfileSort}
 export function compileHistoryQuery(detail:HistoryDetail,options:HistoryOptions):ErrorsOr<HistoryQuery>{
+    if(options.operation!==undefined&&(detail!=='profile'||options.operation!=='git'||options.timeline||options.criticalPath||
+        options.last!==undefined||options.sort!==undefined||options.successful||
+        options.module!==undefined||options.component!==undefined||options.project!==undefined))
+        return errors('--operation git supports --script, --session, --invocation, --folder, --full and --json; it cannot attribute workspace commands to individual modules');
     if(options.timeline&&(detail!=='profile'||options.criticalPath||options.last!==undefined||options.sort!==undefined||
         options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined))
         return errors('--timeline requires complete workspace intervals; use --script, --session, --invocation, --successful or --full (not --critical-path, --last, --sort or module selectors)');
@@ -160,7 +166,9 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
         return;
     }
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
-    if(options.timeline){
+    if(options.operation){
+        context.output(renderOperationProfile(normalPath(files.paths,root),selected(await source.readProfile()),options.session,options.json===true,options.full===true));
+    }else if(options.timeline){
         context.output(report(inspectTimeline(normalPath(files.paths,root),options,selected(await source.readProfile()),selected(await source.readStatus()))));
     }else if(options.criticalPath){
         if(!loadProject)throw Error('Critical path requires a project graph source');

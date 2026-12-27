@@ -13,10 +13,11 @@ import type {LoadedWorkspace} from '@laoban/module-discovery';
 import type {ChangeSet,GitSnapshot} from '@laoban/module-discovery';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutorRegistry} from '@laoban/execution';
-import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource,InheritedSession,SessionLogPaths,DecodedByteOutput} from '@laoban/session';
+import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource,InheritedSession,SessionLogPaths,DecodedByteOutput,OperationProfile} from '@laoban/session';
 
 export interface ScriptRuntimeServices {
     readonly platform:()=>string;
+    readonly profileGitProcesses?:<T>(work:(env:Readonly<Record<string,string>>)=>Promise<T>,report:(profile:OperationProfile)=>void)=>Promise<T>;
     readonly defaultWorkers:number;
     readonly sameScriptData:(a:unknown,b:unknown)=>boolean;
     readonly workspaceSelectionDirectories?:(directory:string)=>Promise<readonly string[]|undefined>;

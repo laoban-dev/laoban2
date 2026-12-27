@@ -34,7 +34,12 @@ export interface StatusRecord extends Observation {
     readonly warnings:readonly string[];
     readonly metrics?:Readonly<Record<string,number>>;
 }
+export interface OperationProfile {
+    readonly samples:Readonly<Record<string,readonly number[]>>;
+    readonly incomplete:number;
+}
 export interface ProfileRecord extends Observation {
+    readonly operations?:OperationProfile;
     readonly durationNs:number;
     /** Process-local monotonic start, present only for workspace step producers. */
     readonly startedNs?:number;
@@ -65,7 +70,7 @@ export function statusRecord(identity:ObservationIdentity,finishedAt:string,comm
  * observation never replaces the actual command outcome. Exceptions from
  * dispatch escape without fabricated completion. Disabled means no clocks or IO. */
 export async function observeExecution(store:ObservationStore,clock:ObservationClock,enabled:boolean,identity:ObservationIdentity,
-                                      action:()=>Promise<ErrorsOr<ExecutionResult>>,ownerDirectory?:string):Promise<ObservedExecution>{
+                                      action:()=>Promise<ErrorsOr<ExecutionResult>>,ownerDirectory?:string,operations?:()=>OperationProfile|undefined):Promise<ObservedExecution>{
     if(!enabled)return {command:await action(),evidence:[]};
     const evidence:string[]=[];
     const note=(label:string,e:unknown)=>evidence.push(...makeErrorFromException(identity.instance+': '+label,e).errors);
@@ -85,7 +90,10 @@ export async function observeExecution(store:ObservationStore,clock:ObservationC
             const startedNs=Math.round(started),endedNs=Math.round(ended);
             const durationNs=identity.workspaceStep===undefined?Math.round(ended-started):endedNs-startedNs;
             if(ended<started||!Number.isSafeInteger(durationNs)||identity.workspaceStep!==undefined&&(!Number.isSafeInteger(startedNs)||startedNs<0||!Number.isSafeInteger(endedNs)))evidence.push(identity.instance+': Invalid observation monotonic duration (clock moved backwards or out of range)');
-            else await attempt('Append profile history',()=>store.appendProfile({...identity,schemaVersion:1,finishedAt,durationNs,...(identity.workspaceStep===undefined?{}:{startedNs})},ownerDirectory));
+            else await attempt('Append profile history',()=>{
+                const profile=operations?.();
+                return store.appendProfile({...identity,schemaVersion:1,finishedAt,durationNs,...(identity.workspaceStep===undefined?{}:{startedNs}),...(profile?{operations:profile}:{})},ownerDirectory);
+            });
         }
     }
     return {command,evidence};
@@ -129,15 +137,23 @@ export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{
 }
 export function decodeProfile(input:unknown):ErrorsOr<ProfileRecord>{
     const decoded=decodeCommon(input);if(isErrors(decoded))return decoded;
-    const {durationNs,startedNs}=input as Record<string,unknown>;
+    const {durationNs,startedNs,operations}=input as Record<string,unknown>;
+    if(operations!==undefined&&!validOperationProfile(operations))return errors('Invalid operation profile');
+    const extra=operations===undefined?{}:{operations:operations as OperationProfile};
     if(typeof durationNs==='number'&&Number.isSafeInteger(durationNs)&&durationNs>=0){
         if(decoded.value.workspaceStep!==undefined){
             if(typeof startedNs!=='number'||!Number.isSafeInteger(startedNs)||startedNs<0||!Number.isSafeInteger(startedNs+durationNs))
                 return errors('Invalid workspace step monotonic interval');
-            return value({...decoded.value,durationNs,startedNs});
+            return value({...decoded.value,durationNs,startedNs,...extra});
         }
         if(startedNs!==undefined)return errors('Monotonic start requires workspace step identity');
-        return value({...decoded.value,durationNs});
+        return value({...decoded.value,durationNs,...extra});
     }
     return errors('Invalid profile durationNs (expected nonnegative safe integer)');
+}
+
+function validOperationProfile(input:unknown):input is OperationProfile{
+    if(!object(input)||typeof input.incomplete!=='number'||!Number.isSafeInteger(input.incomplete)||input.incomplete<0||!object(input.samples))return false;
+    return Object.entries(input.samples).every(([name,values])=>/^git\.[a-z][a-z0-9-]{0,40}$/.test(name)&&Array.isArray(values)&&values.length>0&&
+        values.every((n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0));
 }

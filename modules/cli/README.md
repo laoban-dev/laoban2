@@ -670,3 +670,30 @@ neither requires precompiled application packages.
 ## Command package boundaries
 
 The CLI is the application composition root. Command families live in `modules/commands/{clean,history,init,inspect,script,update,zip}`, with their own registrars, native adapters and tests. Shared support contains only common CLI infrastructure, not command execution logic. Genuine cross-command workflows live in the private `@laoban/command-workflows` package. The root CLI tests cover assembly and executable behaviour rather than repeating command-specific suites. Package links and devLinks are authored in module metadata so make selection follows real runtime and test dependencies.
+
+### Git subprocess profiling
+
+To measure Git work performed by local script commands (including Git launched
+by test workers), use the existing profiling focus and session history:
+
+```powershell
+pnpm laoban check --all --build --profile --focus git
+pnpm laoban admin profile --operation git --script test
+pnpm laoban admin profile --operation git --script test --session 2026-12-27-045-patch-receive --full
+```
+
+Git Trace2 collects one duration per completed Git process, including unsuccessful
+processes and nested Git processes. These are Git's own elapsed durations, not
+the caller's process-startup-to-exit timings; concurrent durations are cumulative,
+not additive wall time. Profiling is opt-in and adds diagnostic I/O. Temporary
+trace files are discarded after each command; only operation names and numeric
+samples are retained in the existing profile records for observed commands.
+An incomplete trace is reported separately, not treated as a completed call.
+
+The historical query defaults to the latest matching session with Git profiling
+recorded. An explicit session without evidence shows that no profile was recorded.
+An observed command that launched no Git processes records zero calls. Use
+`--full` for command-instance counts or `--json` for numeric summaries.
+Workspace producer totals cannot be attributed to individual packages. This
+profiles local script command process trees, not Git used by the initiating CLI
+before dispatch or processes executed on a remote worker.
