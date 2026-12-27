@@ -601,6 +601,9 @@ importers:
       '@laoban/cli-transport':
         specifier: workspace:*
         version: link:../../utils/cli-transport
+      '@laoban/code-complexity':
+        specifier: workspace:*
+        version: link:../../config/code-complexity
       '@laoban/command-support':
         specifier: workspace:*
         version: link:../support

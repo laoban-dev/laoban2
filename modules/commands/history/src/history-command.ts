@@ -18,6 +18,7 @@ import {inspectCriticalPath} from './critical-path';
 import {inspectTimeline} from './timeline';
 import {historyTable,formatHistoryDuration} from './history-format';
 import {renderMetricTables} from './metrics-format';
+import {compareQualityHistory,renderQualityComparison} from './quality-comparison';
 export {historyTable,formatHistoryDuration} from './history-format';
 
 export interface HistoryOptions extends SelectionOptions,ListingPresentationOptions {
@@ -31,6 +32,8 @@ export interface HistoryOptions extends SelectionOptions,ListingPresentationOpti
     readonly last?:string;
     readonly successful?:boolean;
     readonly sort?:string;
+    readonly compare?:boolean;
+    readonly against?:string;
 }
 export type HistoryDetail='status'|'profile'|'metrics';
 export interface HistoryQuery {readonly selection:ModuleSelection;readonly count:number;readonly order:ProfileSort}
@@ -41,6 +44,11 @@ export function compileHistoryQuery(detail:HistoryDetail,options:HistoryOptions)
     if(options.criticalPath&&(detail!=='profile'||options.full||options.last!==undefined||options.sort!==undefined||
         options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined))
         return errors('--critical-path requires an unfiltered module graph; use --script, --session, --invocation or --successful (not --full, --last, --sort or module selectors)');
+    if(options.against!==undefined&&(!options.compare||!validObservationSession(options.against)))
+        return errors('--against needs --compare and a valid earlier session identifier');
+    if(options.compare&&(detail!=='metrics'||options.script!==undefined&&!['qualityCheck','releasePreflight'].includes(options.script)||
+        options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined||options.invocation!==undefined))
+        return errors('--compare requires whole-workspace quality history; use --script qualityCheck or releasePreflight and optionally --session / --against');
     const selection=compileSelection(options);
     if('errors' in selection)return selection;
     if(options.session!==undefined&&!validObservationSession(options.session))return errors('Invalid session identifier');
@@ -142,6 +150,15 @@ export async function inspectHistory(context:ExecutionContext,errorOutput:Output
             report(errors('--session current belongs to another workspace'));
     }
     const source=sourceFor(files.paths.join(root,'.laoban'));
+    if(options.compare){
+        // Keep both sessions in the selection; --session identifies the current
+        // sample rather than filtering out all possible baselines.
+        const script=options.script??'qualityCheck';
+        const statuses=report(await source.readStatus()).filter(r=>r.script===script);
+        const comparison=report(await compareQualityHistory(files,root,statuses,options.session,options.against));
+        context.output(renderQualityComparison(normalPath(files.paths,root),comparison,options.json===true));
+        return;
+    }
     const selected=<T extends Observation>(result:ErrorsOr<readonly T[]>)=>report(selectObservations(options,selection,report(result)));
     if(options.timeline){
         context.output(report(inspectTimeline(normalPath(files.paths,root),options,selected(await source.readProfile()),selected(await source.readStatus()))));

@@ -90,3 +90,5 @@ export function complexityMeasurements(evidence:ComplexityEvidence,modules:reado
         ...(evidence.errors.length?{errors:evidence.errors}:{})
     }]));
 }
+
+export * from './rates';

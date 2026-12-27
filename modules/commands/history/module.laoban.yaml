@@ -5,6 +5,7 @@ template: typescript
 component: cli
 links:
 - '@laoban/cli-transport'
+- '@laoban/code-complexity'
 - '@laoban/command-support'
 - '@laoban/config-discovery'
 - '@laoban/module-discovery'

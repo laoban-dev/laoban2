@@ -3,6 +3,7 @@
   "description": "Historical status, profile, metrics and session CLI commands",
   "dependencies": {
     "@laoban/cli-transport": "workspace:*",
+    "@laoban/code-complexity": "workspace:*",
     "@laoban/command-support": "workspace:*",
     "@laoban/config-discovery": "workspace:*",
     "@laoban/errors": "workspace:*",

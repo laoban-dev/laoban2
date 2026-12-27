@@ -1,5 +1,10 @@
-import {bandLabels,fileBandLabels,categories,componentName,groupComplexity,lengthThresholds,summarizeComplexity} from '@laoban/code-complexity';
-import type {ComplexityEvidence,ComplexityMetric,ComplexityModule,MeasuredFile} from '@laoban/code-complexity';
+import {bandLabels,fileBandLabels,categories,componentName,groupComplexity,lengthThresholds,summarizeComplexity,
+    complexitySize,complexityRates,perHundred} from '@laoban/code-complexity';
+import type {ComplexityEvidence,ComplexityMetric,ComplexityModule,MeasuredFile,ComplexitySummary} from '@laoban/code-complexity';
+import {compileSelection,matchesSelectionFields} from '@laoban/module-discovery';
+import type {ModuleSelection} from '@laoban/module-discovery';
+import {errors,mapErrorsOr} from '@laoban/errors';
+import type {ErrorsOr} from '@laoban/errors';
 
 export function complexityReport(evidence:ComplexityEvidence,modules:readonly ComplexityModule[],declared:readonly string[]){
     const components=new Set([...declared.map(componentName),...modules.map(m=>componentName(m.component))]);
@@ -11,6 +16,17 @@ export function complexityReport(evidence:ComplexityEvidence,modules:readonly Co
     };
 }
 type Report=ReturnType<typeof complexityReport>;
+export interface ComplexityReportOptions {readonly by?:string;readonly top?:string;readonly component?:string;readonly module?:string;readonly json?:boolean}
+export interface ComplexityPresentation {readonly by:'component'|'module';readonly top:number;readonly selection:ModuleSelection}
+export function complexityPresentation(options:ComplexityReportOptions):ErrorsOr<ComplexityPresentation>{
+    const by=options.by??'component',top=options.top===undefined?5:Number(options.top);
+    if(by!=='component'&&by!=='module')return errors('Expected component or module for --by');
+    if(options.top!==undefined&&(!/^\d+$/.test(options.top)||!Number.isSafeInteger(top)))return errors('Expected a nonnegative integer for --top');
+    if(options.json&&[options.by,options.top,options.module,options.component].some(x=>x!==undefined))
+        return errors('--by, --top, --module and --component are text presentation options; --json always includes complete evidence');
+    return mapErrorsOr(compileSelection(options),selection=>({by,top,selection}));
+}
+const defaultPresentation:ComplexityPresentation={by:'component',top:5,selection:{module:undefined,component:undefined,project:undefined,folder:undefined}};
 const labels:Record<ComplexityMetric,string>={
     'if-statements':'IF','switch-statements':'SWITCH','file-length':'FILES >300',
     'function-length':'FN >10','react-function-length':'REACT >30'
@@ -21,39 +37,71 @@ function table(rows:readonly string[][]):string{
 }
 interface Hotspot {readonly value:number;readonly location:string}
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
-function top(items:readonly Hotspot[],threshold:number):string{
+function top(items:readonly Hotspot[],threshold:number,count:number):string{
     return [...items].filter(x=>x.value>threshold).sort((a,b)=>b.value-a.value||compare(a.location,b.location))
-        .slice(0,5).map(x=>'  '+x.value+'  '+x.location).join('\n')||'  none';
+        .slice(0,count).map(x=>'  '+x.value+'  '+x.location).join('\n')||'  none';
 }
-const fileHotspots=(files:readonly MeasuredFile[],field:'lines'|'ifStatements'|'switchStatements',threshold:number)=>
-    top(files.map(f=>({value:f[field],location:f.file})),threshold);
-const functionHotspots=(files:readonly MeasuredFile[],react:boolean)=>
-    top(files.flatMap(f=>f.functions.filter(fn=>fn.react===react).map(fn=>({
-        value:fn.lines,location:f.file+':'+fn.line+':'+fn.column+' '+fn.name
-    }))),react?lengthThresholds.react:lengthThresholds.function);
-const hotspots:Record<ComplexityMetric,(files:readonly MeasuredFile[])=>string>={
-    'if-statements':files=>fileHotspots(files,'ifStatements',0),
-    'switch-statements':files=>fileHotspots(files,'switchStatements',0),
-    'file-length':files=>fileHotspots(files,'lines',lengthThresholds.file),
-    'function-length':files=>functionHotspots(files,false),
-    'react-function-length':files=>functionHotspots(files,true)
-};
-export function renderComplexityReport(report:Report,enabled:readonly ComplexityMetric[]):string{
+const fileHotspots=(files:readonly MeasuredFile[],field:'lines'|'ifStatements'|'switchStatements')=>
+    files.map(f=>({value:f[field],location:f.file}));
+const functionHotspots=(files:readonly MeasuredFile[],field:'lines'|'ifStatements'|'switchStatements',react?:boolean)=>
+    files.flatMap(f=>f.functions.filter(fn=>react===undefined||fn.react===react).map(fn=>({
+        value:fn[field],location:f.file+':'+fn.line+':'+fn.column+' '+fn.name
+    })));
+interface HotspotList {readonly label:string;readonly threshold:number;readonly items:readonly Hotspot[]}
+function hotspots(files:readonly MeasuredFile[],metric:ComplexityMetric):readonly HotspotList[]{
+    const branch=(field:'ifStatements'|'switchStatements')=>[
+        {label:labels[metric]+' by file',threshold:0,items:fileHotspots(files,field)},
+        {label:labels[metric]+' by function (direct)',threshold:0,items:functionHotspots(files,field)}
+    ];
+    const lists:Record<ComplexityMetric,()=>readonly HotspotList[]>={
+        'if-statements':()=>branch('ifStatements'),
+        'switch-statements':()=>branch('switchStatements'),
+        'file-length':()=>[{label:labels[metric],threshold:lengthThresholds.file,items:fileHotspots(files,'lines')}],
+        'function-length':()=>[{label:labels[metric],threshold:lengthThresholds.function,items:functionHotspots(files,'lines',false)}],
+        'react-function-length':()=>[{label:labels[metric],threshold:lengthThresholds.react,items:functionHotspots(files,'lines',true)}]
+    };
+    return lists[metric]();
+}
+const formatRate=(n:number|null)=>n===null?'—':n.toFixed(2);
+function rateCells(s:ComplexitySummary,enabled:readonly ComplexityMetric[]):string[]{
+    const size=complexitySize(s);
+    return complexityRates.filter(r=>enabled.includes(r.name)).map(r=>formatRate(perHundred(s.metrics[r.name],size[r.denominator])));
+}
+
+/** Publish sizes, not ratios or duplicate workspace totals. No new policies. */
+export function complexityContextMetrics(report:Report):Readonly<Record<string,number>>{
+    return report.errors.length?{}:Object.fromEntries(report.components.flatMap(g=>
+        Object.entries(complexitySize(g.summary)).map(([name,n])=>['complexity-size.'+name+'.'+g.category+':'+g.name,n])));
+}
+export function renderComplexityReport(report:Report,enabled:readonly ComplexityMetric[],
+                                       presentation:ComplexityPresentation=defaultPresentation,modules:readonly ComplexityModule[]=[]):string{
+    const {by,top:count,selection}=presentation;
+    const filtered=selection.module!==undefined||selection.component!==undefined;
+    const selected=modules.filter(m=>matchesSelectionFields(selection,m.name,m.component,null,m.directory));
+    const names=new Set(selected.map(m=>m.name));
+    const files=filtered?report.files.filter(f=>names.has(f.module)):report.files;
+    const groups=filtered?groupComplexity(files,by==='module'?f=>f.module:f=>componentName(f.component),
+        selected.map(m=>by==='module'?m.name:componentName(m.component))):by==='module'?report.modules:report.components;
     const out=['Complexity measurements (length indicators; not an enforcement verdict)'];
+    if(filtered)out.push('Selected complexity presentation only; enforcement and recording cover the complete workspace.',
+        ...(selected.length?[]:['No modules match the selection.']));
     if(report.errors.length)out.push('Incomplete acquisition: '+report.errors.length+' error(s); observed values only.');
     for(const category of categories){
-        const files=report.files.filter(f=>f.category===category);
-        const groups=report.components.filter(g=>g.category===category);
-        const total=report.workspace.find(g=>g.category===category)!;
+        const members=files.filter(f=>f.category===category),total=summarizeComplexity(members);
+        const rows=[...groups.filter(g=>g.category===category),{name:filtered?'SELECTED TOTAL':'TOTAL',summary:total}];
         out.push('',category.toUpperCase(),table([
-            ['COMPONENT','FILES','LINES','FUNCTIONS',...enabled.map(m=>labels[m])],
-            ...[...groups,{...total,name:'TOTAL'}].map(({name,summary:s})=>[name,String(s.files),String(s.lines),String(s.functions),...enabled.map(m=>String(s.metrics[m]))])
+            [by.toUpperCase(),'FILES','LINES','FUNCTIONS',...enabled.map(m=>labels[m])],
+            ...rows.map(({name,summary:s})=>[name,String(s.files),String(s.lines),String(s.functions),...enabled.map(m=>String(s.metrics[m]))])
+        ]),table([
+            [by.toUpperCase(),...complexityRates.filter(r=>enabled.includes(r.name)).map(r=>r.label)],
+            ...rows.map(({name,summary:s})=>[name,...rateCells(s,enabled)])
         ]));
         if(enabled.includes('file-length'))
-            out.push('File length bands: '+fileBandLabels.map((label,i)=>label+': '+total.summary.fileBands[i]).join('  '));
+            out.push('File length bands: '+fileBandLabels.map((label,i)=>label+': '+total.fileBands[i]).join('  '));
         if(enabled.includes('function-length')||enabled.includes('react-function-length'))
-            out.push('Function length bands (all functions): '+bandLabels.map((label,i)=>label+': '+total.summary.functionBands[i]).join('  '));
-        for(const metric of enabled)out.push('Top 5 '+labels[metric]+':',hotspots[metric](files));
+            out.push('Function length bands (all functions): '+bandLabels.map((label,i)=>label+': '+total.functionBands[i]).join('  '));
+        if(count)for(const metric of enabled)for(const list of hotspots(members,metric))
+            out.push('Top '+count+' '+list.label+':',top(list.items,list.threshold,count));
     }
     return out.join('\n')+'\n';
 }

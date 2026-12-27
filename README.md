@@ -304,6 +304,20 @@ definitions, scope and report examples. These are signals for review, not a
 score or a prescription to remove particular constructs. A monitor does not
 warn about debt, change a ratchet, or fail a check for high values.
 
+Complexity text drill-down never changes acquisition, enforcement or recorded
+evidence:
+
+```sh
+laoban admin metrics check --by module --component '^cli$' --top 10
+laoban admin metrics check --module '^@laoban/command-migration$' --top 0
+laoban admin metrics --compare
+laoban admin metrics --compare --session <session-id> --against <earlier-session-id>
+```
+
+The comparison uses recorded workspace quality snapshots, not live Git or a
+new metric store. See the complexity module documentation for baseline
+eligibility, missing values and rate denominators.
+
 ### Architecture policies
 
 - `components`: validates component membership, declared direct dependencies, declared and observed component cycles, unknown module links and module cycles. All link categories participate.

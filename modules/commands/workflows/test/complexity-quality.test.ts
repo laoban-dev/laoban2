@@ -46,17 +46,48 @@ test('complexity monitors use existing check, history, ignore and ratchet semant
         'complexity.function-length.production:core':1,'complexity.function-length.test:core':0
     });
     assert.deepEqual(actual.warnings,[]);
+    assert.equal(actual.metrics['complexity-size.lines.production:core'],13);
+    assert.equal(actual.metrics['complexity-size.ordinary-functions.production:core'],1);
+    assert.equal(actual.metrics['complexity-size.react-functions.production:core'],0);
+    const detail=await run('admin','metrics','check','--by','module','--component','^core$','--top','1');
+    assert.equal(detail.status,0,detail.stderr);
+    assert.match(detail.stdout,/SELECTED TOTAL/);
+    assert.match(detail.stdout,/IF \/ 100 LINES/);
+    assert.match(detail.stdout,/Top 1 IF by function \(direct\):/);
+    assert.match(detail.stdout,/11\s+a\/src\/index.ts:1:1 f/);
+    const hidden=await run('admin','metrics','check','--top','0');
+    assert.equal(hidden.status,0,hidden.stderr);
+    assert.doesNotMatch(hidden.stdout,/Top 0|Top 5/);
+    for(const flags of [['--by','invalid'],['--top','-1'],['--json','--module','a']]){
+        const rejected=await run('admin','metrics','check',...flags);
+        assert.notEqual(rejected.status,0,flags.join(' '));
+    }
     assert.deepEqual(actual.evidence.complexity?.files.map(f=>[f.file,f.category]),[
         ['a/src/index.ts','production'],['a/test/f.test.ts','test']
     ]);
+    const selected=await run('admin','metrics','check','--module','^no-match$','--record');
+    assert.equal(selected.status,0,selected.stderr);
+    const full=JSON.parse(await readFile(join(root,'.laoban/metrics-result.json'),'utf8')) as QualityResult;
+    assert.deepEqual(full.metrics,actual.metrics);
+    assert.deepEqual(full.evidence,actual.evidence);
     const recorded=await run('qualityCheck','--build');
     assert.equal(recorded.status,0,recorded.stderr+'\n'+recorded.stdout);
     const archived=JSON.parse(await readFile(join(root,'.laoban/results/quality-metrics.json'),'utf8')) as QualityResult;
     assert.deepEqual(archived.metrics,actual.metrics);
     const history=await run('admin','metrics','--script','qualityCheck','--json');
     assert.equal(history.status,0,history.stderr);
-    const rows=(JSON.parse(history.stdout) as {rows:{metrics:Record<string,number>}[]}).rows;
+    const firstHistory=JSON.parse(history.stdout) as {session:string;rows:{metrics:Record<string,number>}[]};
+    const rows=firstHistory.rows;
     assert.equal(rows.filter(r=>r.metrics['complexity.if-statements.production:core']===11).length,1);
+    await write('a/src/index.ts','function f() { if (true) {} }');
+    const second=await run('qualityCheck','--build');
+    assert.equal(second.status,0,second.stderr+'\n'+second.stdout);
+    const compare=await run('admin','metrics','--compare','--against',firstHistory.session,'--json');
+    assert.equal(compare.status,0,compare.stderr);
+    const comparison=JSON.parse(compare.stdout) as {counts:{metric:string;previous:number;current:number;delta:number}[]};
+    assert.deepEqual(comparison.counts.find(r=>r.metric==='complexity.if-statements.production:core'),{
+        metric:'complexity.if-statements.production:core',previous:11,current:1,delta:-10
+    });
     const ratchet=await run('admin','metrics','ratchet','--tighten');
     assert.equal(ratchet.status,0,ratchet.stderr);
     assert.equal(await readFile(join(root,settings),'utf8'),monitored);
@@ -64,7 +95,7 @@ test('complexity monitors use existing check, history, ignore and ratchet semant
     const incomplete=await run('admin','metrics','check','--json');
     assert.equal(incomplete.status,0,incomplete.stderr);
     const invalid=JSON.parse(incomplete.stdout) as QualityResult;
-    assert.equal(Object.keys(invalid.metrics).some(k=>k.startsWith('complexity.')),false);
+    assert.equal(Object.keys(invalid.metrics).some(k=>k.startsWith('complexity.')||k.startsWith('complexity-size.')),false);
     assert.ok(invalid.measurements.complexity?.['if-statements']?.errors?.length);
     assert.match(incomplete.stderr,/Warning: complexity.if-statements/);
     const architecture=await run('admin','architecture','--json');

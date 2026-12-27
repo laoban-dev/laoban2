@@ -52,7 +52,10 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             {flags:'--script <name>',description:'Exact leaf script name'},
             {flags:'--invocation <name>',description:'Exact root invocation name'},
             {flags:'--session <id>',description:'Select one recorded session (or current inside an execution)'},
-            ...(name==='metrics'?[]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
+            ...(name==='metrics'?[
+                {flags:'--compare',description:'Compare quality snapshots (default script: qualityCheck) with the preceding verified revision'},
+                {flags:'--against <id>',description:'Compare against this exact earlier session instead'}
+            ]:[{flags:'--full',description:'Show individual records instead of summaries'}]),
             ...(name==='status'?[{flags:'--failed',description:'Show only latest failed sessions'}]:name==='profile'?[
                 {flags:'--timeline',description:'Show actual workspace command intervals and overlapping groups (latest matching step)'},
                 {flags:'--critical-path',description:'Estimate the longest dependency chain from one workspace execution (default script: compile)'},

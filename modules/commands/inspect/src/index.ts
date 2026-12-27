@@ -122,18 +122,20 @@ export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,met
     // Commander consumes shared options on the parent metrics command. Merge
     // those presentation options explicitly and prohibit history selectors:
     // quality measurements are always for the entire workspace.
-    const parentOptions=()=>{
+    const parentOptions=(check=false)=>{
         const parent=cli.options<Record<string,unknown>>(metrics);
-        for(const key of ['module','component','project','folder','script','invocation','session'])
+        for(const key of [...(check?[]:['module','component']),'project','folder','script','invocation','session','compare','against'])
             if(parent[key]!==undefined)reportOutcome(errors('Quality metrics require a complete workspace; --'+key+' is a history selector'),services.error);
-        return parent as {directory?:string;json?:boolean};
+        return parent as QualityOptions;
     };
     registerCommand(cli,metrics,{
         name:'check',description:'Measure and enforce configured workspace quality metrics',
         options:[directory,{flags:'--json',description:'Emit complete structured quality evidence'},
-            {flags:'--record',description:'Write the result for the calling script to acquire'}],
+            {flags:'--record',description:'Write the result for the calling script to acquire'},
+            {flags:'--by <group>',description:'Complexity text grouping: component (default) or module'},
+            {flags:'--top <count>',description:'Complexity hotspots per metric (default 5; 0 hides hotspots)'}],
         action:async(_args:[],options:QualityOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
-            context=>qualityCheckCommand(context,services,{...parentOptions(),...options}))
+            context=>qualityCheckCommand(context,services,{...parentOptions(true),...options}))
     });
     registerCommand(cli,metrics,{
         name:'ratchet',description:'Explicitly maintain ratchet baselines in metrics.yaml',

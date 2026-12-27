@@ -53,7 +53,7 @@ async function sessionsDirectory(access:Reader,root:string):Promise<string|undef
     }
     return directory;
 }
-async function readDocument(access:Reader,directory:string,session:string,name:'session.json'|'result.json'):Promise<ErrorsOr<unknown>>{
+async function readDocument(access:Reader,directory:string,session:string,name:'session.json'|'invocation.json'|'result.json'):Promise<ErrorsOr<unknown>>{
     try{
         const file=access.paths.join(directory,name),kind=await access.inspect(file);
         if(kind===undefined)return value(undefined);
@@ -73,6 +73,30 @@ export async function readSessionInvocation(access:Reader,root:string,id:string)
         if(isErrors(doc)||!object(doc.value)||doc.value.schema!==1||doc.value.session!==id)return undefined;
         return doc.value.invocation;
     }catch{return undefined;}
+}
+/** Read exactly one session or nested invocation. Its result belongs to the
+ * same recorded identity; do not substitute the outer session's Git snapshot. */
+export async function readSessionRecord(access:Reader,root:string,id:string,invocationId?:string):Promise<ErrorsOr<SessionHistoryRecord>>{
+    if(!validObservationSession(id)||invocationId!==undefined&&!/^\d+-[A-Za-z0-9_-]+$/.test(invocationId))
+        return errors('Invalid session or invocation identifier');
+    try{
+        const directory=await sessionsDirectory(access,root);
+        if(!directory)return errors(id+': session directory unavailable');
+        let child=access.paths.join(directory,id);
+        if(await access.inspect(child)!=='directory')return errors(id+': session directory unavailable');
+        if(invocationId!==undefined){
+            child=access.paths.join(child,'invocations');
+            if(await access.inspect(child)!=='directory')return errors(id+': invocations unavailable');
+            child=access.paths.join(child,invocationId);
+            if(await access.inspect(child)!=='directory')return errors(id+': invocation unavailable');
+        }
+        const [metadata,result]=await Promise.all([readDocument(access,child,id,invocationId===undefined?'session.json':'invocation.json'),readDocument(access,child,id,'result.json')]);
+        if(invocationId!==undefined&&[metadata,result].some(d=>!isErrors(d)&&d.value!==undefined&&(!object(d.value)||d.value.invocationId!==invocationId)))
+            return errors(id+': invocation identity does not match');
+        const decoded=decodeSessionHistory(id,isErrors(metadata)?undefined:metadata.value,isErrors(result)?undefined:result.value);
+        const warnings=[...(isErrors(metadata)?metadata.errors:[]),...(isErrors(result)?result.errors:[]),...(decoded.warnings??[])];
+        return {...decoded,warnings};
+    }catch(e){return makeErrorFromException('Read session '+id,e);}
 }
 /** Each directory is a session, even when either recording flag was off.
  * Corruption of one document is evidence unavailable, not a failed execution. */
