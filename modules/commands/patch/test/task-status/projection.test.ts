@@ -21,3 +21,25 @@ test('unfinished checks are not claimed to be running, and ambiguous standalone 
     assert.doesNotMatch(text,/check running/);
     assert.match(text,/Other project actions[\s\S]*laoban check/);
 });
+
+test('one row per outstanding delivery, including identical next actions; idle tasks keep just their latest delivery',()=>{
+    const old:TaskPatch={...latest,session:'old-patch-receive',key:'tasks/old',number:23,filename:'old.zip',state:'check failed'};
+    const other:TaskPatch={...latest,session:'other-patch-receive',key:'tasks/other',number:24,filename:'other.zip',state:'check running'};
+    const idle:OverviewTask={id:'idle',title:'Idle task',history:[{...latest,session:'idle-patch-receive',number:22,filename:'idle.zip',state:'verified'},old]};
+    const actions=attentionActions([
+        {thread:'tasks',title:task.title,session:old.session,number:old.number,filename:old.filename,state:'check failed'},
+        {thread:'tasks',title:task.title,session:other.session,number:other.number,filename:other.filename,state:'check running'},
+        {thread:'tasks',title:task.title,session:latest.session,number:latest.number,filename:latest.filename,state:'check pending'},
+        {thread:'tasks',title:task.title,filename:'incoming.zip',state:'ready'},
+    ],[]);
+    const overview=taskOverview([{...task,history:[latest,other,old]},idle],actions,undefined,[]);
+    const text=formatTaskOverview({project:'@test/project',revision:latest.revision!,check:'pending',dirty:false,headMoved:false},overview,[]);
+    assert.match(text,/Tasks and Patchs.*#23 old\.zip.*check failed.*task resolve 23/);
+    assert.match(text,/^\s+#24 other\.zip.*awaiting verification.*Verify when ready/m);
+    assert.match(text,/^\s+#25 latest\.zip.*awaiting verification.*Verify when ready/m);
+    assert.match(text,/^\s+incoming\.zip.*ready.*patch receive/m);
+    assert.match(text,/Idle task.*#22 idle\.zip.*recorded pass.*No outstanding action/);
+    assert.equal(text.split('\n').filter(l=>l.includes('Tasks and Patchs')).length,1);
+    assert.equal(text.split('\n').filter(l=>l.includes('Idle task')).length,1);
+    assert.equal(text.split('\n').filter(l=>l.includes('Verify when ready (see HEAD)')).length,2);
+});

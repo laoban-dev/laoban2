@@ -117,7 +117,8 @@ yet. Numbers/history depend on retained session evidence; pruning sessions
 can remove old references. There is no separate numbering registry.
 
 `laoban task status` shows the current HEAD, each active task's latest
-delivery and recorded outcome, and what needs attention next. An unfinished
+delivery and recorded outcome when there is no outstanding work. Tasks with
+outstanding work show one row for every action and its delivery. An unfinished
 check is not evidence of a running process; verify when no check is running.
 Resolution prompts prepared for the clipboard are not proof that a conversation
 has received them. Recent recoveries remain visible. Use `--all` to include
