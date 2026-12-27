@@ -39,7 +39,7 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         if(!d?.manifest)return true;
         try{return parseManifest(d.manifest).project===project;}catch{return false;}
     });
-    for(const v of verificationEvidence(allowed)){
+    for(const v of verificationEvidence(allowed,true)){
         const session=v.batch?.session??v.session;
         if(!session)continue;
         const owner=bySession.get(session),revision=checkedRevision(v),key=session+'/'+revision;

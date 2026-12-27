@@ -111,7 +111,11 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const outstandingChecks=[...verification].filter(v=>v.outcome==='failed'?openSessions.has(v.session):
         v===byRevision.get(v.revision)&&v.outcome!=='passed'&&!wholePass(v.revision))
         .sort((a,b)=>cmp(b.completed??'',a.completed??'')||cmp(b.session,a.session));
-    const verified=integrations.filter(i=>wholePass(i.revision)).map(({session,key,number,task,revision})=>({session,key,number,revision,...(task?{task}:{})}))
+    // A whole-project pass under a different definition is not recovery of a
+    // known failure on the delivery or its shared check.
+    const unresolvedDefinitions=open.filter(f=>f.failure.definition!==undefined);
+    const verified=integrations.filter(i=>wholePass(i.revision)&&!unresolvedDefinitions.some(f=>
+        f.observation.revision===i.revision||f.observation.batch?.members.some(m=>m.revision===i.revision&&m.session===i.session))).map(({session,key,number,task,revision})=>({session,key,number,revision,...(task?{task}:{})}))
         .sort((a,b)=>cmp(b.session,a.session)||a.number-b.number);
     const recommended:ResolutionPlan['recommended'][number][]=[
         ...rebases.map(r=>({action:'rebase' as const,reference:r.session})),

@@ -25,11 +25,13 @@ export interface AdmissionFact extends DeliveryIdentity {
 }
 export interface FailureIdentity {
     readonly id:string;readonly check:string;readonly module:string|null;readonly label?:string;
+    readonly definition?:string;
     /** Stable means comparable symptom, not established common root cause. */
     readonly stable:boolean;
 }
 export interface CheckFact {
     readonly check:string;readonly module:string|null;
+    readonly definition?:string;
     readonly outcome:'passed'|'failed'|'blocked'|'unknown';
     readonly failures:Evidence<readonly FailureIdentity[]>;
 }

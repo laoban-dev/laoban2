@@ -25,6 +25,7 @@ export interface ScriptRuntimeServices {
     readonly inheritedSession?:()=>InheritedSession|undefined;
     /** The caller owns this invocation's output; no concurrent parent output. */
     readonly exclusiveValidationOutput?:boolean;
+    readonly checkDefinitionDigest?:(data:string)=>string;
     readonly logPaths:SessionLogPaths;
     readonly decodeOutput:(output:Output)=>DecodedByteOutput;
 }

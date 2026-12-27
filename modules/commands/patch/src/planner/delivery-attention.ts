@@ -28,7 +28,7 @@ export function latestVerificationByRevision(verification:readonly VerificationF
     const definitive=(v:VerificationFact)=>v.outcome==='passed'||v.outcome==='failed';
     for(const v of [...verification].sort((a,b)=>(b.completed??'').localeCompare(a.completed??'')||b.session.localeCompare(a.session))){
         const previous=rows.get(v.revision);
-        if(!previous||!definitive(previous)&&definitive(v))rows.set(v.revision,v);
+        if(!previous||!definitive(previous)&&definitive(v)||previous.outcome==='passed'&&!previous.wholeProject&&definitive(v)&&v.wholeProject)rows.set(v.revision,v);
     }
     return rows;
 }

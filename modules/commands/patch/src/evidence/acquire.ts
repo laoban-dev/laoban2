@@ -5,7 +5,7 @@ import type {StatusRecord} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 import type {DeliveryHistoryRecord} from '../index';
 import {wholeProjectRevision,normalisePlannerEvidence} from './adapter';
-import {blockedChecks} from './check-observations';
+import {blockedChecks,isCheckObservation} from './check-observations';
 import {verificationEvidence} from '../attention';
 import type {PlannerEvidence,CheckFact} from './contract';
 
@@ -14,7 +14,7 @@ function recordedStatuses(result:Record<string,unknown>,session:string,invocatio
     const rows:StatusRecord[]=[];
     for(const raw of result.statusObservations){
         const decoded=decodeStatus(raw);
-        if(isErrors(decoded)||decoded.value.session!==session||decoded.value.invocation!=='check'||decoded.value.invocationId!==invocation)return undefined;
+        if(isErrors(decoded)||decoded.value.session!==session||!isCheckObservation(decoded.value)||decoded.value.invocationId!==invocation)return undefined;
         rows.push(decoded.value);
     }
     return rows;
@@ -28,7 +28,7 @@ export async function acquirePlannerEvidence(services:ScriptCommandServices,root
     const whole=new Map<string,string>(),blocked=new Map<string,readonly CheckFact[]>();
     const observed:StatusRecord[]=[],legacy=new Set<string>();
     const read=async(path:string):Promise<unknown>=>await inspect(path)==='file'?JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await files.readBytes(path))):undefined;
-    const checked=new Set(verificationEvidence(records).filter(v=>v.state==='passed'||v.state==='failed').map(v=>v.batch?.session??v.session));
+    const checked=new Set(verificationEvidence(records,true).filter(v=>v.state==='passed'||v.state==='failed').map(v=>v.batch?.session??v.session));
     const capture=(result:unknown,session:string,invocation?:string)=>{
         if(!isDocumentObject(result)||result.schema!==1||result.session!==session||result.invocationId!==invocation)return;
         blocked.set(session,blockedChecks(result));

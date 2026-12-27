@@ -20,7 +20,7 @@ const delivery=(r:SessionHistoryRecord)=>{
     return isDocumentObject(d)?d:undefined;
 };
 // Session start order is not completion order: parallel checks can finish out of order.
-export function verificationEvidence(records:readonly SessionHistoryRecord[]):Verification[]{
+export function verificationEvidence(records:readonly SessionHistoryRecord[],includePartialPasses=false):Verification[]{
     return selectSessionHistory(records,()=>true,null)
         .sort((a,b)=>(b.completed??'').localeCompare(a.completed??''))
         .flatMap<Verification>(r=>{
@@ -43,7 +43,7 @@ export function verificationEvidence(records:readonly SessionHistoryRecord[]):Ve
             const selection=isDocumentObject(meta?.selection)?meta.selection:undefined;
             const options=isDocumentObject(inv?.options)?inv.options:undefined;
             const full=selection?.all===true&&!['module','component','project','folder'].some(k=>selection[k]!==undefined)&&options?.mode!=='failing';
-            if(row.command!=='check'||r.succeeded===true&&!full||
+            if(row.command!=='check'||r.succeeded===true&&!full&&!includePartialPasses||
                 row.git?.kind!=='repository'||row.git.dirty||!sha(row.git.commitSha)||row.gitAtEnd?.kind!=='repository'||
                 row.gitAtEnd.dirty||row.gitAtEnd.commitSha!==row.git.commitSha||r.succeeded===null)return [];
             return [{revision:row.git.commitSha,state:r.succeeded?'passed':'failed',session:r.session,completed:r.completed}];

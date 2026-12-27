@@ -28,12 +28,13 @@ export function failureIdentity(record:StatusRecord,message:string,index:number)
     const file=relativeFile(node?.[1]??compiler?.[1]??'',record.directory);
     const stable=!!record.reportSource&&module!==null&&!!file&&!!(node||compiler);
     const fields=stable?[check,module,file,...(compiler?[compiler[2],compiler[3]]:[])]:[check,module,record.session,record.instance,index];
-    return {id:JSON.stringify(fields),check,module,stable,...(stable&&file?{label:file+(compiler?' ('+compiler[2]+')':'')}:{})};
+    return {id:JSON.stringify(record.checkDefinition?[...fields,record.checkDefinition]:fields),check,module,stable,...(record.checkDefinition?{definition:record.checkDefinition}:{}),...(stable&&file?{label:file+(compiler?' ('+compiler[2]+')':'')}:{})};
 }
 /** Use the actual recorded check session, not today's latest module status.
  * Multiple invocations of the same name cannot be safely combined. */
+export const isCheckObservation=(r:StatusRecord)=>r.invocationId!==undefined?/^\d+-check$/.test(r.invocationId):r.invocation==='check';
 export function checkObservations(records:readonly StatusRecord[],session:string,project:string):Evidence<readonly CheckFact[]>{
-    const eligible=records.filter(r=>r.session===session&&r.invocation==='check'&&r.attribution?.project===project);
+    const eligible=records.filter(r=>r.session===session&&isCheckObservation(r)&&r.attribution?.project===project);
     // A generic nonzero producer exit is already explained by its failed
     // structured reports. Keep real acquisition/infrastructure errors.
     const explained=new Set(eligible.filter(r=>r.reportSource&&!r.succeeded).map(r=>r.reportSource!.instance));
@@ -43,14 +44,14 @@ export function checkObservations(records:readonly StatusRecord[],session:string
     if(new Set(relevant.map(r=>r.invocationId??'root')).size>1)return {kind:'missing',reasons:['Ambiguous check invocations in session']};
     const groups=new Map<string,StatusRecord[]>();
     for(const r of relevant){
-        const k=JSON.stringify([checkId(r),r.attribution?.module??null]);
+        const k=JSON.stringify([checkId(r),r.attribution?.module??null,r.checkDefinition??null]);
         const group=groups.get(k)??[];group.push(r);groups.set(k,group);
     }
     return {kind:'known',value:[...groups].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,group])=>{
         const first=group[0]!,reports=group.filter(r=>r.reportSource),observed=reports.length?reports:group;
-        const failed=observed.filter(r=>!r.succeeded),outcome=failed.length?'failed' as const:'passed' as const;
+        const failed=observed.filter(r=>!r.succeeded),outcome=failed.some(r=>!r.reportSource&&r.exitCode===null)?'unknown' as const:failed.length?'failed' as const:'passed' as const;
         const failures=failed.flatMap(r=>r.errors.map((e,i)=>failureIdentity(r,e,i)));
-        return {check:checkId(first),module:first.attribution?.module??null,outcome,
+        return {check:checkId(first),module:first.attribution?.module??null,...(first.checkDefinition?{definition:first.checkDefinition}:{}),outcome,
             failures:failed.some(r=>!r.errors.length)?{kind:'missing',reasons:['Failed observation has no diagnostic identities']}:
                 {kind:'known',value:[...new Map(failures.map(f=>[f.id,f])).values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)}};
     })};

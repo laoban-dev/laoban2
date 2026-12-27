@@ -1,8 +1,10 @@
+import {createHash} from 'node:crypto';
 import {StringDecoder} from 'node:string_decoder';
 import {inheritedSession,sessionEnvironmentVariable} from '@laoban/session';
 import type {DecodedByteOutput} from '@laoban/session';
 
 export const localSessionEnvironment={
+    checkDefinitionDigest:(data:string)=>createHash('sha256').update(data).digest('hex'),
     currentSession:()=>process.env[sessionEnvironmentVariable],
     inheritedSession:()=>inheritedSession(process.env)
 };

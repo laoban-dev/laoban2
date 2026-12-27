@@ -512,3 +512,24 @@ failure identities and inspected source revision. No source archive, check,
 ignore or delivery is created. The failure remains in the plan until actual
 verification or another explicit action resolves it. A no-change receipt does
 not prevent a developer from commissioning a fresh investigation.
+
+### Comparable verification evidence
+
+New native check observations retain a versioned digest of the resolved command,
+logical call site, execution directory and report extraction definition (or
+execution scope). The planner compares definitions as well as module and check
+step. A successful different definition, missing report or blocked prerequisite
+does not establish recovery of a known-definition failure. Report archive
+locations, session IDs and worker names are not part of the definition.
+
+A clean scoped check can provide positive evidence for the modules it actually
+observed, without becoming a whole-project pass. A scoped pass cannot erase a
+definitive whole-project outcome on the same revision. Producer acquisition
+errors without a process exit are unknown evidence, not product diagnostics.
+Older observations lacking a definition retain legacy whole-project recovery
+semantics; a scoped check requires comparable recorded definitions.
+
+Different rendered command text (including partition arguments) is deliberately
+not treated as equivalent. This is conservative: an investigation can remain
+open until a comparable check runs. The digest establishes identity of the
+recorded definition, not semantic equivalence of toolchains or test coverage.

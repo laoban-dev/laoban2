@@ -14,6 +14,8 @@ export interface ObservationIdentity {
     readonly invocation:string;
     readonly invocationId?:string;
     readonly script:string;
+    /** Versioned digest of the resolved validation definition, independent of the session. */
+    readonly checkDefinition?:string;
     readonly step:number;
     /** Logical workspace step occurrence; scoped to this session and invocation. */
     readonly workspaceStep?:string;
@@ -111,7 +113,7 @@ const validAttribution=(x:unknown):x is ObservationAttribution=>object(x)&&text(
 function decodeCommon(input:unknown):ErrorsOr<Observation>{
     if(!object(input))return errors('Expected observation object');
     if(input.schemaVersion!==1)return errors('Unsupported observation schemaVersion '+String(input.schemaVersion));
-    const {session,instance,invocation,invocationId,script,step,directory,finishedAt,attribution,reportSource,logPath,workspaceStep}=input;
+    const {session,instance,invocation,invocationId,script,step,directory,finishedAt,attribution,reportSource,logPath,workspaceStep,checkDefinition}=input;
     if(!validObservationSession(session)||!text(instance)||!text(invocation)||!text(script)||typeof step!=='number'||
         !Number.isSafeInteger(step)||step<1||!text(directory)||!text(finishedAt)||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
@@ -119,10 +121,11 @@ function decodeCommon(input:unknown):ErrorsOr<Observation>{
     if(invocationId!==undefined&&(!text(invocationId)||!/^\d+-[A-Za-z0-9_-]+$/.test(invocationId)))return errors('Invalid observation invocation ID');
     if(workspaceStep!==undefined&&(!text(workspaceStep)||!workspaceStep||!object(attribution)||attribution.module!==null||reportSource!==undefined))
         return errors('Invalid workspace step identity');
+    if(checkDefinition!==undefined&&(!text(checkDefinition)||!/^v1:[a-f0-9]{64}$/.test(checkDefinition)))return errors('Invalid check definition identity');
     if(logPath!==undefined&&!validObservationLogPath(logPath))return errors('Invalid observation log path');
     if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
     if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)||(reportSource.archive!==undefined&&!text(reportSource.archive))))return errors('Invalid report source');
-    return value({...(workspaceStep===undefined?{}:{workspaceStep:workspaceStep as string}),...(invocationId===undefined?{}:{invocationId:invocationId as string}),...(logPath===undefined?{}:{logPath:logPath as string}),...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
+    return value({...(checkDefinition===undefined?{}:{checkDefinition}),...(workspaceStep===undefined?{}:{workspaceStep:workspaceStep as string}),...(invocationId===undefined?{}:{invocationId:invocationId as string}),...(logPath===undefined?{}:{logPath:logPath as string}),...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
         ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})});
 }
 export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{

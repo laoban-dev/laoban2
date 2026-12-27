@@ -3,6 +3,7 @@ import {resolveProjectDirectory,findWorkspaceRoot} from '@laoban/config-discover
 import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
 import type {ModuleImpact,ModulePredicate} from '@laoban/module-discovery';
 import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent,profileDurationKey,occurrence} from '@laoban/script-runner';
+import {validationIdentity} from './validation-identity';
 import type {Candidate,ScriptRequest,Expansion,CompositionOptions,CommandVisitor} from '@laoban/script-runner';
 import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
@@ -298,13 +299,16 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                 const project=owner?.project??members.find(m=>candidate.members.includes(m.module.name))?.project??workspace.projects[0].identity;
                 const offset=paths.relative(workspace.root,candidate.action.directory);
                 const outside=paths.isAbsolute(offset)||offset==='..'||offset.startsWith('..'+paths.sep);
-                const identity={session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
+                const digest=capture?.script==='check'?services.checkDefinitionDigest:undefined;
+                const identity={...(digest?{checkDefinition:validationIdentity(candidate,displayDirectory,digest)}:{}),session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
                     ...(session.invocationId?{invocationId:session.invocationId}:{}),
                     script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(paths,outside?candidate.action.directory:offset||'.'),
                     attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
-                const reports:ReportTarget[]=(candidate.action.reports??[]).map(({definition,index,module,directory})=>{
+                const reports:ReportTarget[]=(candidate.action.reports??[]).map(report=>{
+                    const {definition,index,module,directory}=report;
                     const m=members.find(m=>m.module.name===module);
                     return {definition,directory,ownerDirectory:displayDirectory(m?moduleDirectoryAbsolute(paths,m.project,m.module):project.directory),archiveRoot:workspace.root,identity:{...identity,
+                        ...(digest?{checkDefinition:validationIdentity(candidate,displayDirectory,digest,report)}:{}),
                         instance:JSON.stringify([identity.instance,'report',index,module]),
                         directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
                         reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file,

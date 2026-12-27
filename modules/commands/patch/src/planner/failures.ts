@@ -5,13 +5,13 @@ export interface FailureOccurrence {
     readonly observation:VerificationFact;
 }
 type Ancestry=ReturnType<typeof revisionAncestry>;
-const fallback=(v:VerificationFact,check:string,module:string|null):FailureIdentity=>({
-    id:JSON.stringify([v.session,check,module,'unknown failure identity']),check,module,stable:false
+const fallback=(v:VerificationFact,check:string,module:string|null,definition?:string):FailureIdentity=>({
+    id:JSON.stringify([v.session,check,module,...(definition?[definition]:[]),'unknown failure identity']),check,module,stable:false,...(definition?{definition}:{})
 });
 export function observedFailures(v:VerificationFact):FailureOccurrence[]{
     if(v.outcome!=='failed')return [];
-    const failures=v.checks.kind==='known'?v.checks.value.filter(c=>c.outcome==='failed').flatMap(c=>
-        c.failures.kind==='known'&&c.failures.value.length?c.failures.value:[fallback(v,c.check,c.module)]):[];
+    const failures=v.checks.kind==='known'?v.checks.value.filter(c=>c.outcome==='failed'||c.outcome==='unknown').flatMap(c=>
+        c.outcome==='failed'&&c.failures.kind==='known'&&c.failures.value.length?c.failures.value:[fallback(v,c.check,c.module,c.definition)]):[];
     return (failures.length?failures:[fallback(v,'unknown check',null)]).map(failure=>({failure,observation:v}));
 }
 const later=(a:VerificationFact,b:VerificationFact,ancestry:Ancestry)=>
@@ -20,9 +20,10 @@ const later=(a:VerificationFact,b:VerificationFact,ancestry:Ancestry)=>
  * cover unknown symptoms, but only when the recorded coverage says so. */
 export function covers(v:VerificationFact,f:FailureIdentity):boolean{
     if(v.outcome!=='passed'&&v.outcome!=='failed')return false;
-    if(v.outcome==='passed'&&v.wholeProject)return true;
+    // Legacy failures retain historical whole-project recovery behaviour.
+    if(f.definition===undefined&&v.outcome==='passed'&&v.wholeProject)return true;
     if(v.checks.kind!=='known')return false;
-    const compatible=v.checks.value.filter(c=>c.check===f.check&&c.module===f.module);
+    const compatible=v.checks.value.filter(c=>c.check===f.check&&c.module===f.module&&c.definition===f.definition);
     // A stable, fully identified failure list also establishes absence of a
     // particular symptom. Unknown/omitted diagnostics are not such evidence.
     return compatible.length>0&&compatible.every(c=>c.outcome==='passed'||c.outcome==='failed'&&f.stable&&

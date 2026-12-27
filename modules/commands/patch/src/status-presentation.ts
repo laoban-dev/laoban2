@@ -13,8 +13,8 @@ interface StatusOptions {json?:boolean;all?:boolean;full?:boolean;fullMessage?:b
 
 /** Render one acquired observation; command invocations still acquire a fresh view. */
 export async function presentAttention(snapshot:AttentionView,o:StatusOptions,limit:number,output:Output){
-    const {threads,history,resolutions,evidence,ancestor,plan,threadDeliveries,commits:_commits,normalised:_normalised,...view}=snapshot;
-    const recovered=await recentRecoveries(history,evidence,view.links,view.revision,ancestor,history.length);
+    const {threads,history,resolutions,evidence,ancestor,plan,threadDeliveries,commits:_commits,normalised,...view}=snapshot;
+    const recovered=await recentRecoveries(history,evidence,view.links,view.revision,ancestor,history.length,normalised);
     const visibleRecovered=recovered.filter(r=>!view.items.some(i=>i.key===r.patch.key&&(i.correctionNumber!==undefined||i.failureIds?.length&&canResolve(i)))).slice(0,limit);
     const seenVerified=new Set<string>();
     const verified=new Set(plan?.verified.map(d=>d.session));
@@ -112,7 +112,7 @@ export async function presentTaskStatus(view:AttentionView,pattern:string|undefi
         return {id,title:tasks.get(id)??id,history,attention:view.items.filter(i=>i.thread===id),resolutions:view.resolutions.filter(r=>r.task===id),links:view.links.filter(l=>l.target.key.startsWith(id+'/')||l.response.manifest.thread.id===id||view.resolutions.some(r=>r.task===id&&r.targetSession===l.target.session))};
     });
     if(pattern===undefined&&!o.full){
-        const recovered=(await recentRecoveries(view.history,view.evidence,view.links,view.revision,view.ancestor,view.history.length)).filter(r=>!view.items.some(i=>i.key===r.patch.key&&(i.correctionNumber!==undefined||i.failureIds?.length&&canResolve(i))));
+        const recovered=(await recentRecoveries(view.history,view.evidence,view.links,view.revision,view.ancestor,view.history.length,view.normalised)).filter(r=>!view.items.some(i=>i.key===r.patch.key&&(i.correctionNumber!==undefined||i.failureIds?.length&&canResolve(i))));
         const overview=taskOverview(rows.map(r=>({...r,thread:view.threads.find(t=>t.id===r.id),lastDelivery:view.threadDeliveries.get(r.id)})),attentionActions(view.items,view.links,view.history),view.plan,recovered);
         const head={project:view.project,revision:view.revision,check:view.check,session:view.session,dirty:view.dirty,headMoved:view.headMoved,
             lastReceipt:latest?.manifest?{number:latest.number,task:tasks.get(latest.manifest.thread.id)??latest.manifest.thread.title,change:latest.manifest.change.id}:undefined};
