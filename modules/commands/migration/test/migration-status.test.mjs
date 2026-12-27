@@ -185,7 +185,14 @@ test('legacy and current nonordinary descriptors are reported without following 
 });
 
 test('no project gives a command error rather than a fabricated success',async t=>{
-    const f=await fixture(t);const result=await f.run('--json');assert.notEqual(result.status,0);assert.match(result.stderr,/No Laoban 1 or Laoban 2 project/);
+    const f=await fixture(t);await f.startNew();
+    const unrelated=join(f.root,'unrelated');await mkdir(unrelated);
+    // Discovery normally walks up to the nearest marker, including an incomplete
+    // one in a machine's home directory. An independent Git boundary stops it.
+    assert.equal((await f.json('--directory',unrelated)).root.replace(/\\/g,'/'),f.root.replace(/\\/g,'/'));
+    await mkdir(join(unrelated,'.git'));
+    const result=await f.run('--directory',unrelated,'--json');
+    assert.notEqual(result.status,0);assert.match(result.stderr,/No Laoban 1 or Laoban 2 project/);assert.equal(result.stdout,'');
 });
 
 test('invalid V2 catalogue retains known template registrations and reports validation failure',async t=>{

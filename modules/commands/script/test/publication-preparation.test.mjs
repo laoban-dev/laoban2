@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {parse, root, read, planFor, reachable} from '../test-support/publication-fixture.mjs';
 
 test('preparation checks the full workspace once, then prepares manifests; publication alone orders dependencies',async()=>{
-    const plan=planFor('preparePublish','--build'),publish=planFor('publishPackages','--build');
+    const plan=await planFor('preparePublish','--build'),publish=await planFor('publishPackages','--build');
     const build=plan.nodes.filter(n=>n.action.executor==='shell');
     assert.deepEqual(build.map(n=>n.action.command),['pnpm --silent laoban update','pnpm --silent laoban check --build']);
     const pub=publish.nodes.filter(n=>n.action.executor==='npm-publish'&&n.action.command!=='validate-git'),prepare=plan.nodes.filter(n=>n.action.executor==='npm-prepare');assert.ok(pub.length>1);
@@ -29,14 +29,14 @@ test('preparation checks the full workspace once, then prepares manifests; publi
             assert.ok(byName.has(name));assert.ok(reachable(publish,n.id,byName.get(name).id),pkg.name+' -> '+name);
         }
     }
-    const verify=planFor('verifyPublish','--build');
+    const verify=await planFor('verifyPublish','--build');
     assert.deepEqual(verify.nodes.map(n=>n.target.module).sort(),pub.map(n=>n.target.module).sort());
     for(const n of verify.nodes){
         assert.equal(n.action.executor,'npm-verify');
         assert.equal(n.action.command,'npm view "'+n.target.module+'@'+version+'" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000');
         assert.equal(n.action.status,true);assert.equal(n.action.stopOnError,true);
     }
-    const cleanup=planFor('cleanupRelease','--build');
+    const cleanup=await planFor('cleanupRelease','--build');
     assert.ok(!byName.has('@laoban/command-workflows'));
     assert.deepEqual(cleanup.nodes.map(n=>n.target.module).sort(),[...byName.keys(),'@laoban/command-workflows'].sort());
     assert.ok(cleanup.nodes.every(n=>n.action.executor==='file'&&n.action.command==='rmDir(dist)'));
@@ -51,10 +51,10 @@ test('native pnpm pack consumes the prepared release manifest, not the developme
     const src={name:'laoban-publication-fixture',version:'0.0.0',main:'dist/index.js',files:['dist/**/*.js'],publishConfig:{directory:'dist',linkDirectory:false}};
     await writeFile(join(dir,'package.json'),JSON.stringify(src));
     await writeFile(join(dir,'dist/index.js'),'module.exports=42;');
-    const prep=spawnSync(process.execPath,['--conditions=development','--require',createRequire(import.meta.url).resolve('ts-node/register/transpile-only'),'-e',
-        'require(process.argv[1]).npmPrepareExecutor(require(process.argv[2]).inspectLocalPath)({directory:process.cwd(),command:"1.2.3"},()=>{}).then(r=>{if(r.errors){console.error(r.errors);process.exitCode=1}})',
-        createRequire(import.meta.url).resolve('@laoban/node-execution'),createRequire(import.meta.url).resolve('@laoban/filesystem-local')],{cwd:dir,encoding:'utf8',env:{...process.env,TS_NODE_PROJECT:join(root,'tsconfig.json')}});
-    assert.equal(prep.status,0,prep.stderr);
+    const {npmPrepareExecutor}=createRequire(import.meta.url)('@laoban/node-execution');
+    const {inspectLocalPath}=createRequire(import.meta.url)('@laoban/filesystem-local');
+    const prep=await npmPrepareExecutor(inspectLocalPath)({directory:dir,command:'1.2.3'},()=>{});
+    assert.ok(prep.value,JSON.stringify(prep.errors));
     const pack=spawnSync('pnpm',['pack','--pack-destination',process.platform==='win32'?'"'+dir+'"':dir],{cwd:dir,encoding:'utf8',shell:process.platform==='win32',timeout:60000});
     assert.equal(pack.status,0,pack.stderr+'\n'+pack.stdout);
     const bytes=gunzipSync(await readFile(join(dir,'laoban-publication-fixture-1.2.3.tgz')));

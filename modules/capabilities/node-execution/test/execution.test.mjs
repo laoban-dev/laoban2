@@ -4,14 +4,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,mkdir,rm,symlink,stat} from 'node:fs/promises';
 import {join,delimiter} from 'node:path';
-import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
 import {tmpdir,availableParallelism} from 'node:os';
 const {value,valueOrThrow}=require('@laoban/errors');
 
 const {dispatch}=require('@laoban/execution');
 
-const {nativeExecutors:createNativeExecutors,nativeFileAccess,localPublishToken,npmPublishExecutor}=require('../src/index');
+const {nativeExecutors:createNativeExecutors,nativeFileAccess,localPublishToken,npmPublishExecutor,nativePnpmVersion}=require('../src/index');
 const {inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries}=require('@laoban/filesystem-local');
 const nativeExecutors=()=>createNativeExecutors(nativeFileAccess(require('@laoban/filesystem-local').nativePathOperations,inspectLocalPath,readLocalDirectoryEntries),inspectLocalTarget);
 
@@ -122,22 +120,23 @@ test('native pnpm version probe runs the fixed command through the host shim wit
     const windows=process.platform==='win32';
     const executable=join(directory,windows?'pnpm.cmd':'pnpm');
     const success=windows
-        ?'@echo off\r\nif not "%1"=="--version" exit /b 2\r\nif not "%COREPACK_ENABLE_NETWORK%"=="0" exit /b 3\r\nif not "%COREPACK_ENABLE_AUTO_PIN%"=="0" exit /b 4\r\nif not "%npm_config_manage_package_manager_versions%"=="false" exit /b 5\r\necho 99.88.77\r\n'
-        :'#!/bin/sh\n[ "$1" = "--version" ] && [ "$COREPACK_ENABLE_NETWORK" = 0 ] && [ "$COREPACK_ENABLE_AUTO_PIN" = 0 ] && [ "$npm_config_manage_package_manager_versions" = false ] || exit 2\nprintf "99.88.77\\n"\n';
+        ?'@echo off\r\nif not "%1"=="--version" exit /b 2\r\nif not "%COREPACK_ENABLE_NETWORK%"=="0" exit /b 3\r\nif not "%COREPACK_ENABLE_AUTO_PIN%"=="0" exit /b 4\r\nif not "%npm_config_manage_package_manager_versions%"=="false" exit /b 5\r\nif not "%COREPACK_ENABLE_PROJECT_SPEC%"=="0" exit /b 6\r\nif not "%npm_config_package_manager_strict%"=="false" exit /b 7\r\necho 99.88.77\r\n'
+        :'#!/bin/sh\n[ "$1" = "--version" ] && [ "$COREPACK_ENABLE_NETWORK" = 0 ] && [ "$COREPACK_ENABLE_AUTO_PIN" = 0 ] && [ "$npm_config_manage_package_manager_versions" = false ] && [ "$COREPACK_ENABLE_PROJECT_SPEC" = 0 ] && [ "$npm_config_package_manager_strict" = false ] || exit 2\nprintf "99.88.77\\n"\n';
+    const contrary={COREPACK_ENABLE_NETWORK:'1',COREPACK_ENABLE_AUTO_PIN:'1',COREPACK_ENABLE_PROJECT_SPEC:'1',
+        npm_config_manage_package_manager_versions:'true',npm_config_package_manager_strict:'true'};
     const env={...process.env};
+    const keys=new Set(Object.keys(contrary).map(key=>key.toLowerCase()));
+    for(const key of Object.keys(env))if(keys.has(key.toLowerCase()))delete env[key];
+    Object.assign(env,contrary);
     const pathKey=Object.keys(env).find(k=>k.toLowerCase()==='path')??'PATH';
     env[pathKey]=directory+delimiter+(env[pathKey]??'');
-    env.TS_NODE_PROJECT=fileURLToPath(new URL('../../../../tsconfig.json',import.meta.url));
-    const run=()=>{
-        const code='require('+JSON.stringify(require.resolve('../src/index'))+').nativePnpmVersion().then(v=>process.stdout.write(JSON.stringify(v??null)))';
-        const r=spawnSync(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),'-e',code],
-            {cwd:directory,env,encoding:'utf8',timeout:20000});
-        assert.equal(r.status,0,r.stderr);assert.equal(r.stderr,'');return JSON.parse(r.stdout);
-    };
+    const originalPath=process.env[pathKey];
+    const run=()=>nativePnpmVersion(env);
     await writeFile(executable,success,{mode:0o755});
-    assert.equal(run(),'99.88.77');
+    assert.equal(await run(),'99.88.77');
     await writeFile(executable,windows?'@echo off\r\necho PRIVATE_TOKEN 1>&2\r\nexit /b 2\r\n':'#!/bin/sh\necho PRIVATE_TOKEN >&2\nexit 2\n',{mode:0o755});
-    assert.equal(run(),null);
+    assert.equal(await run(),undefined);
+    assert.equal(process.env[pathKey],originalPath);
 });
 
 test('execution defaults preserve host facts and strict structural equality',()=>{

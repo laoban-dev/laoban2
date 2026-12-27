@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {parse, root, read, planFor, reachable, parseVersionForPlan} from '../test-support/publication-fixture.mjs';
+import {parse, root, read, planForWithToken, reachable, parseVersionForPlan} from '../test-support/publication-fixture.mjs';
 
 test('publication manifests retain development exports but package only production entry points',async()=>{
     const master=await read(join(root,'package.json'));assert.equal(master.private,true);
@@ -31,7 +31,7 @@ test('publication manifests retain development exports but package only producti
 });
 
 test('release lifecycle validates before committing, pushes before publishing, tags before cleanup',()=>{
-    const plan=planFor('publish'), commands=plan.nodes.map(n=>n.action.command);
+    const plan=planForWithToken('publish'), commands=plan.nodes.map(n=>n.action.command);
     const version='v'+parseVersionForPlan(commands);
     assert.deepEqual(commands,[
         'pnpm --silent laoban admin metrics check --record',

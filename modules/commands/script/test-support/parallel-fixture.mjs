@@ -1,19 +1,13 @@
 // Shared fixtures for the parallel integration test files.
-import {createRequire} from 'node:module';
-import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,rm,stat,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {runCli} from './cli-fixture.mjs';
 
-const sourcePreload=['--conditions=development',createRequire(import.meta.url).resolve('ts-node/dist/bin.js'),'--transpile-only','--project',fileURLToPath(new URL('../../../../tsconfig.json',import.meta.url))];
-const cli=fileURLToPath(new URL('../test-support/entry.cjs',import.meta.url));
-// These are deadlock watchdogs, not performance assertions. Full workspace
-// checks can start many ts-node processes concurrently on Windows. Leave time
-// for the probe to report a real scheduling failure before killing the CLI.
-const probeTimeoutMs=45000,cliTimeoutMs=90000;
-async function fixture(t,entry=cli){
+// The actual scheduler probe keeps its deadlock watchdog. The CLI itself
+// runs in-process so only the real probe commands start child processes.
+const probeTimeoutMs=45000;
+async function fixture(t,runCommand=runCli){
     const root=await mkdtemp(join(tmpdir(),'laoban-parallel-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));
     const scripts={
@@ -44,12 +38,8 @@ if(name==='a'){
  fs.writeFileSync(marker(name),'done');console.log(name);
 }`);
     const config=join(root,'.laoban','config.yaml');
-    const run=(...args)=>{
-        const result=spawnSync(process.execPath,[...sourcePreload,entry,...args],{cwd:root,encoding:'utf8',timeout:cliTimeoutMs});
-        assert.ifError(result.error);
-        return result;
-    };
+    const run=(...args)=>runCommand(root,args);
     return {root,config,run};
 }
 
-export {sourcePreload, cli, fixture};
+export {fixture};

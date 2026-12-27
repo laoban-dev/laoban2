@@ -8,12 +8,12 @@ test('Haskell real recorded invocation: exact plan, per-instance output, append/
     const {root,config,run}=await fixture(t);
     const sessions=join(root,'.laoban','sessions');
     await writeFile(config,'local:\n  workers: 3\nsession:\n  plan: true\n  events: true\n');
-    const preview=run('pwd','--plan','normalised','--json');assert.equal(preview.status,0,preview.stderr);
+    const preview=await run('pwd','--plan','normalised','--json');assert.equal(preview.status,0,preview.stderr);
     await assert.rejects(stat(sessions));
     const plan=JSON.parse(preview.stdout);
     const readJSON=async path=>JSON.parse(await readFile(path,'utf8'));
     const {readdir}=await import('node:fs/promises');
-    const r=run('pwd');assert.equal(r.status,0,r.stderr);
+    const r=await run('pwd');assert.equal(r.status,0,r.stderr);
     const [id]=await readdir(sessions);const folder=join(sessions,id);
     assert.deepEqual(await readJSON(join(folder,'plan.json')),plan);
     const result=await readJSON(join(folder,'result.json'));assert.equal(result.succeeded,true);assert.equal(result.commandsSucceeded,true);assert.equal(result.evidenceSucceeded,true);
@@ -23,12 +23,12 @@ test('Haskell real recorded invocation: exact plan, per-instance output, append/
         const content=await readFile(join(folder,node.logPath),'utf8');
         assert.equal(content.trim(),node.action.directory);assert.equal(await readFile(join(node.action.directory,'.log'),'utf8'),content);
     }
-    const hard=run('hard');assert.notEqual(hard.status,0);assert.match(hard.stderr,/exit code 5/);
+    const hard=await run('hard');assert.notEqual(hard.status,0);assert.match(hard.stderr,/exit code 5/);
     const next=(await readdir(sessions)).find(x=>x!==id);
     assert.ok(hard.stderr.includes('Your task failed. To see the logs run:'));
     assert.ok(hard.stderr.includes('laoban log -p a --session '+next));
     assert.doesNotMatch(hard.stderr,/laoban log -p [bc] /);
-    const log=run('log','-p','a','--session',next);
+    const log=await run('log','-p','a','--session',next);
     assert.equal(log.status,0,log.stderr);assert.match(log.stdout,/hard-step-001/);
     const failed=await readJSON(join(sessions,next,'result.json'));assert.equal(failed.commandsSucceeded,false);assert.equal(failed.evidenceSucceeded,true);
     const failedPlan=await readJSON(join(sessions,next,'plan.json'));
@@ -47,12 +47,12 @@ test('real CLI publishes stdout and stderr as one log with full bytes and resets
     const {readdir}=await import('node:fs/promises');
     const dir=join(root,'modules','a');
     await writeFile(join(dir,'.log'),'obsolete');
-    const r=run('run',cmd,'--module','^a$');assert.equal(r.status,0,r.stderr);
+    const r=await run('run',cmd,'--module','^a$');assert.equal(r.status,0,r.stderr);
     assert.equal(r.stdout,'start ✔\ndiagnostic\n');assert.equal(r.stderr,'');
     assert.equal(await readFile(join(dir,'.log'),'utf8'),r.stdout);
     const sessionRoot=join(root,'.laoban','sessions'),[id]=await readdir(sessionRoot);
     assert.deepEqual((await readdir(join(sessionRoot,id))).sort(),['logs','result.json','session.json']);
-    const second=run('pwd','--module','^a$');assert.equal(second.status,0,second.stderr);
+    const second=await run('pwd','--module','^a$');assert.equal(second.status,0,second.stderr);
     assert.equal(await readFile(join(dir,'.log'),'utf8'),second.stdout);
 });
 
@@ -60,7 +60,7 @@ test('projection failure is evidence failure only: later dependent command still
     const {root,run}=await fixture(t);
     const dir=join(root,'modules','a');
     await mkdir(join(dir,'.log')); // cannot replace directory with ordinary file
-    const r=run('soft','-m','^b$');assert.equal(r.status,0,r.stderr); // unaffected separate dir
+    const r=await run('soft','-m','^b$');assert.equal(r.status,0,r.stderr); // unaffected separate dir
     // Both real commands succeed; the first cannot publish its convenience log.
     const configPath=join(root,'.laoban','laoban.yaml');
     const config=JSON.parse(await readFile(configPath,'utf8'));
@@ -68,7 +68,7 @@ test('projection failure is evidence failure only: later dependent command still
     await writeFile(configPath,JSON.stringify(config));
     const {readdir}=await import('node:fs/promises');
     const sessions=join(root,'.laoban','sessions'),before=await readdir(sessions);
-    const failure=run('record','-m','^a$');assert.notEqual(failure.status,0);assert.match(failure.stderr,/Project directory log/);
+    const failure=await run('record','-m','^a$');assert.notEqual(failure.status,0);assert.match(failure.stderr,/Project directory log/);
     assert.ok((await stat(join(dir,'afterRecord'))).isDirectory());
     const id=(await readdir(sessions)).find(x=>!before.includes(x));
     const result=JSON.parse(await readFile(join(sessions,id,'result.json'),'utf8'));

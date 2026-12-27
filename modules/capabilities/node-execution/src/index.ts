@@ -13,8 +13,8 @@ import type {ErrorsOr} from '@laoban/errors';
 
 /** A fixed, bounded host probe (including Windows .cmd shims). Do not execute
  * project scripts or ask Corepack/pnpm to download or pin another version. */
-export const nativePnpmVersion=():Promise<string|undefined>=>new Promise(resolve=>{
-    exec('pnpm --version',{timeout:10000,maxBuffer:16384,windowsHide:true,env:{...process.env,
+export const nativePnpmVersion=(environment:Readonly<NodeJS.ProcessEnv>=process.env):Promise<string|undefined>=>new Promise(resolve=>{
+    exec('pnpm --version',{timeout:10000,maxBuffer:16384,windowsHide:true,env:{...environment,
         COREPACK_ENABLE_NETWORK:'0',COREPACK_ENABLE_AUTO_PIN:'0',COREPACK_ENABLE_PROJECT_SPEC:'0',
         npm_config_manage_package_manager_versions:'false',npm_config_package_manager_strict:'false'}},
     (error,stdout)=>resolve(error?undefined:stdout.trim()));
