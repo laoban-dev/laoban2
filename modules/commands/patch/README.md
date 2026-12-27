@@ -142,8 +142,12 @@ regex) and their recorded patch attempts, revisions and resolution sessions.
 
 `laoban task resolve [number]` selects an outstanding failed delivery, prepares
 the relevant evidence and copies an AI handover prompt to the clipboard.
-Without a number, it selects the latest outstanding failure; `-1` selects the
-previous one, `-2` one further back. An exact session ID is also accepted.
+Without a selector, it selects the latest outstanding failure whose handover
+has not yet been copied successfully. Repeated calls advance through the
+unrequested failures. Once there are no new requests, the command leaves the
+clipboard unchanged. Explicit patch numbers, exact session IDs and relative
+selectors (`-1` selects the previous outstanding failure, `-2` one further
+back) can still regenerate a prepared handover.
 For a failed check it uses the compact report when available and ensures a
 source review ZIP is available if needed. For conflicts it reuses a clean current source archive or
 regenerates it, preserving the original patch and manifest when available.

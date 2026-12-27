@@ -421,7 +421,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         arguments:[{syntax:'[pattern]',description:'Case-insensitive task title or ID regular expression'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'},{flags:'--json',description:'Structured task status and history'},{flags:'--full',description:'Show detailed histories for active tasks'},{flags:'--full-message',description:'Show complete commit messages'},{flags:'--all',description:'Include closed tasks'}],
         action:async([pattern]:[string|undefined],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>showTaskStatus(s,await scope(s,o),pattern,o))});
-    registerCommand(cli,task,{name:'resolve',description:'Prepare AI handover and copy instructions; defaults to the latest failure',
+    registerCommand(cli,task,{name:'resolve',description:'Prepare AI handover and copy instructions; defaults to the latest unrequested failure',
         arguments:[{syntax:'[number]',description:'Patch number, session ID, or relative selector -1, -2'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([selector]:[string|undefined],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{

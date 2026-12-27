@@ -50,3 +50,15 @@ test('bulk ignore validates every selector before returning any records',()=>{
     assert.deepEqual(attentionActions(view.items,[]).ignored,[]);
     assert.deepEqual(attentionActions(view.items,[]).needsResolution.map(a=>a.number),[17,42]);
 });
+
+test('automatic resolution skips a copied request but explicit selectors can replay it',()=>{
+    const copied={...second,resolution:{...activity,ignored:false,copied:true}};
+    const requested={...view,items:[first,copied]};
+    assert.equal(selectFailure(requested,undefined),first);
+    assert.equal(selectFailure(requested,'42'),copied);
+    assert.equal(selectFailure(requested,'second'),copied);
+    assert.equal(selectFailure(requested,'-1'),first);
+    assert.equal(attentionActions(requested.items,[]).resolutionRequested[0]?.number,42);
+    assert.throws(()=>selectFailure({...view,items:[copied]},undefined),/No matching outstanding/);
+    assert.equal(selectFailure({...view,items:[{...copied,resolution:{...copied.resolution,copied:false}}]},undefined)?.number,42);
+});

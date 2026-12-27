@@ -57,11 +57,19 @@ interface FailureSelection {
     items:readonly AttentionItem[];
     history:readonly Pick<TaskPatch,'session'>[];
 }
-export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
+function orderedFailures(view:FailureSelection,forIgnore=false):AttentionItem[]{
     const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
-    const outstanding=view.items.filter(i=>(canResolve(i)||forIgnore&&!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed')&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
+    return view.items.filter(i=>(canResolve(i)||forIgnore&&!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed')&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
+}
+/** A prepared handover is outstanding evidence, but not a new request.
+ * Explicit selectors continue to reach it for replay or a refreshed archive. */
+export function nextUnrequestedFailure(view:FailureSelection):AttentionItem|undefined{
+    return orderedFailures(view).find(i=>!i.resolution?.copied);
+}
+export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
+    const outstanding=orderedFailures(view,forIgnore);
     let selected:AttentionItem|undefined;
-    if(selector===undefined)selected=outstanding[0];
+    if(selector===undefined)selected=forIgnore?outstanding[0]:outstanding.find(i=>!i.resolution?.copied);
     else if(/^-[1-9]\d*$/.test(selector))selected=outstanding[Number(selector.slice(1))];
     else if(/^[1-9]\d*$/.test(selector)){
         const matches=outstanding.filter(i=>i.number===Number(selector));

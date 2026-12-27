@@ -3,7 +3,7 @@ import type {ExecutionContext} from '@laoban/observability';
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {Scope} from './project-scope';
 import type {ResolutionResult,TaskPatch} from './task-activity';
-import {canResolve,itemTask,selectFailure,ignoredFailures} from './attention-actions';
+import {canResolve,itemTask,selectFailure,ignoredFailures,nextUnrequestedFailure} from './attention-actions';
 import {resolutionContext} from './planner/resolution-handover';
 import {parseManifest,sameLogicalChange} from './delivery/manifest';
 import type {ResolutionReference} from './delivery/manifest';
@@ -46,7 +46,14 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
             return;
         }
     }
-    const selected=selectFailure(view,selector);
+    const selected=selector===undefined?nextUnrequestedFailure(view):selectFailure(view,selector);
+    if(!selected){
+        const prepared=view.items.filter(i=>canResolve(i)&&i.resolution?.copied&&!i.resolution.ignored);
+        if(!prepared.length)throw Error('No matching outstanding failed delivery; use patch status to see actions');
+        s.output('No new resolution requests. Handover already prepared for '+
+            [...new Set(prepared.map(i=>'#'+i.number))].join(', ')+'.\nUse task resolve <number> to prepare one again.\n');
+        return;
+    }
     const i=selected,number=i.number!,targetSession=i.session!,key=i.key!;
     const row=view.history.find(r=>r.session===(i.deliverySession??targetSession))??view.history.find(r=>r.key===key);
     const result:ResolutionResult={targetSession,key,number,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false,
