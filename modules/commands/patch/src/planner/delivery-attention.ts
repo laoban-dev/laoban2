@@ -22,6 +22,17 @@ export function outstandingRebases(admissions:readonly AdmissionFact[],ancestry:
     return [...latest.values()].sort((a,b)=>a.number-b.number||cmp(a.key,b.key));
 }
 
+/** A later incomplete result never replaces a definitive observation. */
+export function latestVerificationByRevision(verification:readonly VerificationFact[]):Map<string,VerificationFact>{
+    const rows=new Map<string,VerificationFact>();
+    const definitive=(v:VerificationFact)=>v.outcome==='passed'||v.outcome==='failed';
+    for(const v of [...verification].sort((a,b)=>(b.completed??'').localeCompare(a.completed??'')||b.session.localeCompare(a.session))){
+        const previous=rows.get(v.revision);
+        if(!previous||!definitive(previous)&&definitive(v))rows.set(v.revision,v);
+    }
+    return rows;
+}
+
 export interface UnverifiedDelivery extends DeliveryIdentity {
     readonly revision:string;
     readonly state:'pending'|'unverified';
@@ -31,7 +42,7 @@ export interface UnverifiedDelivery extends DeliveryIdentity {
  * pending. A whole-project descendant pass covers earlier integrated trees.
  * A batch completion is evidence of a check, never proof of individual blame. */
 export function unverifiedDeliveries(integrations:readonly IntegrationFact[],verification:readonly VerificationFact[],ancestry:Ancestry):UnverifiedDelivery[]{
-    const fullPasses=verification.filter(v=>v.outcome==='passed'&&v.wholeProject);
+    const fullPasses=[...latestVerificationByRevision(verification).values()].filter(v=>v.outcome==='passed'&&v.wholeProject);
     return integrations.flatMap((i):UnverifiedDelivery[]=>{
         if(fullPasses.some(v=>ancestry.contains(i.revision,v.revision)))return [];
         const related=verification.filter(v=>v.revision===i.revision||v.batch?.members.some(m=>m.session===i.session&&m.revision===i.revision));

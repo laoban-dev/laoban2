@@ -28,19 +28,19 @@ export function patchSessions(services:ScriptCommandServices):Pick<PatchServices
             try{
                 if(await inspect(paths.join(directory,'.active'))!=='file')return record;
                 const eventFile=paths.join(directory,'events.jsonl');
-                if(await inspect(eventFile)!=='file')return record;
+                if(await inspect(eventFile)!=='file')return {...record,active:true};
                 let live:Record<string,unknown>|undefined;
                 for(const line of new TextDecoder().decode(await files.readBytes(eventFile)).split('\n')){
                     try{const e:unknown=JSON.parse(line);if(isDocumentObject(e)&&e.kind==='delivery-progress'&&isDocumentObject(e.delivery))live=e.delivery;}
                     catch{/* An incomplete trailing event is not evidence. */}
                 }
-                return live?{...record,liveDelivery:live}:record;
+                return {...record,active:true,...(live?{liveDelivery:live}:{})};
             }catch{return record;}
         }));
     };
     return {
         readDeliverySessions,
-        readPlannerEvidence:async(root,project)=>acquirePlannerEvidence(services,root,project,await readDeliverySessions(root)),
+        readPlannerEvidence:async(root,project,records)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root)),
         recordDelivery:async(root,action,result,work)=>{
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);

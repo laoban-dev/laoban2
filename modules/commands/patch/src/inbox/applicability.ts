@@ -3,6 +3,7 @@ import {sameLogicalChange} from '../delivery/manifest';
 import {parseReceipt} from '../delivery/receipt';
 import {reason} from '../diagnostics';
 import type {Scope} from '../project-scope';
+import type {ChangeManifest} from '../delivery/manifest';
 import {threadViews} from '../threads/registry';
 import type {ThreadReader,ThreadView} from '../threads/registry';
 import {discover} from './discovery';
@@ -21,7 +22,7 @@ export interface InboxAccess extends DiscoveryAccess,ThreadReader {
     mergePatch(root:string,revision:string,patch:Uint8Array):Promise<ThreeWayPatch>;
 }
 export interface InboxServices extends DiscoveryServices {readonly patchAccess:InboxAccess}
-export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:readonly Discovered[]):Promise<Candidate[]>{
+export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:readonly Discovered[],snapshot?:{history:readonly GitEntry[];threads:ThreadView[];rebases?:readonly ChangeManifest[]}):Promise<Candidate[]>{
     const a=s.patchAccess,raw=await a.readReceipt(q.root),pending=parseReceipt(raw);
     // Only acquire repository state when a recognised, relevant delivery
     // exists. An empty inbox should not walk the whole working tree.
@@ -32,15 +33,18 @@ export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:reado
             if(!p){candidates.push({path,state:'invalid',reason:invalid??'Invalid delivery'});continue;}
             const m=p.manifest,base={path,manifest:m,pkg:p,subject:subject(p.message)};
             if(m.project!==q.project){candidates.push({...base,state:'wrong-project'});continue;}
-            recent??=await a.recent(q.root,q.depth);
-            const historical=matchHistory(base,recent)??matchHistory(base,await a.history(q.root,m.change.id,m.thread.id));
+            recent??=snapshot?snapshot.history.slice(0,q.depth):await a.recent(q.root,q.depth);
+            const historical=matchHistory(base,recent)??matchHistory(base,snapshot?.history??await a.history(q.root,m.change.id,m.thread.id));
             if(historical){candidates.push(historical);continue;}
-            threads??=await threadViews(a,q.root);
+            threads??=snapshot?.threads??await threadViews(a,q.root);
             const threadState:NonNullable<Candidate['threadState']>=threads.find(t=>t.id===m.thread.id)?.state??'unknown';
             const delivery={...base,threadState};
             if(threadState==='closed'){candidates.push({...delivery,state:'closed-thread',reason:'Thread is closed; use patch thread reopen '+m.thread.id});continue;}
             if(pending){candidates.push({...delivery,state:sameLogicalChange(pending.manifest,m)&&pending.manifest.change.attempt===m.change.attempt?'applied':'blocked',
                 reason:'An interrupted delivery is pending; use patch receive to recover' });continue;}
+            if(snapshot?.rebases?.some(r=>sameLogicalChange(r,m)&&r.change.attempt===m.change.attempt)){
+                candidates.push({...delivery,state:'conflict',reason:'Rebase already recorded for this attempt'});continue;
+            }
             status??=await a.status(q.root);
             if(status){candidates.push({...delivery,state:'blocked',reason:'Working tree or index is not clean'});continue;}
             const problem=await a.applyCheck(q.root,p.patch);

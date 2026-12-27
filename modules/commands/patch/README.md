@@ -409,8 +409,14 @@ Older sessions and worker reports may lack comparable failure identities or
 coverage information. Missing evidence is not a pass. Reverts are ordinary
 commits and previous observations remain historical evidence.
 
-Continue to use the existing receive, status and resolve commands. This
-diagnostic is intentionally not a replacement for them yet.
+Continue to use the existing receive, status and resolve commands. Default
+status uses the planner for verification and rebase attention while retaining
+its resolution-request, response and recovery tables. New checks retain their
+own status observations in the session result (including nested checks);
+legacy sessions still read the existing observation journal when necessary.
+A single revision graph and commit history snapshot is reused for status,
+ancestry and inbox history lookup. Status never writes or backfills evidence.
+The diagnostic plan remains available for inspecting the underlying evidence.
 
 Use `laoban patch plan --full` for per-failure attribution details. The normal
 output groups observations that lack sufficient evidence, instead of proposing

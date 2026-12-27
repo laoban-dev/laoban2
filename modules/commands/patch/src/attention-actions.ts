@@ -4,11 +4,11 @@ import type {ResolutionLink} from './task-activity';
 
 export const canResolve=(i:AttentionItem)=>!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
 export const nextAction=(i:AttentionItem)=>i.responses?.some(l=>l.state==='received — new')?'patch receive':
-    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
+    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':i.inspectSession?'laoban log --failure --session '+i.inspectSession+' --clip':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
     ['check required','check inconclusive','check pending'].includes(i.state)?'laoban check --all':
     i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover'?'Wait / check status':
     i.state==='closed-thread'?'Reopen task':i.state.startsWith('interrupted')?'patch receive':i.reason??'Inspect';
-export const itemTask=(i:AttentionItem)=>i.title??i.thread??'—';
+export const itemTask=(i:AttentionItem)=>i.inspectSession&&i.filename==='laoban check'?'Unattributed':i.title??i.thread??'—';
 
 const active=(i:AttentionItem)=>['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state);
 const sameResponse=(i:AttentionItem,l:ResolutionLink)=>{
@@ -40,7 +40,7 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
         if(!ignored&&covered.has(i))continue;
         const resolves=[...new Set(linked.filter(x=>x.response===i).map(x=>x.link.target.number))];
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
-            i.resolution?.copied?'resolutionRequested':'needsResolution':
+            i.resolution?.copied?'resolutionRequested':i.inspectSession?'needsAttention':'needsResolution':
             resolves.length?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
         actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),status:i.state+(i.batch?' ('+batchLabel(i.batch,i.session??'')+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':nextAction({...i,responses:undefined})});

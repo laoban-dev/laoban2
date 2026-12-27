@@ -40,15 +40,15 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
     lines.push(...unverifiedLines(plan.unverified,full));
     if(actionable.length){
         lines.push('', 'Investigate ('+actionable.length+')');
-        for(const f of actionable.slice(0,full?actionable.length:5))lines.push('  '+description(f)+' — '+f.candidates.length+' candidate(s): '+
-            f.candidates.slice(0,3).map(c=>'#'+c.number+' '+taskName(c)).join(', ')+(f.candidates.length>3?', …':''));
+        for(const f of actionable.slice(0,full?actionable.length:5))lines.push('  '+description(f)+' — '+(f.confidence==='ambiguous'?'attribution uncertain ('+f.candidates.length+' possible deliveries)':f.candidates.length+' candidate(s): '+
+            f.candidates.slice(0,3).map(c=>'#'+c.number+' '+taskName(c)).join(', ')+(f.candidates.length>3?', …':'')));
         if(!full&&actionable.length>5)lines.push('  … '+(actionable.length-5)+' more; use --full.');
     }
     if(insufficient)lines.push('',insufficient+' unresolved failure observation(s) lack enough evidence for attribution.');
     if(plan.ignoredRebases.length||ignored)lines.push('Ignored: '+plan.ignoredRebases.length+' rebase(s), '+ignored+' failure group(s) (evidence retained).');
     if(plan.recommended.some(a=>a.action==='retry'))lines.push('Next: verify current HEAD (laoban check --all --build).');
     else if(plan.recommended.some(a=>a.action==='wait'))lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');
-    else if(plan.recommended.some(a=>a.action==='inspect'))lines.push('Next: inspect the current failed check before assigning historical causes.');
+    else if(plan.headVerification==='failed'&&plan.headSession)lines.push('Next: laoban log --failure --session '+plan.headSession+' --clip');
     else if(!plan.recommended.length)lines.push('No recommended actions from recorded evidence.');
     if(full&&plan.ignoredRebases.length)lines.push('', 'Ignored rebases',...plan.ignoredRebases.map(r=>'  '+deliveryName(r)+' ('+r.session+')'));
     if(full&&plan.failures.length)lines.push('', 'Failure details',...plan.failures.map(f=>detail(f).trimEnd()));

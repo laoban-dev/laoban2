@@ -2,6 +2,7 @@
 export interface RevisionHistory {
     readonly head:string;
     readonly complete:boolean;
+    readonly commits?:readonly {readonly revision:string;readonly message:string}[];
     readonly revisions:readonly {readonly revision:string;readonly parents:readonly string[]}[];
 }
 export function revisionAncestry(history:RevisionHistory){

@@ -63,6 +63,9 @@ test('complete impact narrows a wider batch; partial/unknown coverage and graph 
     assert.equal(p.headVerification,'partial');assert.equal(p.failures.length,1);
     const widened=planResolution({...e,integrations:[integration(12),{...integration(13,['other']),beforeGraph:missing},integration(14)]},history(14));
     assert.deepEqual(candidates(widened,'A'),[12,13,14]);assert.equal(widened.failures[0]?.confidence,'ambiguous');
+    assert.equal(widened.failures[0]?.actionability,'insufficient-evidence');
+    assert.ok(!widened.recommended.some(a=>a.action==='investigate'));
+    assert.equal(widened.headSession,'check-14');
 });
 test('investigation receipts are evidence, not suppression; unreachable observations are historical',()=>{
     const e=facts([integration(12)],[observed(11,[checks([])]),observed(12,[checks(['A'])]),observed(15,[checks([])])]);
@@ -207,4 +210,14 @@ test('real deferred receive shows task once and a full check clears the pending 
     const checked=await runCli(f.root,['check','--all','--build','--local']);
     assert.equal(checked.status,0,checked.stderr+checked.stdout);
     assert.doesNotMatch(await f.ok('plan'),/Awaiting verification/);
+});
+
+test('a historical whole pass verifies only its ancestors; a later pending head does not erase the evidence',()=>{
+    const pending={...observed(14,[]),completed:null,outcome:'pending' as const,checks:missing};
+    const e=facts([integration(12),integration(13),integration(14)],[observed(13,[checks([])]),pending]);
+    const plan=planResolution(e,history(14));
+    assert.deepEqual(plan.verified.map(d=>d.revision),[sha(13),sha(12)]);
+    assert.deepEqual(plan.unverified.map(d=>d.revision),[sha(14)]);
+    assert.equal(plan.headVerification,'pending');
+    assert.deepEqual(plan.outstandingChecks.map(v=>v.session),['check-14']);
 });

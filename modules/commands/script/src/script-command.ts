@@ -9,7 +9,7 @@ import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
 import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,failingModuleScripts,moduleProfileEstimates,defaultSessionRecording} from '@laoban/session';
-import type {Session} from '@laoban/session';
+import type {Session,StatusRecord} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {SelectionOptions} from '@laoban/module-discovery';
@@ -251,7 +251,12 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     if(git)debugMessage(context,'scripts',()=>formatGitSnapshot(git));
     const root=paths.join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
-    const history=services.observationStore(paths.join(workspace.root,'.laoban'));
+    const observationStore=services.observationStore(paths.join(workspace.root,'.laoban'));
+    const statusObservations:StatusRecord[]=[];
+    // The same successful writes also provide immutable invocation-local evidence.
+    const history=capture?.script==='check'?{...observationStore,appendStatus:async(record:StatusRecord,owner?:string)=>{
+        await observationStore.appendStatus(record,owner);statusObservations.push(record);
+    }}:observationStore;
     const failedPackages=new Set<string>();
     const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
         directory:options.directory,all:options.all,workers:options.workers,...(verification?{version:verificationVersion}: {})};
@@ -318,7 +323,8 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             const commands=compactValidation?await runWithValidationProgress(plan,visit,workers,context.clock,context.output,!options.showCommand&&!parent)
                 :await runExecutionPlan(plan,visit,workers);
             decoder?.flush();
-            return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[])};
+            return {commands,evidence:batches.flat().flatMap(c=>evidence.get(c.id)??[]),
+                ...(capture?.script==='check'?{statusObservations}: {})};
         },undefined,'name' in request?request.name:'run',{...(parent?{parent}:{}),planForSession,completionMetadata:async()=>({git:await snapshot()})}),outcome=>isValue(outcome)&&outcome.value.succeeded));
     if(capture)capture.recording=[...recorded.evidence,...(isErrors(recorded.finalisation)?recorded.finalisation.errors:[])];
     const result=report(recorded.commands);

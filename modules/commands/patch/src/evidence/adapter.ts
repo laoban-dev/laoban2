@@ -58,8 +58,20 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         const task=patch&&(patch.manifest?.thread??taskByKey.get(patch.key));
         const identity=patch&&patch.revision===revision?{delivery:{session,key:patch.key,number:patch.number,...(task?{task}:{})}}:{};
         verification.set(key,{session,revision,...identity,...(v.batch?{batch:v.batch}:{}),completed:owner?.completed??null,outcome,
-            wholeProject:wholeProjectSessions.get(session)===revision,
+            // The delivery verifier contract always runs the unfiltered project check.
+            // New receipts explicitly record that scope even for a remote result.
+            wholeProject:wholeProjectSessions.get(session)===revision||pinned&&delivery?.verificationScope==='whole-project'&&!wholeProjectSessions.has(session),
             checks:outcome==='inconclusive'||outcome==='pending'||outcome==='unverified'?{kind:'missing',reasons:['No definitive revision observation']}:checks});
+    }
+    // A standalone check has no delivery event. An active marker records
+    // unfinished work, not a heartbeat or proof that a process is still alive.
+    for(const r of records){
+        if(!r.active||r.completed)continue;
+        const inv=isDocumentObject(r.invocation)?r.invocation:undefined;
+        const meta=isDocumentObject(inv?.metadata)?inv.metadata:undefined;
+        const revision=meta?.command==='check'?cleanRevision(meta.git):undefined;
+        if(revision)verification.set(r.session+'/'+revision,{session:r.session,revision,completed:null,outcome:'pending',
+            wholeProject:false,checks:{kind:'missing',reasons:['Check has no completed result']}});
     }
     // Live/unfinalised committed sessions are pending, even if a check was offered.
     for(const i of integrations)if(!records.find(r=>r.session===i.session)?.completed&&!verification.has(i.session+'/'+i.revision))

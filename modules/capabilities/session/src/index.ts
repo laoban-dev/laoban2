@@ -1,6 +1,7 @@
 import type {ErrorsOr} from '@laoban/errors';
 import {errors,isErrors,value,makeErrorFromException} from '@laoban/errors';
 import type {ExecutionResult,OutputSink} from '@laoban/execution';
+import type {StatusRecord} from './observation';
 
 export interface SessionRecording {readonly metadata:boolean;readonly plan:boolean;readonly events:boolean;readonly result:boolean}
 export const defaultSessionRecording:SessionRecording=Object.freeze({metadata:true,plan:false,events:false,result:true});
@@ -30,7 +31,7 @@ export interface Session {
     event(event:unknown):Promise<void>;
 }
 export interface CommandSummary {readonly succeeded:boolean}
-export interface SessionWork<T extends CommandSummary> {readonly commands:ErrorsOr<T>;readonly evidence:readonly string[]}
+export interface SessionWork<T extends CommandSummary> {readonly commands:ErrorsOr<T>;readonly evidence:readonly string[];readonly statusObservations?:readonly StatusRecord[]}
 export interface SessionRun<T extends CommandSummary> extends SessionWork<T> {
     readonly session:string;readonly finalisation:ErrorsOr<void>;readonly succeeded:boolean;
 }

@@ -342,7 +342,8 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
                 const [revision,...parents]=row.split(' ');return {revision:revision!,parents};
             });
             const complete=(await git(root,'rev-parse','--is-shallow-repository')).trim()==='false';
-            return {head:revision,complete,revisions};
+            const commits=logEntries(await git(root,'log','--format=%H%x00%B','-z',revision));
+            return {head:revision,complete,revisions,commits};
         },
         commitInfo:async(root:string,sha:string)=>({parents:(await git(root,'show','-s','--format=%P',sha)).trim().split(' ').filter(Boolean),message:await git(root,'show','-s','--format=%B',sha)}),
         threadDelta:async(root:string,thread:string)=>{

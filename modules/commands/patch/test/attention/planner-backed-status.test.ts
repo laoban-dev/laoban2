@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
+import {deliveryFixture,runCli} from '../../test-support/typed-fixture';
+
+test('status reuses the planner and bulk ancestry, preserves recovery, and does not reread the status journal for new checks',async t=>{
+    const f=await deliveryFixture(runCli,t,{fail:true});
+    await f.make('red.zip');await f.bad('receive');
+    const redPlan=await f.ok('plan');
+    assert.match(redPlan,/Next: laoban log --failure --session .*patch-receive --clip/);
+    await f.make('green.zip',{change:{id:'green',attempt:1}},'source.txt','fixed\n');
+    await f.ok('receive','--defer-check');
+    const before=await f.ok('status');
+    assert.match(before,/red.zip/);assert.match(before,/green.zip/);
+    assert.match(before,/check required/);
+    const check=await runCli(f.root,['check','--all','--build']);assert.equal(check.status,0,check.stderr);
+    const sessions=join(f.root,'.laoban','sessions');
+    const names=await readdir(sessions);
+    const checkId=names.find(s=>s.endsWith('-check'));assert.ok(checkId);
+    const result=JSON.parse(await readFile(join(sessions,checkId,'result.json'),'utf8'));
+    assert.ok(Array.isArray(result.statusObservations));
+    const receive=names.find(s=>s.endsWith('-patch-receive'));assert.ok(receive);
+    const child=(await readdir(join(sessions,receive,'invocations'))).find(s=>s.endsWith('-check'));assert.ok(child);
+    const childResult=JSON.parse(await readFile(join(sessions,receive,'invocations',child,'result.json'),'utf8'));
+    assert.ok(Array.isArray(childResult.statusObservations));
+    const adapter=nativeDeliveryAccess(gitProjectRoot);
+    let histories=0;
+    const patchAccess={...adapter,revisionHistory:async(...args:Parameters<typeof adapter.revisionHistory>)=>{
+        histories++;return adapter.revisionHistory(...args);
+    },isAncestor:async()=>{throw Error('status must use the bulk graph');},
+    history:async()=>{throw Error('status must not search Git per delivery');},
+    commitInfo:async()=>{throw Error('status must not read each commit separately');}};
+    const status=await runCli(f.root,['patch','status'],{patchAccess,observationSource:()=>{throw Error('status must not scan historical observation journal');}});
+    assert.equal(status.status,0,status.stderr+status.stdout);
+    assert.equal(histories,1);
+    assert.match(status.stdout,/HEAD .* — PASSED/);
+    assert.match(status.stdout,/Recently recovered[\s\S]*red.zip[\s\S]*green at #/);
+    assert.match(status.stdout,/Recently verified[\s\S]*green.zip/);
+    assert.doesNotMatch(status.stdout,/Needs resolution|check required|In progress/);
+    assert.deepEqual(await readdir(sessions),names);
+});
