@@ -58,3 +58,5 @@ export async function gitProjectRoot(directory: string): Promise<string> {
 
 export * from "./delivery";
 export * from './worker-bundle';
+
+export * from './impact-source';

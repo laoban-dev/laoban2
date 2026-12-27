@@ -11,3 +11,5 @@ export * from './impact';
 export * from './git-changes';
 export * from './debt';
 export * from './debt-acquisition';
+
+export * from './impact-service';

@@ -24,7 +24,7 @@ const shared=(path:string)=>path.startsWith('.laoban/')||['package.json','pnpm-l
 /** Attribute to the innermost owner. Unknown/deleted modules and shared inputs
  * invalidate the project conservatively. Ripple only to consumers; unchanged
  * prerequisites are not impacted. */
-export function moduleImpact(paths:PathOperations,root:string, members:readonly OwnedModule[], changes:ChangeSet):ErrorsOr<ModuleImpact> {
+export function moduleImpact(paths:PathOperations,root:string, members:readonly OwnedModule[], changes:ChangeSet,includePeerLinks=false):ErrorsOr<ModuleImpact> {
     const all=sorted(members.map(m=>m.module.name));
     const full=(reason:string,changed:readonly string[]|null=null):ErrorsOr<ModuleImpact>=>value({changed,affected:all,reason,fullValidation:true});
     if(changes.kind==='all')return full(changes.reason);
@@ -48,7 +48,7 @@ export function moduleImpact(paths:PathOperations,root:string, members:readonly 
     }
     if(fullReason!==undefined)return full(fullReason,sorted(changed));
     return flatMapErrorsOr(buildModuleGraph(paths,members),graph=>
-        mapErrorsOr(buildGraph([...graph.nodes],graphEdges(graph).filter(([, , kinds])=>kinds.has('links')||kinds.has('devLinks'))),ripple=>{
+        mapErrorsOr(buildGraph([...graph.nodes],graphEdges(graph).filter(([, , kinds])=>kinds.has('links')||kinds.has('devLinks')||(includePeerLinks&&kinds.has('peerLinks')))),ripple=>{
             const affected=dependantClosure(ripple,[...changed])!;
             return {changed:sorted(changed),affected:sorted(affected),reason:changes.baseline};
         }));
