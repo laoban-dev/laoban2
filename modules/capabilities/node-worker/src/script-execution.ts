@@ -1,7 +1,5 @@
-import {spawn} from 'node:child_process';
-import {createRequire} from 'node:module';
 import {mkdir,open,readFile,readdir,writeFile,copyFile,appendFile,rm,realpath,lstat} from 'node:fs/promises';
-import {constants,createReadStream,createWriteStream} from 'node:fs';
+import {constants,createReadStream,createWriteStream,writeFileSync} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {join,dirname,relative,isAbsolute,sep,resolve,basename} from 'node:path';
 import type {Jcl,JobResult} from '@laoban/worker';
@@ -28,7 +26,7 @@ async function copyTree(source:string,target:string,exclusive:boolean){
     }
 }
 // Session files are immutable or append-only during execution. Relay only
-// new bytes; copy the final complete versions after the child has closed.
+// new bytes; copy the final complete versions after the invocation has completed.
 async function relaySession(source:string,target:string){
     for(const path of await files(source)){
         const origin=join(source,path),destination=join(target,path);
@@ -64,19 +62,28 @@ async function publishObservations(root:string,target:string,offsets:Map<string,
         await mkdir(dirname(dest),{recursive:true});await writeFile(dest,bytes.subarray(offset),{flag:'wx'});
     }
 }
-/** Start the same CLI in a fresh process. Its normal workspace histories and
- * nested invocations remain available while it runs. JCL retains independent
- * snapshots of evidence, and the final result is published only after copying. */
+/** The composition root supplies the already loaded application. The adapter
+ * owns the checkout, job output and evidence, never the command implementation. */
+export interface WorkerLaunchContext {
+    readonly cwd:string;
+    readonly session:{readonly session:string;readonly root:string;readonly rootCommand:string;readonly parentInstance:string};
+}
+export interface WorkerLaunchOutput {
+    readonly writeOut:(text:string)=>void;
+    readonly writeErr:(text:string)=>void;
+    readonly writeBytes:(bytes:Uint8Array)=>void|Promise<void>;
+}
+export type WorkerScriptLauncher=(args:readonly string[],output:WorkerLaunchOutput,context:WorkerLaunchContext)=>Promise<number>;
+
+/** Execute in a fresh invocation context, using the running worker's application.
+ * JCL retains independent snapshots; publish the final result only after copying. */
 export async function executeWorkerScript(jcl:Jcl,job:string,repository:string,
-    runtime:unknown,head:(directory:string)=>Promise<string>,clean?:()=>Promise<boolean>):Promise<JobResult>{
+    runtime:unknown,launch:WorkerScriptLauncher,head:(directory:string)=>Promise<string>,clean?:()=>Promise<boolean>):Promise<JobResult>{
     const script=jcl.script;
     if(!script)throw Error('Missing worker script invocation');
     const root=await realpath(repository),workspace=await inside(root,script.workspace),cwd=await inside(root,script.directory);
     const marker=join(workspace,'.laoban'),session=join(marker,'sessions',script.session);
     const output=join(job,'console.log'),evidence=join(job,'evidence'),config=join(job,'runtime.json');
-    const entry=resolve(process.argv[1]??'');
-    const source=entry.endsWith('.ts');
-    const launch=source?['--conditions=development',createRequire(entry).resolve('ts-node/dist/bin.js'),'--transpile-only','--project',resolve(dirname(entry),'../../../tsconfig.json')]:[];
     await mkdir(join(marker,'sessions'),{recursive:true});
     // Do not overwrite any previous session. This cache is owned by one worker.
     await mkdir(session);
@@ -85,32 +92,35 @@ export async function executeWorkerScript(jcl:Jcl,job:string,repository:string,
         const offsets=await observationOffsets(marker);
         await writeFile(config,JSON.stringify(runtime)+'\n',{flag:'wx'});
         const log=await open(output,'wx');
-        let code:number|null;
+        let completion:PromiseSettledResult<number>;
         try{
             if(clean&&!await clean())throw Error('Worker checkout is not clean before script');
-            const child=spawn(process.execPath,[...launch,entry,'script',script.name,'--local','--runtime-config',config,...jcl.args.slice(1)],{
-                cwd,windowsHide:true,stdio:['ignore',log.fd,log.fd],
-                env:{...process.env,
-                    LAOBAN_SESSION:script.session,LAOBAN_SESSION_ROOT:workspace,LAOBAN_SESSION_COMMAND:script.rootCommand,
-                    LAOBAN_PARENT_INSTANCE:'environment-worker'}
-            });
-            const exited=new Promise<number|null>((resolve,reject)=>{
-                child.once('error',reject);child.once('close',resolve);
-            });
+            // Text and raw bytes share the same ordered sink. No process-wide
+            // cwd, environment or stdout changes, even for nested invocations.
+            const write=(data:string|Uint8Array)=>writeFileSync(log.fd,data);
+            const scope={cwd,session:{session:script.session,root:workspace,
+                rootCommand:script.rootCommand,parentInstance:'environment-worker'}};
+            const invocation=Promise.resolve().then(()=>launch(
+                ['script',script.name,'--local','--runtime-config',config,...jcl.args.slice(1)],
+                {writeOut:write,writeErr:write,writeBytes:write},scope));
             let done=false;
-            void exited.then(()=>{done=true;},()=>{done=true;});
+            // Observe rejection as a settlement so final evidence is copied
+            // before the worker lifecycle translates the unexpected exception.
+            const completed=Promise.allSettled([invocation]).then(([outcome])=>{done=true;return outcome;});
             // Keep partial logs independently of the private repository. The
-            // final copy is made after the child closes all of its streams.
+            // final copy follows completion of all invocation output.
             let snapshotError:unknown;
             while(!done){
                 try{await relaySession(session,join(evidence,'session'));}catch(e){snapshotError=e;}
-                await Promise.race([exited,new Promise(resolve=>setTimeout(resolve,500))]);
+                await Promise.race([completed,new Promise(resolve=>setTimeout(resolve,500))]);
             }
-            code=await exited;
+            completion=await completed;
             if(snapshotError)await appendFile(output,'Intermediate evidence snapshot failed: '+String(snapshotError)+'\n');
         }finally{await log.close();}
         await copyTree(session,join(evidence,'session'),false);
         await publishObservations(marker,evidence,offsets);
+        if(completion.status==='rejected')throw completion.reason;
+        const code=completion.value;
         const unchanged=await head(repository)===jcl.sha&&(!clean||await clean());
         // Locate the invocation by its parent membership and request, not a
         // command-derived filename or an assumed allocation sequence.

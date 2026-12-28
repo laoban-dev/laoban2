@@ -76,8 +76,11 @@ depends on initiating-machine history. Administrative commands and ad-hoc `run` 
 Dispatch is disabled by default. Use `--local` for scripts requiring developer-local
 state, credentials or side effects (such as publication).
 
-The worker runs the ordinary CLI in its private checkout, using the same
-script plan as local execution. Dependency setup is project-defined: a script
+The worker calls its already loaded command application in a fresh invocation
+context scoped to its private checkout, using the same script plan as local
+execution. It does not start another Laoban process or reload the developer
+checkout; restart the worker to pick up implementation changes. External
+commands still run in child processes. Dependency setup is project-defined: a script
 may declare `requiresInit: true` (default false). Laoban runs the project's
 `initEnvironment` script once, before the required work, in either execution
 environment. Composed scripts inherit the requirement from their active

@@ -40,7 +40,7 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     }
     const first=await commit('echo worker-marker');
     stage('worker startup and readiness');
-    const child=spawn(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),join(__dirname,'../src/index.ts'),'admin','worker','start','--directory',project,'--name','checker'],{stdio:['ignore','pipe','pipe']});
+    const child=spawn(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),join(__dirname,'../test-support/worker-entry.ts'),'admin','worker','start','--directory',project,'--name','checker'],{stdio:['ignore','pipe','pipe']});
     let stderr='';child.stderr?.on('data',d=>stderr+=String(d));child.stdout?.resume();
     t.after(async()=>{
         stage('fixture cleanup');
@@ -220,6 +220,32 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     assert.equal(JSON.parse(await readFile(join(workerDirectory,'module.laoban.yaml'),'utf8')).name,'module');
     const pwdJobs=(await readdir(join(shared,'jcl'))).sort();
     assert.deepEqual((await store.state(pwdJobs.at(-1)!)).result,{status:'succeeded',revision:third});
+    // A second project has a different checkout, script and runtime context.
+    // The same long-lived worker must not retain any of the previous job's
+    // workspace, output or session identity.
+    stage('second project on the same worker');
+    const other=join(root,'second project'),otherMarker=join(other,'.laoban');
+    await mkdir(otherMarker,{recursive:true});
+    await writeFile(join(other,'.gitignore'),await readFile(join(project,'.gitignore')));
+    await writeFile(join(other,'module.laoban.yaml'),JSON.stringify({name:'other-module'}));
+    await writeFile(join(otherMarker,'laoban.yaml'),JSON.stringify({name:'second-project',scripts:{
+        pwd:{description:'other project',script:'file:pwd'},
+        session:{description:'observe nested command environment',script:'global:node -p "process.env.LAOBAN_SESSION"'}
+    }}));
+    await writeFile(join(otherMarker,'config.yaml'),JSON.stringify({workers:{directory:shared,dispatch:true}}));
+    git(other,'init','-q');git(other,'config','user.name','Test');git(other,'config','user.email','test@example.invalid');
+    git(other,'config','commit.gpgsign','false');git(other,'config','core.autocrlf','false');
+    git(other,'add','.');git(other,'commit','-qm','other project');
+    const otherPwd=await runCli(other,['pwd','--all']);
+    assert.equal(otherPwd.status,0,otherPwd.stdout+'\n'+otherPwd.stderr);
+    assert.ok(!otherPwd.stdout.includes(workerDirectory));
+    const otherSession=await runCli(other,['script','session','--all']);
+    assert.equal(otherSession.status,0,otherSession.stdout+'\n'+otherSession.stderr);
+    const otherJobs=(await readdir(join(shared,'jcl'))).sort();
+    const otherJob=JSON.parse(await readFile(join(shared,'jcl',otherJobs.at(-1)!,'jcl.json'),'utf8'));
+    assert.equal(otherJob.project,'second-project');
+    assert.ok(otherSession.stdout.split(/\r?\n/).includes(otherJob.script.session));
+    assert.deepEqual((await store.state(otherJobs.at(-1)!)).result,{status:'succeeded',revision:git(other,'rev-parse','HEAD')});
     stage('graceful worker stop');
     const stopped=once(child,'exit');await store.requestStop(workerId);assert.equal((await stopped)[0],0);
     stage();

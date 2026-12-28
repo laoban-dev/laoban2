@@ -2,7 +2,8 @@ import {nativeImpactService} from './impact-service';
 import {nativeScriptExecutor} from './worker-dispatch';
 import {registerWorkerCommands,nativeWorkerServices} from './worker-command';
 import type {WorkerCommandServices} from './worker-command';
-import {localCwd} from '@laoban/cli-commander';
+import {localCwd,runCommandApplication} from '@laoban/cli-commander';
+import type {WorkerScriptLauncher} from '@laoban/node-worker';
 import {typescriptArchitecture,typescriptComplexity} from '@laoban/architecture-typescript';
 import {nativeArchitectureSources} from '@laoban/architecture-local';
 import {registerCommand} from '@laoban/cli-transport';
@@ -60,7 +61,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerInspectCommands(cli,root,services);
     const admin=cli.command(root,'admin');
     cli.description(admin,'Inspect and maintain Laoban projects');
-    registerWorkerCommands(cli,root,admin,services);
+    registerWorkerCommands(cli,root,admin,services,launchWorkerScript);
     registerCleanAdminCommands(cli,root,admin,services);
     registerUpdateCommands(cli,root,services);
     registerMigrationCommands(cli,root,admin,services);
@@ -144,3 +145,13 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         mapErrorsOr(await loadRuntimeConfig(localFileAccess,root,formats,nativeExecutionDefaults.defaultWorkers),
             runtime=>runtime.sessionHistory.incompleteTimeoutMinutes),clock)};
 };
+
+/** Use the same command application as the process entrypoint, with a fresh
+ * service composition scoped to the job. The worker never reloads its CLI. */
+const launchWorkerScript:WorkerScriptLauncher=(args,output,scope)=>
+    runCommandApplication(args,output,(out,error,bytes)=>({
+        ...nativeCommandServices(out,error,bytes),
+        cwd:()=>scope.cwd,
+        currentSession:()=>scope.session.session,
+        inheritedSession:()=>scope.session
+    }),registerCommands);
