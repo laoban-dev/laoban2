@@ -218,10 +218,24 @@ test('readiness follows the filesystem, including stale generation, missing meta
     const before=await snapshot(f.root);await success(runCli(f.root,['admin','migration','status','--full']));assert.deepEqual(await snapshot(f.root),before);
     await success(runCli(f.root,['update']));s=await status();
     assert.equal(s.readiness.state,'ready-for-verification');assert.equal(s.legacyCleanup,'pending');
+    const deliveryPath=join(f.root,'.laoban/AI_DELIVERY.md'),initPath=join(f.root,'.laoban/init.yaml');
+    const deliveryBytes=await readFile(deliveryPath),initBytes=await readFile(initPath);
+    await rm(deliveryPath);await rm(initPath);
+    s=await status();
+    assert.deepEqual(s.readiness,{state:'incomplete',pendingFiles:[],reasons:[
+        '.laoban/init.yaml is missing','.laoban/AI_DELIVERY.md is missing',
+        'Run laoban admin migration development to supply missing development configuration.'
+    ]});
+    await mkdir(initPath);
+    assert.deepEqual((await status()).readiness,{state:'blocked',pendingFiles:[],reasons:['.laoban/init.yaml: expected an ordinary file']});
+    await rm(initPath,{recursive:true});await writeFile(initPath,initBytes);
+    // Generation drift takes precedence over missing development configuration.
     await f.put('modules/a/package.json',{name:'stale'});
     await rm(join(f.root,'modules/b/package.json'));
     s=await status();assert.equal(s.readiness.state,'incomplete');
     assert.deepEqual(s.readiness.pendingFiles,['modules/a/package.json','modules/b/package.json']);
+    assert.deepEqual(s.readiness.reasons,['Run laoban update to generate or refresh planned files.']);
+    await writeFile(deliveryPath,deliveryBytes);
     const report=await success(runCli(f.root,['admin','migration','status','--full']));
     assert.match(report.stdout,/Files awaiting generation: 2/);assert.match(report.stdout,/modules\/b\/package.json/);
     await success(runCli(f.root,['update']));

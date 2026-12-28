@@ -4,7 +4,7 @@ import {nonBlank} from '@laoban/module-discovery';
 
 export const developmentConfig='.laoban/laoban.yaml';
 export const developmentResources=['.laoban/init.yaml','.laoban/AI_DELIVERY.md'] as const;
-interface DevelopmentEvidence {readonly missing:readonly string[];readonly errors:readonly string[]}
+export interface DevelopmentEvidence {readonly missing:readonly string[];readonly errors:readonly string[]}
 
 /** Inspect only prerequisites for AI delivery, not runtime history or machine-local settings. */
 export async function inspectDevelopment(files:LocalFileAccess,root:string,formats:StructuredFileFormats,name:string|undefined):Promise<DevelopmentEvidence>{

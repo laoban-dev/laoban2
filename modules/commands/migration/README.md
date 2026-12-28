@@ -43,6 +43,16 @@ and `not-applicable` is used for new-only projects. Cleanup remains pending
 when known legacy artifacts or old lockfiles are present. No historical
 migration or safe-to-delete assertion is made.
 
+Readiness decisions are pure rules in `migration-readiness-rules.ts`. The
+ordered initial states take precedence over independent conversion
+requirements, which use the validation library to accumulate reasons.
+Generation coverage is checked before validating proposed manifests; manifest
+findings take precedence over pending generation, followed by the actual
+root package-manager pin and files, then the development prerequisites for
+AI delivery. `migration-readiness.ts` uses the ordinary
+workspace graph, update planner and file validator to acquire evidence only
+when required. It never executes or writes the plan.
+
 The default report shows counts and, when there are findings, how to view them.
 `--diagnostics` shows only errors, warnings and suggested actions, without the
 module and template inventory. `--full` shows files and the same findings;
