@@ -8,8 +8,8 @@ export const isPublicationScript=(name:string|undefined):name is PublicationScri
     name==='publish'||name==='releasePreflight'||name==='preparePublish'||name==='commitRelease'||
     name==='publishPackages'||name==='tagRelease'||name==='cleanupRelease';
 
-type Phase='Preflight'|'Preparation'|'Commit and push'|'Package upload'|'Tag and push'|'Cleanup';
-const phases:readonly Phase[]=['Preflight','Preparation','Commit and push','Package upload','Tag and push','Cleanup'];
+export type Phase='Preflight'|'Preparation'|'Commit and push'|'Package upload'|'Tag and push'|'Cleanup';
+export const phases:readonly Phase[]=['Preflight','Preparation','Commit and push','Package upload','Tag and push','Cleanup'];
 interface Counts {completed:number;failed:number;blocked:number}
 interface Operation extends Counts {label:string}
 export interface PublicationLifecycle {
@@ -26,20 +26,19 @@ const describe=(c:Counts)=>[
 
 /** Only identify the documented release hooks, not arbitrary shell commands
  * in a user-defined publish script. Unknown operations still have evidence. */
-function phaseFor(c:ReadyCandidate):Phase|undefined{
-    const leaf=c.path.at(-1)?.script??c.rootScript;
+export function publicationPhase(leaf:string,executor:string,command:string):Phase|undefined{
     switch(leaf){
         case 'releasePreflight':return 'Preflight';
         case 'preparePublish':return 'Preparation';
         case 'commitRelease':return 'Commit and push';
-        case 'publishPackages':return c.action.command==='validate-git'?'Preflight':'Package upload';
+        case 'publishPackages':return command==='validate-git'?'Preflight':'Package upload';
         case 'tagRelease':return 'Tag and push';
         case 'cleanupRelease':return 'Cleanup';
     }
-    if(leaf==='publish'&&c.action.executor==='shell'){
-        if(/(?:^|\s)preparePublish --build$/.test(c.action.command))return 'Preparation';
-        if(/(?:^|\s)publishPackages --build$/.test(c.action.command))return 'Package upload';
-        if(/(?:^|\s)cleanupRelease --build$/.test(c.action.command))return 'Cleanup';
+    if(leaf==='publish'&&executor==='shell'){
+        if(/(?:^|\s)preparePublish --build$/.test(command))return 'Preparation';
+        if(/(?:^|\s)publishPackages --build$/.test(command))return 'Package upload';
+        if(/(?:^|\s)cleanupRelease --build$/.test(command))return 'Cleanup';
     }
     return undefined;
 }
@@ -65,20 +64,23 @@ function labelFor(c:ReadyCandidate,phase:Phase|undefined):string{
     }
     return leaf+' (step '+c.step+')';
 }
+export const cleanupAdvice='Tagging completed; do not repeat publication. After confirming the remote tag, retry cleanupRelease --build if artifacts remain.';
+export const tagAdvice=(session:string)=>'Inspect local and remote release tags. If the local tag is correct but not on origin, push only that tag; if neither exists, run laoban tagRelease --build --session '+session+' after confirming the release commit and registry state. Never overwrite a release tag.';
+export const uploadAdvice=(session:string,version:string|undefined)=>'After checking Git, registry visibility and the exact prepared package versions'+(version?' ('+version+')':'')+', resume with laoban publishPackages --build --session '+session+' only if they still match the intended release. Already visible exact versions are skipped.';
 function recoveryFor(group:ReadonlyMap<Phase,Counts>,version:string|undefined,script:string,known:boolean,session:string):string[]{
     const started=(phase:Phase)=>{const c=group.get(phase);return !!c&&(c.completed+c.failed)>0;};
     const completed=(phase:Phase)=>{const c=group.get(phase);return !!c&&c.completed>0&&!c.failed&&!c.blocked;};
     if(!known)return ['Custom or incomplete release plan: inspect the recorded operations before choosing a recovery command.'];
     if(script==='publish'&&completed('Tag and push')){
-        return ['Tagging completed; do not repeat publication. After confirming the remote tag, retry cleanupRelease --build if artifacts remain.'];
+        return [cleanupAdvice];
     }
     if((script==='publish'&&completed('Package upload'))||(script==='tagRelease'&&started('Tag and push'))){
         return [script==='publish'?'Upload completed (including any versions already visible). Do not upload again just to repair a tag.':'Tagging may be partial. Do not upload again just to repair a tag.',
-            'Inspect local and remote release tags. If the local tag is correct but not on origin, push only that tag; if neither exists, run laoban tagRelease --build --session '+session+' after confirming the release commit and registry state. Never overwrite a release tag.'];
+            tagAdvice(session)];
     }
     if(started('Package upload')){
         return ['Package upload may be partial. Retain the original dist artifacts.',
-            'After checking Git, registry visibility and the exact prepared package versions'+(version?' ('+version+')':'')+', resume with laoban publishPackages --build --session '+session+' only if they still match the intended release. Already visible exact versions are skipped.',
+            uploadAdvice(session,version),
             'For a full release, inspect tags and complete tagging before cleanup; do not assume an upload exit code proves registry absence.'];
     }
     if(started('Commit and push'))return ['Upload did not run in this invocation. A commit or push may already have succeeded; inspect HEAD and origin before retrying the release.'];
@@ -96,7 +98,7 @@ export function publicationLifecycle(script:string,version:string|undefined,plan
     for(const r of result.results){
         const c=plan.graph.nodes.get(r.id);
         if(!c){known=false;continue;}
-        const phase=phaseFor(c),key=occurrence(c);
+        const phase=publicationPhase(c.path.at(-1)?.script??c.rootScript,c.action.executor,c.action.command),key=occurrence(c);
         if(!phase)known=false;
         const operation=operations.get(key)??{label:labelFor(c,phase),...empty()};
         const kind=r.kind==='success'?'completed':r.kind;

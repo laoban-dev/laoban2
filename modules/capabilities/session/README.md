@@ -98,11 +98,11 @@ snapshot boundary. Raw document readers continue to return recorded evidence.
 
 Commands receive a shared SessionDataAccess from their composition root.
 The filesystemSessionData adapter wraps the existing filesystem reader;
-history preserves warning/error outcomes and optional activity, invocation and
+history preserves warning/error outcomes and optional activity, invocation, plan and
 result reads expose available evidence without inventing a completion. Event
 lines are decoded individually so an interrupted append does not lose earlier
 events. The CLI supplies a non-following file revision inspector to enable
-per-adapter in-memory memoisation of successfully decoded session, result and
+per-adapter in-memory memoisation of successfully decoded session, result, plan and
 invocation JSON documents. History discovery still runs on each request;
 documents acquired from disk share one memo regardless of which semantic
 method acquired them first. Each reuse checks the current file

@@ -30,6 +30,7 @@ function scriptArguments(name:string,args:readonly string[],options:ScriptOption
 export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptExecutor):ScriptExecutor{
     return async(context,services,request,args,options,onSession,failure)=>{
         const executeLocal=()=>local(context,services,request,args,options,onSession,failure);
+        if(options.recover)return executeLocal();
         if(options.local&&options.worker)throw Error('Choose --local or --worker, not both');
         if(options.runtimeConfig&&!options.local)throw Error('--runtime-config requires --local');
         if('name' in request&&isPublicationScript(request.name)){

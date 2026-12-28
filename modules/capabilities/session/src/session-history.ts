@@ -57,7 +57,7 @@ async function sessionsDirectory(access:Reader,root:string):Promise<string|undef
     }
     return directory;
 }
-type DocumentName='session.json'|'invocation.json'|'result.json';
+type DocumentName='session.json'|'invocation.json'|'result.json'|'plan.json';
 type ReadDocument=(directory:string,session:string,name:DocumentName)=>Promise<ErrorsOr<unknown>>;
 async function readDocument(access:Reader,directory:string,session:string,name:DocumentName):Promise<ErrorsOr<unknown>>{
     try{
@@ -262,6 +262,7 @@ export interface SessionDataAccess {
     invocationIds(root:string,session:string):Promise<readonly string[]>;
     invocationMetadata(root:string,session:string,invocation:string):Promise<unknown>;
     result(root:string,session:string,invocation?:string):Promise<unknown>;
+    plan(root:string,session:string,invocation?:string):Promise<unknown>;
 }
 export interface SessionActivity {
     readonly active:boolean;
@@ -318,6 +319,7 @@ export function filesystemSessionData(access:SessionHistoryAccess,store?:Session
             }catch{return [];}
         },
         invocationMetadata:(root,id,invocation)=>document(root,id,'invocation.json',invocation),
-        result:(root,id,invocation)=>document(root,id,'result.json',invocation)
+        result:(root,id,invocation)=>document(root,id,'result.json',invocation),
+        plan:(root,id,invocation)=>document(root,id,'plan.json',invocation)
     };
 }

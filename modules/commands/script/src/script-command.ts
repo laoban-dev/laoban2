@@ -28,12 +28,22 @@ import {renderVerificationReport} from './verification-report';
 import {runWithValidationProgress} from './validation-progress';
 import {publicationLifecycle} from './publication-lifecycle';
 import {checkPublicationRecovery,isRecoveryScript} from './publication-recovery';
+import {inspectInterruptedPublication} from './interrupted-publication';
 import {releaseVersion} from '@laoban/script-config';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
-    local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;session?:string;
+    local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;session?:string;recover?:boolean;
 }
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:ScriptInvocationEvidence):Promise<void>{
+    if(options.recover){
+        const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
+        if(!('name' in request)||request.name!=='publish'||!options.session||args.length||
+            options.dryRun||options.plan!==undefined||options.generationalPlan||options.worker||options.json||options.full||options.failing)
+            report(errors('Use laoban publish --recover --session <original-session-id> for read-only recovery inspection.'));
+        const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
+        context.output(report(await inspectInterruptedPublication(services.sessionData,root,options.session!,await validationSnapshot(services,root))));
+        return;
+    }
     const inherited=services.inheritedSession?.();
     if(inherited?.verbose&&!options.verbose){
         const root=await findWorkspaceRoot(services.configFiles,options.directory??services.cwd());
@@ -279,8 +289,12 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
         directory:options.directory,all:options.all,workers:options.workers,...(verification?{version:verificationVersion}: {}),...(options.session?{session:options.session}:{})};
     const wholeProject=options.all===true&&!options.module&&!options.component&&!options.project&&!options.folder&&intent.mode!=='failing'&&impact.fullValidation===true;
-    const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
-        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,wholeProject,...(git?{git}:{})}},planDocument,async session=>{
+    // Publication must remain diagnosable if the process dies before result.json.
+    // Reuse the ordinary session plan and instance journal, irrespective of
+    // optional recording settings for everyday validation.
+    const recording=capture&&isPublicationScript(capture.script)?{metadata:true,plan:true,events:true,result:true}:runtime.session;
+    const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,recording,
+        {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,wholeProject,...(capture?.releaseVersion?{releaseVersion:capture.releaseVersion}:{}),...(git?{git}:{})}},planDocument,async session=>{
             if(capture)capture.session=session;
             if(capture&&isPublicationScript(capture.script)&&!parent&&!options.verbose)
                 context.output('Release version: '+(capture.releaseVersion??'unavailable')+'\n');

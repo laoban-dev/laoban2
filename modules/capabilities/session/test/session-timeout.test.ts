@@ -38,7 +38,8 @@ test('decorator reevaluates policy and injected time on every acquisition, prese
     let now=at('2026-12-27T12:59:00Z'),minutes=60,row=unfinished,clockCalls=0,reads=0;
     const data:SessionDataAccess={history:async()=>{reads++;return {...value([row]),warnings:['record warning']};},
         invocation:async()=>undefined,activity:async()=>({active:true,events:[{kind:'progress'}]}),
-        invocationIds:async()=>[],invocationMetadata:async()=>undefined,result:async()=>undefined};
+        invocationIds:async()=>[],invocationMetadata:async()=>undefined,result:async()=>undefined,
+        plan:async(root,session,invocation)=>({root,session,invocation})};
     const wrapped=withIncompleteSessionTimeout(data,async root=>{assert.equal(root,'workspace');return {...value(minutes),warnings:['config warning']};},
         {currentTime:()=>{clockCalls++;return now;}});
     const first=await wrapped.history('workspace');
@@ -55,6 +56,7 @@ test('decorator reevaluates policy and injected time on every acquisition, prese
     // Raw activity and result evidence remain untouched by derived time policy.
     assert.deepEqual(await wrapped.activity('workspace',row.session,true),{active:true,events:[{kind:'progress'}]});
     assert.equal(await wrapped.result('workspace',row.session),undefined);
+    assert.deepEqual(await wrapped.plan('workspace',row.session,'001-check'),{root:'workspace',session:row.session,invocation:'001-check'});
     const unavailable=withIncompleteSessionTimeout(data,async()=>errors('invalid setting'),{currentTime:()=>assert.fail('no clock on failure')});
     assert.deepEqual(await unavailable.history('workspace'),errors('invalid setting'));assert.equal(reads,4);
     const failed=withIncompleteSessionTimeout({...data,history:async()=>errors('no history')},async()=>value(60),{currentTime:()=>assert.fail('no clock on failure')});

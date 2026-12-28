@@ -61,7 +61,14 @@ test('nested invocation evidence is independent and does not follow invalid or l
     assert.deepEqual(await f.data.invocationMetadata(root,session,invocation),metadata);
     assert.deepEqual(await f.data.result(root,session,invocation),nested);
     assert.deepEqual(await f.data.result(root,session),result);
+    const plan={nodes:[{id:'root'}]},childPlan={nodes:[{id:'child'}]};
+    f.file(win32.join(dir(root),'plan.json'),JSON.stringify(plan));
+    f.file(win32.join(child,'plan.json'),JSON.stringify(childPlan));
+    assert.deepEqual(await f.data.plan(root,session),plan);
+    assert.deepEqual(await f.data.plan(root,session,invocation),childPlan);
     const reads=f.reads.length;
+    assert.equal(await f.data.plan(root,session,'../other'),undefined);
+    assert.equal(await f.data.plan(root,session,'002-check'),undefined);
     assert.equal(await f.data.result(root,session,'../other'),undefined);
     assert.equal(await f.data.result(root,session,'002-check'),undefined);
     assert.equal(await f.data.invocation(root,'../other'),undefined);
@@ -69,6 +76,21 @@ test('nested invocation evidence is independent and does not follow invalid or l
     assert.equal(f.reads.length,reads);
     f.file(win32.join(child,'result.json'),'{bad');
     assert.equal(await f.data.result(root,session,invocation),undefined);
+});
+
+test('plan evidence uses document memoisation and observes changed or removed plans',async()=>{
+    const f=fixture(),path=win32.join(child,'plan.json'),plan={nodes:[{id:'first'}]};
+    f.file(path,JSON.stringify(plan));
+    assert.deepEqual(await f.data.plan(root,session,invocation),plan);
+    assert.deepEqual(await f.data.plan(root,session,invocation),plan);
+    assert.deepEqual(f.reads,[path]);
+    const updated={nodes:[{id:'second'}]};
+    f.file(path,JSON.stringify(updated));
+    assert.deepEqual(await f.data.plan(root,session,invocation),updated);
+    assert.deepEqual(f.reads,[path,path]);
+    f.entries.delete(path);
+    assert.equal(await f.data.plan(root,session,invocation),undefined);
+    assert.deepEqual(f.reads,[path,path]);
 });
 
 test('warm history and direct document access share the same memoised acquisition, with fresh discovery',async()=>{

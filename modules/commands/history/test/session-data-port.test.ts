@@ -23,7 +23,7 @@ test('session listing and log selection both use injected semantic evidence, not
     let calls=0;
     const unexpected=async()=>{throw Error('Unexpected optional session evidence read');};
     const sessionData:SessionDataAccess={history:async()=>{calls++;return value([row]);},invocation:unexpected,
-        activity:unexpected,invocationIds:unexpected,invocationMetadata:unexpected,result:unexpected};
+        activity:unexpected,invocationIds:unexpected,invocationMetadata:unexpected,result:unexpected,plan:unexpected};
     const listing=await runHistory(root,['sessions','--json'],{sessionData});
     assert.equal(listing.code,0,listing.stderr);assert.match(listing.stdout,/"status":"failed"/);
     const log=await runLog(root,['--failure'],{sessionData});

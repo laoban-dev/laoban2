@@ -802,7 +802,35 @@ outer publish's pre-commit HEAD. A missing or ambiguous record, or a different
 HEAD, stops recovery with an explanation. For independent preparation, an upload
 may instead reference a successful `preparePublish` session that started and
 ended on the same clean commit. Dry runs and normal full publication are unchanged.
-This is a revision check, not an artifact-integrity or registry-state check. The release tag
+This is a revision check, not an artifact-integrity or registry-state check.
+
+If publication was interrupted (for example, the terminal was closed before
+a failure report or final result could be written), use the session ID printed
+at the start of the release:
+
+```powershell
+pnpm laoban publish --recover --session <original-session-id>
+```
+
+This is a read-only inspection, not a resume command. It reads the original
+session's plan, command journal and nested upload result, rather than planning
+against the current checkout. It distinguishes completed, failed, started
+without a recorded completion and unobserved operations. An unobserved step
+is not proof it never ran. When the nested upload completed successfully, even
+if the outer command did not finish recording, the advice is to inspect tags
+rather than upload again. The recorded release SHA and current HEAD are
+compared before an upload or tag retry is suggested. If the active marker
+remains, it may be stale; confirm the process and its children have stopped
+before retrying. Older sessions without usable phase evidence get conservative
+inspection guidance, not a guessed recovery sequence.
+
+Actual publication invocations always record session metadata, plans, command
+events and final results when possible, even if optional recording is disabled
+for everyday scripts. This is the existing session storage, not a separate
+release database. Recovery inspection writes no new execution session and
+never contacts the registry, commits, uploads, tags, or cleans artifacts.
+
+The release tag
 is distinct from the configured npm distribution tag.
 
 Supply `NPM_TOKEN` from the publishing process environment. The optional

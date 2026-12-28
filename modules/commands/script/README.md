@@ -69,6 +69,21 @@ release commit), refuses missing or ambiguous evidence, and aborts before
 running any commands if current HEAD differs. Standalone uploads may also
 reference a successful preparation on an unchanged clean commit. No separate
 release state is stored. This does not establish artifact integrity.
+
+If publication is interrupted before writing its final result, run
+`laoban publish --recover --session <original-session-id>`. This reads
+the original plan and instance events through session data access, including
+the nested upload result when available. Publication always records these
+ordinary session documents even when optional recording is disabled for other
+scripts. Missing completion events are unknown outcomes, not failures or
+proof of no side effects; absent start events are also not proof of absence.
+The inspection compares HEAD with the recorded release revision and provides
+conditional next steps, without dispatching commands or creating a session.
+A remaining active marker can be stale: confirm all release processes have
+stopped before retrying. Existing completed/failed sessions retain their
+normal outcome and failure-report path. Older or custom plans with insufficient
+evidence give conservative inspection guidance.
+
 After a tagging failure inspect local and remote tags rather than
 republishing; after successful tagging retry only cleanup if appropriate.
 Registry visibility is independent and may lag. No command is replayed

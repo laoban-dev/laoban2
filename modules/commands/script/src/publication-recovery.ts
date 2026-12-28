@@ -18,7 +18,7 @@ const cleanRevision=(git:unknown):string|undefined=>
 
 /** The full publish starts before the release commit. Only the nested upload
  * invocation identifies the post-commit revision, including on interruption. */
-async function releaseRevision(data:SessionDataAccess,root:string,session:string,script:RecoveryScript):Promise<string|undefined>{
+export async function releaseRevision(data:SessionDataAccess,root:string,session:string,script:RecoveryScript):Promise<string|undefined>{
     const invocation=metadata(await data.invocation(root,session));
     if(invocation?.command==='publishPackages')return cleanRevision(invocation.git);
     if(invocation?.command==='preparePublish'&&script==='publishPackages'){
@@ -31,6 +31,11 @@ async function releaseRevision(data:SessionDataAccess,root:string,session:string
         return start&&start===cleanRevision(result.completionMetadata.git)?start:undefined;
     }
     if(invocation?.command!=='publish')return undefined;
+    return (await recordedUpload(data,root,session))?.revision;
+}
+
+/** The child identity is also the source of any durable upload outcome. */
+export async function recordedUpload(data:SessionDataAccess,root:string,session:string):Promise<{id:string;revision:string|undefined}|undefined>{
     const uploads=(await data.invocationIds(root,session)).filter(id=>/^\d+-publishPackages$/.test(id));
     if(uploads.length!==1)return undefined;
     const child=uploads[0]!;
@@ -38,7 +43,7 @@ async function releaseRevision(data:SessionDataAccess,root:string,session:string
     if(!isDocumentObject(document)||document.schema!==1||document.session!==session||
         document.invocationId!==child||document.rootCommand!=='publish')return undefined;
     const upload=metadata(document.invocation);
-    return upload?.command==='publishPackages'?cleanRevision(upload.git):undefined;
+    return upload?.command==='publishPackages'?{id:child,revision:cleanRevision(upload.git)}:undefined;
 }
 
 export async function checkPublicationRecovery(data:SessionDataAccess,root:string,script:RecoveryScript,session:string|undefined,git:GitSnapshot):Promise<ErrorsOr<void>>{

@@ -20,7 +20,7 @@ const source=(overrides:Partial<SessionDataAccess>={}):SessionDataAccess=>({
     history:async()=>value([]),activity:async()=>({active:false,events:[]}),
     invocation:async()=>invocation('publish',snapshot(other)),
     invocationIds:async()=>[nestedId],invocationMetadata:async()=>child(),
-    result:async()=>undefined,...overrides
+    result:async()=>undefined,plan:async()=>undefined,...overrides
 });
 
 test('recovery uses the post-commit nested upload SHA, never the outer start or completion SHA',async()=>{
