@@ -172,6 +172,13 @@ rules but does not run or warn about the environment check. Other unsupported
 post-processors or template syntax block the conversion. XML is not supported
 by this migration stage.
 
+Conversion shares declaration recognition with legacy inventory, but retains
+its stricter validation and first-error order. The source loader establishes
+effective files in authored parent order; pure conversion rules choose layers,
+inheritance and target actions. Output rendering plans the descriptor and
+source bytes before the command observes or writes any targets. The source
+cache is conversion-local and its bytes are checked again before writes.
+
 Dry-run and real conversion perform preflight across the entire catalogue.
 Missing, external or linked inputs, unsafe paths, different existing files
 and unexpected existing source files block writes. Identical targets are

@@ -5,7 +5,7 @@ import {combineValidators,validateMap} from '@laoban/validate';
 import type {Validator} from '@laoban/validate';
 import {migrationFindings} from './migration-evidence';
 import type {MigrationDiagnostic} from './migration-evidence';
-import {isRetiredLegacyPostProcessor} from './migration-post-processors';
+import {isRetiredLegacyPostProcessor,legacyPackageJsonPostProcessor} from './migration-post-processors';
 
 type Value=DocumentValue|undefined;
 export type TemplateEntry={readonly item:DocumentValue;readonly target:string|undefined};
@@ -18,15 +18,18 @@ const warning=(path:string,code:string,message:string):MigrationDiagnostic=>({se
 const filesRule:Validator<DocumentObject>=()=>doc=>Array.isArray(doc.files)||isDocumentObject(doc.files)?[]:['files must be an array or object'];
 const prefixRule:Validator<DocumentObject>=()=>doc=>doc.defaultSrcPrefix===undefined||nonBlank(doc.defaultSrcPrefix)?[]:['defaultSrcPrefix must be a non-empty path'];
 const headerRules=combineValidators(filesRule,prefixRule);
-export function templateEntries(path:string,doc:DocumentObject){
+export function declaredTemplateEntries(doc:DocumentObject):readonly TemplateEntry[]|undefined{
     const files=doc.files;
-    const entries:TemplateEntry[]=Array.isArray(files)?files.map(item=>({item,target:undefined})):
-        isDocumentObject(files)?Object.entries(files).map(([target,item])=>({item,target})):[];
-    return {entries,diagnostics:migrationFindings('invalid-legacy-template',path,validateMap<DocumentObject,void>(path,headerRules)(doc,()=>undefined))};
+    return Array.isArray(files)?files.map(item=>({item,target:undefined})):
+        isDocumentObject(files)?Object.entries(files).map(([target,item])=>({item,target})):undefined;
+}
+export function templateEntries(path:string,doc:DocumentObject){
+    return {entries:declaredTemplateEntries(doc)??[],diagnostics:migrationFindings('invalid-legacy-template',path,validateMap<DocumentObject,void>(path,headerRules)(doc,()=>undefined))};
 }
 
+export const templateParentReference=(item:Value)=>typeof item==='string'?item:isDocumentObject(item)?item.src:undefined;
 export function templateParent(path:string,item:Value):{reference?:string;diagnostics:readonly MigrationDiagnostic[]}{
-    const reference=typeof item==='string'?item:isDocumentObject(item)?item.src:undefined;
+    const reference=templateParentReference(item);
     if(!nonBlank(reference))return {diagnostics:[invalid(path,'Invalid template parent')]};
     const malformedDelete=isDocumentObject(item)&&item.delete!==undefined&&(!Array.isArray(item.delete)||!item.delete.every(nonBlank));
     return {reference,diagnostics:malformedDelete?[invalid(path,'Template parent delete must be an array of filenames')]:[]};
@@ -51,12 +54,12 @@ function templatingFindings(path:string,item:DocumentObject,name:Value):Migratio
 }
 function postProcessor(path:string,processor:Value,name:Value):{input?:string;diagnostics:MigrationDiagnostic[]}{
     if(processor===undefined||isRetiredLegacyPostProcessor(processor))return {diagnostics:[]};
-    const post=typeof processor==='string'?/^packageJson\(([^()]*)\)$/.exec(processor):null;
+    const post=legacyPackageJsonPostProcessor(processor);
     if(post)return {diagnostics:[],...(post[1]?{input:post[1]}:{})};
     const kind=typeof processor==='string'?/^[A-Za-z][A-Za-z0-9_-]*(?=\()/.exec(processor)?.[0]:undefined;
     return {diagnostics:[warning(path,'unsupported-post-processor','Legacy post-processor'+(kind?' '+kind:'')+' needs review for '+name)]};
 }
-function requestedSources(doc:DocumentObject,item:DocumentObject,target:string|undefined){
+export function requestedSources(doc:DocumentObject,item:DocumentObject,target:string|undefined){
     const explicit=item.file??item.source;
     const defaultSource=nonBlank(doc.defaultSrcPrefix)&&target!==undefined?doc.defaultSrcPrefix.replace(/\/$/,'')+'/'+target:target;
     return {explicit:explicit!==undefined,requested:asList(explicit??defaultSource)};
