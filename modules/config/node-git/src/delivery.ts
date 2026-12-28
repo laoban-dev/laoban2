@@ -52,7 +52,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     const gitPath=async(root:string,name:string,gitDirectory?:string)=>gitDirectory===undefined
         ?resolve(root,(await git(root,'rev-parse','--git-path',name)).replace(/\r?\n$/,'')):join(gitDirectory,name);
-    const localState=deliveryState((root,gitDirectory)=>gitPath(root,'.',gitDirectory),ordinaryBytes);
+    const localState=deliveryState(ordinaryBytes);
     const head=async(root:string)=>(await git(root,'rev-parse','--verify','HEAD')).trim();
     const status=(root:string)=>git(root,'status','--porcelain=v1','-z','--untracked-files=all','--no-renames','--ignore-submodules=none');
     const tree=async(root:string)=>(await git(root,'write-tree')).trim();
@@ -286,12 +286,12 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
         }finally{await rm(dir,{recursive:true,force:true});}
     };
     // Retain the existing per-revision verification record, independent of mutable tags.
-    const verificationState=async(root:string,revision:string,gitDirectory?:string):Promise<'pending'|'passed'|'failed'|'inconclusive'|undefined>=>{
-        const value=await localState.read(root,checkFile(revision),gitDirectory) as {state?:unknown}|undefined;
+    const verificationState=async(root:string,revision:string,_gitDirectory?:string):Promise<'pending'|'passed'|'failed'|'inconclusive'|undefined>=>{
+        const value=await localState.read(root,checkFile(revision)) as {state?:unknown}|undefined;
         const state=value?.state;
         return state==='pending'||state==='passed'||state==='failed'||state==='inconclusive'?state:undefined;
     };
-    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive',gitDirectory?:string)=>localState.write(root,checkFile(revision),{revision,state},gitDirectory);
+    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive',_gitDirectory?:string)=>localState.write(root,checkFile(revision),{revision,state});
     return {
         root,repository,fileName:basename,
         defaultDirectory:()=>join(homedir(),'Downloads'),
@@ -365,14 +365,14 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             if(checked.problem)throw Error(checked.problem);
             await applyInput(root,checked.bytes,...applyOptions);
         },
-        readReceipt:(root:string,gitDirectory?:string)=>localState.read(root,'delivery.json',gitDirectory),
-        writeReceipt:(root:string,data:unknown,gitDirectory?:string)=>localState.write(root,'delivery.json',data,gitDirectory),
-        readPatchIds:(root:string,gitDirectory?:string)=>localState.read(root,'patch-ids.json',gitDirectory),
-        writePatchIds:(root:string,data:unknown,gitDirectory?:string)=>localState.write(root,'patch-ids.json',data,gitDirectory),
-        readThreads:(root:string,gitDirectory?:string)=>localState.read(root,'threads.json',gitDirectory),
-        writeThreads:(root:string,data:unknown,gitDirectory?:string)=>localState.write(root,'threads.json',data,gitDirectory),
-        clearReceipt:localState.clearReceipt,
-        lock:localState.lock,
+        readReceipt:(root:string,_gitDirectory?:string)=>localState.read(root,'delivery.json'),
+        writeReceipt:(root:string,data:unknown,_gitDirectory?:string)=>localState.write(root,'delivery.json',data),
+        readPatchIds:(root:string,_gitDirectory?:string)=>localState.read(root,'patch-ids.json'),
+        writePatchIds:(root:string,data:unknown,_gitDirectory?:string)=>localState.write(root,'patch-ids.json',data),
+        readThreads:(root:string,_gitDirectory?:string)=>localState.read(root,'threads.json'),
+        writeThreads:(root:string,data:unknown,_gitDirectory?:string)=>localState.write(root,'threads.json',data),
+        clearReceipt:(root:string,_gitDirectory?:string)=>localState.clearReceipt(root),
+        lock:<T>(root:string,work:()=>Promise<T>,_gitDirectory?:string)=>localState.lock(root,work),
         commit:async(root:string,message:string)=>{await gitInputAt(root)(new TextEncoder().encode(message),'commit','--file=-','--cleanup=verbatim');return head(root);},
         tag:async(root:string,thread:string,sha:string)=>{await git(root,'update-ref','refs/tags/laoban/thread/'+thread,sha);},
         threads:async(root:string)=>(await git(root,'for-each-ref','--format=%(refname:strip=4)%09%(objectname)','refs/tags/laoban/thread/')).split(/\r?\n/).filter(Boolean),

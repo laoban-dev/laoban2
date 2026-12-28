@@ -20,53 +20,31 @@ async function fixture(t:TestContext){
     return {root,legacy,state,git};
 }
 const gone=(path:string)=>assert.rejects(lstat(path),{code:'ENOENT'});
-test('relocates every legacy record byte for byte, including unreferenced checks; concurrent first access is safe',async t=>{
-    const f=await fixture(t);
-    const files=[
-        ['laoban-threads.json','threads.json','{"version":1,"threads":[{"id":"workers","title":"Workers","state":"closed"}]}\r\n'],
-        ['laoban-patch-ids.json','patch-ids.json','{"version":1,"next":201,"numbers":{"a/b":200}}\n'],
-        ['laoban-delivery.json','delivery.json','{"version":1,"path":"pending £.zip"}\n'],
-        ['laoban-check-'+revision+'.json','checks/'+revision+'.json','{"revision":"'+revision+'","state":"failed"}\n'],
-        ['laoban-check-'+other+'.json','checks/'+other+'.json','{"revision":"'+other+'","state":"pending"}\n']
-    ] as const;
-    for(const [name,,bytes] of files)await writeFile(join(f.legacy,name),bytes);
-    await writeFile(join(f.legacy,'laoban-unrelated.json'),'untouched');
-    const a=adapter(),b=adapter(),location=await a.repository(f.root);
-    await Promise.all([a.readThreads(f.root,location.gitDirectory),b.readPatchIds(f.root,location.gitDirectory)]);
-    for(const [name,target,bytes] of files){
-        assert.equal(await readFile(join(f.state,target),'utf8'),bytes);
-        await gone(join(f.legacy,name));
-    }
-    assert.equal(await readFile(join(f.legacy,'laoban-unrelated.json'),'utf8'),'untouched');
-    assert.equal(await a.verificationState(f.root,revision,location.gitDirectory),'failed');
-    assert.equal(await a.verificationState(f.root,other,location.gitDirectory),'pending');
-    assert.deepEqual(await a.readReceipt(f.root,location.gitDirectory),{version:1,path:'pending £.zip'});
-    await a.clearReceipt(f.root,location.gitDirectory);
-    assert.equal(await adapter().readReceipt(f.root),undefined);
-    await a.writePatchIds(f.root,{version:1,next:202},location.gitDirectory);
-    assert.deepEqual(await adapter().readPatchIds(f.root),{version:1,next:202});
+test('legacy files and locks are ignored, even when corrupt; all records use local state',async t=>{
+    const f=await fixture(t),a=adapter(),b=adapter(),location=await a.repository(f.root);
+    const names=['laoban-threads.json','laoban-patch-ids.json','laoban-delivery.json','laoban-check-'+revision+'.json','laoban-check-'+other+'.json'];
+    for(const name of names)await writeFile(join(f.legacy,name),'not JSON');
+    await mkdir(join(f.legacy,'laoban-delivery.lock'));
+    assert.deepEqual(await Promise.all([a.readThreads(f.root,location.gitDirectory),b.readPatchIds(f.root,location.gitDirectory),a.readReceipt(f.root),a.verificationState(f.root,revision)]),[undefined,undefined,undefined,undefined]);
+    await gone(f.state);
+    await a.lock(f.root,async()=>{
+        await a.writeThreads(f.root,{version:1,threads:[]});
+        await a.writePatchIds(f.root,{version:1,next:202});
+        await a.writeReceipt(f.root,{version:1,path:'pending.zip'});
+        await a.recordCheck(f.root,revision,'failed');
+        await a.recordCheck(f.root,other,'pending');
+    });
+    assert.deepEqual(await b.readThreads(f.root),{version:1,threads:[]});
+    assert.deepEqual(await b.readPatchIds(f.root),{version:1,next:202});
+    assert.deepEqual(await b.readReceipt(f.root),{version:1,path:'pending.zip'});
+    assert.equal(await b.verificationState(f.root,revision),'failed');
+    assert.equal(await b.verificationState(f.root,other),'pending');
+    await a.clearReceipt(f.root);
+    assert.equal(await b.readReceipt(f.root),undefined);
+    for(const name of names)assert.equal(await readFile(join(f.legacy,name),'utf8'),'not JSON');
+    assert.ok((await lstat(join(f.legacy,'laoban-delivery.lock'))).isDirectory());
+    assert.deepEqual((await readdir(f.legacy)).filter(n=>n.startsWith('laoban-')).sort(),[...names,'laoban-delivery.lock'].sort());
     assert.equal(f.git('status','--porcelain'),'');
-    assert.deepEqual((await readdir(f.state)).sort(),['.gitignore','checks','patch-ids.json','threads.json'].sort());
-    await gone(join(f.legacy,'laoban-delivery.lock'));
-});
-test('current state wins and differing legacy bytes are archived without loss',async t=>{
-    const f=await fixture(t);
-    await mkdir(f.state,{recursive:true});
-    const legacy=join(f.legacy,'laoban-threads.json'),current=join(f.state,'threads.json');
-    const old='{"version":1,"threads":[]}';
-    const retained='{"version":1,"threads":[{"id":"keep"}]}';
-    await writeFile(legacy,old);
-    await writeFile(current,retained);
-    assert.deepEqual(await adapter().readThreads(f.root),JSON.parse(retained));
-    assert.equal(await readFile(current,'utf8'),retained);
-    const archive=join(f.state,'legacy');
-    const entries=await readdir(archive);
-    assert.equal(entries.length,1);
-    assert.equal(await readFile(join(archive,entries[0]!, 'laoban-threads.json'),'utf8'),old);
-    await gone(legacy);
-    await gone(join(f.legacy,'laoban-delivery.lock'));
-    assert.deepEqual(await adapter().readThreads(f.root),JSON.parse(retained));
-    assert.deepEqual(await readdir(archive),entries);
 });
 test('read-only empty state remains absent; writes and locks are worktree-local and ignored',async t=>{
     const f=await fixture(t),a=adapter();
@@ -94,26 +72,17 @@ test('refuses redirected state directory without writing to the target or removi
     assert.equal(await readFile(old,'utf8'),'{"version":1,"threads":[]}');
 });
 
-test('legacy lock is respected during migration; linked worktrees retain independent state',async t=>{
+test('linked worktrees retain independent local state',async t=>{
     const f=await fixture(t);
     await writeFile(join(f.root,'source.txt'),'tracked');
     f.git('add','source.txt');f.git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','initial');
     const linked=join(f.root,'..','linked'),a=adapter();
     f.git('worktree','add','-qb','linked',linked);
-    const location=await a.repository(linked),lock=join(location.gitDirectory,'laoban-delivery.lock');
-    const legacy=join(location.gitDirectory,'laoban-threads.json');
-    await writeFile(legacy,'{"version":1,"threads":[{"id":"linked"}]}');
-    await writeFile(join(f.legacy,'laoban-threads.json'),'{"version":1,"threads":[{"id":"main"}]}');
-    await mkdir(lock);
-    let completed=false;
-    const pending=a.readThreads(linked,location.gitDirectory).then(value=>{completed=true;return value;});
-    try{
-        await new Promise<void>(resolve=>setTimeout(resolve,100));
-        assert.equal(completed,false);
-        assert.ok((await lstat(lock)).isDirectory());
-        await gone(join(linked,'.laoban','state'));
-    }finally{await rm(lock,{recursive:true});}
-    assert.deepEqual(await pending,{version:1,threads:[{id:'linked'}]});
+    const location=await a.repository(linked);
+    await a.writeThreads(f.root,{version:1,threads:[{id:'main'}]});
+    await a.writeThreads(linked,{version:1,threads:[{id:'linked'}]},location.gitDirectory);
+    assert.deepEqual(await a.readThreads(linked),{version:1,threads:[{id:'linked'}]});
     assert.deepEqual(await a.readThreads(f.root),{version:1,threads:[{id:'main'}]});
+    for(const dir of [f.legacy,location.gitDirectory])assert.ok(!(await readdir(dir)).some(n=>n.startsWith('laoban-')));
     assert.equal(f.git('status','--porcelain'),'');
 });

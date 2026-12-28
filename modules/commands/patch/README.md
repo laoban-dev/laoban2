@@ -372,17 +372,9 @@ if an explicit keep rule matches it. Neither retained nor full clean removes
 the durable state. Each Git worktree has its own state directory, with the same
 worktree-local scope as the old records.
 
-On first application-state access, older `laoban-threads.json`,
-`laoban-patch-ids.json`, `laoban-delivery.json` and
-`laoban-check-<revision>.json` files are migrated from that worktree's Git
-administrative directory under its old delivery lock. Files are copied
-atomically before removing the old copy (also works with a separate Git
-directory on another filesystem). Identical interrupted copies are resumable;
-differing copies refuse migration without discarding either. Resolve any
-conflict before retrying. Stop old Laoban processes before upgrading; mixing
-old and new versions against the same worktree is not supported. A stale old
-`laoban-delivery.lock` still requires the same manual recovery inspection.
-Git operation markers, tags and the temporary private merge index stay in Git.
+Laoban does not read, migrate or write application state in Git's administrative
+directory. Temporary private merge indexes also live under `.laoban/state/`
+and are removed after use. Git operation markers and tags remain Git-owned.
 
 ## Package contract (version 1)
 
