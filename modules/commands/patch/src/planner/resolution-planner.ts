@@ -1,13 +1,13 @@
 import type {PlannerEvidence,IntegrationFact,VerificationFact,FailureIdentity,AdmissionFact,InvestigationFact,DeliveryIdentity} from '../evidence/contract';
 import type {RevisionHistory} from './history';
 import {revisionAncestry} from './history';
-import {outstandingFailures,firstOccurrences,wholeGreenAfter} from './failures';
-import type {FailureOccurrence} from './failures';
+import {assessVerification,firstOccurrences,wholeGreenAfter} from './failures';
+import type {FailureOccurrence,VerificationAssessment} from './failures';
 import {ignoredDeliveries,ignoredVerification,outstandingRebases,unverifiedDeliveries,latestVerificationByRevision} from './delivery-attention';
 import type {UnverifiedDelivery} from './delivery-attention';
 import {assessCorrections,pendingCorrections,unansweredOccurrences} from './corrections';
 import type {CorrectionAssessment} from './corrections';
-import {deliveryArrival,investigationQueue} from './investigation-order';
+import {deliveryArrival,assessInvestigations,investigationQueue} from './investigation-order';
 import {attributeOccurrence,deliveryIdentity} from './module-attribution';
 import type {AttributionGap,UncertainCandidate} from './module-attribution';
 
@@ -31,6 +31,8 @@ export interface ResolutionPlan {
     readonly head:string;
     readonly headVerification:'passed'|'failed'|'partial'|'pending'|'inconclusive'|'unverified';
     readonly headSession?:string;
+    readonly verificationAssessment:VerificationAssessment;
+    readonly investigationAssessments:ReturnType<typeof assessInvestigations>;
     readonly outstandingChecks:readonly VerificationFact[];
     readonly verified:readonly (DeliveryIdentity&{readonly revision:string})[];
     readonly failures:readonly FailureAttention[];
@@ -79,7 +81,8 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const ancestry=revisionAncestry(history),reachable=ancestry.ancestors(history.head);
     const verification=evidence.verification.filter(v=>reachable.has(v.revision));
     const integrations=evidence.integrations.filter(i=>reachable.has(i.revision));
-    const open=outstandingFailures(verification,ancestry);
+    const verificationAssessment=assessVerification(verification,ancestry);
+    const open=verificationAssessment.outstanding;
     const corrections=assessCorrections(integrations,verification,evidence.investigations,ancestry);
     const pending=pendingCorrections(corrections);
     const unanswered=unansweredOccurrences(corrections,ancestry)(open);
@@ -109,15 +112,16 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const verified=integrations.filter(i=>wholePass(i.revision)&&!unresolvedDefinitions.some(f=>
         f.observation.revision===i.revision||f.observation.batch?.members.some(m=>m.revision===i.revision&&m.session===i.session))).map(({session,key,number,task,revision})=>({session,key,number,revision,...(task?{task}:{})}))
         .sort((a,b)=>cmp(b.session,a.session)||a.number-b.number);
-    const queue=investigationQueue(failures);
-    const newInvestigation=(f:FailureAttention)=>queue.some(g=>g.members.some(m=>m.failures.includes(f)));
+    const investigationAssessments=assessInvestigations(failures,evidence.investigations);
+    const queue=investigationQueue(investigationAssessments);
+    const queuedFailures=new Set(queue.flatMap(g=>g.members.flatMap(m=>m.failures.map(f=>f.failure.id))));
     const recommended:ResolutionPlan['recommended'][number][]=[
         ...rebases.map(r=>({action:'rebase' as const,reference:r.session})),
-        ...[...new Set(queue.flatMap(g=>g.members.flatMap(m=>m.failures.map(f=>f.failure.id))))].map(reference=>({action:'investigate' as const,reference})),
+        ...[...queuedFailures].map(reference=>({action:'investigate' as const,reference})),
         ...(headVerification==='pending'?[{action:'wait' as const,reference:history.head}]:
             ['inconclusive','partial','unverified'].includes(headVerification)?[{action:'retry' as const,reference:history.head}]:
-                headVerification==='failed'&&failures.some(f=>f.actionability==='insufficient-evidence'||f.actionability==='investigate'&&!newInvestigation(f))?[{action:'inspect' as const,reference:history.head}]:[])
+                headVerification==='failed'&&failures.some(f=>f.actionability==='insufficient-evidence'||f.actionability==='investigate'&&!queuedFailures.has(f.failure.id))?[{action:'inspect' as const,reference:history.head}]:[])
     ];
-    return {head:history.head,headVerification,...(current?{headSession:current.session}:{}),outstandingChecks,verified,failures,corrections,pendingCorrections:pending,investigationQueue:queue,rebases,ignoredRebases,unverified,recommended,
+    return {verificationAssessment,investigationAssessments,head:history.head,headVerification,...(current?{headSession:current.session}:{}),outstandingChecks,verified,failures,corrections,pendingCorrections:pending,investigationQueue:queue,rebases,ignoredRebases,unverified,recommended,
         historicalSessions:sorted(evidence.verification.filter(v=>!reachable.has(v.revision)).map(v=>v.session))};
 }

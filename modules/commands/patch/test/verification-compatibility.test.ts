@@ -4,7 +4,8 @@ import {decodeStatus} from '@laoban/session';
 import {isErrors} from '@laoban/errors';
 import type {StatusRecord} from '@laoban/session';
 import {checkObservations,failureIdentity} from '../src/evidence/check-observations';
-import {covers,observedFailures} from '../src/planner/failures';
+import {covers,observedFailures,assessVerification} from '../src/planner/failures';
+import {revisionAncestry} from '../src/planner/history';
 import {recentRecoveries} from '../src/recent-recoveries';
 import {latestVerificationByRevision} from '../src/planner/delivery-attention';
 import type {VerificationFact} from '../src/evidence/contract';
@@ -95,10 +96,16 @@ test('recent recovery provenance cannot claim green using an incompatible defini
     const later={...fact([pass({checkDefinition:two})]),revision,session:'later',completed:'2026-12-27T00:01:00Z'};
     const history=[{key:'review/change',number:1,session:original.session,filename:'failed.zip',revision:original.revision,state:'check failed',started:null,completed:null}];
     const evidence=[{revision,state:'passed' as const,session:later.session},{revision:original.revision,state:'failed' as const,session:original.session}];
-    const facts={integrations:[],admissions:[],investigations:[],verification:[original,later]};
+    const ancestry=revisionAncestry({head:revision,complete:true,revisions:[{revision:original.revision,parents:[]},{revision,parents:[original.revision]}]});
+    const assessment=assessVerification([original,later],ancestry);
+    assert.equal(assessment.outstanding.length,1);
+    assert.equal(assessment.recovered.length,0);
     const ancestor=async()=>true;
-    assert.deepEqual(await recentRecoveries(history,evidence,[],revision,ancestor,5,facts),[]);
-    assert.equal((await recentRecoveries(history,evidence,[],revision,ancestor,5,{...facts,verification:[original,{...later,checks:fact([pass()]).checks}]})).length,1);
+    assert.deepEqual(await recentRecoveries(history,evidence,[],revision,ancestor,5,assessment),[]);
+    const recovered=assessVerification([original,{...later,checks:fact([pass()]).checks}],ancestry);
+    assert.equal(recovered.outstanding.length,0);
+    assert.deepEqual(recovered.recovered.map(r=>r.proofs.map(p=>p.session)),[[later.session]]);
+    assert.equal((await recentRecoveries(history,evidence,[],revision,ancestor,5,recovered)).length,1);
 });
 
 test('legacy module reports can prove recovery across differently rendered commands, but not across scopes or absent reports',()=>{

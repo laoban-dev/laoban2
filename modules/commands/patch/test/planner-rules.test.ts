@@ -19,6 +19,10 @@ test('recovery is symptom-scoped, revision-aware, and independent of arrival ord
     const old=check(1,1,['A','B']),sameTime=check(1,1,[],['A']),blocked=check(2,3),partial=check(3,4,[],['A']);
     const checks=[partial,old,blocked,sameTime];
     assert.deepEqual(rules.outstanding(checks),[{observation:old,failure:'B'}]);
+    assert.deepEqual(rules.assess(checks),{outstanding:[{observation:old,failure:'B'}],
+        recovered:[{occurrence:{observation:old,failure:'A'},proofs:[partial]}]});
+    const another=check(4,5,[],['A']);
+    assert.deepEqual(rules.assess([...checks,another]).recovered[0]?.proofs,[partial,another]);
     assert.deepEqual(rules.outstanding([...checks].reverse()),[{observation:old,failure:'B'}]);
     assert.deepEqual(rules.outstanding([sameTime,old]),[{observation:old,failure:'A'},{observation:old,failure:'B'}]);
     const recurrence=check(4,5,['A']);

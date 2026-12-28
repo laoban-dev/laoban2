@@ -11,6 +11,9 @@ export interface InvestigationScope {
     readonly checkedRevision:string|undefined;
     readonly failureIds:readonly string[]|undefined;
 }
+/** A scope has value identity; order of symptom IDs is immaterial. */
+export const scopeKey=(s:InvestigationScope)=>JSON.stringify([s.targetSession,s.key,s.number,s.checkedRevision,
+    s.failureIds===undefined?null:[...new Set(s.failureIds)].sort()]);
 interface Receipt extends InvestigationScope {
     readonly session:string;
     readonly kind:'requested'|'ignored'|'no-change'|'unconfirmed';

@@ -43,8 +43,21 @@ export function covers(v:VerificationFact,f:FailureIdentity):boolean{
     return compatible.length>0&&compatible.every(c=>c.outcome==='passed'||compatibility(c,f)==='exact'&&c.outcome==='failed'&&f.stable&&
         c.failures.kind==='known'&&c.failures.value.length>0&&c.failures.value.every(x=>x.stable&&x.id!==f.id));
 }
+export function assessVerification(verification:readonly VerificationFact[],ancestry:Ancestry){
+    // Canonical order for the retained observation/proof result, independent
+    // of the order in which worker or session records were acquired.
+    const ordered=[...verification].sort((a,b)=>a.session.localeCompare(b.session)||a.revision.localeCompare(b.revision)||
+        (a.completed??'').localeCompare(b.completed??''));
+    const {outstanding,recovered}=rules(ancestry).assess(ordered);
+    // Reference the retained source facts by their exact identities. Do not
+    // copy full report payloads for every historical proof in diagnostic JSON.
+    const identity=({session,revision}:VerificationFact)=>({session,revision});
+    return {outstanding,recovered:recovered.map(({occurrence,proofs})=>({
+        occurrence:{observation:identity(occurrence.observation),failure:occurrence.failure},proofs:proofs.map(identity)}))};
+}
+export type VerificationAssessment=ReturnType<typeof assessVerification>;
 export function outstandingFailures(verification:readonly VerificationFact[],ancestry:Ancestry):FailureOccurrence[]{
-    return rules(ancestry).outstanding(verification);
+    return assessVerification(verification,ancestry).outstanding;
 }
 /** A clean whole-project green bounds diagnosis even when the check definition
  * changed. It does not establish recovery of an earlier, differently defined symptom. */

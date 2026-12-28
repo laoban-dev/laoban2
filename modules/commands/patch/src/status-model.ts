@@ -7,7 +7,7 @@ import {isIgnored,isRequested} from './attention-receipts';
 import {recentRecoveries} from './recent-recoveries';
 import type {Recovery} from './recent-recoveries';
 
-export const acquireRecoveries=(view:AttentionView)=>recentRecoveries(view.history,view.evidence,view.links,view.revision,view.ancestor,view.history.length,view.normalised);
+export const acquireRecoveries=(view:AttentionView)=>recentRecoveries(view.history,view.evidence,view.links,view.revision,view.ancestor,view.history.length,view.plan?.verificationAssessment);
 export const visibleRecoveries=(items:readonly AttentionItem[],recovered:readonly Recovery[])=>recovered.filter(r=>
     !items.some(i=>i.key===r.patch.key&&(!!i.correction||i.failureIds?.length&&canResolve(i))));
 export function detailOutcome(item:AttentionItem,decision:ResolutionDecision){

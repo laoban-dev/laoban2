@@ -806,3 +806,37 @@ Compact and detailed output deliberately retain their existing different
   visibility rules. No rendered command or status string is an input to
   another decision. Changing presentation text cannot change the
   resolution queue or task priority.
+
+
+#### Retained verification and investigation results
+
+The verification rule returns both outstanding occurrences and recovered
+occurrences with their qualifying proof observations (exact session and
+revision references to the source evidence, not repeated report payloads). `ResolutionPlan`
+retains that assessment. Recent recovery history uses the retained proof
+for modern report contracts rather than testing compatibility a second
+time; legacy evidence without a comparable definition keeps its existing
+ancestry-based fallback.
+
+The investigation domain identifies each exact observation and complete
+candidate scope once (target session, delivery key/number, checked revision
+and symptom IDs). It retains the assessment and matched receipt identities,
+including an unconfirmed clipboard attempt. The planner queues the
+unrequested assessments; check attention projects the same candidate scopes
+and attaches the same assessment by value identity. Legacy rows without a
+planner scope use the existing receipt rules. No session data is rewritten.
+
+A conversation group is identified by thread, failed-check session and
+checked revision. Each member has its exact observation and delivery identity
+including symptom scope. Operational handovers are indexed by those values,
+not by JavaScript object references. The group survives a copied row or a
+partial response; the first remaining member supplies the handover number.
+The JSON resolution queue exposes the same structured group identity.
+
+`attention-view.ts` coordinates one snapshot: `attention-evidence.ts`
+acquires the facts and their planner results, `attention-rows.ts` projects
+delivery/admission and verification rows (with explicit legacy fallbacks),
+then identification attaches retained assessments and the resolution
+decision is made once. Presentation consumes the results; execution uses the
+same decision. This is a decomposition of the existing workflow, not an
+additional persistent store or a new service.

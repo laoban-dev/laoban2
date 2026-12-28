@@ -25,16 +25,22 @@ export function verificationRules<V,F>(checks:VerificationOps<V,F>){
     const latest=(observations:readonly V[])=>observations.filter(v=>!observations.some(other=>other!==v&&later(v)(other)));
     const occurrences=(observations:readonly V[])=>observations.flatMap(observation=>
         checks.failures(observation).map(failure=>({observation,failure})));
-    const recovered=(observations:readonly V[])=>(f:Occurrence<V,F>)=>
-        observations.some(v=>later(f.observation)(v)&&checks.provesAbsent(v,f.failure));
-    const outstanding=(observations:readonly V[])=>{
-        const isRecovered=recovered(observations);
-        return occurrences(observations).filter(f=>!isRecovered(f));
+    // Retain the proof observations rather than throwing them away after
+    // filtering. Multiple compatible proofs can support a historical view.
+    const assess=(observations:readonly V[])=>{
+        const outstanding:Occurrence<V,F>[]=[],recovered:{occurrence:Occurrence<V,F>;proofs:readonly V[]}[]=[];
+        for(const occurrence of occurrences(observations)){
+            const proofs=observations.filter(v=>later(occurrence.observation)(v)&&checks.provesAbsent(v,occurrence.failure));
+            if(proofs.length)recovered.push({occurrence,proofs});
+            else outstanding.push(occurrence);
+        }
+        return {outstanding,recovered};
     };
+    const outstanding=(observations:readonly V[])=>assess(observations).outstanding;
     // The caller supplies occurrences of one failure identity, not all failures.
     const first=(group:readonly Occurrence<V,F>[])=>group.filter(f=>
         !group.some(other=>other!==f&&later(other.observation)(f.observation)));
-    return {later,latest,outstanding,first};
+    return {later,latest,assess,outstanding,first};
 }
 
 /** A delivery must be on the failure's ancestry and not already contained

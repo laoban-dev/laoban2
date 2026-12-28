@@ -2,12 +2,17 @@ import type {CorrectionAssessment} from './planner/corrections';
 import type {ResolutionPlan} from './planner/resolution-planner';
 import type {AttentionItem} from './index';
 import type {TaskPatch,ResolutionActivity,ResolutionLink} from './task-activity';
-import {activityReceipts} from './planner/investigation-evidence';
+import type {InvestigationFact} from './evidence/contract';
+import {attentionKey} from './attention-identity';
+import {scopeKey,activityReceipts} from './planner/investigation-evidence';
 
 // Enrich freshly projected items from exact recorded identities. Never use
 // acceptance of a prior attempt or check as acceptance of a new observation.
-export function identifyAttention(items:readonly AttentionItem[],history:readonly TaskPatch[],resolutions:readonly ResolutionActivity[]){
+export function identifyAttention(items:readonly AttentionItem[],history:readonly TaskPatch[],resolutions:readonly ResolutionActivity[],plan?:ResolutionPlan){
     const identify=activityReceipts.identify(resolutions);
+    const assessments=new Map(plan?.investigationAssessments.map(a=>[scopeKey(a.scope),a.assessment]));
+    const original=(fact:InvestigationFact|undefined)=>fact&&resolutions.find(r=>r.session===fact.session&&
+        r.targetSession===fact.targetSession&&r.key===fact.key&&r.number===fact.number);
     for(const i of items){
         const key=i.thread&&i.change?i.thread+'/'+i.change:undefined;
         const row=i.inspectSession&&!i.thread?undefined:history.find(r=>r.session===(i.deliverySession??i.session))??history.find(r=>key&&r.key===key)??history.find(r=>i.revision&&r.revision===i.revision);
@@ -17,8 +22,11 @@ export function identifyAttention(items:readonly AttentionItem[],history:readonl
             i.deliverySession??=delivery.session;
             if(i.filename==='laoban check'&&!i.inspectSession)i.filename=delivery.filename;
         }
-        i.investigationResult=identify({targetSession:i.session,key:i.key,number:i.number,
-            checkedRevision:i.checkedRevision??i.revision,failureIds:i.failureIds});
+        const scope={targetSession:i.session,key:i.key,number:i.number,
+            checkedRevision:i.checkedRevision??i.revision,failureIds:i.failureIds};
+        const retained=assessments.get(scopeKey(scope));
+        i.investigationResult=retained?{state:retained.state,ignored:original(retained.ignored),
+            request:original(retained.request),noChange:original(retained.noChange),unconfirmed:original(retained.unconfirmed)}:identify(scope);
     }
 }
 
@@ -50,7 +58,11 @@ const sameResponse=(i:AttentionItem,l:ResolutionLink)=>{
     return i.thread===m.thread.id&&i.change===m.change.id&&i.attempt===m.change.attempt&&
         (r.session?i.session===r.session||!!r.revision&&i.revision===r.revision:!i.session&&i.filename===r.filename);
 };
-const sameTarget=(i:AttentionItem,l:ResolutionLink)=>i.session===l.target.session&&i.key===l.target.key&&i.number===l.target.number&&(!i.responses||i.responses.includes(l));
+const linkIdentity=(l:ResolutionLink)=>JSON.stringify([l.target.session,l.target.key,l.target.number,
+    l.response.manifest.thread.id,l.response.manifest.change.id,l.response.manifest.change.attempt,
+    l.response.session,l.response.revision,l.response.filename,l.state]);
+const sameTarget=(i:AttentionItem,l:ResolutionLink)=>i.session===l.target.session&&i.key===l.target.key&&i.number===l.target.number&&
+    (!i.responses||i.responses.some(r=>linkIdentity(r)===linkIdentity(l)));
 // Fold received answers into the response row without erasing the evidence.
 export function identifyResponseLinks(items:readonly AttentionItem[],links:readonly ResolutionLink[]){
     const linked=links.flatMap(l=>{
@@ -58,6 +70,6 @@ export function identifyResponseLinks(items:readonly AttentionItem[],links:reado
         const response=items.find(i=>sameResponse(i,l)&&i.investigationResult?.state!=='ignored');
         return response?[{link:l,response,target:items.find(i=>sameTarget(i,l))}]:[];
     });
-    const covered=new Set(linked.flatMap(({response,target})=>target&&target!==response?[target]:[]));
-    return {linked,covered};
+    const covered=new Set(linked.flatMap(({response,target})=>target&&attentionKey(target)!==attentionKey(response)?[target]:[]));
+    return {linked,covered,coveredKeys:new Set([...covered].map(attentionKey))};
 }

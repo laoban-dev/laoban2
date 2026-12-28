@@ -50,12 +50,13 @@ export interface VerificationFact {
 }
 export interface InvestigationFact {
     readonly session:string;readonly targetSession:string;readonly key:string;readonly number:number;
-    readonly kind:'requested'|'ignored'|'no-change';
+    readonly kind:'requested'|'ignored'|'no-change'|'unconfirmed';
     readonly evidence?:string;
     readonly failureIds?:readonly string[];
     readonly sourceRevision?:string;
     readonly checkedRevision?:string;
     readonly requestSession?:string;
+    readonly started?:string;
     readonly completed?:string;
 }
 export interface PlannerEvidence {

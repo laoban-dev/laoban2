@@ -1,6 +1,6 @@
 import {isIgnored} from './attention-receipts';
-import {decideResolution} from './attention-selection';
-import type {ResolutionDecision} from './attention-selection';
+import {attention} from './attention-view';
+export type {AttentionView} from './attention-view';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {runWithObservability,reportOutcome} from '@laoban/command-support';
@@ -11,29 +11,22 @@ import type {ScriptInvocationEvidence} from '@laoban/command-script';
 import type {SessionHistoryRecord} from '@laoban/session';
 import {compileSessionQuery} from '@laoban/command-history';
 import {presentAttention,presentThreads,presentTaskStatus} from './status-presentation';
-import {verificationEvidence,rebaseEvidence,unresolvedVerification,checkedRevision} from './attention';
-import type {VerificationState} from './attention';
+import {rebaseEvidence} from './attention';
 import {taskId} from './task-init';
 import type {TaskIdentity} from './task-init';
 import {prepareTaskHandover,restartThread,restartContext,duplicateTaskMessage} from './task-handover';
 import type {PreparedTaskHandover,TaskHandoverAction} from './task-handover';
 import {allocatePatchId,parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
-import {taskPatches,resolutionActivities,resolutionLinks} from './task-activity';
+import {taskPatches,resolutionActivities} from './task-activity';
 import type {ResolutionResult,ResolutionActivity,ResolutionLink,TaskPatch} from './task-activity';
 import type {InvestigationAssessment} from './planner/investigation-rules';
 import type {CorrectionAssessment} from './planner/corrections';
-import {identifyAttention,resolveAttention} from './attention-identification';
-import {planResolution} from './planner/resolution-planner';
-import {revisionAncestry} from './planner/history';
-import {checkAttention} from './planner/check-attention';
-import {projectVerification} from './planner/status-verification';
-import {describeFailure} from './planner/format-plan';
 import {noChangeResult} from './planner/resolution-handover';
 
-import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
+import {parseManifest,logicalKey} from './delivery/manifest';
 import type {ChangeManifest} from './delivery/manifest';
-import {sha,id,nonblank,positive} from './delivery/validation';
-import {commitMessage,commitTrailers,containsChange,containsSupersession,subject,deliveryCommitDetails} from './delivery/commit-trailers';
+import {id,nonblank,positive} from './delivery/validation';
+import {commitMessage,containsChange,containsSupersession,subject,deliveryCommitDetails} from './delivery/commit-trailers';
 import {handoverMember} from './delivery/package';
 import {resolveTask,ignoreTasks} from './task-resolution';
 import type {Handover} from './delivery/package';
@@ -43,7 +36,7 @@ import type {Receipt} from './delivery/receipt';
 import {scope} from './project-scope';
 import type {Scope,ScopeAccess,ScopeServices} from './project-scope';
 import {threadViews,saveThread} from './threads/registry';
-import type {ThreadWriter,ThreadRecord,CheckState,ThreadView} from './threads/registry';
+import type {ThreadWriter,ThreadRecord,CheckState} from './threads/registry';
 import {changeThread} from './threads/lifecycle';
 import {discover} from './inbox/discovery';
 import type {Discovered} from './inbox/discovery';
@@ -274,133 +267,6 @@ export interface AttentionItem {
     deliverySession?:string|undefined;checkedRevision?:string|undefined;candidateNumbers?:number[]|undefined;failureScopes?:readonly string[]|undefined;failureIds?:readonly string[]|undefined;
     number?:number|undefined;key?:string|undefined;batch?:VerificationBatch|undefined;investigationResult?:InvestigationAssessment<ResolutionActivity>|undefined;responses?:ResolutionLink[]|undefined;inspectSession?:string|undefined;correction?:CorrectionAssessment|undefined;
 }
-async function attention(s:PatchServices,q:Scope,knownThreads?:ThreadView[]){
-    const a=s.patchAccess;
-    const [records,threads,receipt,revisionHistory]=await Promise.all([
-        s.readDeliverySessions(q.root,q.project,q.gitDirectory),knownThreads??threadViews(a,q.root,q.gitDirectory),a.readReceipt(q.root,q.gitDirectory).then(parseReceipt),a.revisionHistory?.(q.root,q.head)]);
-    const ancestry=revisionHistory&&revisionAncestry(revisionHistory);
-    const reachable=ancestry?.ancestors(q.head);
-    // A single revision snapshot replaces the per-pair merge-base processes.
-    const ancestor=async(x:string,y:string)=>ancestry&&revisionHistory?.complete&&reachable?.has(y)?
-        ancestry.contains(x,y):a.isAncestor(q.root,x,y);
-    const rebases=rebaseEvidence(records,parseManifest);
-    const [candidates,normalised]=await Promise.all([
-        scan(s,q,{},undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined),
-        revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records,q.gitDirectory)]);
-    const plan=normalised&&revisionHistory?planResolution(normalised,revisionHistory):undefined;
-    const commits=new Map(revisionHistory?.commits?.map(c=>[c.revision,c.message]));
-    const history=taskPatches(records,parseManifest,q.project).map(p=>{
-        const raw=p.revision?commits.get(p.revision):undefined;
-        const message=p.message??(raw?deliveryCommitDetails(raw)?.message??raw:undefined);
-        return {...p,message,subject:p.subject??(message?subject(message):undefined)};
-    }),resolutions=resolutionActivities(records);
-    const historyNumbers=new Map(history.map(p=>[p.key,p.number] as const));
-    const threadDeliveries=new Map(threads.flatMap(t=>{
-        const raw=t.revision?commits.get(t.revision):undefined,details=raw?deliveryCommitDetails(raw):undefined;
-        if(!details||details.thread!==t.id||!t.deliveryFile)return [];
-        return [[t.id,{...details,filename:t.deliveryFile,number:historyNumbers.get(details.key)}] as const];
-    }));
-    const evidence=verificationEvidence(records);
-    // Existing thread verification metadata remains useful after session pruning.
-    // Prefer actual session evidence whenever it is available for that revision.
-    for(const t of threads)if(t.check&&t.check.state!=='pending'&&!evidence.some(e=>e.revision===t.check!.revision)){
-        evidence.push({revision:t.check.revision,state:t.check.state,filename:t.deliveryFile,thread:t.id});
-    }
-    const legacyNeeded=!plan||!plan.headSession||evidence.some(e=>!e.session);
-    const legacy=legacyNeeded?await unresolvedVerification(evidence,q.head,ancestor):{current:'unverified' as const,rows:[]};
-    const verification=plan&&normalised?projectVerification(plan,normalised,evidence,legacy):legacy;
-
-    const items:AttentionItem[]=[];
-    const byManifest=(m:ChangeManifest)=>({thread:m.thread.id,title:threads.find(t=>t.id===m.thread.id)?.title??m.thread.title,change:m.change.id,attempt:m.change.attempt});
-    const plannedRebases=plan&&new Set([...plan.rebases,...plan.ignoredRebases].map(r=>r.session));
-    const active:{manifest:ChangeManifest;session:string}[]=[];
-    for(const record of records){
-        const live=record.liveDelivery;
-        if(record.timedOut||!live||typeof live.filename!=='string')continue;
-        let m:ChangeManifest|undefined;
-        try{m=parseManifest(live.manifest);}catch{/* recovery can predate a manifest */}
-        if(m&&m.project!==q.project)continue;
-        if(plan?.verified.some(d=>d.session===record.session))continue;
-        if(m)active.push({manifest:m,session:record.session});
-        items.push({...(m?byManifest(m):{}),filename:live.filename,session:record.session,
-            revision:sha(live.revision)?live.revision:undefined,state:typeof live.phase==='string'?live.phase:'integrating',
-            subject:typeof live.subject==='string'?live.subject:undefined,message:typeof live.message==='string'?live.message:undefined,reason:typeof live.worker==='string'?'Worker: '+live.worker:undefined,
-            failureReport:typeof live.failureReport==='string'?live.failureReport:undefined});
-    }
-    for(const c of candidates){
-        if(['committed','superseded','wrong-project','already-applied','applied'].includes(c.state))continue;
-        const m=c.manifest;if(m&&active.some(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
-        const e=m&&rebases.find(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt);
-        items.push({filename:a.fileName(c.path),state:e?.archive?'rebase required':c.state==='new'?'ready':c.state==='conflict'?'rebase required':c.state,
-            ...(m?byManifest(m):{}),subject:c.subject,message:c.pkg?.message,reason:c.reason?.split(/\r?\n/)[0],
-            ...(e?.archive?{session:e.session,archive:e.archive}:{})});
-    }
-    // A rebase request survives Downloads cleanup. Resolve only by reachable
-    // Git trailers or an observed newer attempt, never by matching filenames.
-    const seen=new Set<string>();
-    for(const r of rebases){
-        const m=r.manifest,key=logicalKey(m);if(m.project!==q.project||seen.has(key)||plannedRebases&&!plannedRebases.has(r.session))continue;seen.add(key);
-        if(active.some(c=>sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt)||candidates.some(c=>c.manifest&&sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt&&c.state!=='wrong-project'))continue;
-        const messages=(revisionHistory?.commits??await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
-        if(containsChange(messages,m)||containsSupersession(messages,m))continue;
-        items.push({...byManifest(m),filename:r.filename,state:'rebase required',session:r.session,archive:r.archive,subject:r.subject});
-    }
-    const routedChecks=new Set<string>();
-    for(const e of verification.rows){
-        const owner=e.batch?.session??e.session;
-        const observed=plan?.failures.filter(f=>owner&&f.observedSessions.includes(owner))??[];
-        const scoped=observed.some(f=>f.actionability==='historical'||f.actionability==='investigate'||f.actionability==='insufficient-evidence'&&(f.excludedCandidates.length>0||
-            f.uncertainCandidates.some(c=>c.reason==='project-wide-validation')))||plan?.corrections.some(c=>c.failureSession===owner);
-        if(e.state==='failed'&&owner&&scoped){
-            if(!routedChecks.has(owner)){
-                routedChecks.add(owner);
-                const original=evidence.find(v=>v.session===owner)??e;
-                items.push(...checkAttention({...original,session:owner,revision:checkedRevision(original)},plan,history));
-            }
-            continue;
-        }
-        if(e.state==='failed'&&e.session&&!e.filename&&!e.batch){
-            items.push(...checkAttention(e,plan,history));continue;
-        }
-        if(items.some(i=>i.revision===e.revision))continue;
-        const thread=threads.find(t=>t.revision===e.revision);
-        // Historical delivery sessions predate stored thread identity; read the
-        // exact integrated commit, not a subject match.
-        const message=commits.get(e.revision)??(await a.commitInfo(q.root,e.revision)).message;
-        const trailers=commitTrailers(message);
-        const trailer=trailers.find(line=>line.startsWith('Development-Thread: '))?.slice('Development-Thread: '.length);
-        const change=trailers.find(line=>line.startsWith('Change-Id: '))?.slice('Change-Id: '.length);
-        const attempt=Number(trailers.find(line=>line.startsWith('Change-Attempt: '))?.slice('Change-Attempt: '.length));
-        const checkedSession=e.batch?.session??e.session;
-        const uncertain=e.state==='failed'&&checkedSession&&(!!e.batch||plan?.failures.some(f=>f.failure.stable&&
-            f.observedSessions.includes(checkedSession)&&f.actionability==='insufficient-evidence'));
-        items.push({...(uncertain?{inspectSession:checkedSession}:{}),thread:e.thread??thread?.id??trailer,title:thread?.title??threads.find(t=>t.id===(e.thread??trailer))?.title,filename:uncertain&&!e.filename?'laoban check':e.filename??thread?.deliveryFile??'laoban check',
-            change,attempt:positive(attempt)?attempt:undefined,revision:e.revision,state:e.state==='failed'?'check failed':e.state==='inconclusive'?'check inconclusive':'check required',
-            session:e.session,archive:e.archive,failureReport:e.failureReport,subject:e.subject??subject(message),batch:e.batch,
-            ...(e.state==='failed'&&!e.batch&&observed.length?{failureIds:observed.map(f=>f.failure.id),failureScopes:observed.map(describeFailure)}:{})});
-    }
-    for(const t of threads)if(t.check?.state==='pending'&&t.revision&&await ancestor(t.revision,q.head)&&
-        !items.some(i=>i.revision===t.revision)&&!plan?.verified.some(i=>i.revision===t.revision)&&verification.current!=='passed'){
-        const last=threadDeliveries.get(t.id);
-        items.push({thread:t.id,title:t.title,filename:t.deliveryFile??'laoban check',revision:t.revision,state:'check pending',
-            change:last?.change,attempt:last?.attempt,message:last?.message,subject:last?subject(last.message):undefined});
-    }
-    if(receipt&&!active.some(r=>sameLogicalChange(r.manifest,receipt.manifest)))items.unshift({...byManifest(receipt.manifest),filename:a.fileName(receipt.path),state:'interrupted — receive to recover',subject:subject(receipt.message),message:receipt.message});
-    const headThread=threads.find(t=>t.check?.revision===q.head);
-    const current:VerificationState=verification.current==='unverified'?(headThread?.check?.state??'unverified'):verification.current;
-    // The view is only a snapshot. Never call a changed HEAD green.
-    const dirty=!!await a.status(q.root);
-    const stable=await a.head(q.root)===q.head;
-    const currentStatus=stable&&!dirty?current:'inconclusive';
-    identifyAttention(items,history,resolutions);
-    const rawLinks=await resolutionLinks(history,resolutions,candidates.flatMap(c=>c.manifest&&c.manifest.project===q.project&&
-        !['committed','superseded','wrong-project','already-applied','applied','invalid'].includes(c.state)?
-        [{manifest:c.manifest,filename:a.fileName(c.path),state:c.state}]:[]),evidence,revision=>ancestor(revision,q.head),plan?.corrections);
-    const {links,outstanding}=resolveAttention(items,history,rawLinks,plan);
-    const decision=decideResolution({items:outstanding,history,links,plan});
-    return {decision,project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items:outstanding,threads,history,resolutions,links,evidence,ancestor,plan,threadDeliveries,commits,normalised};
-}
-export type AttentionView=Omit<Awaited<ReturnType<typeof attention>>,'history'|'decision'>&{history:TaskPatch[];decision?:ResolutionDecision};
 async function showAttention(s:PatchServices,q:Scope,o:Options){
     const limit=reportOutcome(compileSessionQuery({last:o.last??'5'}),s.error).count!;
     await presentAttention(await attention(s,q),o,limit,s.output);

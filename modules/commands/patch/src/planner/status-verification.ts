@@ -2,7 +2,7 @@ import type {PlannerEvidence,VerificationFact} from '../evidence/contract';
 import type {ResolutionPlan} from './resolution-planner';
 import type {Verification,VerificationState} from '../attention';
 
-interface VerificationView {current:VerificationState;rows:Verification[];session?:string|undefined}
+export interface VerificationView {current:VerificationState;rows:Verification[];session?:string|undefined}
 const owner=(e:Verification)=>e.batch?.session??e.session;
 const state=(v:VerificationFact):VerificationState=>v.outcome;
 /** Supply the existing status presentation with the planner's verification

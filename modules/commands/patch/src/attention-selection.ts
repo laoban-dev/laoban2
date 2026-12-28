@@ -1,8 +1,9 @@
 import {isIgnored,isUnrequested} from './attention-receipts';
-import {deliveryArrival,investigationGroupKey,commissionQueue} from './planner/investigation-order';
+import {deliveryArrival,investigationGroupIdentity,commissionQueue} from './planner/investigation-order';
 import type {ResolutionPlan} from './planner/resolution-planner';
-import type {InvestigationGroup} from './planner/investigation-order';
+import type {InvestigationGroup,InvestigationGroupIdentity} from './planner/investigation-order';
 import type {AttentionItem} from './index';
+import {attentionKey} from './attention-identity';
 import {identifyResponseLinks} from './attention-identification';
 import type {TaskPatch,ResolutionResult,ResolutionLink} from './task-activity';
 
@@ -32,13 +33,16 @@ function requestOrder(view:FailureSelection,outstanding:readonly AttentionItem[]
     const scoped=outstanding.filter(i=>investigationKey(i)).sort((a,b)=>deliveryArrival(arrival(a),arrival(b)));
     return [...scoped,...outstanding.filter(i=>!investigationKey(i))];
 }
+export type ResolutionGroupIdentity={readonly kind:'investigation';readonly scope:InvestigationGroupIdentity}|{readonly kind:'delivery';readonly member:string};
+export interface ResolutionGroup {readonly identity:ResolutionGroupIdentity;readonly members:readonly AttentionItem[];readonly number:number}
 export interface ResolutionDecision {
     readonly queue:readonly (readonly AttentionItem[])[];
     readonly scoped:readonly InvestigationGroup[];
     readonly selectable:readonly AttentionItem[];
     readonly ordered:readonly AttentionItem[];
     readonly responses:ReturnType<typeof identifyResponseLinks>;
-    readonly handovers:ReadonlyMap<AttentionItem,number>;
+    readonly groups:readonly ResolutionGroup[];
+    readonly handovers:ReadonlyMap<string,ResolutionGroup>;
 }
 
 /** Join the planner's ordered scoped work to exact identified delivery rows.
@@ -46,7 +50,7 @@ export interface ResolutionDecision {
 export function decideResolution(view:FailureSelection):ResolutionDecision{
     const responses=identifyResponseLinks(view.items,view.links??[]);
     const selectable=orderedFailures(view),ordered=requestOrder(view,selectable);
-    const available=ordered.filter(i=>unrequested(i)&&!i.inspectSession&&!responses.covered.has(i));
+    const available=ordered.filter(i=>unrequested(i)&&!i.inspectSession&&!responses.coveredKeys.has(attentionKey(i)));
     const projected=(view.plan?.investigationQueue??[]).flatMap(group=>{
         const members=group.members.flatMap(m=>{
             const row=available.find(i=>i.session===group.session&&i.deliverySession===m.delivery.session&&
@@ -61,20 +65,25 @@ export function decideResolution(view:FailureSelection):ResolutionDecision{
     projected.sort((a,b)=>deliveryArrival(a.members[0]!.member.delivery,b.members[0]!.member.delivery)||
         a.group.session.localeCompare(b.group.session));
     const scoped=projected.map(({group,members})=>({...group,members:members.map(m=>m.member)}));
-    const queue=projected.map(({members})=>members.map(m=>m.row));
+    const groupResult=(members:readonly AttentionItem[],scope:InvestigationGroupIdentity|undefined):ResolutionGroup=>({
+        identity:scope?{kind:'investigation',scope}:{kind:'delivery',member:attentionKey(members[0]!)},members,number:members[0]!.number!});
+    const groups=projected.map(({group,members})=>groupResult(members.map(m=>m.row),group.identity));
     const legacy=view.plan?available.filter(i=>!investigationKey(i)):available;
-    const rank=new Map(ordered.map((row,i)=>[row,i]));
-    queue.push(...commissionQueue<AttentionItem>({unrequested:()=>true,conversation:investigationKey,
-        compare:(a,b)=>rank.get(a)!-rank.get(b)!})(legacy));
-    const handovers=new Map(queue.flatMap(group=>group.map(i=>[i,group[0]!.number!] as const)));
-    return {queue,scoped,selectable,ordered,responses,handovers};
+    const rank=new Map(ordered.map((row,i)=>[attentionKey(row),i]));
+    groups.push(...commissionQueue<AttentionItem>({unrequested:()=>true,conversation:investigationKey,
+        compare:(a,b)=>rank.get(attentionKey(a))!-rank.get(attentionKey(b))!})(legacy).map(members=>groupResult(members,investigationIdentity(members[0]!))));
+    const queue=groups.map(g=>g.members);
+    const handovers=new Map(groups.flatMap(group=>group.members.map(i=>[attentionKey(i),group] as const)));
+    return {queue,scoped,selectable,ordered,responses,groups,handovers};
 }
+export const handoverFor=(decision:ResolutionDecision,item:AttentionItem)=>decision.handovers.get(attentionKey(item));
 export const resolutionDecision=(view:FailureSelection)=>view.decision??decideResolution(view);
 export function attentionQueue(view:FailureSelection){
     return resolutionDecision(view).queue;
 }
 /** JSON and diagnostic rendering get the same group identities as execution. */
-export const resolutionQueue=(decision:ResolutionDecision)=>decision.queue.map(group=>group.map(i=>({
+export const resolutionQueue=(decision:ResolutionDecision)=>decision.groups.map(group=>group.members.map(i=>({
+    groupIdentity:group.identity,
     session:i.session,deliverySession:i.deliverySession,key:i.key,number:i.number,task:i.title??i.thread,
     state:i.state,checkedRevision:i.checkedRevision,failureIds:i.failureIds
 })));
@@ -91,20 +100,21 @@ export function nextUnrequestedFailure(view:FailureSelection):AttentionItem|unde
 }
 /** Commission the same conversation once for a scoped observation. Rebase
  * attempts and unscoped legacy failures still need individual handovers. */
-export function investigationKey(i:AttentionItem):string|undefined{
-    return i.state==='check failed'&&i.thread&&i.checkedRevision&&i.failureIds?.length?
-        investigationGroupKey(i.thread,i.session!,i.checkedRevision):undefined;
+export function investigationIdentity(i:AttentionItem):InvestigationGroupIdentity|undefined{
+    return i.state==='check failed'&&i.thread&&i.session&&i.checkedRevision&&i.failureIds?.length?
+        investigationGroupIdentity(i.thread,i.session,i.checkedRevision):undefined;
 }
+export const investigationKey=(i:AttentionItem)=>{const scope=investigationIdentity(i);return scope?JSON.stringify(scope):undefined;};
 export function investigationMembers(view:FailureSelection,selected:AttentionItem,replay:boolean):AttentionItem[]{
     const group=investigationKey(selected);
     if(!group)return [selected];
     const decision=resolutionDecision(view);
-    const pending=decision.queue.find(g=>investigationKey(g[0]!)===group)??[];
-    if(!replay)return [selected,...pending.filter(i=>i!==selected)];
+    const pending=decision.groups.find(g=>g.identity.kind==='investigation'&&JSON.stringify(g.identity.scope)===group)?.members??[];
+    if(!replay)return [selected,...pending.filter(i=>attentionKey(i)!==attentionKey(selected))];
     const replayed=requestSession(selected)?decision.ordered.filter(i=>investigationKey(i)===group&&
         requestSession(i)===requestSession(selected)):[];
-    const members=new Set([...pending,...replayed]);
-    return [selected,...decision.ordered.filter(i=>i!==selected&&members.has(i))];
+    const members=new Set([...pending,...replayed].map(attentionKey));
+    return [selected,...decision.ordered.filter(i=>attentionKey(i)!==attentionKey(selected)&&members.has(attentionKey(i)))];
 }
 export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
     const decision=forIgnore?undefined:resolutionDecision(view);

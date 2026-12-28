@@ -201,6 +201,12 @@ test('status and automatic resolve use the same queue when an incoming answer is
 
     assert.match(formatResolutionPlan(project,operationalPlan(plan,decision),false,decision),/Next: laoban task resolve 197/);
     assert.equal(status.needsResolution.find(i=>i.number===198)?.nextAction,'task resolve 198');
+    // Links, rows and their response evidence may be copied independently.
+    const copiedRows=structuredClone(view.items.map(i=>i.number===196?{...i,responses:links}:i));
+    const copiedLinks=structuredClone(links);
+    const copiedDecision=decideResolution({items:copiedRows,history,links:copiedLinks,plan});
+    assert.deepEqual(resolutionQueue(copiedDecision),resolutionQueue(decision));
+    assert.equal(attentionActions(copiedRows,copiedLinks,history,copiedDecision).needsResolution.some(i=>i.number===196),false);
     // Explicit selectors can still replay the old target if desired.
     assert.deepEqual(investigationMembers(retained,target,true).map(i=>i.number),[196,198]);
 });
@@ -234,4 +240,50 @@ test('authoritative decision retains exact scopes, group order, and legacy fallb
     assert.deepEqual(inspection.queue,[]);
     assert.deepEqual(inspection.selectable,[inspect]);
     assert.match(attentionActions([inspect],[],history,inspection).needsAttention[0]!.nextAction,/laoban log --failure/);
+});
+
+test('exact investigation assessments survive receipt projection without a second decision',()=>{
+    const target=integrations[0]!;
+    const request:ResolutionResult={targetSession:checkSession,key:target.key,number:target.number,task:task.id,filename:'patch-196.zip',
+        checkedRevision:sha(14),sourceRevision:sha(14),failureIds:['A'],copied:true};
+    const records=[
+        {...record('request-old',request),started:'2026-12-27T10:01:00Z'},
+        {...record('request-new',request),started:'2026-12-27T10:02:00Z'},
+        {...record('clipboard-failed',request,false),started:'2026-12-27T10:03:00Z'}
+    ];
+    const facts=normalisePlannerEvidence(records,[],project).investigations;
+    const retained=planResolution({...evidence,investigations:facts},ancestry);
+    const assessed=retained.investigationAssessments.find(a=>a.delivery.number===196)!;
+    assert.equal(assessed.assessment.state,'requested');
+    assert.equal(assessed.assessment.request?.session,'request-new');
+    assert.equal(assessed.assessment.unconfirmed?.session,'clipboard-failed');
+    const rows=checkAttention({revision:sha(14),session:checkSession,state:'failed'},retained,history);
+    // A consumer may project/reorder the raw records. The retained decision
+    // and the exact original receipt identities must not change.
+    identifyAttention(rows,history,resolutionActivities(records).reverse(),retained);
+    const row=rows.find(i=>i.number===196)!;
+    assert.equal(row.investigationResult?.request?.session,'request-new');
+    assert.equal(row.investigationResult?.unconfirmed?.session,'clipboard-failed');
+    const decision=decideResolution({items:rows,history,plan:retained});
+    assert.equal(attentionActions(rows,[],history,decision).resolutionRequested[0]?.number,196);
+    assert.ok(!decision.queue.flat().some(i=>i.number===196));
+    // An expanded scope does not reuse a narrower assessment.
+    const expanded={...row,failureIds:['A','extra']};
+    identifyAttention([expanded],history,resolutionActivities(records),retained);
+    assert.equal(expanded.investigationResult?.state,'unrequested');
+});
+
+test('resolution identities survive copies and keep observations and symptom scopes separate',()=>{
+    const rows=items(),decision=decideResolution({items:rows,history,plan});
+    const copies=structuredClone(rows);
+    const selected=copies.find(i=>i.number===196)!;
+    const actions=attentionActions(copies,[],history,decision);
+    assert.equal(actions.needsResolution.find(i=>i.number===198)?.nextAction,'task resolve 196');
+    assert.deepEqual(investigationMembers({items:copies,history,plan,decision},selected,false).map(i=>i.number),[196,198]);
+    const json=resolutionQueue(decision);
+    assert.deepEqual(json[0]?.[0]?.groupIdentity,json[0]?.[1]?.groupIdentity);
+    assert.notDeepEqual(json[0]?.[0]?.groupIdentity,json[1]?.[0]?.groupIdentity);
+    for(const changed of [{...selected,checkedRevision:sha(15)},{...selected,failureIds:['other']},{...selected,deliverySession:'other'}]){
+        assert.equal(attentionActions([changed],[],history,decision).needsAttention[0]?.nextAction,'laoban log --failure --session '+checkSession+' --clip');
+    }
 });

@@ -1,6 +1,8 @@
 import {compareSessionHistory} from '@laoban/session';
 import type {DeliveryIdentity,InvestigationFact} from '../evidence/contract';
 import type {FailureAttention} from './resolution-planner';
+import type {InvestigationScope} from './investigation-evidence';
+import type {InvestigationAssessment} from './investigation-rules';
 import {factReceipts} from './investigation-evidence';
 
 type Arrival={readonly session:string;readonly number:number;readonly started?:string|null;readonly completed?:string|null};
@@ -29,11 +31,13 @@ export function commissionQueue<T>(ops:QueueOps<T>){
     };
 }
 
-type Member={delivery:DeliveryIdentity;failures:FailureAttention[]};
-export type InvestigationGroup={session:string;checkedRevision?:string;members:Member[]};
-type Candidate=Member&{session:string;revision:string|undefined;receipts:InvestigationFact[]};
-export const investigationGroupKey=(thread:string,session:string,revision:string|undefined)=>JSON.stringify([thread,session,revision]);
-const groupKey=(c:Candidate)=>investigationGroupKey(c.delivery.task?.id??c.delivery.key.split('/')[0]!,c.session,c.revision);
+type Member={delivery:DeliveryIdentity&{readonly revision:string};failures:FailureAttention[]};
+export type InvestigationGroupIdentity=readonly [thread:string,session:string,checkedRevision:string|undefined];
+export type InvestigationGroup={identity:InvestigationGroupIdentity;session:string;checkedRevision?:string;members:Member[]};
+type Candidate=Member&{session:string;revision:string|undefined};
+export const investigationGroupIdentity=(thread:string,session:string,revision:string|undefined):InvestigationGroupIdentity=>[thread,session,revision];
+const groupIdentity=(c:Candidate)=>investigationGroupIdentity(c.delivery.task?.id??c.delivery.key.split('/')[0]!,c.session,c.revision);
+const groupKey=(c:Candidate)=>JSON.stringify(groupIdentity(c));
 
 /** Identification collects the complete scope of each candidate before
  * considering receipts. A partial request cannot retire an expanded scope. */
@@ -44,23 +48,26 @@ function identifyCandidates(failures:readonly FailureAttention[]):Candidate[]{
         const revision=f.investigationObservation?.revision;
         for(const delivery of f.candidates){
             const key=JSON.stringify([session,revision,delivery.session,delivery.key,delivery.number]);
-            const row=candidates.get(key)??{delivery,session,revision,failures:[],receipts:[]};
+            const row=candidates.get(key)??{delivery,session,revision,failures:[]};
             row.failures.push(f);
-            row.receipts.push(...f.investigations);
             candidates.set(key,row);
         }
     }
     return [...candidates.values()];
 }
-const unrequested=(c:Candidate)=>{
-    const scope={targetSession:c.session,key:c.delivery.key,number:c.delivery.number,checkedRevision:c.revision,failureIds:c.failures.map(f=>f.failure.id)};
-    const ordered=[...new Set(c.receipts)].sort((a,b)=>compareSessionHistory(
-        {session:a.session,started:null,completed:a.completed??null},{session:b.session,started:null,completed:b.completed??null}));
-    const state=factReceipts.identify(ordered)(scope);
-    return state.state==='unrequested';
-};
-export function investigationQueue(failures:readonly FailureAttention[]):InvestigationGroup[]{
-    return commissionQueue<Candidate>({unrequested,conversation:groupKey,
-        compare:(a,b)=>deliveryArrival(a.delivery,b.delivery)||compare(a.session,b.session)})(identifyCandidates(failures))
-        .map(group=>({session:group[0]!.session,...(group[0]!.revision?{checkedRevision:group[0]!.revision}:{}),members:group.map(({delivery,failures})=>({delivery,failures}))}));
+export type AssessedInvestigation=Candidate&{scope:InvestigationScope;assessment:InvestigationAssessment<InvestigationFact>};
+const compareSessionHistoryFact=(a:InvestigationFact,b:InvestigationFact)=>compareSessionHistory(
+    {session:a.session,started:a.started??null,completed:a.completed??null},{session:b.session,started:b.started??null,completed:b.completed??null});
+export function assessInvestigations(failures:readonly FailureAttention[],receipts:readonly InvestigationFact[]):AssessedInvestigation[]{
+    const ordered=[...receipts].sort(compareSessionHistoryFact);
+    const identify=factReceipts.identify(ordered);
+    return identifyCandidates(failures).map(c=>{
+        const scope={targetSession:c.session,key:c.delivery.key,number:c.delivery.number,checkedRevision:c.revision,failureIds:c.failures.map(f=>f.failure.id)};
+        return {...c,scope,assessment:identify(scope)};
+    });
+}
+export function investigationQueue(assessments:readonly AssessedInvestigation[]):InvestigationGroup[]{
+    return commissionQueue<AssessedInvestigation>({unrequested:c=>c.assessment.state==='unrequested',conversation:groupKey,
+        compare:(a,b)=>deliveryArrival(a.delivery,b.delivery)||compare(a.session,b.session)})(assessments)
+        .map(group=>({identity:groupIdentity(group[0]!),session:group[0]!.session,...(group[0]!.revision?{checkedRevision:group[0]!.revision}:{}),members:group.map(({delivery,failures})=>({delivery,failures}))}));
 }

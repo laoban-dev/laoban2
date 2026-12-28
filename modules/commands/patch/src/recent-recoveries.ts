@@ -1,5 +1,4 @@
-import {covers,observedFailures} from './planner/failures';
-import type {PlannerEvidence} from './evidence/contract';
+import type {VerificationAssessment} from './planner/failures';
 import {checkedRevision} from './attention';
 import type {Verification} from './attention';
 import type {ResolutionLink,TaskPatch} from './task-activity';
@@ -15,7 +14,7 @@ export interface Recovery {
 /** Report positive evidence, not guessed causality. Prefer the earliest later completed passing evidence; a descendant
  * can also have completed before the original failure on parallel workers. */
 export async function recentRecoveries(history:readonly TaskPatch[],evidence:readonly Verification[],
-    links:readonly ResolutionLink[],head:string,isAncestor:(a:string,b:string)=>Promise<boolean>,limit=5,facts?:PlannerEvidence):Promise<Recovery[]>{
+    links:readonly ResolutionLink[],head:string,isAncestor:(a:string,b:string)=>Promise<boolean>,limit=5,assessment?:VerificationAssessment):Promise<Recovery[]>{
     const latest=new Map<string,Verification>();
     for(const e of evidence)if((e.state==='passed'||e.state==='failed')&&!latest.has(e.revision))latest.set(e.revision,e);
     const proofByCheckedRevision=new Map<string,Verification>();
@@ -63,11 +62,14 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
         const failureIndex=evidence.indexOf(e);
         const later=passes.filter(p=>evidence.indexOf(p)<failureIndex);
         const earlier=passes.filter(p=>evidence.indexOf(p)>=failureIndex);
-        const original=facts?.verification.find(v=>v.session===(e.batch?.session??e.session)&&v.revision===checkedRevision(e));
-        const symptoms=original?observedFailures(original).filter(f=>f.failure.definition!==undefined):[];
+        const sameObservation=(v:{session:string;revision:string},row:Verification)=>v.session===(row.batch?.session??row.session)&&v.revision===checkedRevision(row);
+        // Modern symptoms consume the exact retained proof; legacy rows still
+        // use the existing ancestry-based recovery rule.
+        const unresolved=assessment?.outstanding.some(f=>sameObservation(f.observation,e)&&f.failure.definition!==undefined);
+        if(unresolved)continue;
+        const symptoms=assessment?.recovered.filter(f=>sameObservation(f.occurrence.observation,e)&&f.occurrence.failure.definition!==undefined)??[];
         for(const pass of [...later,...earlier]){
-            const candidate=facts?.verification.find(v=>v.session===(pass.batch?.session??pass.session)&&v.revision===checkedRevision(pass));
-            if(symptoms.length&&(!candidate||!symptoms.every(f=>covers(candidate,f.failure))))continue;
+            if(!symptoms.every(f=>f.proofs.some(v=>sameObservation(v,pass))))continue;
             if(checkedRevision(pass)===checkedRevision(e)&&evidence.indexOf(pass)>=failureIndex)continue;
             if(!await ancestor(checkedRevision(e),checkedRevision(pass))||!await ancestor(checkedRevision(pass),head))continue;
             rows.push({patch,failureSession,failure,kind:'green',proof:proof(pass)});

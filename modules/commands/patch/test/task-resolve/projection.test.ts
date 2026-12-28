@@ -134,7 +134,7 @@ test('modern correction proof is retained once and cannot hide an independent op
     const legacyGreen:Verification={revision:response.revision!,session:response.session,state:'passed'};
     const unproved=await resolutionLinks(history,[],[],[legacyGreen],async()=>true,[pending]);
     assert.equal(unproved[0]?.state,'received — verification inconclusive');
-    const plan:ResolutionPlan={head:response.revision!,headVerification:'partial',outstandingChecks:[],verified:[],failures:[],
+    const plan:ResolutionPlan={verificationAssessment:{outstanding:[],recovered:[]},investigationAssessments:[],head:response.revision!,headVerification:'partial',outstandingChecks:[],verified:[],failures:[],
         corrections:[pending],pendingCorrections:[pending],investigationQueue:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]};
     const waiting=item(red);
     identifyAttention([waiting],history,[]);

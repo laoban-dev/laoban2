@@ -80,9 +80,9 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         verification.set(i.session+'/'+i.revision,{session:i.session,revision:i.revision,completed:null,outcome:owner?.timedOut?'unverified':'pending',
             wholeProject:false,checks:{kind:'missing',reasons:[owner?.timedOut?'Session timed out without completion evidence':'Integration not finalised']}});
     }
-    return {integrations,admissions,verification:[...verification.values()],investigations:resolutionActivities(records).filter(r=>r.copied||r.ignored||r.noChange).map(r=>({
-        session:r.session,targetSession:r.targetSession,key:r.key,number:r.number,kind:r.ignored?'ignored':r.noChange?'no-change':'requested',
-        ...(r.completed?{completed:r.completed}:{}),...(r.failureIds?{failureIds:r.failureIds}:{}),...(r.sourceRevision?{sourceRevision:r.sourceRevision}:{}),
+    return {integrations,admissions,verification:[...verification.values()],investigations:resolutionActivities(records).map(r=>({
+        session:r.session,targetSession:r.targetSession,key:r.key,number:r.number,kind:r.ignored?'ignored':r.noChange?'no-change':r.copied?'requested':'unconfirmed',
+        ...(r.started?{started:r.started}:{}),...(r.completed?{completed:r.completed}:{}),...(r.failureIds?{failureIds:r.failureIds}:{}),...(r.sourceRevision?{sourceRevision:r.sourceRevision}:{}),
         ...(r.checkedRevision?{checkedRevision:r.checkedRevision}:{}),
         ...(r.noChange?{evidence:r.noChange.reason,requestSession:r.noChange.requestSession}:{})
     }))};
