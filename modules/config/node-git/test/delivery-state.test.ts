@@ -49,20 +49,24 @@ test('relocates every legacy record byte for byte, including unreferenced checks
     assert.deepEqual((await readdir(f.state)).sort(),['.gitignore','checks','patch-ids.json','threads.json'].sort());
     await gone(join(f.legacy,'laoban-delivery.lock'));
 });
-test('an identical interrupted copy resumes; differing copies refuse without data loss',async t=>{
+test('current state wins and differing legacy bytes are archived without loss',async t=>{
     const f=await fixture(t);
     await mkdir(f.state,{recursive:true});
     const legacy=join(f.legacy,'laoban-threads.json'),current=join(f.state,'threads.json');
-    await writeFile(legacy,'{"version":1,"threads":[]}');
-    await writeFile(current,'{"version":1,"threads":[{"id":"keep"}]}');
-    const a=adapter();
-    await assert.rejects(a.readThreads(f.root),/Conflicting legacy and current Laoban state/);
-    assert.equal(await readFile(legacy,'utf8'),'{"version":1,"threads":[]}');
-    assert.equal(await readFile(current,'utf8'),'{"version":1,"threads":[{"id":"keep"}]}');
-    await writeFile(current,await readFile(legacy));
-    assert.deepEqual(await a.readThreads(f.root),{version:1,threads:[]});
+    const old='{"version":1,"threads":[]}';
+    const retained='{"version":1,"threads":[{"id":"keep"}]}';
+    await writeFile(legacy,old);
+    await writeFile(current,retained);
+    assert.deepEqual(await adapter().readThreads(f.root),JSON.parse(retained));
+    assert.equal(await readFile(current,'utf8'),retained);
+    const archive=join(f.state,'legacy');
+    const entries=await readdir(archive);
+    assert.equal(entries.length,1);
+    assert.equal(await readFile(join(archive,entries[0]!, 'laoban-threads.json'),'utf8'),old);
     await gone(legacy);
     await gone(join(f.legacy,'laoban-delivery.lock'));
+    assert.deepEqual(await adapter().readThreads(f.root),JSON.parse(retained));
+    assert.deepEqual(await readdir(archive),entries);
 });
 test('read-only empty state remains absent; writes and locks are worktree-local and ignored',async t=>{
     const f=await fixture(t),a=adapter();

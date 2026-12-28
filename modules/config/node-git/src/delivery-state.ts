@@ -43,7 +43,7 @@ async function ordinaryDirectory(path:string,create=false):Promise<boolean>{
         return true;
     }catch(e){if(missing(e)&&!create)return false;throw e;}
 }
-async function stateRoot(root:string,create=false):Promise<string>{
+export async function stateRoot(root:string,create=false):Promise<string>{
     const marker=join(root,'.laoban'),state=stateDirectory(root);
     if(await ordinaryDirectory(marker,create)&&await ordinaryDirectory(state,create)&&create){
         // Existing projects need not change their tracked .gitignore on upgrade.
@@ -62,8 +62,7 @@ async function replaceBytes(path:string,bytes:Uint8Array):Promise<void>{
 }
 
 /** Local state belongs to the worktree, not its Git administrative directory.
- * Use the old transaction lock only while migrating. Never overwrite differing
- * old/new files; an interrupted copy can be resumed if the bytes agree. */
+ * Current state is authoritative; retain differing legacy bytes in an archive. */
 export function deliveryState(legacyDirectory:(root:string,gitDirectory?:string)=>Promise<string>,
                               ordinaryBytes:(path:string)=>Promise<Uint8Array>){
     const initialized=new Map<string,Promise<void>>();
@@ -74,15 +73,27 @@ export function deliveryState(legacyDirectory:(root:string,gitDirectory?:string)
         const legacy=await legacyDirectory(root,gitDirectory),lock=join(legacy,'laoban-delivery.lock');
         const names=await readdir(legacy);
         if(!names.some(name=>destination(name)!==undefined||name==='laoban-delivery.lock'))return;
-        await withDeliveryLock(lock,async()=>{
+        // Wait for an older process without creating a lock in Git's directory.
+        const deadline=Date.now()+30000;
+        while(await ordinaryDirectory(lock)){
+            if(Date.now()>=deadline)throw Error('Legacy patch transaction still locked: '+lock);
+            await delay(50);
+        }
+        const state=await stateRoot(root,true);
+        await withDeliveryLock(join(state,'delivery.lock'),async()=>{
             for(const name of await readdir(legacy)){
                 const relative=destination(name);if(!relative)continue;
                 const source=join(legacy,name),bytes=await ordinaryBytes(source);
                 const target=join(await stateRoot(root,true),relative);
                 await ordinaryDirectory(dirname(target),true);
                 const retained=await optionalBytes(target);
-                if(retained&&!Buffer.from(retained).equals(bytes))
-                    throw Error('Conflicting legacy and current Laoban state; reconcile before retrying: '+source+' and '+target);
+                if(retained&&!Buffer.from(retained).equals(bytes)){
+                    const archive=join(state,'legacy');
+                    await ordinaryDirectory(archive,true);
+                    const backup=await mkdtemp(join(archive,'migration-'));
+                    await writeFile(join(backup,name),bytes,{flag:'wx'});
+                    process.emitWarning('Retained current Laoban state; archived legacy state at '+join(backup,name));
+                }
                 if(!retained)await replaceBytes(target,bytes);
                 await rm(source);
             }

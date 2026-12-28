@@ -2,7 +2,7 @@ import {execute,gitAt,gitInputAt} from './git-process';
 import {lstat,readFile,readdir,writeFile,rm,mkdtemp,realpath} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join,resolve,isAbsolute,basename} from 'node:path';
-import {deliveryState,checkFile} from './delivery-state';
+import {deliveryState,checkFile,stateRoot} from './delivery-state';
 const missing=(e:unknown)=>(e as {code?:string}).code==='ENOENT';
 const limit=64*1024*1024;
 async function ordinaryBytes(file:string):Promise<Uint8Array>{
@@ -249,8 +249,8 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     // Ask Git to merge into a private index seeded from the exact inspected HEAD.
     // No checkout, environment mutation, real-index writes or working-tree writes.
-    const mergePatch=async(root:string,revision:string,bytes:Uint8Array,gitDirectory?:string):Promise<ThreeWayPatch>=>{
-        const dir=await mkdtemp(await gitPath(root,'laoban-merge-',gitDirectory));
+    const mergePatch=async(root:string,revision:string,bytes:Uint8Array):Promise<ThreeWayPatch>=>{
+        const dir=await mkdtemp(join(await stateRoot(root,true),'laoban-merge-'));
         try{
             const env={...process.env,GIT_INDEX_FILE:join(dir,'index')};
             const atIndex=gitAt(root,env);
