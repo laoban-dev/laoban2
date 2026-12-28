@@ -4,9 +4,11 @@ import type {ComplexityLanguage,FileComplexity,SourceCategory,SourceFiles,Source
 import type {MetricDefinition,MetricMeasurement} from '@laoban/quality-metrics';
 
 export const lengthThresholds={file:300,function:10,react:30} as const;
+export const cyclomaticThreshold=10;
 const count:MetricDefinition={direction:'lower',target:0,kind:'count'};
 export const complexityDefinitions={
-    'if-statements':count,'switch-statements':count,'file-length':count,'function-length':count,'react-function-length':count
+    'if-statements':count,'switch-statements':count,'file-length':count,'function-length':count,'react-function-length':count,
+    'cyclomatic-complexity':count
 };
 export type ComplexityMetric=keyof typeof complexityDefinitions;
 export interface ComplexityModule extends SourceOwner {readonly component:string|null;readonly language:string|null}
@@ -15,6 +17,7 @@ export interface MeasuredFile extends FileComplexity {
 }
 export interface ComplexityEvidence {
     readonly thresholds:typeof lengthThresholds;
+    readonly cyclomaticThreshold:typeof cyclomaticThreshold;
     readonly files:readonly MeasuredFile[];
     readonly errors:readonly string[];
     readonly warnings:readonly string[];
@@ -24,7 +27,7 @@ export async function acquireComplexity(root:string,modules:readonly ComplexityM
     const files:MeasuredFile[]=[],problems:string[]=[],warnings:string[]=[];
     const discovered=await discoverModuleSources(root,modules,sources);
     warnings.push(...discovered.warnings??[]);
-    if(!isValue(discovered))return {thresholds:lengthThresholds,files,errors:discovered.errors,warnings};
+    if(!isValue(discovered))return {thresholds:lengthThresholds,cyclomaticThreshold,files,errors:discovered.errors,warnings};
     for(const module of modules){
         const language=module.language===null?undefined:languages.get(module.language);
         if(!language){problems.push('No complexity acquisition for '+module.name+' ('+(module.language??'<unknown>')+')');continue;}
@@ -38,11 +41,12 @@ export async function acquireComplexity(root:string,modules:readonly ComplexityM
             else problems.push(...facts.errors.map(message=>file+': '+message));
         }
     }
-    return {thresholds:lengthThresholds,files,errors:problems,warnings};
+    return {thresholds:lengthThresholds,cyclomaticThreshold,files,errors:problems,warnings};
 }
 
 export interface ComplexitySummary {
     readonly files:number;readonly functions:number;readonly reactFunctions:number;readonly lines:number;
+    readonly cyclomaticOverThreshold:number;
     readonly metrics:Readonly<Record<ComplexityMetric,number>>;
     readonly functionBands:readonly number[];
     readonly fileBands:readonly number[];
@@ -59,11 +63,13 @@ function distribution(lengths:readonly number[],limits:readonly number[]):number
 export function summarizeComplexity(files:readonly MeasuredFile[]):ComplexitySummary{
     const functions=files.flatMap(f=>f.functions),normal=functions.filter(f=>!f.react),react=functions.filter(f=>f.react);
     const sum=(field:'lines'|'ifStatements'|'switchStatements')=>files.reduce((n,f)=>n+f[field],0);
-    return {files:files.length,functions:functions.length,reactFunctions:react.length,lines:sum('lines'),metrics:{
+    return {files:files.length,functions:functions.length,reactFunctions:react.length,lines:sum('lines'),
+        cyclomaticOverThreshold:functions.filter(f=>f.cyclomaticComplexity>cyclomaticThreshold).length,metrics:{
         'if-statements':sum('ifStatements'),'switch-statements':sum('switchStatements'),
         'file-length':files.filter(f=>f.lines>lengthThresholds.file).length,
         'function-length':normal.filter(f=>f.lines>lengthThresholds.function).length,
-        'react-function-length':react.filter(f=>f.lines>lengthThresholds.react).length
+        'react-function-length':react.filter(f=>f.lines>lengthThresholds.react).length,
+        'cyclomatic-complexity':functions.reduce((n,f)=>n+Math.max(0,f.cyclomaticComplexity-cyclomaticThreshold),0)
     },functionBands:distribution(functions.map(f=>f.lines),bandLimits),fileBands:distribution(files.map(f=>f.lines),fileBandLimits)};
 }
 export const categories=['production','test'] as const;

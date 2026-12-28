@@ -36,3 +36,16 @@ complexity:
     enforcement: monitor
   react-function-length:
     enforcement: monitor
+  cyclomatic-complexity:
+    enforcement: ratchet
+    values:
+      production:cli: 1600
+      production:configuration: 319
+      production:execution: 311
+      production:foundation: 193
+      production:workspace: 20
+      test:cli: 17
+      test:configuration: 1
+      test:execution: 0
+      test:foundation: 0
+      test:workspace: 0

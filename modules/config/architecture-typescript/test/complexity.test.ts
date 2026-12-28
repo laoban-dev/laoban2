@@ -33,6 +33,52 @@ test('counts tokens on physical lines, actual branches and nearest enclosing fun
     ]);
 });
 
+test('cyclomatic complexity counts direct syntactic decisions, not switch defaults or nested function paths',()=>{
+    const result=analyse([
+        'if (true && false) {}', // file scope, not a function
+        'function decisions(x = 1) {',
+        '  if (x) {} else if (!x) {} else {}',
+        '  const y = x ? 1 : 2;',
+        '  for (;;) break;',
+        '  for (const k in {}) {}',
+        '  for (const k of []) {}',
+        '  while (x) break;',
+        '  do {} while (x);',
+        '  try {} catch (e) {} finally {}',
+        '  switch (x) { case 1: case 2: break; default: break; }',
+        '  const z = (x && y) || (x ?? y);',
+        '  x &&= 1; x ||= 1; x ??= 1;',
+        '  const nested = (a: number) => a > 0 ? a && x : x;',
+        '  return x?.value; // no explicit decision',
+        '}',
+        'const linear = () => "if && switch ? case";',
+        'declare function noBody(): number;'
+    ].join('\n'));
+    assert.deepEqual(result.functions.map(f=>[f.name,f.cyclomaticComplexity]),[
+        ['decisions',18],['nested',3],['linear',1]
+    ]);
+    // Existing if/switch measurements remain independent of the new metric.
+    assert.equal(result.ifStatements,3);
+    assert.equal(result.switchStatements,1);
+});
+
+test('cyclomatic paths belong to the nearest function, including methods and JSX-producing functions',()=>{
+    const result=analyse([
+        'class X {',
+        '  constructor() { if (true) {} }',
+        '  method() { return [1].map(x => x && 1); }',
+        '  get prop() { return true ? 1 : 2; }',
+        '  set prop(x: number) { if (x) {} }',
+        '}',
+        'const Panel = () => true && <div />;',
+        'const defaultOnly = (x: number) => { switch (x) { default: break; } };'
+    ].join('\n'),'example.tsx');
+    assert.deepEqual(result.functions.map(f=>[f.name,f.cyclomaticComplexity]),[
+        ['constructor',2],['method',1],['<anonymous>',2],['prop',2],['prop',2],['Panel',2],['defaultOnly',1]
+    ]);
+    assert.equal(result.functions.find(f=>f.name==='Panel')?.react,true);
+});
+
 test('React candidates have their own JSX return; callbacks and ordinary capitalised functions do not',()=>{
     const result=analyse([
         'const Panel = () => (<div />);',

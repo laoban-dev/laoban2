@@ -11,6 +11,7 @@ through an injected adapter. The TypeScript adapter parses authored TS and JS
 | file-length | Number of files with more than 300 code lines |
 | function-length | Number of non-React functions with more than 10 code lines |
 | react-function-length | Number of React candidates with more than 30 code lines |
+| cyclomatic-complexity | Sum of excess cyclomatic complexity above 10 per function |
 
 Code lines are physical lines containing parsed tokens, including delimiters
 and nonblank lines in multiline literals, not blank or comment-only lines.
@@ -22,6 +23,23 @@ not functions for these measurements. React candidates are named PascalCase
 functions or anonymous default exported functions whose own return directly
 produces JSX (including common conditional JSX expressions); this is a
 syntax heuristic, not type-level React detection.
+
+Cyclomatic complexity starts at one per function and adds one for each
+directly owned if (including else-if), conditional expression, for/for-in/
+for-of/while/do loop, catch, and non-default switch case. Short-circuit
+operators `&&`, `||`, `??` and their logical assignments also add one.
+Optional access, default initialisers, implicit exceptions, switch default,
+and the switch itself do not add a decision. A nested function owns its own
+decisions; file-level code has no per-function score. This is a documented
+syntax-based measure, not a full control-flow graph analysis.
+
+Both React and ordinary functions have the same cyclomatic threshold of 10.
+The ratchet sums `max(0, cyclomaticComplexity - 10)` independently for each
+production/test component. New low-complexity functions do not consume any
+allowance, and improvements to already complex functions reduce excess even
+if they remain above the threshold. The raw score of every function, the
+number above 10, and ranked function hotspots remain visible. The rate is
+excess per 100 functions (not a percentage and not an enforcement metric).
 
 Module-owned sources only, as for architecture. Tests, specs and test support
 have separate observations from production/tooling; dependency, generated,
@@ -36,18 +54,19 @@ enabled metric in each category. Branch hotspots include both files and
 functions (directly attributed statements, not nested callbacks). A separate
 rate table shows if/switch statements per 100 code lines, percentage of files
 over 300 lines, ordinary functions over 10 lines and React candidates over 30
-lines. Zero denominators are unavailable (—), not zero rates.
+lines, plus excess cyclomatic complexity per 100 functions. Zero denominators are unavailable (—), not zero rates.
 
 Use `--by module` for module grouping, `--component <regex>` or
 `--module <regex>` for a selected text view, and `--top <count>` to choose the
 hotspot count (0 suppresses hotspots). Selection never alters measurements,
 policy decisions or recorded evidence; JSON always represents the full
 workspace and does not accept text presentation options. `--json` exposes raw files, branch locations,
-function lengths, modules and components as well as workspace totals. The
+function lengths and cyclomatic scores, modules and components as well as workspace totals. The
 ordinary qualityCheck script records that evidence in the existing archive and
 records complete additive counts in session history, under scopes such as
 `complexity.if-statements.production:configuration` and
-`complexity.function-length.test:configuration`. Workspace totals, raw lengths
+`complexity.function-length.test:configuration` and
+`complexity.cyclomatic-complexity.production:configuration`. Workspace totals, raw lengths
 and distributions remain structured evidence rather than duplicate numeric
 observations. Complete additive denominators are recorded under
 `complexity-size.<size>.<category>:<component>` (files, lines, functions,
@@ -85,3 +104,15 @@ unrelated or dirty revision.
 Use monitor to establish visibility without debt warnings or enforcement.
 No aggregate score, complexity target for a person, or automatic change to
 ratchet allowances is implied by these measurements.
+
+## Cyclomatic ratchet
+
+Enable `complexity.cyclomatic-complexity` with `enforcement: ratchet` in
+`.laoban/metrics.yaml` and initialise its values using
+`laoban admin metrics ratchet --initial` on the intended baseline. Existing
+initialised ratchets are not changed by that operation. Use
+`laoban admin metrics ratchet --tighten` to accept improvements; a regression
+does not silently raise the allowance. An improvement in another component or
+category cannot offset a regression, but within one scope the aggregate
+can hide individual regressions. Use ranked hotspots to focus review rather
+than treating the threshold as an instruction to mechanically split functions.

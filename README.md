@@ -323,6 +323,11 @@ complexity:
   react-function-length: {enforcement: monitor}
 ```
 
+Cyclomatic complexity is also available as `cyclomatic-complexity`. Its
+ratchet sums excess above 10 per function, independently for production and
+tests in each component. Raw scores and the count of functions above 10 are
+reported without enforcing an individual-function limit.
+
 See [code-complexity](modules/config/code-complexity/README.md) for measurement
 definitions, scope and report examples. These are signals for review, not a
 score or a prescription to remove particular constructs. A monitor does not

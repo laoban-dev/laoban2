@@ -29,6 +29,21 @@ test('comparison distinguishes measured zero, missing metrics and zero denominat
     assert.equal(changed.counts.some(r=>r.metric==='complexity.if-statements.production:@workspace-total'),false);
 });
 
+test('cyclomatic excess comparisons derive rates from all functions and treat absent old evidence as missing',()=>{
+    const key='complexity.cyclomatic-complexity.production:core';
+    const size='complexity-size.functions.production:core';
+    const before={[key]:20,[size]:100};
+    const after={[key]:12,[size]:120};
+    const result=compareQualityCounts(before,after);
+    assert.deepEqual(result.counts.find(r=>r.metric===key),{metric:key,previous:20,current:12,delta:-8});
+    assert.deepEqual(result.rates.find(r=>r.metric===key+' /100 functions'),
+        {metric:key+' /100 functions',previous:20,current:10,delta:-10});
+    const absent=compareQualityCounts({[size]:100},after);
+    assert.deepEqual(absent.counts.find(r=>r.metric===key),{metric:key,previous:null,current:12,delta:null});
+    assert.deepEqual(absent.rates.find(r=>r.metric===key+' /100 functions'),
+        {metric:key+' /100 functions',previous:null,current:10,delta:null});
+});
+
 interface CliResult {code:number;stdout:string;stderr:string}
 const {runHistory}=require('../test-support/history-fixture.mjs') as {
     runHistory:(root:string,args:readonly string[])=>Promise<CliResult>;

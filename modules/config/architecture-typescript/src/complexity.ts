@@ -60,6 +60,20 @@ function codeLinePrefix(file:ts.SourceFile):readonly number[]{
     return prefix;
 }
 
+const decisionKinds=new Set<ts.SyntaxKind>([
+    ts.SyntaxKind.IfStatement,ts.SyntaxKind.ConditionalExpression,
+    ts.SyntaxKind.ForStatement,ts.SyntaxKind.ForInStatement,ts.SyntaxKind.ForOfStatement,
+    ts.SyntaxKind.WhileStatement,ts.SyntaxKind.DoStatement,ts.SyntaxKind.CatchClause,ts.SyntaxKind.CaseClause
+]);
+const shortCircuitKinds=new Set<ts.SyntaxKind>([
+    ts.SyntaxKind.AmpersandAmpersandToken,ts.SyntaxKind.BarBarToken,ts.SyntaxKind.QuestionQuestionToken,
+    ts.SyntaxKind.AmpersandAmpersandEqualsToken,ts.SyntaxKind.BarBarEqualsToken,ts.SyntaxKind.QuestionQuestionEqualsToken
+]);
+/** Count decisions, not the switch itself or its default. Optional access,
+ * implicit exceptions and default initialisers are outside this syntax metric. */
+const isCyclomaticDecision=(node:ts.Node)=>decisionKinds.has(node.kind)||
+    ts.isBinaryExpression(node)&&shortCircuitKinds.has(node.operatorToken.kind);
+
 function measure(file:ts.SourceFile):FileComplexity{
     const prefix=codeLinePrefix(file);
     const point=(position:number):Point=>{
@@ -67,7 +81,7 @@ function measure(file:ts.SourceFile):FileComplexity{
         return {line:p.line+1,column:p.character+1};
     };
     const functions:FunctionComplexity[]=[],branches:BranchFact[]=[];
-    const counts:{ifStatements:number;switchStatements:number}[]=[];
+    const counts:{ifStatements:number;switchStatements:number;cyclomaticComplexity:number}[]=[];
     const visit=(node:ts.Node,owner:number|undefined):void=>{
         let current=owner;
         if(isFunction(node)&&node.body){
@@ -75,13 +89,14 @@ function measure(file:ts.SourceFile):FileComplexity{
             const name=functionName(node,file);
             current=functions.length;
             functions.push({...start,name,endLine,lines:prefix[endLine]!-prefix[start.line-1]!,
-                react:(/^[A-Z]/.test(name)||name==='<default>')&&returnsJsx(node.body),ifStatements:0,switchStatements:0});
-            counts.push({ifStatements:0,switchStatements:0});
+                react:(/^[A-Z]/.test(name)||name==='<default>')&&returnsJsx(node.body),ifStatements:0,switchStatements:0,cyclomaticComplexity:1});
+            counts.push({ifStatements:0,switchStatements:0,cyclomaticComplexity:1});
         }
+        const count=current===undefined?undefined:counts[current];
+        if(count&&isCyclomaticDecision(node))count.cyclomaticComplexity++;
         if(ts.isIfStatement(node)||ts.isSwitchStatement(node)){
             const kind=ts.isIfStatement(node)?'if':'switch';
             branches.push({...point(node.getStart(file)),kind,...(current===undefined?{}:{functionIndex:current})});
-            const count=current===undefined?undefined:counts[current];
             if(count)count[kind==='if'?'ifStatements':'switchStatements']++;
         }
         ts.forEachChild(node,child=>visit(child,current));

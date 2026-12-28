@@ -11,7 +11,8 @@ export const complexityRates=[
     {name:'switch-statements',label:'SWITCH / 100 LINES',denominator:'lines',unit:'/100 lines'},
     {name:'file-length',label:'FILES >300 %',denominator:'files',unit:'%'},
     {name:'function-length',label:'FN >10 %',denominator:'ordinary-functions',unit:'%'},
-    {name:'react-function-length',label:'REACT >30 %',denominator:'react-functions',unit:'%'}
+    {name:'react-function-length',label:'REACT >30 %',denominator:'react-functions',unit:'%'},
+    {name:'cyclomatic-complexity',label:'CC EXCESS / 100 FN',denominator:'functions',unit:'/100 functions'}
 ] as const;
 export const perHundred=(count:number|undefined,size:number|undefined):number|null=>
     count===undefined||size===undefined||size<=0?null:count/size*100;

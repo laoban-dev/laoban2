@@ -151,3 +151,74 @@ test('selected complexity text never limits architecture enforcement or recorded
         assert.match(ratchet.stderr,/complete workspace/);
     }
 });
+
+test('cyclomatic excess ratchets independently by component and category, with exact thresholds and retained evidence',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-cyclomatic-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const write=async(file:string,text:string)=>{
+        const path=join(root,file);await mkdir(dirname(path),{recursive:true});await writeFile(path,text);
+    };
+    const code=(complexity:number)=>'function f() {\n'+'if (true) {}\n'.repeat(complexity-1)+'}\n';
+    await write('.laoban/laoban.yaml','name: cyclomatic-demo\n');
+    await write('.laoban/components.yaml','core: {dependsOn: []}\nother: {dependsOn: []}\n');
+    await write('a/module.laoban.yaml','name: a\nlanguage: typescript\ncomponent: core\n');
+    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: other\n');
+    await write('a/src/index.ts',code(13));
+    await write('a/test/f.test.ts',code(11));
+    await write('b/src/index.ts',code(11));
+    const settings='.laoban/metrics.yaml';
+    await write(settings,'complexity:\n  cyclomatic-complexity:\n    enforcement: ratchet\n');
+    const run=(...args:string[])=>runCli(root,['admin','metrics',...args]);
+    const check=()=>run('check','--json');
+    const prefix='complexity.cyclomatic-complexity.';
+    const uninitialised=await check();
+    assert.notEqual(uninitialised.status,0);
+    assert.match(uninitialised.stderr,/ratchet uninitialised/);
+    const initial=await run('ratchet','--initial');
+    assert.equal(initial.status,0,initial.stderr);
+    const baseline=await readFile(join(root,settings),'utf8');
+    const live=await check();
+    assert.equal(live.status,0,live.stderr);
+    const report=JSON.parse(live.stdout) as Omit<QualityResult,'evidence'>&{evidence:{complexity:{
+        cyclomaticThreshold:number;files:{file:string;functions:{cyclomaticComplexity:number}[]}[];
+    }}};
+    assert.equal(report.evidence.complexity.cyclomaticThreshold,10);
+    assert.equal(report.evidence.complexity.files.find(f=>f.file==='a/src/index.ts')?.functions[0]?.cyclomaticComplexity,13);
+    assert.deepEqual(Object.fromEntries(Object.entries(report.metrics).filter(([key])=>key.startsWith(prefix))),{
+        [prefix+'production:core']:3,[prefix+'production:other']:1,[prefix+'test:core']:1,[prefix+'test:other']:0
+    });
+    const text=await run('check','--top','1');
+    assert.equal(text.status,0,text.stderr);
+    assert.match(text.stdout,/CC EXCESS >10/);
+    assert.match(text.stdout,/FN CC >10/);
+    assert.match(text.stdout,/13\s+a\/src\/index.ts:1:1 f/);
+    // An improvement in production cannot offset a test or other component regression.
+    await write('a/src/index.ts',code(12));
+    await write('a/test/f.test.ts',code(12));
+    const testRegression=await check();
+    assert.notEqual(testRegression.status,0);
+    assert.match(testRegression.stderr,/cyclomatic-complexity \[test:core\]: actual 2, limit 1/);
+    await write('a/test/f.test.ts',code(11));
+    await write('b/src/index.ts',code(12));
+    const componentRegression=await check();
+    assert.notEqual(componentRegression.status,0);
+    assert.match(componentRegression.stderr,/cyclomatic-complexity \[production:other\]: actual 2, limit 1/);
+    assert.equal(await readFile(join(root,settings),'utf8'),baseline);
+    // A new threshold-sized function costs zero; an improvement tightens the excess allowance.
+    await write('b/src/index.ts',code(11)+code(10).replace('function f','function g'));
+    const improved=await check();
+    assert.equal(improved.status,0,improved.stderr);
+    const tighten=await run('ratchet','--tighten');
+    assert.equal(tighten.status,0,tighten.stderr);
+    await write('a/src/index.ts',code(13));
+    const regression=await check();
+    assert.notEqual(regression.status,0);
+    assert.match(regression.stderr,/cyclomatic-complexity \[production:core\]: actual 3, limit 2/);
+    // A parse failure blocks enforcement and must not publish partial numeric evidence.
+    await write('a/src/bad.ts','function {');
+    const incomplete=await check();
+    assert.notEqual(incomplete.status,0);
+    const bad=JSON.parse(incomplete.stdout) as QualityResult;
+    assert.ok(bad.measurements.complexity?.['cyclomatic-complexity']?.errors?.length);
+    assert.equal(Object.keys(bad.metrics).some(k=>k.startsWith(prefix)),false);
+});

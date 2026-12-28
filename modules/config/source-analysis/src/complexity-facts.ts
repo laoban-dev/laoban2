@@ -13,6 +13,8 @@ export interface FunctionComplexity extends Point {
     readonly endLine:number;
     readonly lines:number;
     readonly react:boolean;
+    /** One entry path plus directly owned syntactic decisions. */
+    readonly cyclomaticComplexity:number;
     readonly ifStatements:number;
     readonly switchStatements:number;
 }
