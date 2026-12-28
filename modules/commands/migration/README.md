@@ -305,6 +305,12 @@ workspace overrides (e.g. `foo@npm:^1` becomes `foo@^1`). Existing compatible
 workspace overrides and root pnpm overrides are merged; contradictory entries,
 unsupported Yarn ancestry/protocol selectors and unsupported workspace settings
 fail preflight instead of losing or broadening dependency constraints.
+The pure package-manager rules validate eligibility before root metadata
+acquisition, then root registration eligibility before version selection.
+Workspace pattern selection and override reconciliation retain the original
+error priority and never mutate source metadata. Existing version discovery,
+build-permission and exotic dependency policies are reused.
+
 Root metadata, dependencies, and scripts are otherwise retained, and old
 workspaces/resolutions are removed once transferred. Root scripts mentioning
 Yarn or Laoban and root dependencies on converted modules are flagged for

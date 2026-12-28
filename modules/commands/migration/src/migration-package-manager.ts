@@ -1,5 +1,5 @@
-import {decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
-import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
+import {decodeDocument,encodeDocument} from '@laoban/config-discovery';
+import type {DocumentObject} from '@laoban/config-discovery';
 import {valueOrThrow} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext} from '@laoban/observability';
@@ -19,6 +19,9 @@ import {defaultMigrationCatalogue} from './migration-catalogue';
 import {migrationBuildPermissions,renderMigrationBuildPermissions} from './migration-build-permissions';
 import {migrationExoticDependencies,exoticDependencyComment,leadingWorkspaceComments,renderMigrationExoticDependencies} from './migration-exotic-dependencies';
 
+import {packageManagerInventoryErrors,packageManagerRootErrors,packageManagerDocument,packageManagerDictionary,
+    splitPackageManagerManifest,selectWorkspacePatterns,reconcilePackageOverrides} from './migration-package-manager-rules';
+
 const manifestPath='package.json',workspacePath='pnpm-workspace.yaml',projectPath='.laoban/laoban.yaml';
 export type PackageManagerMigrationFile=typeof manifestPath|typeof workspacePath|typeof projectPath|`.laoban/${string}/workspace/${'template.yaml'|typeof manifestPath|typeof workspacePath}`;
 export interface PackageManagerMigrationAccess {
@@ -28,40 +31,9 @@ export interface PackageManagerMigrationAccess {
 export interface PackageManagerMigrationOptions extends MigrationConvertOptions {
     readonly pnpmVersion?:string;
 }
-const object=(v:DocumentValue|undefined,label:string):DocumentObject=>{
-    if(!isDocumentObject(v))throw Error(label+': expected an object');
-    return v;
+const requireEligible=(errors:readonly string[])=>{
+    if(errors[0]!==undefined)throw Error(errors[0]);
 };
-const dictionary=(v:DocumentValue|undefined,label:string)=>v===undefined?{}:object(v,label);
-const safe=(v:DocumentValue):boolean=>Array.isArray(v)?v.every(safe):!isDocumentObject(v)||Object.entries(v).every(([k,x])=>!['__proto__','constructor','prototype'].includes(k)&&safe(x));
-function packages(v:DocumentValue|undefined,label:string):string[] {
-    if(!Array.isArray(v)||v.some(p=>typeof p!=='string'||!p.trim()||p!==p.trim()||
-        /[\\:\x00-\x1f\x7f]/.test(p)||p.replace(/^!/,'').startsWith('/')||
-        p.replace(/^!/,'').split('/').some(s=>!s||s==='..')))throw Error(label+': expected portable relative workspace patterns');
-    return v as string[];
-}
-function yarnPackages(v:DocumentValue):string[]{
-    if(Array.isArray(v))return packages(v,'workspaces');
-    const d=object(v,'workspaces');
-    if(Object.keys(d).some(k=>k!=='packages'))throw Error('Unsupported Yarn workspaces settings; migrate manually');
-    return packages(d.packages,'workspaces.packages');
-}
-/** Supported Yarn descriptors are package names and npm semver selectors.
- * Reject ancestry, path, protocol and other selectors rather than broadening them. */
-function resolutionSelector(key:string):string {
-    const m=/^((?:@[a-zA-Z0-9_.-]+\/)?[a-zA-Z0-9_.-]+)(?:@(?:npm:)?([0-9xX*^~<>=| .-]+))?$/.exec(key);
-    if(!m)throw Error('Unsupported Yarn resolution selector: '+key);
-    return m[1]+(m[2]?'@'+m[2]:'');
-}
-function mergeOverrides(...sources:DocumentObject[]):DocumentObject {
-    const result:Record<string,DocumentValue>={};
-    for(const source of sources)for(const [k,v] of Object.entries(source)){
-        if(typeof v!=='string'||!v.trim())throw Error('Expected a non-empty override for '+k);
-        if(Object.hasOwn(result,k)&&result[k]!==v)throw Error('Conflicting dependency override: '+k);
-        result[k]=v;
-    }
-    return result;
-}
 export async function migrationPackageManager(context:ExecutionContext,services:MigrationCommandServices,options:PackageManagerMigrationOptions,includeFollowUp=true){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
     const {configFiles:files,migrationPaths:paths,formats}=services;
@@ -69,54 +41,26 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     if(!services.packageManagerMigrationAccess||!services.loadProposedMigrationWorkspace)throw Error('Package manager migration services are unavailable');
     const access=services.packageManagerMigrationAccess(root);
     const inventory=await discoverMigration(files,paths,formats,root,services.loadWorkspace,services.executors?.syntax,services.legacyResources,true);
-    if(inventory.project.current.state!=='valid'||inventory.project.state==='conflict'||inventory.project.state==='invalid')
-        throw Error('Convert the project configuration before package manager migration');
-    if(inventory.modules.some(m=>m.current.state!=='valid'||m.state==='invalid'||m.state==='conflict')||
-        inventory.diagnostics.some(d=>d.severity==='error'&&['scan-failed','duplicate-legacy-module','duplicate-current-module'].includes(d.code)))
-        throw Error('Convert all valid module descriptors before package manager migration');
-    if(inventory.diagnostics.some(d=>d.severity==='error'&&d.code==='current-workspace-validation'))
-        throw Error('Invalid V2 workspace; see migration status --full');
+    requireEligible(packageManagerInventoryErrors(inventory));
     const manifestBefore=await access.observe(manifestPath),workspaceBefore=await access.observe(workspacePath),projectBefore=await access.observe(projectPath);
     const read=(path:string,before:MigrationObservation)=>{
         if(before.kind!=='file')throw Error('Expected ordinary file: '+path);
-        const doc=object(valueOrThrow(decodeDocument(files.paths,path,before.bytes,formats)),path);
-        if(!safe(doc))throw Error('Unsafe document keys: '+path);
-        return doc;
+        return packageManagerDocument(valueOrThrow(decodeDocument(files.paths,path,before.bytes,formats)),path);
     };
     const manifest=read(manifestPath,manifestBefore);
     const workspace=workspaceBefore.kind==='missing'?{}:read(workspacePath,workspaceBefore);
     const project=read(projectPath,projectBefore);
-    if(project.template!==undefined)throw Error('Root template already registered; edit its source files instead of repeating package manager migration');
-    if(inventory.modules.some(m=>m.directory==='.'))throw Error('Root template conflicts with a module at the project root');
-    if(inventory.modules.some(m=>m.current.template==='workspace'))throw Error('Template name workspace is already used by a module; choose a different root template manually');
-    if(project.templates!==undefined&&typeof project.templates!=='string')throw Error('Package manager migration requires a folder template catalogue; register the root template manually');
-    if(project.templates===undefined&&inventory.templates.current.length)throw Error('Existing inherited or unregistered template catalogue requires manual root template registration');
+    requireEligible(packageManagerRootErrors({project,inventory}));
     const catalogue=valueOrThrow(portablePath(typeof project.templates==='string'?project.templates:defaultMigrationCatalogue));
     const templateDir='.laoban/'+catalogue+'/workspace';
     const templatePath=`.laoban/${catalogue}/workspace/template.yaml` as const;
     const templateManifest=`.laoban/${catalogue}/workspace/package.json` as const;
     const templateWorkspace=`.laoban/${catalogue}/workspace/pnpm-workspace.yaml` as const;
-    const {packageManager,workspaces,resolutions,...otherFields}=manifest;
-    const rest:Record<string,DocumentValue>={...otherFields};
-    if(packageManager!==undefined&&typeof packageManager!=='string')throw Error('Invalid packageManager in package.json');
+    const {packageManager,workspaces,resolutions,rest:manifestFields}=splitPackageManagerManifest(manifest);
     const {manager,versionSource}=await selectPnpmVersion(packageManager,options.pnpmVersion,services.discoverPnpmVersion);
-    const warnings:string[]=[];
-    const modules=inventory.modules.filter(m=>m.directory!=='.').map(m=>m.directory).sort();
-    const oldPackages=workspaces===undefined?undefined:yarnPackages(workspaces);
-    const existingPackages=workspace.packages===undefined?undefined:packages(workspace.packages,'pnpm-workspace.yaml packages');
-    if(oldPackages&&existingPackages&&!sameDocument(oldPackages,existingPackages))
-        throw Error('Existing pnpm workspace packages differ from legacy workspaces; reconcile manually');
-    const patterns=existingPackages??oldPackages??packages(modules,'module directories');
-    if(oldPackages||existingPackages)warnings.push('Workspace patterns retained; verify pnpm includes all intended modules and excludes generated artifacts.');
-    else warnings.push('Workspace packages derived from converted module directories; add any unmanaged packages explicitly.');
-    const converted=mergeOverrides(...Object.entries(dictionary(resolutions,'resolutions')).map(([k,v])=>({[resolutionSelector(k)]:v})));
-    const pnpm=dictionary(rest.pnpm,'package.json pnpm');
-    const overrides=mergeOverrides(dictionary(workspace.overrides,'workspace overrides'),dictionary(pnpm.overrides,'package.json pnpm.overrides'),converted);
-    if(pnpm.overrides!==undefined){
-        const {overrides:_,...other}=pnpm;
-        if(Object.keys(other).length)rest.pnpm=other;else delete rest.pnpm;
-    }
-    if(rest.pnpm!==undefined)warnings.push('Other package.json pnpm settings retained; review compatibility with the selected pnpm version.');
+    const {patterns,warning}=selectWorkspacePatterns(workspaces,workspace.packages,inventory.modules);
+    const {rest,pnpm,overrides,warnings:overrideWarnings}=reconcilePackageOverrides(manifestFields,resolutions,workspace);
+    const warnings=[warning,...overrideWarnings];
     const buildPermissions=migrationBuildPermissions(manager,workspace,pnpm,manifest);
     warnings.push(...buildPermissions.warnings);
     // A project-local npmrc may also author a security decision. Never echo
@@ -150,11 +94,11 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     else warnings.push('No V2 version configuration; root version and tag are retained as literal values. Add version/releaseTag injections if versioning is introduced.');
     if(version!==undefined&&manifest.version!==undefined&&manifest.version!==version)warnings.push('Root manifest version now follows V2 version.yaml.');
     if(version!==undefined&&workspace.tag!==undefined&&workspace.tag!==releaseTag(version))warnings.push('Workspace publication tag now follows V2 releaseTag.');
-    const scriptNames=Object.entries(dictionary(rest.scripts,'scripts')).filter(([name,v])=>name==='laoban'||typeof v==='string'&&/\byarn(?:\b|\.cmd)|\blaoban\b/.test(v)).map(([name])=>name).sort();
+    const scriptNames=Object.entries(packageManagerDictionary(rest.scripts,'scripts')).filter(([name,v])=>name==='laoban'||typeof v==='string'&&/\byarn(?:\b|\.cmd)|\blaoban\b/.test(v)).map(([name])=>name).sort();
     if(scriptNames.length)warnings.push('Root scripts retained unchanged; review Yarn and legacy Laoban invocations: '+scriptNames.join(', '));
     const names=new Set(inventory.modules.map(m=>m.current.name));
     const rootLinks=['dependencies','devDependencies','optionalDependencies','peerDependencies'].flatMap(field=>
-        Object.entries(dictionary(rest[field],field)).filter(([name,v])=>names.has(name)&&typeof v==='string'&&!v.startsWith('workspace:')).map(([name])=>field+'.'+name));
+        Object.entries(packageManagerDictionary(rest[field],field)).filter(([name,v])=>names.has(name)&&typeof v==='string'&&!v.startsWith('workspace:')).map(([name])=>field+'.'+name));
     if(rootLinks.length)warnings.push('Root dependencies on converted modules retained; review workspace: links: '+rootLinks.sort().join(', '));
     const inspect=files.inspectEntry??files.inspect;
     for(const path of ['yarn.lock','package-lock.json','.yarnrc','.yarnrc.yml','.npmrc','pnpm-lock.yaml']){
