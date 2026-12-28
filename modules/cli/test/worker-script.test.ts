@@ -22,7 +22,7 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     const root=await mkdtemp(join(tmpdir(),'laoban worker script ')),project=join(root,'project'),shared=join(root,'shared');
     const marker=join(project,'.laoban');
     await mkdir(marker,{recursive:true});
-    await writeFile(join(project,'.gitignore'),'.laoban/config.yaml\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.log\n');
+    await writeFile(join(project,'.gitignore'),'.laoban/config.yaml\n.laoban/sessions/\n.laoban/cache/\n.laoban/status/\n.laoban/profile/\n.log\n');
     await writeFile(join(project,'module.laoban.yaml'),JSON.stringify({name:'module'}));
     const configure=async(dispatch?:boolean)=>writeFile(join(marker,'config.yaml'),JSON.stringify({localWorkers:1,workers:{
         directory:shared,workingDirectory:join(root,'cache'),dispatch,heartbeatMs:100,pollMs:30,expiryMs:10000}}));

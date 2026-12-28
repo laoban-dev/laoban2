@@ -20,7 +20,7 @@ async function fixture(t){
             await writeFile(join(dir,name,'producer.cjs'),"require('node:fs').writeFileSync('report.json',JSON.stringify({tests:3,passed:3}));console.log(12345);");
         }
         await writeFile(join(dir,'.laoban','config.yaml'),settings);
-        await writeFile(join(dir,'.gitignore'),'.log\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\nreport.json\n');
+        await writeFile(join(dir,'.gitignore'),'.log\n.laoban/sessions/\n.laoban/cache/\n.laoban/status/\n.laoban/profile/\nreport.json\n');
     }
     const launcher=join(base,'child.cjs');
     // Use Node's argv handling rather than quoting platform-specific ts-node paths.

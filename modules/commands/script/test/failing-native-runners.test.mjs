@@ -46,7 +46,7 @@ test('bad',()=>{appendFileSync('executed','bad\\n');assert.ok(${passed})});
 `;
     const executed=async()=>(await readFile(join(b,'executed'),'utf8')).trim().split('\n');
     await writeFile(join(b,'suite.test.mjs'),source(false));
-    await writeFile(join(root,'.gitignore'),'.node-test-state.json\n.log\nexecuted\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n.laoban/sessions/\ntest-results.json\npnpm-lock.yaml\nnode_modules/\n');
+    await writeFile(join(root,'.gitignore'),'.node-test-state.json\n.log\nexecuted\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n.laoban/sessions/\n.laoban/cache/\ntest-results.json\npnpm-lock.yaml\nnode_modules/\n');
     const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'pipe'});
     git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('config','commit.gpgsign','false');git('add','.');git('commit','-qm','initial');
     const first=await run('test','--build','--module','^b$');

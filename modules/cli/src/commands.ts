@@ -38,7 +38,7 @@ import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess,pro
 import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive,archiveContainsMember} from '@laoban/zip-io';
-import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput} from '@laoban/node-session';
+import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput,localSessionHistorySnapshotStore} from '@laoban/node-session';
 import {registerPatchCommands,patchSessions} from '@laoban/command-patch';
 import type {PatchServices} from '@laoban/command-patch';
 import {standardFileFormats} from '@laoban/config-discovery';
@@ -137,7 +137,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
         ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,profileGitProcesses,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
             nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
-        ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData({...cleanup,fileRevision:inspectLocalFileRevision})),
+        ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData({...cleanup,fileRevision:inspectLocalFileRevision},localSessionHistorySnapshotStore(renameLocalFile))),
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
     return {...services,sessionData:withIncompleteSessionTimeout(services.sessionData,async root=>
         mapErrorsOr(await loadRuntimeConfig(localFileAccess,root,formats,nativeExecutionDefaults.defaultWorkers),

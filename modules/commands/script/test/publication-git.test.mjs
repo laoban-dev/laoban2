@@ -17,7 +17,7 @@ test('real local Git lifecycle: failed prepare or upload blocks tagging and clea
     await writeFile(join(dir,'.laoban','laoban.yaml'),'name: fixture\nparents: [bundles/common]\nvariables:\n  releaseCli: node release-fixture.cjs\n');
     await writeFile(join(dir,'.laoban','version.yaml'),'version: "1.2.3"\nalpha: 0\nbeta: 0\nrc: 0\n');
     await writeFile(join(dir,'app','module.laoban.yaml'),'name: app\nlanguage: fixture\n');
-    await writeFile(join(dir,'.gitignore'),'.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.log\ntrace.txt\ndist/\n');
+    await writeFile(join(dir,'.gitignore'),'.laoban/sessions/\n.laoban/cache/\n.laoban/status/\n.laoban/profile/\n.log\ntrace.txt\ndist/\n');
     await writeFile(join(dir,'release-fixture.cjs'),`const fs=require('node:fs');const name=process.argv[2];
 if(name==='verifyPublish'&&process.env.FAIL_RELEASE===name)process.exit(10);
 if(process.argv.includes('--dry-run'))process.exit(0);

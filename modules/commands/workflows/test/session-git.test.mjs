@@ -20,7 +20,7 @@ test('record Git facts before execution; history uses saved facts after Git disa
     await writeFile(join(module,'module.laoban.yaml'),'name: alpha\n');
     await writeFile(join(module,'tracked.txt'),'original');
     await writeFile(join(local,'laoban.yaml'),JSON.stringify({name:'example',scripts:{task:{description:'Task',status:true,script:'file:rmFile(tracked.txt)'}}}));
-    await writeFile(join(root,'.gitignore'),'.log\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.laoban/config.yaml\n');
+    await writeFile(join(root,'.gitignore'),'.log\n.laoban/sessions/\n.laoban/cache/\n.laoban/status/\n.laoban/profile/\n.laoban/config.yaml\n');
     const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',stdio:'pipe'});
     git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('config','commit.gpgsign','false');
     git('add','.');git('commit','-qm','Saved subject','-m','Saved body');

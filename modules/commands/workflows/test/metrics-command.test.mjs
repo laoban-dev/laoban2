@@ -27,7 +27,7 @@ test('real make check renders declarative summary from its own session after fai
     const quote=s=>'"'+s.replaceAll('\\','/')+'"';
     await writeFile(join(root,'package.json'),JSON.stringify({name:'fixture',private:true,scripts:{laoban:'node --conditions=development --require '+quote(preload[2])+' '+quote(cli)}}));
     await writeFile(join(root,'pnpm-workspace.yaml'),'packages:\n  - modules/*\n');
-    await writeFile(join(root,'.gitignore'),'.log\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n.laoban/sessions/\ntsc-results.txt\ntest-results.json\n.node-test-state.json\nnode_modules/\npnpm-lock.yaml\n');
+    await writeFile(join(root,'.gitignore'),'.log\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n.laoban/sessions/\n.laoban/cache/\ntsc-results.txt\ntest-results.json\n.node-test-state.json\nnode_modules/\npnpm-lock.yaml\n');
     for(const name of ['a','b']){
         const dir=join(root,'modules',name);await mkdir(dir,{recursive:true});
         await writeFile(join(dir,'module.laoban.yaml'),JSON.stringify({name,language:'typescript'}));

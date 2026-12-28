@@ -123,7 +123,7 @@ test('native module reports retain the real producer command but compare indepen
     const f=await fixture(t);
     await mkdir(join(f.root,'modules','b'));
     await f.put('modules/b/module.laoban.yaml',JSON.stringify({name:'b'}));
-    await f.put('.gitignore','*.zip\n.laoban/config.yaml\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n**/result.json\n');
+    await f.put('.gitignore','*.zip\n.laoban/config.yaml\n.laoban/sessions/\n.laoban/cache/\n.laoban/status/\n.laoban/profile/\n**/result.json\n');
     await f.put('producer.cjs','for(const name of process.argv.slice(2))require("node:fs").writeFileSync("modules/"+name+"/result.json",JSON.stringify({success:true,errors:[]}));');
     const configure=async(command:string)=>{
         await f.put('.laoban/laoban.yaml',JSON.stringify({name:'@test/project',scripts:{check:{description:'Verify',script:'script:test'},test:{description:'Test',script:{command:'global:node producer.cjs '+command,result:{scope:'modules',file:'result.json',extractor:'jq',extract:'{status: .success, errors: .errors}'}}}}}));

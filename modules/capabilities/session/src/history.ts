@@ -21,6 +21,8 @@ const scriptKeyOf=(key:HistoryKey)=>JSON.stringify([key.directory,key.script]);
 const last=<T>(xs:NonEmpty<T>):T=>xs[xs.length-1]!;
 const nonEmpty=<T>(xs:T[]):NonEmpty<T>|undefined=>xs.length?[xs[0]!,...xs.slice(1)]:undefined;
 
+export const validSessionTimestamp=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,19)===x.slice(0,19);
+
 /** Compare validated UTC strings without losing submillisecond precision in
  * legacy Haskell observations. Equal instants may have different padding. */
 export function compareTime(a:string,b:string):number {

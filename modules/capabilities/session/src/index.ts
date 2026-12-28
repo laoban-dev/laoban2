@@ -214,3 +214,5 @@ export * from "./session-timeout";
 export * from './observation-files';
 
 export * from './timeline';
+
+export * from './session-snapshot';

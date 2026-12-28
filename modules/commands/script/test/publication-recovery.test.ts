@@ -79,7 +79,7 @@ test('real session and Git: normal publish can commit before upload; recovery st
     t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));await mkdir(join(root,'a'));
     await writeFile(join(root,'a','module.laoban.yaml'),JSON.stringify({name:'a'}));
-    await writeFile(join(root,'.gitignore'),'.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.log\ntrace.txt\nfail-upload\n');
+    await writeFile(join(root,'.gitignore'),'.laoban/sessions/\n.laoban/cache/\n.laoban/status/\n.laoban/profile/\n.log\ntrace.txt\nfail-upload\n');
     const nested='global:'+ [process.execPath,...sourcePreload,cli,'publishPackages','--build'].map(s=>'"'+s+'"').join(' ');
     const scripts={
         publish:{description:'Publish',script:[

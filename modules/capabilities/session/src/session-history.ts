@@ -2,7 +2,9 @@ import {errors,value,makeErrorFromException,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {InspectFileRevision,InspectPath,PathOperations,ReadBinaryFile,ReadDirectoryEntries} from '@laoban/filesystem';
 import {validObservationSession} from './observation';
-import {compareTime} from './history';
+import {compareTime,validSessionTimestamp as utc} from './history';
+import {decodeSessionHistorySnapshot,snapshotRecordAction,snapshotUnchanged} from './session-snapshot';
+import type {SessionHistorySnapshotStore,SessionHistoryReadOptions} from './session-snapshot';
 
 export interface SessionHistoryAccess {
     readonly paths:Pick<PathOperations,'join'>;
@@ -25,7 +27,6 @@ export interface SessionHistoryRecord {
     readonly timedOut?:true;
 }
 const object=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
-const utc=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,19)===x.slice(0,19);
 const boolean=(x:unknown):boolean|null=>typeof x==='boolean'?x:null;
 const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
 export function decodeSessionHistory(session:string,metadata:unknown,result:unknown):ErrorsOr<SessionHistoryRecord>{
@@ -167,24 +168,52 @@ export async function readSessionRecord(access:Reader,root:string,id:string,invo
 export async function readSessionHistory(access:SessionHistoryAccess,root:string):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>{
     return readHistory(access,root,(directory,session,name)=>readDocument(access,directory,session,name));
 }
-async function readHistory(access:SessionHistoryAccess,root:string,read:ReadDocument):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>{
+async function canReuseExpired(access:Reader,child:string,previous:SessionHistoryRecord):Promise<boolean>{
+    try{
+        return await access.inspect(access.paths.join(child,'result.json'))===undefined&&
+            (previous.started!==null||await access.inspect(access.paths.join(child,'session.json'))===undefined);
+    }catch{return false;} // Fresh document acquisition retains its normal diagnostics.
+}
+async function readHistory(access:SessionHistoryAccess,root:string,read:ReadDocument,store?:SessionHistorySnapshotStore,options?:SessionHistoryReadOptions):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>{
     try{
         const directory=await sessionsDirectory(access,root);
         if(!directory)return value([]);
+        const timeout=options?.timeout;
+        const opened=!options?.bypassSnapshot&&timeout?await store?.open(root).catch(()=>undefined):undefined;
+        const prior=decodeSessionHistorySnapshot(opened?.snapshot);
+        const known=new Map(prior?.records.map(row=>[row.session,row]));
         const entries=(await access.list(directory)).filter(e=>e.kind==='directory'&&validObservationSession(e.name));
-        const rows:SessionHistoryRecord[]=[],warnings:string[]=[];
+        const rows:SessionHistoryRecord[]=[],healthy:SessionHistoryRecord[]=[],warnings:string[]=[];
+        const now=opened&&timeout?timeout.currentTime():undefined;
         // Limit simultaneous document reads for large histories.
         for(let i=0;i<entries.length;i+=16){
             const batch=await Promise.all(entries.slice(i,i+16).map(async ({name:id})=>{
+                const previous=known.get(id);
+                const action=now&&timeout?snapshotRecordAction(previous,now,timeout.minutes):'read';
+                if(previous&&action==='reuse')return value(previous);
                 const child=access.paths.join(directory,id);
                 if(await access.inspect(child)!=='directory')return errors(id+': session directory unavailable');
+                if(previous&&action==='probe'){
+                    // Expired is not immutable: a late result (or missing metadata)
+                    // must cause a fresh read. No document opens for abandoned sessions.
+                    if(await canReuseExpired(access,child,previous))return value(previous);
+                }
                 const [metadata,result]=await Promise.all([read(child,id,'session.json'),read(child,id,'result.json')]);
                 const decoded=decodeSessionHistory(id,isErrors(metadata)?undefined:metadata.value,isErrors(result)?undefined:result.value);
                 const issues=[...(isErrors(metadata)?metadata.errors:[]),...(isErrors(result)?result.errors:[]),...(decoded.warnings??[])];
                 return {...decoded,warnings:issues};
             }));
-            for(const entry of batch){warnings.push(...(entry.warnings??[]));if(isErrors(entry))warnings.push(...entry.errors);else rows.push(entry.value);}
+            for(const entry of batch){
+                warnings.push(...(entry.warnings??[]));
+                if(isErrors(entry))warnings.push(...entry.errors);
+                else{
+                    rows.push(entry.value);
+                    if(!entry.warnings?.length)healthy.push(entry.value);
+                }
+            }
         }
+        if(opened&&now&&Number.isFinite(now.getTime())&&!snapshotUnchanged(prior,healthy))
+            await opened.publish({version:1,capturedAt:now.toISOString(),records:healthy}).catch(()=>undefined);
         return {...value(rows),...(warnings.length?{warnings:warnings.sort(cmp)}:{})};
     }catch(e){return makeErrorFromException('Read session history',e);}
 }
@@ -224,9 +253,10 @@ export function retainedSessionIds(sessions:readonly SessionHistoryRecord[],obse
 
 /** Structured session evidence, independent of the filesystem and of any
  * task/patch projection. Large logs and failure reports are not history data.
- * Returned documents are read-only evidence. Each call observes current file revisions. */
+ * Returned documents are read-only evidence. History may reuse immutable completed rows;
+ * direct document reads observe current file revisions. */
 export interface SessionDataAccess {
-    history(root:string):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>;
+    history(root:string,options?:SessionHistoryReadOptions):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>;
     invocation(root:string,session:string):Promise<unknown>;
     activity(root:string,session:string,includeActive:boolean):Promise<SessionActivity>;
     invocationIds(root:string,session:string):Promise<readonly string[]>;
@@ -241,7 +271,7 @@ export interface SessionActivity {
 /** Filesystem-backed adapter using injected operations (including path syntax).
  * Optional evidence is absent when unreadable; history retains its diagnostics.
  * JSONL may contain a partial trailing event, so decode complete lines separately. */
-export function filesystemSessionData(access:SessionHistoryAccess):SessionDataAccess{
+export function filesystemSessionData(access:SessionHistoryAccess,store?:SessionHistorySnapshotStore):SessionDataAccess{
     const read=memoisedDocuments(access);
     const directory=async(root:string,id:string,invocation?:string):Promise<string|undefined>=>{
         if(!validObservationSession(id)||invocation!==undefined&&!/^\d+-[A-Za-z0-9_-]+$/.test(invocation))return undefined;
@@ -262,7 +292,7 @@ export function filesystemSessionData(access:SessionHistoryAccess):SessionDataAc
         }catch{return undefined;}
     };
     return {
-        history:root=>readHistory(access,root,read),
+        history:(root,options)=>readHistory(access,root,read,store,options),
         invocation:(root,id)=>readInvocation(access,root,id,read),
         activity:async(root,id,includeActive)=>{
             try{

@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {win32} from 'node:path';
-import {filesystemSessionData,readSessionHistory} from '../src';
-import type {SessionHistoryAccess} from '../src';
+import {filesystemSessionData,readSessionHistory,withIncompleteSessionTimeout,decodeSessionHistorySnapshot} from '../src';
+import type {SessionHistoryAccess,SessionHistorySnapshotStore,SessionHistorySnapshot} from '../src';
+import {value} from '@laoban/errors';
 import type {EntryKind} from '@laoban/filesystem';
 
 const session='2026-12-27-001-patch-receive',invocation='001-check';
@@ -162,4 +163,70 @@ test('unavailable file revisions fall back to fresh reads and independent adapte
     assert.deepEqual(await versioned.data.result(root,session),result);
     assert.deepEqual(await filesystemSessionData(versioned.access).result(root,session),result);
     assert.equal(versioned.reads.length,2);
+});
+
+test('persistent history reuses completed evidence across processes, discovers exact IDs and revisits incomplete evidence',async()=>{
+    const f=fixture(),snapshots=new Map<string,SessionHistorySnapshot>(),inspections:string[]=[];
+    let writes=0,now=new Date('2026-12-28T12:00:00Z');
+    const store:SessionHistorySnapshotStore={open:async project=>({snapshot:snapshots.get(project),publish:async next=>{writes++;snapshots.set(project,JSON.parse(JSON.stringify(next)));}})};
+    const access={...f.access,inspect:async(p:string)=>{inspections.push(p);return f.access.inspect(p);}};
+    const fresh=()=>withIncompleteSessionTimeout(filesystemSessionData(access,store),async()=>value(60),{currentTime:()=>now});
+    const path=(id:string,name:string)=>win32.join(root,'.laoban','sessions',id,name);
+    const record=(id:string,started:string,complete=false)=>{
+        f.file(path(id,'session.json'),JSON.stringify({...meta,session:id,started}));
+        if(complete)f.file(path(id,'result.json'),JSON.stringify({...result,session:id}));
+    };
+    for(let i=1;i<=50;i++)record('2026-12-27-'+String(i).padStart(3,'0')+'-check',meta.started,true);
+    const expired='2026-12-27-051-check',recent='2026-12-28-001-check',missing='2026-12-26-001-check';
+    record(expired,meta.started);record(recent,'2026-12-28T11:50:00Z');f.directory(win32.dirname(path(missing,'session.json')));
+    const cold=await fresh().history(root);assert.ok('value' in cold);
+    assert.equal(f.reads.length,102);assert.equal(writes,1);
+    assert.equal(snapshots.get(root)?.records.length,53);
+    assert.ok(snapshots.get(root)?.records.every(row=>!('timedOut' in row)));
+    assert.equal(snapshots.get(root)?.capturedAt,now.toISOString());
+    f.reads.length=0;inspections.length=0;
+    assert.deepEqual(await fresh().history(root),cold);
+    assert.deepEqual(f.reads,[path(recent,'session.json')]);
+    assert.equal(writes,1,'unchanged projection does not rewrite snapshot');
+    assert.ok(inspections.every(p=>!p.includes('2026-12-27-001-check')),'completed directories and documents are not inspected');
+    const backdated='2026-12-25-001-check';record(backdated,'2026-12-25T01:00:00Z',true);
+    f.file(path(expired,'result.json'),JSON.stringify({...result,session:expired}));
+    record(missing,'2026-12-26T12:00:00Z');
+    const removed='2026-12-27-002-check';f.entries.delete(win32.dirname(path(removed,'result.json')));
+    const refreshed=await fresh().history(root);assert.ok('value' in refreshed);
+    assert.equal(refreshed.value.find(row=>row.session===expired)?.succeeded,true);
+    assert.equal(refreshed.value.find(row=>row.session===expired)?.timedOut,undefined);
+    assert.equal(refreshed.value.find(row=>row.session===missing)?.started,'2026-12-26T12:00:00Z');
+    assert.ok(refreshed.value.some(row=>row.session===backdated));
+    assert.ok(!refreshed.value.some(row=>row.session===removed));assert.equal(writes,2);
+    now=new Date('2026-12-28T13:00:00Z');
+    const later=await fresh().history(root);assert.ok('value' in later);
+    assert.equal(later.value.find(row=>row.session===recent)?.timedOut,true);
+    assert.equal(writes,2,'derived timeout is not persisted');
+    assert.deepEqual(await fresh().history(other),{value:[]});
+    assert.equal(snapshots.size,1);
+});
+
+test('invalid or unavailable snapshots are cold acquisitions; warned records are never frozen',async()=>{
+    const f=fixture();f.file(win32.join(dir(root),'session.json'),JSON.stringify(meta));
+    f.file(win32.join(dir(root),'result.json'),'{bad');
+    let saved:unknown={version:99,records:[]},failOpen=false,failWrite=false,writes=0;
+    const store:SessionHistorySnapshotStore={open:async()=>{if(failOpen)throw Error('open');return {snapshot:saved,publish:async next=>{if(failWrite)throw Error('write');writes++;saved=next;}};}};
+    const fresh=()=>withIncompleteSessionTimeout(filesystemSessionData(f.access,store),async()=>value(60),{currentTime:()=>new Date('2026-12-28T12:00:00Z')});
+    const bad=await fresh().history(root);assert.equal(bad.warnings?.length,1);
+    assert.equal(decodeSessionHistorySnapshot(saved)?.records.length,0);
+    assert.deepEqual(await fresh().history(root),bad);
+    f.file(win32.join(dir(root),'result.json'),JSON.stringify(result));
+    const recovered=await fresh().history(root);assert.equal(recovered.warnings,undefined);assert.equal(writes,2);
+    const valid=decodeSessionHistorySnapshot(saved);assert.ok(valid);
+    for(const invalid of [null,{...valid,version:2},{...valid,capturedAt:'invalid'},{...valid,records:[...valid.records,...valid.records]},
+        {...valid,records:[{...valid.records[0],timedOut:true}]},{...valid,records:[{...valid.records[0],session:'../unsafe'}]}]){
+        assert.equal(decodeSessionHistorySnapshot(invalid),undefined);
+        saved=invalid;assert.deepEqual(await fresh().history(root),recovered);
+    }
+    saved=undefined;failWrite=true;assert.deepEqual(await fresh().history(root),recovered);
+    failOpen=true;assert.deepEqual(await fresh().history(root),recovered);
+    const writeCount=writes;
+    assert.deepEqual(await fresh().history(root,{bypassSnapshot:true}),recovered);
+    assert.equal(writes,writeCount);
 });

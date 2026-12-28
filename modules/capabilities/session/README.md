@@ -103,13 +103,14 @@ result reads expose available evidence without inventing a completion. Event
 lines are decoded individually so an interrupted append does not lose earlier
 events. The CLI supplies a non-following file revision inspector to enable
 per-adapter in-memory memoisation of successfully decoded session, result and
-invocation JSON documents. History discovery and ordinary-directory checks
-still run on each request; document reads share one memo regardless of which
-semantic method acquired them first. Each reuse checks the current file
+invocation JSON documents. History discovery still runs on each request;
+documents acquired from disk share one memo regardless of which semantic
+method acquired them first. Each reuse checks the current file
 revision, including after a write or integration-lock boundary. A missing,
 unreadable or changing revision falls back to fresh acquisition; failed JSON
 decodes are never remembered. A newly written result, changed document or
-same-name replacement is discovered without an explicit invalidation call.
+same-name replacement is discovered without an explicit invalidation call by
+direct document access (and by history without the persistent snapshot).
 
 The memo lives only for the lifetime of the adapter (normally one CLI
 invocation), coalesces simultaneous reads of the same revision and retains
@@ -127,7 +128,7 @@ Consumers and freshness requirements:
 | Resolution planner | Root result or nested check invocation and result | Missing evidence falls back to existing observation history |
 | Admin sessions and log selection | Session history | Read-only snapshot for the invocation |
 | Admin metrics Git display | One recorded invocation | Read-only, no live Git lookup |
-| Retained cleanup | Session history | Read before deletion; filesystem preflight remains authoritative |
+| Retained cleanup | Session history | Bypass persistent snapshot; read before deletion; filesystem preflight remains authoritative |
 
 The patch projection still interprets delivery events and patch-number
 migration; those are not generic session concepts. Observation journals,
@@ -138,10 +139,38 @@ adapter tests and still read fresh; command code uses the semantic port.
 Completed-session event appends (legacy patch-number migration) are visible
 without invalidating the structured-document memo.
 
-.laoban/cache/ is reserved for disposable derived data and ignored by Git;
-both forms of laoban clean remove it. No persistent cache is written yet.
-The first acquisition in each CLI process remains a cold scan; a persistent
-incremental snapshot and incomplete-session timeout are separate future work.
+### Persistent incremental snapshot
+
+The native CLI maintains a versioned, disposable projection at
+`.laoban/cache/session-history.json`, shared across invocations. Sessions are
+the only authoritative store. Keep `.laoban/cache/` ignored by Git, as in
+the built-in demos; older repositories may need that ignore rule. The snapshot
+contains warning-free structured history rows (identity, timestamps, verdicts, invocation and completion
+metadata), not raw command results, events, logs, task state or decisions.
+Completed session documents are assumed immutable. Direct document acquisition
+still uses the revision-aware memo; events and nested evidence remain fresh.
+
+Each acquisition lists the current session directory names once and reconciles
+them with the previous snapshot by exact ID. Completed rows require no session
+directory or document inspection. Newly discovered sessions (including
+backdated IDs) and recent incomplete sessions read their documents. Expired
+incomplete rows use cheap existence probes for a late result or previously
+absent metadata; if either appears, the row is read again. A timeout is derived
+from the injected clock and current configuration, never persisted. Sessions
+with warnings are reacquired, so corruption is not frozen and recovery is
+visible. Removed directories disappear from the projection.
+
+The capture timestamp describes the last publication, not a discovery cutoff.
+An older snapshot from a concurrent writer cannot hide newly discovered IDs or
+late completion. Unchanged rows do not require rewriting the snapshot.
+Publication uses a same-directory temporary file and atomic rename. Missing,
+invalid-version, malformed or inaccessible caches fall back to normal history;
+write failures do not fail history acquisition. Cache files are not trusted
+for deletion preflight. Normal and full clean discard the cache, and dry-run
+does not create or update it. If manually editing completed documents or
+reusing a session ID outside Laoban's cleanup/allocation mechanisms, discard
+the cache first. The assumption is immutability, not protection against
+intentional modification of the cache.
 
 ## Tests
 

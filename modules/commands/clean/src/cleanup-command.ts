@@ -52,7 +52,7 @@ export async function planRetainedCleanup(access:CleanupAccess,sessionData:Sessi
         if(!Number.isSafeInteger(count)||count<1)return errors('Retention count must be a positive integer');
         const checked=await checkOperationalDirectories(access,root);if(isErrors(checked))return checked;
         const marker=access.paths.join(root,'.laoban');
-        const sessions=await sessionData.history(root);if(isErrors(sessions))return sessions;
+        const sessions=await sessionData.history(root,{bypassSnapshot:true});if(isErrors(sessions))return sessions;
         const status=await readObservationFiles(access,marker,'status',decodeStatus);if(isErrors(status))return status;
         const profile=await readObservationFiles(access,marker,'profile',decodeProfile);if(isErrors(profile))return profile;
         const files:readonly ObservationFile<Observation>[]=[...status.value,...profile.value];

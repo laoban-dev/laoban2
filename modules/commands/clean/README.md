@@ -15,3 +15,8 @@ Run its tests with:
 ```sh
 pnpm --filter @laoban/command-clean test
 ```
+
+
+Retained cleanup explicitly bypasses the persistent session history snapshot.
+This keeps retention based on actual evidence and prevents both a dry-run
+and a real cleanup from creating or repopulating the cache while planning.

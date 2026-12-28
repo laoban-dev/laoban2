@@ -38,13 +38,16 @@ export function classifySessionTimeout(record:SessionHistoryRecord,now:Date,time
 /** Decorate the semantic port, outside any document memo. Re-evaluate time
  * and policy on every history acquisition, without writing session evidence. */
 export function withIncompleteSessionTimeout(data:SessionDataAccess,loadTimeout:LoadIncompleteSessionTimeout,clock:SessionHistoryClock):SessionDataAccess{
-    return {...data,history:async root=>{
+    return {...data,history:async (root,options)=>{
         try{
+            if(options?.bypassSnapshot)return await data.history(root,options);
             return await flatMapErrorsOrK(await loadTimeout(root),async minutes=>{
-                const history=await data.history(root);
+                let now:Date|undefined;
+                const currentTime=()=>now??=clock.currentTime();
+                const history=await data.history(root,{...options,timeout:{minutes,currentTime}});
                 return mapErrorsOr(history,rows=>{
-                    const now=clock.currentTime();
-                    return rows.map(row=>classifySessionTimeout(row,now,minutes));
+                    const time=currentTime();
+                    return rows.map(row=>classifySessionTimeout(row,time,minutes));
                 });
             });
         }catch(e){return makeErrorFromException('Classify session timeout',e);}

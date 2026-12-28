@@ -13,7 +13,7 @@ test('Git make/build selection shares the inspected and executable plan; ordinar
         assert.equal(r.status,0,r.stderr);
     };
     git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('config','commit.gpgsign','false');
-    await writeFile(join(root,'.gitignore'),'.laoban/sessions/\n.log\n');
+    await writeFile(join(root,'.gitignore'),'.laoban/sessions/\n.laoban/cache/\n.log\n');
     git('add','.');git('commit','-qm','initial');
     await writeFile(join(root,'modules','beta','changed.txt'),'changed');
     git('add','.');git('commit','-qm','beta changed');

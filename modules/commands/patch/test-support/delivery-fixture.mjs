@@ -13,7 +13,7 @@ export async function deliveryFixture(runCli,t,{fail=false,verificationScript}={
     const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
     git('init','-q');git('config','user.name','Test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');
     const put=(name,s)=>writeFile(join(root,name),s);
-    await put('.gitignore','*.zip\n.log\n.laoban/config.yaml\n.laoban/sessions/\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n');
+    await put('.gitignore','*.zip\n.log\n.laoban/config.yaml\n.laoban/sessions/\n.laoban/cache/\n.laoban/status/\n.laoban/profile/\n.laoban/results/\n');
     await put('.laobanKeep','/.laoban/laoban.yaml\n');
     await put('.laoban/laoban.yaml',JSON.stringify({name:'@test/project',scripts:{check:{description:'Verify',script:verificationScript?'global:node verify.cjs':'global:node -e "console.log(\'DELIVERY-CHECK \'+require(\'node:child_process\').execFileSync(\'git\',[\'rev-parse\',\'HEAD\'],{encoding:\'utf8\'}).trim());process.exit('+ (fail?"require('node:fs').readFileSync('source.txt','utf8').trim()==='fixed'?0:7":'0')+')"' }}}));
     await put('.laoban/config.yaml',JSON.stringify({patches:{directory:incoming,gitHistoryDepth:1}}));
