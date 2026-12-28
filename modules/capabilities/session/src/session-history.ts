@@ -21,6 +21,8 @@ export interface SessionHistoryRecord {
     readonly evidenceSucceeded:boolean|null;
     readonly invocation:unknown;
     readonly completionMetadata?:unknown;
+    /** Derived on history acquisition; not recorded completion evidence. */
+    readonly timedOut?:true;
 }
 const object=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
 const utc=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,19)===x.slice(0,19);

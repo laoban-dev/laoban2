@@ -4,7 +4,7 @@ import {errors,value,flatMapErrorsOr,makeErrorFromException} from '@laoban/error
 import type {ErrorsOr} from '@laoban/errors';
 import {validWorkerCount} from '@laoban/scheduler';
 
-import {defaultSessionRecording} from '@laoban/session';
+import {defaultSessionRecording,defaultIncompleteSessionTimeoutMinutes,validIncompleteSessionTimeoutMinutes} from '@laoban/session';
 import type {SessionRecording} from '@laoban/session';
 
 export type WorkerSource='cpu-default'|'config'|'cli';
@@ -12,11 +12,13 @@ export interface PatchSettings {readonly directory?:string;readonly gitHistoryDe
 export const defaultPatchSettings:PatchSettings=Object.freeze({gitHistoryDepth:10,scanLimit:20});
 export interface EnvironmentWorkerSettings {readonly directory?:string;readonly dispatch:boolean;readonly workingDirectory?:string;readonly heartbeatMs:number;readonly expiryMs:number;readonly pollMs:number}
 export const defaultEnvironmentWorkerSettings:EnvironmentWorkerSettings=Object.freeze({dispatch:false,heartbeatMs:2000,expiryMs:30000,pollMs:500});
-export interface RuntimeConfig {readonly workers:EnvironmentWorkerSettings;readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number;readonly isolatedNodeTestConcurrency?:number}
-export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),patches:defaultPatchSettings,workers:defaultEnvironmentWorkerSettings,session:defaultSessionRecording,workerSource:'cpu-default'});
+export interface SessionHistorySettings {readonly incompleteTimeoutMinutes:number}
+export const defaultSessionHistorySettings:SessionHistorySettings=Object.freeze({incompleteTimeoutMinutes:defaultIncompleteSessionTimeoutMinutes});
+export interface RuntimeConfig {readonly sessionHistory:SessionHistorySettings;readonly workers:EnvironmentWorkerSettings;readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number;readonly isolatedNodeTestConcurrency?:number}
+export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),patches:defaultPatchSettings,workers:defaultEnvironmentWorkerSettings,session:defaultSessionRecording,sessionHistory:defaultSessionHistorySettings,workerSource:'cpu-default'});
 export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr<RuntimeConfig>{
     if(!isDocumentObject(input))return errors('Expected runtime configuration object');
-    const unknown=Object.keys(input).filter(key=>!['local','localWorkers','session','pnpmWorkspaceConcurrency','nodeTestConcurrency','isolatedNodeTestConcurrency','patches','workers'].includes(key));
+    const unknown=Object.keys(input).filter(key=>!['local','localWorkers','session','sessionHistory','pnpmWorkspaceConcurrency','nodeTestConcurrency','isolatedNodeTestConcurrency','patches','workers'].includes(key));
     if(unknown.length)return errors(...unknown.map(key=>'Unknown runtime configuration field: '+key));
     const local=Object.hasOwn(input,'local')?input.local:{};
     if(!isDocumentObject(local))return errors('Expected local configuration object');
@@ -71,7 +73,13 @@ export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr
         if(typeof setting!=='boolean')return errors('session.'+key+' must be boolean');
         session[key as keyof SessionRecording]=setting;
     }
-    return value({local:{workers:count},patches,session,workers,workerSource:configured?'config':'cpu-default',
+    const history=Object.hasOwn(input,'sessionHistory')?input.sessionHistory:{};
+    if(!isDocumentObject(history))return errors('Expected sessionHistory configuration object');
+    const historyFields=Object.keys(history).filter(key=>key!=='incompleteTimeoutMinutes');
+    if(historyFields.length)return errors(...historyFields.map(key=>'Unknown sessionHistory configuration field: '+key));
+    const incompleteTimeoutMinutes=Object.hasOwn(history,'incompleteTimeoutMinutes')?history.incompleteTimeoutMinutes:defaultSessionHistorySettings.incompleteTimeoutMinutes;
+    if(!validIncompleteSessionTimeoutMinutes(incompleteTimeoutMinutes))return errors('sessionHistory.incompleteTimeoutMinutes must be a positive safe integer duration in minutes');
+    return value({local:{workers:count},patches,session,sessionHistory:{incompleteTimeoutMinutes},workers,workerSource:configured?'config':'cpu-default',
         ...(typeof pnpm==='number'?{pnpmWorkspaceConcurrency:pnpm}:{}),...(typeof node==='number'?{nodeTestConcurrency:node}:{}),
         ...(typeof isolated==='number'?{isolatedNodeTestConcurrency:isolated}:{})});
 }

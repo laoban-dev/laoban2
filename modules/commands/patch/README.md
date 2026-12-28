@@ -388,6 +388,11 @@ retain the failure and verification session identities.
 outcome section to at most 20 entries. Outstanding work is never truncated by
 this option. `patch status --all --last 20` selects the raw session history;
 `--failed` likewise selects historical failed sessions.
+An incomplete session beyond the configured history timeout is shown as
+`timed-out` in delivery history, not as a failed check or ongoing receive.
+Any recorded integration remains unverified until real check evidence arrives.
+The timeout does not clear an interrupted delivery receipt or bypass Git
+transaction safety.
 
 Only a reachable integrated
 revision with definitive positive check evidence is marked verified; the

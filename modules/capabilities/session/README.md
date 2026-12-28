@@ -77,6 +77,23 @@ inventing success or failure. Linked entries are not followed. The pure
 recorded start time (completion time for result-only sessions), falling
 back to the session date and numeric ordinal when neither was recorded.
 
+### Incomplete session timeout
+
+The CLI decorates session history acquisition with the machine-local
+`sessionHistory.incompleteTimeoutMinutes` setting (default 1440) and an
+injected wall clock. A root session with no recorded completion is timed out
+once its age reaches that threshold. When start metadata is absent, the
+allocation ID's UTC date supplies a conservative upper bound (end of day);
+legacy IDs without a valid date stay unknown. Real completion always wins.
+
+The derived `timedOut: true` flag is recalculated on each acquisition, outside
+any document memoisation. No result, success/failure, completion time, active
+marker or event is written or changed. Missing result recording is also absence
+of evidence, not proof of interruption. A timeout does not terminate a process
+or authorise cleanup or lock recovery. It simply stops old incomplete history
+from being considered live forever, and is available for a future incremental
+snapshot boundary. Raw document readers continue to return recorded evidence.
+
 ### Structured evidence access
 
 Commands receive a shared SessionDataAccess from their composition root.

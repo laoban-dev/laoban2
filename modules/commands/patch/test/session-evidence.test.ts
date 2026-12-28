@@ -73,3 +73,20 @@ test('a separate failed retry retains the exact check session and original task 
     assert.equal(v?.delivery?.number,evidence.integrations[0]?.number);
     assert.deepEqual(v?.delivery?.task,manifest.thread);
 });
+
+test('timed-out live integrations retain their commit identity but no longer await a running check',()=>{
+    const initial:DeliveryHistoryRecord={session:'2026-12-27-001-patch-receive',started:'2026-12-27T00:00:00Z',
+        completed:null,succeeded:null,commandsSucceeded:null,evidenceSucceeded:null,invocation:null,active:true,
+        liveDelivery:{filename:'a.zip',manifest,revision:b,parentRevision:a,patchCheck:true,phase:'check running',impact}};
+    const pending=normalisePlannerEvidence([initial],[],'@test/project');
+    assert.equal(pending.verification[0]?.outcome,'pending');
+    const expired=normalisePlannerEvidence([{...initial,timedOut:true}],[],'@test/project');
+    assert.deepEqual(expired.integrations,pending.integrations);
+    assert.deepEqual(expired.admissions,pending.admissions);
+    assert.equal(expired.verification[0]?.outcome,'unverified');
+    assert.equal(expired.verification[0]?.completed,null);
+    const standalone:DeliveryHistoryRecord={...initial,session:'2026-12-27-002-check',invocation:{metadata:{command:'check',git:{kind:'repository',commitSha:b,commitMessage:'check',dirty:false,changedFiles:[]}}}};
+    const {liveDelivery:_,...check}=standalone;
+    assert.equal(normalisePlannerEvidence([check],[],'@test/project').verification[0]?.outcome,'pending');
+    assert.deepEqual(normalisePlannerEvidence([{...check,timedOut:true}],[],'@test/project').verification,[]);
+});

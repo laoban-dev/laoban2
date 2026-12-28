@@ -66,7 +66,7 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
     }
     return keyed.map(({r,d,manifest,key})=>({key,number:numbers.get(key)!,session:r.session,filename:d.filename as string,manifest,
         subject:str(d.subject),message:str(d.message),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
-        batch:readVerificationBatch(d.batch),state:deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
+        batch:readVerificationBatch(d.batch),state:r.timedOut?'timed-out':deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
 }
 function readResolutionTarget(d:unknown):ResolutionTarget|undefined{
     if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return;

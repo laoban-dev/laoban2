@@ -78,7 +78,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
             {flags:'--last <count>',description:'Maximum matching sessions (default: 10)'},
             {flags:'--all',description:'Show all matching sessions'},
             {flags:'--command <pattern>',description:'Filter displayed command (case-sensitive regex)'},
-            {flags:'--status <status>',description:'passed, failed or unknown'},
+            {flags:'--status <status>',description:'passed, failed, unknown or timed-out'},
             {flags:'--failed',description:'Only failed sessions'},
             {flags:'--successful',description:'Only successful sessions'},
             {flags:'--dirty',description:'Only sessions with uncommitted changes'},

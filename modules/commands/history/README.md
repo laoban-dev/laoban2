@@ -83,6 +83,14 @@ timeline does not need the current module graph or read current YAML.
 Module selectors, `--last`, `--sort` and `--critical-path` cannot be combined
 with this mode.
 
+## Incomplete sessions
+
+`laoban admin sessions --status timed-out` selects sessions with no recorded
+completion whose age has reached the configured history timeout. JSON rows
+include `timedOut: true`; both completion and success remain unknown. They
+are not included in `--failed`. Actual late completion supersedes the timeout.
+See `sessionHistory.incompleteTimeoutMinutes` in the runtime configuration.
+
 ## Failure diagnostics and logs
 
 When a script fails, Laoban prints ready-to-copy log commands pinned to the

@@ -209,6 +209,7 @@ export function sessionEnvironment(session:Session,root:string,parentInstance:st
 export const sessionInstanceId=(session:Session,id:string)=>session.invocationId?JSON.stringify([session.invocationId,id]):id;
 
 export * from "./session-history";
+export * from "./session-timeout";
 
 export * from './observation-files';
 

@@ -24,6 +24,7 @@ export function verificationEvidence(records:readonly SessionHistoryRecord[],inc
     return selectSessionHistory(records,()=>true,null)
         .sort((a,b)=>(b.completed??'').localeCompare(a.completed??''))
         .flatMap<Verification>(r=>{
+            if(r.timedOut)return [];
             const d=delivery(r);
             if(d&&sha(d.revision)&&(typeof d.check==='boolean'||d.patchCheck===true)){
                 const manifest=isDocumentObject(d.manifest)?d.manifest:undefined;

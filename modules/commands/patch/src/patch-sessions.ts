@@ -29,14 +29,14 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
             const completedDelivery=recordedDelivery(record);
             if(!completedDelivery&&(!/-patch-(receive|verify|commit)$/.test(record.session)||record.completed!==null))return record;
             try{
-                const {active,events}=await services.sessionData.activity(root,record.session,record.completed===null);
+                const {active,events}=await services.sessionData.activity(root,record.session,record.completed===null&&!record.timedOut);
                 let live:Record<string,unknown>|undefined,migrated:number|undefined;
                 for(const e of events){
                     if(isDocumentObject(e)&&e.kind==='delivery-progress'&&isDocumentObject(e.delivery))live=e.delivery;
                     if(isDocumentObject(e)&&e.kind==='patch-number-migrated'&&positive(e.number))migrated=e.number;
                 }
                 const delivery=completedDelivery??live;
-                const row=record.completed===null?{...record,...(active?{active}:{}),...(live?{liveDelivery:live}:{})}:record;
+                const row=record.completed===null?{...record,...(active&&!record.timedOut?{active}:{}),...(live?{liveDelivery:live}:{})}:record;
                 return delivery&&migrated!==undefined?withNumber(row,migrated):row;
             }catch{return record;}
         }));
@@ -122,7 +122,7 @@ export function formatDeliveryHistory(root:string,project:string,records:readonl
             patchCheck:typeof d.patchCheck==='boolean'?d.patchCheck:null,check:typeof d.check==='boolean'?d.check:null,
             headMoved:d.headMoved===true,task:typeof thread?.title==='string'?thread.title:null,thread:typeof thread?.id==='string'?thread.id:null,
             ...(Array.isArray(manifest?.resolves)&&manifest.resolves.length?{resolves:manifest.resolves}:{}),
-            batch:readVerificationBatch(d.batch),phase:r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
+            batch:readVerificationBatch(d.batch),phase:r.timedOut?'timed-out':r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
     });
     const yesNo=(v:boolean|null)=>v===null?'—':v?'yes':'no';
     if(options.json)return JSON.stringify({root,rows},null,2)+'\n';

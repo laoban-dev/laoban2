@@ -33,6 +33,18 @@ Jest commands do not use this override.
 
 The file is already ignored by Git. Session recording flags default independently: `session: {metadata: true, plan: false, events: false, result: true}`. Unknown keys and non-boolean settings fail validation. Mandatory instance logs are not disabled by these switches.
 
+Session history has a separate positive integer timeout (in minutes), default
+1440 (24 hours):
+
+```yaml
+sessionHistory:
+  incompleteTimeoutMinutes: 1440
+```
+
+This is an age threshold for missing completion evidence, not a command
+execution time limit. Long-running sessions may need a larger value. It does
+not stop a process, alter a session, or manufacture a failed check.
+
 ```sh
 pnpm --filter '@laoban/runtime-config' test
 ```

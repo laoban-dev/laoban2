@@ -7,7 +7,10 @@ import {typescriptArchitecture,typescriptComplexity} from '@laoban/architecture-
 import {nativeArchitectureSources} from '@laoban/architecture-local';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
-import type {Output} from '@laoban/observability';
+import {systemClock} from '@laoban/observability';
+import type {Output,Clock} from '@laoban/observability';
+import {loadRuntimeConfig} from '@laoban/runtime-config';
+import {mapErrorsOr} from '@laoban/errors';
 import {observationSystems,observationOptions,runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions,ClipboardWriter} from '@laoban/command-support';
 import {registerZipCommands,nativeZipServices,observedZip} from '@laoban/command-zip';
@@ -41,7 +44,7 @@ import type {PatchServices} from '@laoban/command-patch';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
-import {filesystemSessionData} from '@laoban/session';
+import {filesystemSessionData,withIncompleteSessionTimeout} from '@laoban/session';
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCommandServices & CleanCommandServices &
@@ -80,7 +83,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerScriptCommands(cli,root,services);
 }
 
-export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats(yamlFileFormat)):CommandServices=>{
+export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats(yamlFileFormat),clock:Pick<Clock,'currentTime'>=systemClock):CommandServices=>{
     const {walkProjectFilesWith,listProjectFiles,walkAllFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
     const {discoverLocalProject,loadLocalWorkspace}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,formats);
     const files=nativeFileAccess(nativePathOperations,inspectLocalPath,readLocalDirectoryEntries);
@@ -89,7 +92,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    return {...nativeWorkerServices,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
+    const services:CommandServices={...nativeWorkerServices,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:async(context,directory,handover)=>{
             const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
             if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){
@@ -136,4 +139,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
             nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
         ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData({...cleanup,fileRevision:inspectLocalFileRevision})),
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
+    return {...services,sessionData:withIncompleteSessionTimeout(services.sessionData,async root=>
+        mapErrorsOr(await loadRuntimeConfig(localFileAccess,root,formats,nativeExecutionDefaults.defaultWorkers),
+            runtime=>runtime.sessionHistory.incompleteTimeoutMinutes),clock)};
 };

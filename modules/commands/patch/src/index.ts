@@ -306,7 +306,7 @@ async function attention(s:PatchServices,q:Scope){
     const active:{manifest:ChangeManifest;session:string}[]=[];
     for(const record of records){
         const live=record.liveDelivery;
-        if(!live||typeof live.filename!=='string')continue;
+        if(record.timedOut||!live||typeof live.filename!=='string')continue;
         let m:ChangeManifest|undefined;
         try{m=parseManifest(live.manifest);}catch{/* recovery can predate a manifest */}
         if(m&&m.project!==q.project)continue;

@@ -51,7 +51,7 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
         const completion=isDocumentObject(owner?.completionMetadata)?owner.completionMetadata.git:undefined;
         const pinned=!delivery||delivery.headMoved===false&&(delivery.workerDispatch===true?
             delivery.workerRevision===revision:cleanRevision(completion)===revision);
-        const outcome=v.state==='passed'||v.state==='failed'?pinned?v.state:'inconclusive':v.state==='inconclusive'?'inconclusive':owner?.completed?'unverified':'pending';
+        const outcome=v.state==='passed'||v.state==='failed'?pinned?v.state:'inconclusive':v.state==='inconclusive'?'inconclusive':owner?.completed||owner?.timedOut?'unverified':'pending';
         const observed=checkObservations(observations,session,project),blocked=blockedBySession.get(session)??[];
         const checks=blocked.length?{kind:'known' as const,value:[...(observed.kind==='known'?observed.value:[]),...blocked]}:observed;
         const patch=patchBySession.get(session);
@@ -66,16 +66,20 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
     // A standalone check has no delivery event. An active marker records
     // unfinished work, not a heartbeat or proof that a process is still alive.
     for(const r of records){
-        if(!r.active||r.completed)continue;
+        if(!r.active||r.completed||r.timedOut)continue;
         const inv=isDocumentObject(r.invocation)?r.invocation:undefined;
         const meta=isDocumentObject(inv?.metadata)?inv.metadata:undefined;
         const revision=meta?.command==='check'?cleanRevision(meta.git):undefined;
         if(revision)verification.set(r.session+'/'+revision,{session:r.session,revision,completed:null,outcome:'pending',
             wholeProject:false,checks:{kind:'missing',reasons:['Check has no completed result']}});
     }
-    // Live/unfinalised committed sessions are pending, even if a check was offered.
-    for(const i of integrations)if(!records.find(r=>r.session===i.session)?.completed&&!verification.has(i.session+'/'+i.revision))
-        verification.set(i.session+'/'+i.revision,{session:i.session,revision:i.revision,completed:null,outcome:'pending',wholeProject:false,checks:{kind:'missing',reasons:['Integration not finalised']}});
+    // Unfinalised integrations are pending only until the session times out.
+    for(const i of integrations){
+        const owner=bySession.get(i.session);
+        if(owner?.completed||verification.has(i.session+'/'+i.revision))continue;
+        verification.set(i.session+'/'+i.revision,{session:i.session,revision:i.revision,completed:null,outcome:owner?.timedOut?'unverified':'pending',
+            wholeProject:false,checks:{kind:'missing',reasons:[owner?.timedOut?'Session timed out without completion evidence':'Integration not finalised']}});
+    }
     return {integrations,admissions,verification:[...verification.values()],investigations:resolutionActivities(records).filter(r=>r.copied||r.ignored||r.noChange).map(r=>({
         session:r.session,targetSession:r.targetSession,key:r.key,number:r.number,kind:r.ignored?'ignored':r.noChange?'no-change':'requested',
         ...(r.completed?{completed:r.completed}:{}),...(r.failureIds?{failureIds:r.failureIds}:{}),...(r.sourceRevision?{sourceRevision:r.sourceRevision}:{}),

@@ -11,6 +11,10 @@ session:
   events: false
   result: true
 
+# Derived history timeout; no result is fabricated for interrupted sessions.
+# sessionHistory:
+#   incompleteTimeoutMinutes: 1440 # 24 hours (default)
+
 # Incoming AI change delivery packages (defaults to the user's Downloads).
 # patches:
 #   directory: C:/Users/Phil/Downloads
