@@ -31,3 +31,6 @@ export function requireDocumentObject(v:DocumentValue|undefined,label:string):Do
     if(!isDocumentObject(v))throw Error(label+': expected object');
     return v;
 }
+
+export const optionalDocumentObject=(v:DocumentValue|undefined,label:string):DocumentObject=>
+    v===undefined?{}:requireDocumentObject(v,label);

@@ -201,6 +201,17 @@ the standard workflow implementation. The runner defaults to an authored
 testRunner, Jest when a jest property exists, otherwise Node; override with
 --test-runner node or jest.
 
+The conversion-specific inheritance loader (`migration-project-source.ts`)
+returns the effective legacy document and the observed native source bytes.
+A shared parent is read once but merged at every authored edge: this differs
+deliberately from the inventory's de-duplicated declarations. The original
+bytes are retained for the pre-write reobservation, with the same bounded
+path checks. `migration-project-rules.ts` owns the pure conversion
+requirements, effective settings and ordered warnings, and construction of
+the proposed root document from those settings and translated scripts. The
+command retains catalogue and workflow acquisition, V2 parser/graph
+validation, target preflight, byte verification and writes.
+
 V2's standard compile, test, check and publication workflow replaces old
 Laoban scripts by default. The report lists omitted effective script names
 with --full or --json. Supply --scripts with a comma-separated list to

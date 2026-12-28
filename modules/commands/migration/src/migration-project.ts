@@ -1,35 +1,33 @@
-import {canonicaliseContribution,configurationReferences,decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
-import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
-import {parseProject,nonBlank,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
+import {canonicaliseContribution,decodeDocument,encodeDocument} from '@laoban/config-discovery';
+import type {DocumentObject} from '@laoban/config-discovery';
+import {parseProject,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
 import {valueOrThrow} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import {deepCombineTwoObject} from '@laoban/records';
 import {parseScriptFragments,resolveScripts,standardExecutorSyntax} from '@laoban/script-config';
-import {portablePath,loadFolderTemplateCatalog,readTemplateBytes} from '@laoban/template-config';
+import {loadFolderTemplateCatalog,readTemplateBytes} from '@laoban/template-config';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
-import {bundledTarget,discoverMigration,findMigrationRoot} from './migration-inventory';
+import {discoverMigration,findMigrationRoot} from './migration-inventory';
 import {sameDocument,sameObservation} from './migration-convert';
 import type {MigrationConvertOptions,MigrationObservation} from './migration-convert';
 import {translateLegacyScripts} from './migration-script-translation';
-import {requireDocumentObject as object} from './migration-document-validation';
+import {requireDocumentObject as object,optionalDocumentObject as dictionary} from './migration-document-validation';
 import type {MigrationCommandServices} from './index';
 import {proposedProjectFiles} from './migration-proposed-files';
 import {migrationCatalogue} from './migration-catalogue';
+import {loadLegacyProjectConfiguration,verifyLegacyProjectSources} from './migration-project-source';
+import {legacyProjectInputs,projectConfigurationDocument,validateProjectConversion} from './migration-project-rules';
 
 export interface MigrationProjectOptions extends MigrationConvertOptions {
     readonly scripts?:string;
     readonly testRunner?:string;
 }
 export type MigrationWorkflowSource=()=>Promise<ErrorsOr<readonly {readonly path:string;readonly bytes:Uint8Array}[]>>;
-const target='.laoban/laoban.yaml',prefix='@laoban@/';
+const target='.laoban/laoban.yaml';
 const bundlePaths=['.laoban/bundles/common.yaml','.laoban/bundles/typescript.yaml','.laoban/bundles/node-test.yaml','.laoban/bundles/jest.yaml'];
 const reporter='.laoban/reporters/node-test-json.mjs';
 const bytesEqual=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
-const dictionary=(v:DocumentValue|undefined,label:string):DocumentObject=>v===undefined?{}:object(v,label);
 const keys=(d:DocumentObject)=>Object.keys(d).sort();
-const safe=(v:DocumentValue):boolean=>Array.isArray(v)?v.every(safe):!isDocumentObject(v)||Object.entries(v).every(([k,x])=>!['__proto__','constructor','prototype'].includes(k)&&safe(x));
-const parentOf=(path:string)=>path.includes('/')?path.slice(0,path.lastIndexOf('/')):'.';
 interface ProjectFile {readonly path:string;readonly bytes:Uint8Array;readonly before:MigrationObservation}
 
 export async function migrationProject(context:ExecutionContext,services:MigrationCommandServices,options:MigrationProjectOptions,includeFollowUp=true){
@@ -37,72 +35,13 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
     const {configFiles:files,migrationPaths:paths,formats}=services,syntax=services.executors?.syntax??standardExecutorSyntax;
     const root=report(await findMigrationRoot(files,paths,options.directory??services.cwd()));
     const inventory=await discoverMigration(files,paths,formats,root,services.loadWorkspace,syntax,services.legacyResources);
-    if(inventory.project.legacy.state!=='valid')throw Error('Project conversion requires a valid legacy laoban.json');
-    if(inventory.legacyParents.some(p=>p.state!=='local'&&p.state!=='bundled'))throw Error('Cannot resolve legacy configuration parents; see migration status --full');
-    if(inventory.project.state==='invalid'||inventory.project.state==='conflict')throw Error('Invalid or conflicting project configuration; see migration status --full');
-    if(inventory.modules.some(m=>m.legacy.state!=='missing'&&m.state!=='both'||m.state==='invalid'||m.state==='conflict'))
-        throw Error('Convert all valid legacy module descriptors before project configuration');
-    if(inventory.diagnostics.some(d=>d.severity==='error'&&['scan-failed','duplicate-legacy-module','duplicate-current-module','unknown-legacy-template'].includes(d.code)))
-        throw Error('Invalid or incomplete module inventory; see migration status --full');
-    if(inventory.version.state==='invalid'||inventory.version.state==='conflict'||inventory.version.state==='legacy-only')throw Error('Convert the legacy version before project configuration');
+    validateProjectConversion(inventory);
     if(!services.migrationAccess||!services.migrationWorkflowSource||!services.loadProposedMigrationWorkspace)throw Error('Project migration services are unavailable');
     const access=services.migrationAccess(root),inspect=files.inspectEntry??files.inspect;
-    const sourceBytes=new Map<string,Uint8Array>(),cache=new Map<string,DocumentObject>(),active=new Set<string>();
-    const warnings=new Set<string>();
-    // The status inventory de-duplicates findings. The conversion must instead
-    // merge each parent's effective subtree in authored order (including diamonds).
-    async function localRead(path:string):Promise<Uint8Array>{
-        valueOrThrow(portablePath(path));let current=root;
-        const parts=path.split('/');
-        for(const [i,part] of parts.entries()){
-            current=paths.join(current,part);
-            if(await inspect(current)!==(i===parts.length-1?'file':'directory'))throw Error('Missing or nonordinary configuration input: '+path);
-        }
-        return files.readBytes(current);
-    }
-    function resolve(base:string,ref:string):string{
-        if(base.startsWith(prefix)||ref.startsWith('@laoban@')){
-            const resolved=bundledTarget(base,ref);if(!resolved)throw Error('Unsafe bundled configuration reference: '+ref);return resolved;
-        }
-        if(paths.isAbsolute(ref)||/^[a-z][a-z0-9+.-]*:/i.test(ref))throw Error('External configuration reference: '+ref);
-        return valueOrThrow(portablePath(paths.relative(root,paths.resolve(root,base,ref)).split(paths.sep).join('/')));
-    }
-    async function load(path:string):Promise<DocumentObject>{
-        if(active.has(path))throw Error('Legacy configuration parent cycle: '+path);
-        const cached=cache.get(path);if(cached)return cached;
-        active.add(path);
-        try{
-            let bytes:Uint8Array;
-            if(path.startsWith(prefix)){
-                const source=services.legacyResources.get(path.slice(prefix.length));
-                if(source===undefined)throw Error('Missing bundled configuration: '+path);
-                bytes=new TextEncoder().encode(source);
-            }else{bytes=await localRead(path);sourceBytes.set(path,bytes);}
-            const doc=object(valueOrThrow(decodeDocument(files.paths,path,bytes,formats)),path);
-            if(!safe(doc))throw Error(path+': unsafe configuration key');
-            const {parents,...own}=doc;
-            let merged:DocumentObject={};
-            for(const ref of valueOrThrow(configurationReferences(doc)))
-                merged=deepCombineTwoObject(merged,await load(resolve(parentOf(path),ref)));
-            merged=deepCombineTwoObject(merged,own);
-            cache.set(path,merged);return merged;
-        }finally{active.delete(path);}
-    }
-    const legacy=await load('laoban.json');
-    const properties=dictionary(legacy.properties,'properties');
-    const scripts=dictionary(legacy.scripts,'scripts');
-    const legacyManager=legacy.packageManager??'yarn';
-    if(!nonBlank(legacyManager)||!(/^[a-zA-Z0-9_-]+$/.test(legacyManager)))throw Error('Invalid legacy packageManager');
-    if(legacy.versionFile!==undefined&&legacy.versionFile!=='version.txt'&&legacy.versionFile!=='${laobanDirectory}/version.txt')throw Error('Custom legacy versionFile requires manual migration');
-    const runner=options.testRunner??properties.testRunner??(Object.hasOwn(properties,'jest')?'jest':'node');
-    if(runner!=='node'&&runner!=='jest')throw Error('testRunner must be node or jest');
-    if(legacyManager!=='pnpm')warnings.add('Legacy packageManager '+legacyManager+' is replaced by pnpm in V2 workflows. '+(includeFollowUp?'Run admin migration package-manager and review the lockfile before running them.':'Review the lockfile and retained package manager settings.'));
-    if(properties.workspaceDependencyVersion===undefined)warnings.add('V2 internal dependency links use workspace:*; external dependency versions remain in properties.');
-    if(legacy.throttle!==undefined)warnings.add('Legacy throttle not migrated; V2 uses machine-local config.yaml localWorkers.');
-    for(const k of keys(dictionary(legacy.defaultEnv,'defaultEnv')))warnings.add('Legacy defaultEnv.'+k+' not migrated; configure the environment separately.');
-    const mapped=new Set(['name','description','parents','properties','templates','scripts','packageManager','versionFile','templateDir','throttle','defaultEnv','log','status','profile']);
-    for(const k of keys(legacy))if(!mapped.has(k))warnings.add('Legacy configuration field '+k+' not migrated; review manually.');
-    for(const k of ['log','status','profile'])if(legacy[k]!==undefined)warnings.add('Legacy '+k+' setting not migrated; V2 uses its own session reporting.');
+    const effective=await loadLegacyProjectConfiguration(files,paths,formats,root,services.legacyResources);
+    const inputs=legacyProjectInputs(effective.document,options.testRunner,includeFollowUp);
+    const {properties,scripts,legacyManager,runner}=inputs;
+    const warnings=new Set(inputs.warnings);
     if(inventory.templates.legacy.some(t=>t.state!=='valid'))throw Error('Resolve invalid legacy templates before project configuration');
     const expected=inventory.templates.legacy.map(t=>t.name).sort();
     // A folder catalogue permits implicit definitions, but migration requires
@@ -148,14 +87,8 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
     const {selected,migrated,warnings:scriptWarnings}=translateLegacyScripts(scripts,options.scripts,reservedScripts,legacyManager);
     scriptWarnings.forEach(warning=>warnings.add(warning));
     valueOrThrow(resolveScripts(syntax,valueOrThrow(parseScriptFragments(target,migrated))));
-    const doc:DocumentObject={
-        ...(legacy.name===undefined?{}:{name:legacy.name}),...(legacy.description===undefined?{}:{description:legacy.description}),
-        ...(catalogNames.length?{templates:catalogue}:{}),
-        parents:bundlePaths.map(p=>p.slice('.laoban/'.length,-'.yaml'.length)),
-        properties:{...properties,packageManager:'pnpm',testRunner:runner},
-        ...(selected.length?{scripts:migrated}:{})
-    };
-    if(properties.packageManager!==undefined&&properties.packageManager!=='pnpm')warnings.add('Legacy properties.packageManager replaced by pnpm for V2 workflows.');
+    const {document:doc,warnings:documentWarnings}=projectConfigurationDocument(inputs,catalogue,catalogNames,bundlePaths,{selected,migrated});
+    documentWarnings.forEach(warning=>warnings.add(warning));
     valueOrThrow(parseProject(files.paths,root,doc));valueOrThrow(canonicaliseContribution(target,doc,syntax));
     const bytes=valueOrThrow(encodeDocument(files.paths,target,doc,formats));
     if(!sameDocument(doc,valueOrThrow(decodeDocument(files.paths,target,bytes,formats))))throw Error('Serialisation changed project configuration');
@@ -168,7 +101,7 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
         warnings.add('Converted module not included by V2 discovery: '+m.directory);
     if(owned.some(m=>m.module.language!=='typescript'))warnings.add('Non-TypeScript modules require their own V2 workflow contributions; standard migrated workflows target TypeScript.');
     if(!options.dryRun){
-        for(const [path,before] of sourceBytes)if(!bytesEqual(before,await localRead(path)))throw Error('Legacy configuration changed: '+path);
+        await verifyLegacyProjectSources(files,paths,root,effective.localSources);
         for(const p of plan)if(!sameObservation(p.before,await access.observe('.',p.path)))throw Error('Project migration target changed: '+p.path);
         for(const p of plan)if(p.before.kind==='missing')await access.create('.',p.path,p.bytes);
     }
