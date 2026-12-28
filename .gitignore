@@ -3,13 +3,19 @@ dist/
 *.tsbuildinfo
 .idea/
 *.iml
+
 *.zip
 **/.laoban/sessions/
 **/.laoban/status/
 **/.laoban/profile/
 **/.laoban/quality/
 **/.laoban/.history.lock
+**/.laoban/metrics-result.json
+**/.laoban/cache/
+**/.laoban/state/
 .log
+**/.laoban/results/
+tsc-results.txt
 
 examples/
 .review-*/
@@ -17,9 +23,6 @@ examples/
 .log-*.tmp
 
 # Native compiler report
-tsc-results.txt
-**/.laoban/results/
-
 test-results.json
 
 # Node native failed-test retry state
@@ -30,6 +33,4 @@ test-results.json
 .env.*
 !.env.example
 
-**/.laoban/metrics-result.json
-**/.laoban/cache/
-**/.laoban/state/
+
