@@ -17,7 +17,7 @@ import {registerZipCommands,nativeZipServices,observedZip} from '@laoban/command
 import type {ZipCommandServices} from '@laoban/command-zip';
 import {registerInitCommands} from '@laoban/command-init';
 import type {InitCommandServices} from '@laoban/command-init';
-import {registerCleanCommands,registerCleanAdminCommands,nativeCleanServices} from '@laoban/command-clean';
+import {registerCleanCommands,registerCleanAdminCommands,nativeCleanServices,nativeRemovalAccess} from '@laoban/command-clean';
 import type {CleanCommandServices} from '@laoban/command-clean';
 import {registerInspectCommands,registerInspectAdminCommands,registerQualityMetricsCommands,nativeInspectServices} from '@laoban/command-inspect';
 import type {InspectCommandServices} from '@laoban/command-inspect';
@@ -121,6 +121,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         },
         ...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),init:nativeInitServices(init),...inspect,
         ...nativeMigrationServices(localFileAccess,loadWorkspace,formats,nativePathOperations,executors.syntax),
+        completionAccess:nativeRemovalAccess(cleanup),
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
         loadProposedMigrationWorkspace:(root,files)=>{
             if(!files.readDirectoryEntries)throw Error('Proposed workspace requires directory listings');

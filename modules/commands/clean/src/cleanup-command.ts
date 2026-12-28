@@ -212,3 +212,14 @@ export async function cleanEmptyCommand(context:ExecutionContext,error:Output,fi
     await withProfiling(context.clock,context.profiling('clean'),'admin.clean-empty',
         withMetrics(context.metrics('clean'),'admin.clean-empty',()=>true,run))();
 }
+
+/** Compose the existing deletion planner and checked, non-recursive apply
+ * operation for other explicit maintenance commands. Use their snapshot listings
+ * for preflight; native entries are rechecked by applyCleanup before mutation. */
+export const nativeRemovalAccess=(access:CleanupAccess)=>({
+    planTree:(path:string,files:LocalFileAccess)=>{
+        if(!files.readDirectoryEntries)throw Error('Removal planning requires directory listings');
+        return deletionPlan({...access,list:files.readDirectoryEntries},path);
+    },
+    apply:(root:string,plan:readonly Removal[])=>applyCleanup(access,root,plan,false)
+});

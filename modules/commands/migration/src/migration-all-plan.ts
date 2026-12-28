@@ -5,13 +5,13 @@ import type {MigrationAccess,MigrationObservation} from './migration-convert';
 import {sameObservation} from './migration-convert';
 import type {PackageManagerMigrationAccess} from './migration-package-manager';
 import {proposedProjectFiles} from './migration-proposed-files';
+import {captureMigrationFiles} from './migration-snapshot';
 
 type Observe=()=>Promise<MigrationObservation>;
 type Write=(bytes:Uint8Array,expected:MigrationObservation)=>Promise<void>;
 const label=(directory:string,target:string)=>directory==='.'?target:directory+'/'+target;
 const parents=(path:string)=>path.split('/').slice(0,-1).map((_,i)=>path.split('/').slice(0,i+1).join('/'));
 const copy=(o:MigrationObservation):MigrationObservation=>o.kind==='file'?{kind:'file',bytes:new Uint8Array(o.bytes)}:o;
-const listingKey=(entries:readonly {name:string;kind:string}[])=>JSON.stringify(entries.map(e=>[e.name,e.kind]).sort((a,b)=>a[0]!.localeCompare(b[0]!)));
 interface Operation {readonly stage:string;readonly path:string;readonly bytes:Uint8Array;readonly expected:MigrationObservation;readonly write:Write}
 
 /** Stages use their real ports, with writes buffered against a single native
@@ -19,25 +19,11 @@ interface Operation {readonly stage:string;readonly path:string;readonly bytes:U
  * observations and again during replay; no temporary project is created. */
 export function createMigrationAllPlan(root:string,paths:MigrationPaths,files:LocalFileAccess,
                                        migration:MigrationAccess,packageManager:PackageManagerMigrationAccess,update:UpdateAccess){
-    if(!files.readDirectoryEntries)throw Error('Migration all requires directory listing support');
-    const list=files.readDirectoryEntries;
-    const reads=new Map<string,Promise<Uint8Array>>(),listings=new Map<string,ReturnType<typeof list>>();
+    const {files:snapshot,verifyUnchanged}=captureMigrationFiles(files);
     const observed=new Map<string,{path:string;observe:Observe;before:Promise<MigrationObservation>}>();
     const staged=new Map<string,Uint8Array>(),spellings=new Map<string,string>();
     const operations:Operation[]=[];
     let stage='convert';
-    const snapshot:LocalFileAccess={...files,
-        readBytes:path=>{
-            let pending=reads.get(path);
-            if(!pending){pending=files.readBytes(path).then(b=>new Uint8Array(b));reads.set(path,pending);}
-            return pending.then(b=>new Uint8Array(b));
-        },
-        readDirectoryEntries:path=>{
-            let pending=listings.get(path);
-            if(!pending){pending=list(path).then(entries=>entries.map(e=>({...e})));listings.set(path,pending);}
-            return pending;
-        }
-    };
     const virtualFiles=()=>proposedProjectFiles(snapshot,paths,root,[...staged].map(([path,bytes])=>({path,bytes})));
     const virtualObservation=(path:string,before:MigrationObservation):MigrationObservation=>{
         for(const part of [...parents(path),path]){
@@ -98,15 +84,7 @@ export function createMigrationAllPlan(root:string,paths:MigrationPaths,files:Lo
     const apply=async()=>{
         // Check sources and every original target, before the first native write.
         // Directory snapshots also detect descriptors added/removed during planning.
-        for(const [path,before] of listings){
-            if(await (files.inspectEntry??files.inspect)(path)!=='directory'||listingKey(await before)!==listingKey(await list(path)))
-                throw Error('Migration plan is stale: directory changed: '+path);
-        }
-        for(const [path,before] of reads){
-            if(await (files.inspectEntry??files.inspect)(path)!=='file'||
-                !sameObservation({kind:'file',bytes:await before},{kind:'file',bytes:await files.readBytes(path)}))
-                throw Error('Migration plan is stale: source changed: '+path);
-        }
+        await verifyUnchanged();
         for(const {path,observe,before} of observed.values())
             if(!sameObservation(await before,await observe()))throw Error('Migration plan is stale: target changed: '+path);
         const written:string[]=[];

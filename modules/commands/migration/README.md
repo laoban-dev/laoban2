@@ -263,7 +263,7 @@ is unchanged; differing roots, bundles and reporters are never overwritten.
 All planned files are checked before writes, and the root configuration is
 created last. Unexpected I/O failures can still leave partial results,
 which status derives directly from the filesystem. --clip has tee semantics.
-No legacy files are removed and --complete remains a separate future stage.
+No legacy files are removed. Use the separate `admin migration complete` command after installing and checking the migrated project.
 
 
 ## Migrate the package manager
@@ -446,7 +446,7 @@ files and already-registered workspace root templates are not silently rewritten
 
 This command does **not** run pnpm install, build, tests, publish, other scripts,
 or remove legacy descriptors, templates or lockfiles. Review diagnostics and Git
-diffs before manually installing and testing. Legacy cleanup is separate.
+diffs before manually installing and testing. Legacy cleanup is separate; see [Complete migration](#complete-migration).
 
 ### Development configuration and repair
 
@@ -481,6 +481,65 @@ Migration readiness also checks these prerequisites: absent files or identity
 mean incomplete migration, while invalid task configuration blocks readiness.
 Ready for verification is not a guarantee of successful installation, testing
 or delivery: normal Git and machine-local intake prerequisites still apply.
+
+### Complete migration
+
+After conversion and development repair, install dependencies and run the
+normal V2 check. When you are satisfied with the result, explicitly finish
+cleanup:
+
+```powershell
+pnpm install
+laoban check
+laoban admin migration complete --dry-run
+laoban admin migration complete
+laoban admin migration status
+laoban check
+```
+
+From another directory use `--directory <project-directory>` (or `-d`).
+`--json` emits an exact structured removal plan and the retained items or
+warnings; `--clip` works as for other commands. The command does not execute
+scripts, install, verify historical check results or commit changes.
+
+Completion uses the current migration inventory and the ordinary V2 readiness
+checks. It refuses incomplete, conflicting or invalid conversion, and requires
+a nonempty ordinary `pnpm-lock.yaml` before removing an old Yarn or npm lock.
+Readiness is not proof that the checks have been run successfully. The explicit
+command is the developer's decision to retire the legacy artifacts.
+
+The default plan removes:
+
+- Converted `laoban.json`, `version.txt` and `package.details.json` files.
+- Local legacy template descriptors and their declared in-folder source files,
+  including resolved local inherited templates. Remove a template directory
+  only when every child is part of the removal plan; retain unrelated contents.
+  Bundled `@laoban@/` references are virtual, not local deletion targets.
+- Old root `yarn.lock` and `package-lock.json`, after the pnpm lock preflight.
+- Exact `.log`, `.status` and `.profile` files at the project root and every
+  inventoried V2 module, with the same missing-file semantics as
+  `file:rmFile(...)`. Missing files succeed; an existing nonordinary entry
+  or directory at an expected file path is an error.
+- Root `.cache`, `.session`, `coverage` and `testcount` directories, including
+  their generated contents if present. Missing directories succeed.
+
+Local inherited legacy configurations and shared template inputs outside their
+declared template directory are retained for review, as are unknown files.
+`.yarnrc.yml`, `.yarn`, root scripts referencing Yarn or legacy Laoban and
+Laoban dependencies require manual review. Review package-manager settings and
+change the managed root template source rather than editing generated files.
+No secrets or report contents are printed. The command never removes the V2
+`.laoban` configuration, sessions or history, nor unrelated child projects.
+It refuses symbolic links, special entries and protected project markers in
+removal trees, including a template under an independent workspace.
+
+Before any removal, the same V2 loader and generation checks validate an
+in-memory post-removal view, including task context files and any newly exposed
+legacy artifacts. The planned inputs and file types are rechecked before
+non-recursive removal; do not run against a concurrently edited project.
+As with other filesystem commands, an I/O error during application is not
+transactional. Review the preview and Git diff; commit only when satisfied.
+An already completed new-only project with no known legacy artifacts is a no-op.
 
 ### Compilation contract and repair
 

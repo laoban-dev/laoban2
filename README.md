@@ -957,6 +957,14 @@ then `laoban admin migration development` to repair missing AI delivery and task
 configuration without reconverting managed files. Existing authored files and
 project names are retained.
 
+After installing and checking the migrated project, use
+`laoban admin migration complete --dry-run` and then
+`laoban admin migration complete` to remove converted legacy metadata,
+old lockfiles, legacy reports and generated cache/report directories.
+The command validates before removal and leaves Git uncommitted; review the
+[completion contract](modules/commands/migration/README.md#complete-migration)
+and run `laoban check` again afterwards.
+
 ## Qualitative technical debt
 
 Maintain the review vocabulary in `.laoban/debt-types.yaml` and known

@@ -1,3 +1,6 @@
+import {migrationComplete} from './migration-complete';
+import type {MigrationCompleteOptions} from './migration-complete';
+import type {CompletionAccess} from './migration-complete-plan';
 import {migrationDevelopment} from './migration-development';
 import {migrationAll} from './migration-all';
 import type {MigrationAllOptions} from './migration-all';
@@ -36,6 +39,7 @@ export interface MigrationCommandServices {
     readonly loadProposedMigrationWorkspace?:(root:string,files:LocalFileAccess)=>ReturnType<LoadWorkspace>;
     readonly packageManagerMigrationAccess?:(root:string)=>PackageManagerMigrationAccess;
     readonly discoverPnpmVersion?:DiscoverPnpmVersion;
+    readonly completionAccess?:CompletionAccess;
     readonly migrationAccess?:(root:string)=>MigrationAccess;
     readonly updateAccess?:(root:string)=>UpdateAccess;
     readonly legacyResources:ReadonlyMap<string,string>;
@@ -111,6 +115,15 @@ export function registerMigrationCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,
             {flags:'--json',description:'Emit structured repair report'}],
         action:async(_args:[],options:MigrationConvertOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationDevelopment(context,services,options);})
+    });
+    registerCommand(cli,migration,{
+        name:'complete',description:'Validate conversion and remove known Laoban 1 artifacts',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--dry-run',description:'Preview all removals without changing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--json',description:'Emit structured cleanup plan'}],
+        action:async(_args:[],options:MigrationCompleteOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationComplete(context,services,options);})
     });
     registerCommand(cli,migration,{
         name:'package-manager',description:'Migrate root package metadata to pnpm and create the managed workspace template',
