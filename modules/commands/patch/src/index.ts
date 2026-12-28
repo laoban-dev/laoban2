@@ -39,6 +39,7 @@ import type {Scope,ScopeAccess,ScopeServices} from './project-scope';
 import {threadViews,saveThread} from './threads/registry';
 import type {ThreadWriter,ThreadRecord,CheckState} from './threads/registry';
 import {changeThread} from './threads/lifecycle';
+import {readTaskList,formatTaskList} from './threads/task-list';
 import {discover} from './inbox/discovery';
 import type {Discovered} from './inbox/discovery';
 import {scan} from './inbox/applicability';
@@ -292,6 +293,12 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             if(view.headMoved)throw Error('HEAD changed while acquiring task history; retry task restart');
             const {archive,prompt}=await prepareTaskHandover(s,context,q,{project:q.project,id:thread.id,title:thread.title},'restart',restartContext(view,thread));
             s.output('Restarted task: '+thread.title+' ('+thread.id+')\nRestart ZIP: '+archive+'\n\n'+prompt);
+        })});
+    registerCommand(cli,task,{name:'list',description:'List active and closed tasks (lifecycle only)',
+        options:[{flags:'--directory <path>',description:'Directory within the target Git project'},{flags:'--json',description:'Structured task identities and lifecycle state'}],
+        action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
+            const q=await scope(s,o);
+            s.output(formatTaskList(await readTaskList(s.patchAccess,q.root,q.gitDirectory),o.json));
         })});
     registerCommand(cli,task,{name:'status',description:'Overview of active tasks; supply a pattern for detailed task history',
         arguments:[{syntax:'[pattern]',description:'Case-insensitive task title or ID regular expression'}],

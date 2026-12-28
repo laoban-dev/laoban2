@@ -115,6 +115,7 @@ identity is the explicit `name` in the root `.laoban/laoban.yaml`.
 ```powershell
 laoban patch receive
 laoban patch status
+laoban task list
 laoban task status
 laoban task status "remote.*workers"
 laoban task resolve
@@ -320,11 +321,20 @@ work, session IDs and handover ZIP paths where available. `thread start` opens a
 The developer-facing lifecycle commands are:
 
 ```powershell
+laoban task list
 laoban task close "Remote Workers"
 laoban task reopen remote-workers
 ```
 
-Both use the existing thread registry and repository transaction lock. An exact
+`task list` shows task titles, exact IDs and lifecycle state only: active
+tasks first, then closed tasks, alphabetical by title within each group
+(with ID as a tie-breaker). The console shows Live tasks and Closed tasks
+sections with counts and omits empty sections. `--json` emits the same ordered identities and
+states. Listing reads the existing thread registry and recognised thread
+tags without inspecting delivery ZIPs, verification or session history.
+Use `task status` for outstanding work and verification.
+
+Close and reopen use the existing thread registry and repository transaction lock. An exact
 thread ID takes precedence; otherwise the title must match literally,
 case-insensitively and unambiguously. If several tasks share a title, use the
 ID. Unknown tasks are rejected. Repeated close or reopen is safe. Closing

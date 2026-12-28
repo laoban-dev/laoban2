@@ -172,6 +172,7 @@ Review ZIPs include `.laoban/review.json` with the Git revision and working-tree
 ```powershell
 laoban task start "Workers" --clip
 laoban task restart workers --clip
+laoban task list
 laoban patch receive
 laoban patch status
 laoban patch threads
@@ -190,6 +191,10 @@ review ZIP and rebase request instead. See the
 [delivery format and workflow](modules/commands/patch/README.md). The
 [AI delivery instructions](.laoban/AI_DELIVERY.md) are included in every
 initialised project and its review archives.
+
+Use `laoban task list` for a simple inventory: active tasks followed by
+closed tasks, alphabetical within each group, with IDs and section counts.
+It does not calculate patch status or verification.
 
 Close a development task with `laoban task close "Workers"` to stop accepting
 new deliveries for it, or use `laoban task reopen workers` to resume intake.
