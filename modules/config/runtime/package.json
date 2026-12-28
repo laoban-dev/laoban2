@@ -5,7 +5,8 @@
     "@laoban/config-discovery": "workspace:*",
     "@laoban/errors": "workspace:*",
     "@laoban/scheduler": "workspace:*",
-    "@laoban/session": "workspace:*"
+    "@laoban/session": "workspace:*",
+    "@laoban/validate": "workspace:*"
   },
   "devDependencies": {
     "@laoban/yaml-format": "workspace:*"

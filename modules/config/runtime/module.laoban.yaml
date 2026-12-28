@@ -8,6 +8,7 @@ links:
 - '@laoban/errors'
 - '@laoban/scheduler'
 - '@laoban/session'
+- '@laoban/validate'
 
 devLinks:
 - '@laoban/yaml-format'

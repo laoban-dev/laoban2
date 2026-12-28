@@ -64,3 +64,11 @@ scheduler's concurrency. The worker executes the ordinary configured project scr
 there is no worker-specific preparation command. Use `laoban <script> --worker` to override the default
 and force worker execution, or `laoban <script> --local` to force local execution.
 The flags are mutually exclusive.
+
+The pure runtime parser validates local workers, native concurrency, patch
+settings, environment workers, session recording and session history in that
+order. Each section owns its defaults and validation; filesystem acquisition
+remains separate. The first failing section determines the diagnostic (unknown
+fields in an object are reported together, except for the ordered recording
+flags). Omitted optional settings retain defaults; explicitly invalid settings
+are rejected rather than silently treated as omitted.

@@ -1325,6 +1325,9 @@ importers:
       '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session
+      '@laoban/validate':
+        specifier: workspace:*
+        version: link:../../utils/validate
     devDependencies:
       '@laoban/yaml-format':
         specifier: workspace:*
