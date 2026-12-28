@@ -524,3 +524,5 @@ export {patchSessions} from './patch-sessions';
 export {planResolution} from './planner/resolution-planner';
 import {registerPlannerDiagnostic} from './planner/diagnostic';
 import type {RevisionHistory} from './planner/history';
+
+export {compactDeliveryHistoryRecord} from './evidence/impact-record';

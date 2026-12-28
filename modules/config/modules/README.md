@@ -92,6 +92,13 @@ These use the prepared workspace and existing intersecting selection options. Co
 
 `moduleImpact(paths, root, members, changes)` is pure. Attribute Git's relative paths to the innermost module (whole path segments, not string prefixes). Shared configuration, unowned paths and removed module markers invalidate all modules. Otherwise compute reverse closure through links/devLinks using @laoban/graph. Unchanged prerequisites are not added. Peer-only links do not contribute. The result separates directly changed and affected names. Full-validation snapshots set `fullValidation: true`; `changed` contains only attributable module names, or null when no reliable baseline is available. Cycles terminate and duplicate paths do not duplicate work.
 
+Historical impact compares the exact before and after revisions. Each module
+graph is validated once and reused for reverse closure including peer links.
+The version 2 receipt retains the revision identities, paths, directly changed
+and affected modules, full-validation flag and missing-evidence reasons, not
+intermediate graph objects. Ordinary make still excludes peer-only links.
+
+
 `localGitChanges(root)` is the local adapter, exported from `@laoban/node-git`. It invokes Git without a shell, reads NUL-separated paths, and treats a rename as a deletion plus an addition. It unions staged, unstaged and non-ignored untracked paths; a clean tree uses HEAD^..HEAD. Missing/unusable history conservatively returns an all-modules snapshot. It never changes the index or writes a baseline. The CLI uses a full snapshot if graph validation fails and records the reason. Explicit build bypasses Git for impact selection.
 
 `localGitSnapshot(directory)` is the separate session metadata adapter. It reads the enclosing repository's full HEAD SHA and commit message, and sorted, distinct repository-relative dirty paths using NUL-separated porcelain status (staged, unstaged, deleted and non-ignored untracked files; both rename endpoints). It never substitutes last-commit paths for uncommitted changes. An unborn repository has null commit fields; missing/unavailable Git is represented explicitly rather than as clean. The CLI records this independently of make/build/failing selection.

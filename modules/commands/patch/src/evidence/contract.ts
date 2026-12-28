@@ -1,4 +1,4 @@
-import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
+import type {Evidence} from '@laoban/module-discovery';
 import type {ResolutionReference} from '../delivery/manifest';
 import type {VerificationBatch} from '../delivery/verification-batch';
 
@@ -11,8 +11,6 @@ export interface IntegrationFact extends DeliveryIdentity {
     readonly attempt:number|null;
     readonly revision:string;
     readonly parent:string|null;
-    readonly beforeGraph:Evidence<SnapshotGraph>;
-    readonly afterGraph:Evidence<SnapshotGraph>;
     readonly paths:Evidence<readonly string[]>;
     readonly affected:Evidence<readonly string[]>;
     /** Recorded alongside affected: a workspace-wide validation scope is

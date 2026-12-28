@@ -45,11 +45,13 @@ test('historical graphs come from pinned Git trees and use module discovery boun
             assert.equal(profile.samples['git.ls-tree']?.length,2);
         });
         assert.deepEqual(result.impact,{kind:'known',value:{changed:['a','b','c'],affected:['a','b','c'],fullValidation:false}});
-        assert.equal(result.beforeGraph.kind,'known');
-        if(result.beforeGraph.kind==='known')assert.deepEqual(result.beforeGraph.value.modules.map(m=>m.name),['a','b','c']);
+        assert.equal(result.version,2);
+        assert.ok(!('beforeGraph' in result)&&!('afterGraph' in result));
         const working=await service(root,after,{kind:'working-tree'});
-        assert.equal(working.afterGraph.kind,'known');
-        if(working.afterGraph.kind==='known')assert.deepEqual(working.afterGraph.value.modules.map(m=>m.name),['a','b','dirty']);
+        assert.deepEqual(working.impact,{kind:'known',value:{changed:['c','dirty'],affected:['c','dirty'],fullValidation:false}});
         assert.equal(git('status','--porcelain'),status);assert.equal(git('rev-parse','HEAD'),after.kind==='revision'?after.sha:'');
+        await put('.laoban/laoban.yaml','name: changed\n');
+        const full=await service(root,after,{kind:'working-tree'});
+        assert.deepEqual(full.impact,{kind:'known',value:{changed:['c','dirty'],affected:['a','b','c','dirty'],fullValidation:true}});
     }finally{await rm(root,{recursive:true,force:true});}
 });

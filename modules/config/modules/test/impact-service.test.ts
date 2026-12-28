@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import {value,valueOrThrow,errors} from '@laoban/errors';
-import {parseModule,ownedModules,createImpactService,revisionSnapshot,moduleImpact} from '../src';
+import {parseModule,ownedModules,createImpactService,revisionSnapshot,moduleImpact,buildModuleGraph,compareImpact} from '../src';
 import type {ProjectSnapshot} from '../src';
 
 const paths={...path,windowsIsAbsolute:path.win32.isAbsolute};
@@ -15,7 +15,8 @@ test('uses both revision graphs, including peers for attribution, without changi
     const service=createImpactService(paths,{modules:async(_,s)=>value(s===before?old:next),paths:async()=>value(['a/source.ts','c/module.laoban.yaml','d/module.laoban.yaml'])});
     const evidence=await service(root,before,after);
     assert.deepEqual(evidence.impact,{kind:'known',value:{changed:['a','c','d'],affected:['a','c','d','peer'],fullValidation:false}});
-    assert.equal(evidence.beforeGraph.kind,'known');assert.equal(evidence.afterGraph.kind,'known');
+    assert.deepEqual(Object.keys(evidence).sort(),['after','before','impact','paths','version']);
+    assert.equal(evidence.version,2);
     assert.deepEqual(valueOrThrow(moduleImpact(paths,root,old,{kind:'paths',baseline:'last-commit',paths:['a/source.ts']})).affected,['a','c']);
 });
 test('ownership move and unowned paths conservatively widen, missing graph is explicitly unknown',async()=>{
@@ -25,7 +26,7 @@ test('ownership move and unowned paths conservatively widen, missing graph is ex
     assert.deepEqual(e.impact,{kind:'known',value:{changed:['a','renamed'],affected:['a','c','d','peer','renamed','z'],fullValidation:true}});
     const missing=await createImpactService(paths,{modules:async(_,s)=>s===before?errors('historical unavailable'):value(next),paths:async()=>value([])})(root,before,after);
     assert.deepEqual(missing.impact,{kind:'missing',reasons:['historical unavailable']});
-    assert.equal(missing.afterGraph.kind,'known');
+    assert.deepEqual(missing.paths,{kind:'known',value:[]});
 });
 test('working-tree comparisons are acquired afresh, including failed acquisition',async()=>{
     const work:ProjectSnapshot={kind:'working-tree'};
@@ -35,4 +36,32 @@ test('working-tree comparisons are acquired afresh, including failed acquisition
     assert.equal(calls,2);
     const unavailable=await createImpactService(paths,{modules:async()=>value(old),paths:async()=>{throw Error('no git');}})(root,before,work);
     assert.equal(unavailable.impact.kind,'missing');
+});
+
+test('comparison validates each original graph exactly once, and ripples through both historical revisions',()=>{
+    let reads=0;
+    const counted=(members:typeof old)=>members.map(owned=>{
+        const module=owned.module;
+        return {...owned,module:{...module,get dependencies(){reads++;return module.dependencies;}}};
+    });
+    const previous=counted(old),following=counted(next);
+    valueOrThrow(buildModuleGraph(paths,previous));valueOrThrow(buildModuleGraph(paths,following));
+    const singleBuildPerRevision=reads;assert.ok(singleBuildPerRevision>0);reads=0;
+    const evidence=compareImpact(paths,root,before,after,value(previous),value(following),value(['a/source.ts']));
+    assert.deepEqual(evidence.impact,{kind:'known',value:{changed:['a'],affected:['a','c','d','peer'],fullValidation:false}});
+    assert.equal(reads,singleBuildPerRevision);
+    assert.ok(!('beforeGraph' in evidence)&&!('afterGraph' in evidence));
+});
+
+test('historical graph validation still fails for empty changes or full validation, including both sides',()=>{
+    const broken=ownedModules(root,identity,[mod('bad',['missing'])]);
+    const duplicate=ownedModules(root,identity,[mod('a'),mod('a',[],[],'duplicate')]);
+    for(const changedPaths of [[],['.laoban/laoban.yaml'],['bad/source.ts']]){
+        const result=compareImpact(paths,root,before,after,value(broken),value(duplicate),value(changedPaths));
+        assert.equal(result.impact.kind,'missing');
+        if(result.impact.kind==='missing'){
+            assert.match(result.impact.reasons.join(' '),/Unknown dependency/);
+            assert.match(result.impact.reasons.join(' '),/Duplicate module/);
+        }
+    }
 });

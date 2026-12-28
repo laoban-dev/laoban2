@@ -10,14 +10,13 @@ import type {TaskPatch,ResolutionActivity} from '../src/task-activity';
 import {formatResolutionPlan} from '../src/planner/format-plan';
 import type {RevisionHistory} from '../src/planner/history';
 import type {PlannerEvidence,IntegrationFact,VerificationFact,CheckFact,AdmissionFact,FailureIdentity} from '../src/evidence/contract';
-import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
+import type {Evidence} from '@laoban/module-discovery';
 import {deliveryFixture,runCli} from '../test-support/typed-fixture';
 
 const sha=(n:number)=>n.toString(16).padStart(40,'0');
 const known=<T>(value:T):Evidence<T>=>({kind:'known',value});
 const missing={kind:'missing' as const,reasons:['Unavailable']};
-const graph:SnapshotGraph={modules:[{name:'m',file:'m/module.laoban.yaml'},{name:'other',file:'other/module.laoban.yaml'}],edges:[]};
-const integration=(n:number,affected:string[]=['m']):IntegrationFact=>({session:'receive-'+n,key:'thread/change-'+n,number:n,attempt:1,revision:sha(n),parent:sha(n-1),beforeGraph:known(graph),afterGraph:known(graph),paths:known(['m/test.ts']),affected:known(affected)});
+const integration=(n:number,affected:string[]=['m']):IntegrationFact=>({session:'receive-'+n,key:'thread/change-'+n,number:n,attempt:1,revision:sha(n),parent:sha(n-1),paths:known(['m/test.ts']),affected:known(affected)});
 const failure=(id:string,check='test',module='m'):FailureIdentity=>({id,check,module,stable:true});
 const checks=(ids:string[],check='test',module='m'):CheckFact=>({check,module,outcome:ids.length?'failed':'passed',failures:known(ids.map(id=>failure(id,check,module)))});
 const observed=(n:number,rows:CheckFact[],whole=true,session='check-'+n):VerificationFact=>({
@@ -65,8 +64,7 @@ test('revision-specific impact narrows a batch even when graphs change or other 
     const partial=observed(15,[checks([],'test','other')],false);
     const p=planResolution({...e,verification:[...e.verification,partial]},history(15));
     assert.equal(p.headVerification,'partial');assert.equal(p.failures.length,1);
-    const changedGraph={...graph,edges:[{from:'m',to:'other',kinds:['links' as const]}]};
-    const changed=planResolution({...e,integrations:[integration(12),{...integration(13,['other']),afterGraph:known(changedGraph)},integration(14)]},history(14));
+    const changed=planResolution({...e,integrations:[integration(12),integration(13,['other']),integration(14)]},history(14));
     assert.deepEqual(candidates(changed,'A'),[12,14]);
     assert.equal(changed.failures[0]?.confidence,'plausible');
     assert.deepEqual(changed.failures[0]?.excludedCandidates.map(c=>c.number),[13]);

@@ -1,6 +1,7 @@
 import {isDocumentObject} from '@laoban/config-discovery';
 import {linkKinds} from '@laoban/module-discovery';
-import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
+import type {Evidence} from '@laoban/module-discovery';
+import type {SessionHistoryRecord} from '@laoban/session';
 import {sha} from '../delivery/validation';
 import type {IntegrationFact} from './contract';
 
@@ -13,7 +14,7 @@ function readEvidence<T>(raw:unknown,validate:(v:unknown)=>v is T):Evidence<T>{
     }
     return missing('Missing or invalid recorded impact evidence');
 }
-function graph(v:unknown):v is SnapshotGraph{
+function graph(v:unknown):v is object{
     if(!isDocumentObject(v)||!Array.isArray(v.modules)||!Array.isArray(v.edges))return false;
     if(!v.modules.every(m=>isDocumentObject(m)&&typeof m.name==='string'&&typeof m.file==='string'))return false;
     const names=new Set(v.modules.flatMap(m=>isDocumentObject(m)&&typeof m.name==='string'?[m.name]:[]));
@@ -21,18 +22,39 @@ function graph(v:unknown):v is SnapshotGraph{
         names.has(e.from)&&names.has(e.to)&&Array.isArray(e.kinds)&&e.kinds.every(k=>linkKinds.some(kind=>kind===k)));
 }
 const matches=(raw:unknown,revision:string|null)=>isDocumentObject(raw)&&raw.kind==='revision'&&sha(raw.sha)&&raw.sha===revision;
-export function readIntegrationImpact(raw:unknown,parent:string|null,revision:string):Pick<IntegrationFact,'beforeGraph'|'afterGraph'|'affected'|'paths'|'changed'|'fullValidation'>{
-    if(!isDocumentObject(raw)||!matches(raw.before,parent)||!matches(raw.after,revision)){
+const hasImpact=(v:unknown):v is {affected:readonly string[];changed?:unknown;fullValidation?:unknown}=>isDocumentObject(v)&&texts(v.affected);
+
+/** Legacy receipts contained two validated graphs. Check them before
+ * discarding them: malformed/missing historical evidence must stay unknown.
+ * An explicit version distinguishes compact receipts from incomplete legacy ones. */
+export function compactRecordedImpact(raw:unknown):unknown{
+    if(!isDocumentObject(raw)||raw.version!==undefined||!('before' in raw||'after' in raw||'beforeGraph' in raw||'afterGraph' in raw))return raw;
+    const paths=readEvidence(raw.paths,texts),impact=readEvidence(raw.impact,hasImpact);
+    const complete=readEvidence(raw.beforeGraph,graph).kind==='known'&&readEvidence(raw.afterGraph,graph).kind==='known'&&paths.kind==='known';
+    return {version:2,before:raw.before,after:raw.after,paths,
+        impact:complete||impact.kind==='missing'?impact:missing('Incomplete recorded module impact')};
+}
+
+/** Project only the delivery-owned evidence; other session metadata and
+ * authoritative documents remain untouched. Also compacts existing snapshots. */
+export function compactDeliveryHistoryRecord(row:SessionHistoryRecord):SessionHistoryRecord{
+    const metadata=row.completionMetadata;
+    if(!isDocumentObject(metadata)||!isDocumentObject(metadata.delivery))return row;
+    const raw=metadata.delivery.impact,impact=compactRecordedImpact(raw);
+    return impact===raw?row:{...row,completionMetadata:{...metadata,delivery:{...metadata.delivery,impact}}};
+}
+
+export function readIntegrationImpact(raw:unknown,parent:string|null,revision:string):Pick<IntegrationFact,'affected'|'paths'|'changed'|'fullValidation'>{
+    const compact=compactRecordedImpact(raw);
+    if(!isDocumentObject(compact)||compact.version!==2||!matches(compact.before,parent)||!matches(compact.after,revision)){
         const unavailable=missing<never>('No impact evidence for the exact integrated revision and parent');
-        return {beforeGraph:unavailable,afterGraph:unavailable,paths:unavailable,affected:unavailable};
+        return {paths:unavailable,affected:unavailable};
     }
-    const beforeGraph=readEvidence(raw.beforeGraph,graph),afterGraph=readEvidence(raw.afterGraph,graph),paths=readEvidence(raw.paths,texts);
-    const hasImpact=(v:unknown):v is {affected:readonly string[];changed?:unknown;fullValidation?:unknown}=>isDocumentObject(v)&&texts(v.affected);
-    const impact=readEvidence(raw.impact,hasImpact);
-    const affected=beforeGraph.kind==='known'&&afterGraph.kind==='known'&&paths.kind==='known'&&impact.kind==='known'
+    const paths=readEvidence(compact.paths,texts),impact=readEvidence(compact.impact,hasImpact);
+    const affected=paths.kind==='known'&&impact.kind==='known'
         ?{kind:'known' as const,value:impact.value.affected}
         :missing<readonly string[]>('Incomplete recorded module impact');
-    return {beforeGraph,afterGraph,paths,affected,...(affected.kind==='known'&&impact.kind==='known'?{
+    return {paths,affected,...(affected.kind==='known'&&impact.kind==='known'?{
         ...(impact.value.changed===null||texts(impact.value.changed)?{changed:impact.value.changed}:{}),
         ...(typeof impact.value.fullValidation==='boolean'?{fullValidation:impact.value.fullValidation}:{})
     }:{})};

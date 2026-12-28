@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultExecutionContext} from '@laoban/observability';
-import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
+import type {Evidence} from '@laoban/module-discovery';
 import type {AttentionItem,DeliveryHistoryRecord,PatchServices} from '../src';
 import type {TaskPatch,ResolutionResult,ResolutionActivity} from '../src/task-activity';
 import {resolutionActivities} from '../src/task-activity';
@@ -20,11 +20,10 @@ const sha=(n:number)=>n.toString(16).padStart(40,'0');
 const known=<T>(value:T):Evidence<T>=>({kind:'known',value});
 const session=(n:number)=>'2026-12-27-'+n+'-patch-receive';
 const checkSession=session(55);
-const graph:SnapshotGraph={modules:['A','B','C'].map(name=>({name,file:name+'/module.laoban.yaml'})),edges:[]};
 const task={id:'tasks-and-patchs',title:'Tasks and Patchs'},other={id:'speeding-up-test',title:'Speeding up test'};
 const integration=(number:number,revision:number,affected:string[],thread=task):IntegrationFact=>({
     key:thread.id+'/change-'+number,task:thread,number,session:session(number),attempt:1,revision:sha(revision),parent:sha(revision-1),
-    beforeGraph:known(graph),afterGraph:known(graph),paths:known([]),affected:known(affected)
+    paths:known([]),affected:known(affected)
 });
 const integrations=[integration(196,12,['A']),integration(197,13,['A','C'],other),integration(198,14,['B'])];
 const report=(module:string,failed:boolean):CheckFact=>({check:'test:2',module,outcome:failed?'failed':'passed',

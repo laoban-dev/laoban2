@@ -594,7 +594,10 @@ contract. Historic failure IDs and receipts remain unchanged.
 
 The planner consumes normalised integration and verification facts, not a Git
 or filesystem service. Each integration's recorded affected modules already
-use both of its own historical graphs. Graph mutations in another delivery
+use both of its own historical graphs at acquisition time. Only the impact
+result is recorded in a version 2 receipt, not the graph objects. Legacy
+receipts are validated for both original graph shapes before normalising to
+the compact form; incomplete evidence remains unknown. Graph mutations in another delivery
 do not invalidate that evidence. Missing impact only makes that delivery
 uncertain; a workspace-wide validation scope is not proof of a dependency
 on each module (a directly changed module is still a lead).

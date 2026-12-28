@@ -160,6 +160,13 @@ from the injected clock and current configuration, never persisted. Sessions
 with warnings are reacquired, so corruption is not frozen and recovery is
 visible. Removed directories disappear from the projection.
 
+The history adapter accepts an optional pure domain projection when composing
+the service. It is applied to both fresh rows and reused snapshot rows; a
+changed projection causes the existing disposable snapshot to be republished.
+Laoban supplies its delivery-owned legacy impact normaliser, which validates
+the original graph evidence and retains only the calculated impact receipt.
+Raw session documents and event streams remain authoritative and untouched.
+
 The capture timestamp describes the last publication, not a discovery cutoff.
 An older snapshot from a concurrent writer cannot hide newly discovered IDs or
 late completion. Unchanged rows do not require rewriting the snapshot.

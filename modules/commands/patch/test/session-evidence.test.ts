@@ -2,18 +2,18 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {revisionSnapshot,missingImpact} from '@laoban/module-discovery';
+import {revisionSnapshot} from '@laoban/module-discovery';
 import type {ImpactService} from '@laoban/module-discovery';
 import type {StatusRecord} from '@laoban/session';
 import {normalisePlannerEvidence} from '../src/evidence/adapter';
-import {readIntegrationImpact} from '../src/evidence/impact-record';
+import {compactRecordedImpact,compactDeliveryHistoryRecord,readIntegrationImpact} from '../src/evidence/impact-record';
 import {deliveryFixture,runCli} from '../test-support/typed-fixture';
 import type {DeliveryHistoryRecord} from '../src';
 import {failureIdentity} from '../src/evidence/check-observations';
 
 const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40);
 const manifest={version:1,project:'@test/project',baseRevision:a,thread:{id:'test',title:'Test'},change:{id:'first',attempt:1}};
-const impact={...missingImpact(revisionSnapshot(a),revisionSnapshot(b),'missing'),beforeGraph:{kind:'known',value:{modules:[{name:'m',file:'m/module.laoban.yaml'}],edges:[]}},afterGraph:{kind:'known',value:{modules:[{name:'m',file:'m/module.laoban.yaml'}],edges:[]}},paths:{kind:'known',value:['m/test.ts']},impact:{kind:'known',value:{changed:['m'],affected:['m'],fullValidation:false}}} as const;
+const impact={before:revisionSnapshot(a),after:revisionSnapshot(b),beforeGraph:{kind:'known',value:{modules:[{name:'m',file:'m/module.laoban.yaml'}],edges:[]}},afterGraph:{kind:'known',value:{modules:[{name:'m',file:'m/module.laoban.yaml'}],edges:[]}},paths:{kind:'known',value:['m/test.ts']},impact:{kind:'known',value:{changed:['m'],affected:['m'],fullValidation:false}}} as const;
 const session=(id:string,delivery:object):DeliveryHistoryRecord=>({session:id,started:'2026-12-26T00:00:00Z',completed:'2026-12-26T00:01:00Z',succeeded:false,commandsSucceeded:false,evidenceSucceeded:true,invocation:{metadata:{command:'patch'}},completionMetadata:{delivery:{headMoved:false,...delivery},git:{kind:'repository',commitSha:b,commitMessage:'test',dirty:false,changedFiles:[]}}});
 test('normalises recorded impact only for exact revision identity, and legacy missing evidence',()=>{
     const evidence=normalisePlannerEvidence([session('first',{filename:'a.zip',manifest,revision:b,parentRevision:a,patchCheck:true,check:false,impact})],[],'@test/project');
@@ -89,4 +89,28 @@ test('timed-out live integrations retain their commit identity but no longer awa
     const {liveDelivery:_,...check}=standalone;
     assert.equal(normalisePlannerEvidence([check],[],'@test/project').verification[0]?.outcome,'pending');
     assert.deepEqual(normalisePlannerEvidence([{...check,timedOut:true}],[],'@test/project').verification,[]);
+});
+
+test('compact receipts preserve legacy decisions, exact revisions, and uncertainty without retaining graphs',()=>{
+    const compact=compactRecordedImpact(impact);
+    assert.deepEqual(compact,{version:2,before:impact.before,after:impact.after,paths:impact.paths,impact:impact.impact});
+    assert.strictEqual(compactRecordedImpact(compact),compact);
+    for(const [parent,revision] of [[a,b],[b,c],[a,c]] as const)
+        assert.deepEqual(readIntegrationImpact(compact,parent,revision),readIntegrationImpact(impact,parent,revision));
+    const legacy=session('first',{manifest,revision:b,parentRevision:a,patchCheck:true,impact});
+    const projected=compactDeliveryHistoryRecord(legacy);
+    assert.deepEqual(normalisePlannerEvidence([projected],[],'@test/project'),normalisePlannerEvidence([legacy],[],'@test/project'));
+    assert.ok(JSON.stringify(legacy).includes('beforeGraph'));
+    assert.ok(!JSON.stringify(projected).includes('beforeGraph'));
+    assert.strictEqual(compactDeliveryHistoryRecord(projected),projected);
+    for(const invalid of [
+        {...impact,beforeGraph:undefined},{...impact,afterGraph:{kind:'known',value:{modules:[],edges:[{from:'x',to:'y',kinds:['links']}]}}},
+        {...impact,paths:undefined},{...impact,impact:{kind:'known',value:{affected:42}}}
+    ]){
+        const projected=compactRecordedImpact(invalid);
+        assert.equal(readIntegrationImpact(projected,a,b).affected.kind,'missing');
+        assert.deepEqual(readIntegrationImpact(projected,a,b),readIntegrationImpact(invalid,a,b));
+    }
+    assert.equal(readIntegrationImpact({...impact,version:99},a,b).affected.kind,'missing');
+    assert.equal(readIntegrationImpact({before:impact.before,after:impact.after,paths:impact.paths,impact:impact.impact},a,b).affected.kind,'missing');
 });

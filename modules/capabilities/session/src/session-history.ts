@@ -174,7 +174,7 @@ async function canReuseExpired(access:Reader,child:string,previous:SessionHistor
             (previous.started!==null||await access.inspect(access.paths.join(child,'session.json'))===undefined);
     }catch{return false;} // Fresh document acquisition retains its normal diagnostics.
 }
-async function readHistory(access:SessionHistoryAccess,root:string,read:ReadDocument,store?:SessionHistorySnapshotStore,options?:SessionHistoryReadOptions):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>{
+async function readHistory(access:SessionHistoryAccess,root:string,read:ReadDocument,store?:SessionHistorySnapshotStore,options?:SessionHistoryReadOptions,projectRecord:(row:SessionHistoryRecord)=>SessionHistoryRecord=row=>row):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>{
     try{
         const directory=await sessionsDirectory(access,root);
         if(!directory)return value([]);
@@ -207,8 +207,9 @@ async function readHistory(access:SessionHistoryAccess,root:string,read:ReadDocu
                 warnings.push(...(entry.warnings??[]));
                 if(isErrors(entry))warnings.push(...entry.errors);
                 else{
-                    rows.push(entry.value);
-                    if(!entry.warnings?.length)healthy.push(entry.value);
+                    const row=projectRecord(entry.value);
+                    rows.push(row);
+                    if(!entry.warnings?.length)healthy.push(row);
                 }
             }
         }
@@ -271,8 +272,9 @@ export interface SessionActivity {
 
 /** Filesystem-backed adapter using injected operations (including path syntax).
  * Optional evidence is absent when unreadable; history retains its diagnostics.
- * JSONL may contain a partial trailing event, so decode complete lines separately. */
-export function filesystemSessionData(access:SessionHistoryAccess,store?:SessionHistorySnapshotStore):SessionDataAccess{
+ * JSONL may contain a partial trailing event, so decode complete lines separately.
+ * A domain-owned pure projection applies only to history rows, including reused rows. */
+export function filesystemSessionData(access:SessionHistoryAccess,store?:SessionHistorySnapshotStore,projectRecord?:(row:SessionHistoryRecord)=>SessionHistoryRecord):SessionDataAccess{
     const read=memoisedDocuments(access);
     const directory=async(root:string,id:string,invocation?:string):Promise<string|undefined>=>{
         if(!validObservationSession(id)||invocation!==undefined&&!/^\d+-[A-Za-z0-9_-]+$/.test(invocation))return undefined;
@@ -293,7 +295,7 @@ export function filesystemSessionData(access:SessionHistoryAccess,store?:Session
         }catch{return undefined;}
     };
     return {
-        history:(root,options)=>readHistory(access,root,read,store,options),
+        history:(root,options)=>readHistory(access,root,read,store,options,projectRecord),
         invocation:(root,id)=>readInvocation(access,root,id,read),
         activity:async(root,id,includeActive)=>{
             try{
