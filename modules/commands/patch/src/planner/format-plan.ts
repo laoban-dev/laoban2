@@ -1,6 +1,5 @@
 import type {DeliveryIdentity} from '../evidence/contract';
 import type {FailureAttention,ResolutionPlan} from './resolution-planner';
-import {investigationQueue} from './investigation-order';
 import {pendingCorrections} from './corrections';
 import type {UnverifiedDelivery} from './delivery-attention';
 
@@ -51,7 +50,7 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
         lines.push('', 'Corrections awaiting verification');
         for(const c of awaiting)lines.push('  #'+c.target.number+' — response #'+c.response.number+' integrated; verify affected scope');
     }
-    const queue=investigationQueue(plan.failures);
+    const queue=plan.investigationQueue;
     if(actionable.length){
         lines.push('', 'Investigate ('+actionable.length+') — earliest delivery first');
         for(const f of actionable){

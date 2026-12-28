@@ -606,8 +606,25 @@ The planner binds pure, representation-independent rules to session facts:
 
 `planner/rules.ts` expresses recovery, observation ordering and attribution
 through small typeclass contracts; `failures.ts` and `module-attribution.ts`
-bind the existing evidence interpretation to these rules. The correction
-and attention projections keep the existing public plan and receipt contracts.
-Tests exercise the same rules with tuple and object representations, without
-Git or filesystem access. Session acquisition, CLI decisions and presentation
-remain outside the rule functions.
+bind the existing evidence interpretation to these rules.
+
+Correction and investigation handling follow the same split:
+
+| Layer | Responsibility |
+| --- | --- |
+| Identification (`correction-evidence.ts`, `investigation-evidence.ts`, `attention-identification.ts`) | Match exact references, observations, failure scopes and receipts; handle old or missing evidence. |
+| Rules (`correction-rules.ts`, `investigation-rules.ts`) | Derive proof and investigation state from injected capabilities. No I/O or formatting. |
+| Selection (`investigation-order.ts`, `attention-selection.ts`) | Group unrequested candidates by conversation and observation, order by delivery arrival, retain deliberate replay and legacy selectors. |
+| Display (`format-plan.ts`, `attention-actions.ts`, `status-presentation.ts`) | Render identified evidence and queue anchors; do not match receipts or infer recovery. |
+
+A no-change receipt completes only its investigation, not the failure.
+An integrated answer awaits compatible proof of recovery. A newer response
+to the same target bounds the earlier answer's verification window, even when
+the newer response's scope is ambiguous. An expanded scope needs a new
+request if no existing receipt covers it in full. The plan carries its
+derived queue; status and resolve use the same grouping rule over identified
+attention rows (including legacy actions). No session or delivery format
+changes are needed.
+
+Tests exercise the rules with alternate representations without Git or
+filesystem access, and compare planner, status and resolve decisions.

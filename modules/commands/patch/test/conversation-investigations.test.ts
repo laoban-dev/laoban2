@@ -157,3 +157,36 @@ test('automatic investigation order follows recorded session time, not patch ID 
     const rows=attentionActions(view.items,[],history.map(r=>({...r,started:order.find(o=>o.session===r.session)!.started}))).needsResolution;
     assert.equal(rows.find(r=>r.number===2)?.nextAction,'task resolve 900');
 });
+
+test('expanded symptom scope gives plan, status and resolve the same handover',()=>{
+    const only=integrations[0]!;
+    const failed={...check(14,true),checks:known([
+        report('A',true),
+        {...report('A',true),module:'A',failures:known([{id:'extra',check:'test:2',module:'A',stable:true}])}
+    ])};
+    const request:ResolutionResult={targetSession:checkSession,key:only.key,number:only.number,task:task.id,filename:'patch-196.zip',
+        checkedRevision:failed.revision,sourceRevision:failed.revision,failureIds:['A'],copied:true};
+    const records=[record('request-one',request)];
+    const facts=normalisePlannerEvidence(records,[],project).investigations;
+    const expanded=planResolution({...evidence,integrations:[only],verification:[check(11,false),failed],investigations:facts},ancestry);
+    assert.deepEqual(expanded.investigationQueue.map(g=>g.members.map(m=>[m.delivery.number,m.failures.map(f=>f.failure.id)])),[[[196,['A','extra']]]]);
+    const rows=checkAttention({revision:failed.revision,session:checkSession,state:'failed'},expanded,history);
+    identifyAttention(rows,history,resolutionActivities(records));
+    assert.equal(nextUnrequestedFailure({items:rows,history})?.number,196);
+    assert.equal(attentionActions(rows,[],history).needsResolution[0]?.nextAction,'task resolve 196');
+});
+
+test('status and automatic resolve use the same queue when an incoming answer is visible',()=>{
+    const rows=items(),target=rows.find(i=>i.number===196)!;
+    const manifest={...history.find(i=>i.number===196)!.manifest!,change:{id:'correction',attempt:1}};
+    const response:AttentionItem={state:'ready',filename:'correction.zip',thread:task.id,change:'correction',attempt:1};
+    const links=[{target:{number:196,key:target.key!,session:checkSession},
+        response:{manifest,filename:response.filename,state:'ready'},state:'received — new'}];
+    const view={items:[...rows,response],history,links};
+    const status=attentionActions(view.items,links,history);
+    assert.equal(status.needsResolution.some(i=>i.number===196),false);
+    assert.equal(nextUnrequestedFailure(view)?.number,197);
+    assert.equal(status.needsResolution.find(i=>i.number===198)?.nextAction,'task resolve 198');
+    // Explicit selectors can still replay the old target if desired.
+    assert.deepEqual(investigationMembers(view,target,true).map(i=>i.number),[196,198]);
+});

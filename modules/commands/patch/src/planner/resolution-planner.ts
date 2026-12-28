@@ -35,6 +35,7 @@ export interface ResolutionPlan {
     readonly verified:readonly (DeliveryIdentity&{readonly revision:string})[];
     readonly failures:readonly FailureAttention[];
     readonly corrections:readonly CorrectionAssessment[];
+    readonly investigationQueue:ReturnType<typeof investigationQueue>;
     readonly rebases:readonly AdmissionFact[];
     readonly ignoredRebases:readonly AdmissionFact[];
     readonly unverified:readonly UnverifiedDelivery[];
@@ -115,6 +116,6 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
             ['inconclusive','partial','unverified'].includes(headVerification)?[{action:'retry' as const,reference:history.head}]:
                 headVerification==='failed'&&failures.some(f=>f.actionability==='insufficient-evidence'||f.actionability==='investigate'&&!newInvestigation(f))?[{action:'inspect' as const,reference:history.head}]:[])
     ];
-    return {head:history.head,headVerification,...(current?{headSession:current.session}:{}),outstandingChecks,verified,failures,corrections,rebases,ignoredRebases,unverified,recommended,
+    return {head:history.head,headVerification,...(current?{headSession:current.session}:{}),outstandingChecks,verified,failures,corrections,investigationQueue:queue,rebases,ignoredRebases,unverified,recommended,
         historicalSessions:sorted(evidence.verification.filter(v=>!reachable.has(v.revision)).map(v=>v.session))};
 }

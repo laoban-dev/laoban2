@@ -31,7 +31,7 @@ test('handover distinguishes commissioned scope, separate outstanding failure an
         observedSessions:['check'],lastKnownGood:['good'],candidates:[{number:12,session:'r12',key:'task/change',revision:'a'}],
         otherRevisions:['b'],uncertainCandidates:[],excludedCandidates:[],attributionGaps:[],actionability:'investigate',confidence:'strong-lead',investigations:[]};
     const b:FailureAttention={...a,failure:{...a.failure,id:'B',label:'b.test.ts'},candidates:[{number:13,session:'r13',key:'other/change',revision:'b'}]};
-    const plan:ResolutionPlan={head:'checked',headVerification:'failed',outstandingChecks:[],verified:[],failures:[a,b],corrections:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]};
+    const plan:ResolutionPlan={head:'checked',headVerification:'failed',outstandingChecks:[],verified:[],failures:[a,b],corrections:[],investigationQueue:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]};
     const text=resolutionContext({filename:'a.zip',state:'check failed',session:'check',failureIds:['A']},plan,new Map([
         ['a','feat: A\n\nReason for A\n\nDevelopment-Thread: task\nChange-Id: change\nChange-Attempt: 1\n'],
         ['b','feat: B\n\nReason for B']]));

@@ -2,8 +2,10 @@ import type {PatchServices,AttentionItem} from './index';
 import type {ExecutionContext} from '@laoban/observability';
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {Scope} from './project-scope';
-import type {ResolutionResult,ResolutionTarget,TaskPatch} from './task-activity';
-import {canResolve,itemTask,selectFailure,ignoredFailures,nextUnrequestedFailure,investigationMembers} from './attention-actions';
+import type {ResolutionResult,ResolutionTarget,TaskPatch,ResolutionLink} from './task-activity';
+import {itemTask} from './attention-actions';
+import {canResolve,selectFailure,ignoredFailures,nextUnrequestedFailure,investigationMembers} from './attention-selection';
+import {identifyResponseLinks} from './attention-identification';
 import {resolutionContext} from './planner/resolution-handover';
 import {parseManifest,sameLogicalChange,resolutionIdentity} from './delivery/manifest';
 import type {ResolutionReference} from './delivery/manifest';
@@ -18,6 +20,7 @@ import type {PlannerEvidence} from './evidence/contract';
 interface AttentionView {
     readonly items:readonly AttentionItem[];
     readonly history:readonly TaskPatch[];
+    readonly links?:readonly ResolutionLink[];
     readonly plan:ResolutionPlan|undefined;
     readonly commits:ReadonlyMap<string,string>;
     readonly normalised:PlannerEvidence|undefined;
@@ -50,7 +53,13 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
     if(!selected){
         const prepared=view.items.filter(i=>canResolve(i)&&i.resolution?.copied&&!i.resolution.ignored);
         const investigated=view.items.filter(i=>canResolve(i)&&i.investigation&&!i.resolution?.ignored);
-        if(!prepared.length&&!investigated.length)throw Error('No matching outstanding failed delivery; use patch status to see actions');
+        if(!prepared.length&&!investigated.length){
+            if([...identifyResponseLinks(view.items,view.links??[]).covered].some(canResolve)){
+                s.output('No new resolution requests. An answer has been received; use patch status for current actions.\n');
+                return;
+            }
+            throw Error('No matching outstanding failed delivery; use patch status to see actions');
+        }
         const numbers=(items:readonly AttentionItem[])=>[...new Set(items.map(i=>'#'+i.number))].join(', ');
         s.output('No new resolution requests.\n'+
             (prepared.length?'Handover already prepared for '+numbers(prepared)+'.\n':'')+

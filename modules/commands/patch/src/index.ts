@@ -14,7 +14,7 @@ import {loadTaskInit,taskHandover,taskId} from './task-init';
 import {allocatePatchId,parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
 import {taskPatches,resolutionActivities,resolutionLinks} from './task-activity';
 import type {ResolutionResult,ResolutionActivity,ResolutionLink,TaskPatch} from './task-activity';
-import {identifyAttention,resolveAttention} from './attention-actions';
+import {identifyAttention,resolveAttention} from './attention-identification';
 import {planResolution} from './planner/resolution-planner';
 import {revisionAncestry} from './planner/history';
 import {checkAttention} from './planner/check-attention';
