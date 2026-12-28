@@ -63,6 +63,27 @@ findings with the acquired evidence instead of mutating the inventory.
 using `@laoban/validate`. Invalid parsed descriptors retain their identity and
 document for subsequent inspection, while unreadable documents do not.
 
+`migration-legacy-project-inventory.ts` discovers configuration inheritance,
+scripts and template registrations in declaration order, retaining findings
+from invalid but readable parents. Template declaration interpretation lives in
+the pure `migration-legacy-template-rules.ts` helpers (including independent
+validator-library checks). `migration-legacy-template-inventory.ts` traverses
+parents, registrations and sources using the same offline acquisition boundary.
+Only descriptors are read; source files are inspected for availability.
+Template reuse and cycle detection are local to one discovery. No conversion,
+delete or merge operations are performed by this inventory.
+
+`migration-module-inventory.ts` owns the migration-specific directory scan.
+It independently acquires V1 and V2 descriptors using the existing validators
+and parser, then pairs their evidence and checks names and template
+registrations without filesystem access. The scan returns findings and optional
+package compatibility inputs to the orchestrator.
+`migration-current-template-inventory.ts` retains provisional folder, map and
+orphan catalogue evidence when the strict workspace loader cannot load V2;
+when it succeeds, the existing resolved catalogue (including overrides)
+supplies the authoritative definitions. Normal and initialisation sources
+are inspected for availability, never read by the inventory.
+
 The scan includes ignored descriptor files deliberately, excludes dependency
 and common build trees, registered template folders and nested Git/Laoban
 projects, and does not follow directory symlinks. It checks local legacy
