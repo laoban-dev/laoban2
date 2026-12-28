@@ -1,3 +1,5 @@
+import type {CorrectionAssessment} from './planner/corrections';
+import {isRequested,isInvestigated,resolutionReceipt} from './attention-receipts';
 import type {PatchServices,AttentionItem} from './index';
 import type {ExecutionContext} from '@laoban/observability';
 import {isDocumentObject} from '@laoban/config-discovery';
@@ -14,7 +16,6 @@ import type {Member} from './delivery/package';
 import {discover} from './inbox/discovery';
 import {reason} from './diagnostics';
 import type {ResolutionPlan} from './planner/resolution-planner';
-import {pendingCorrections} from './planner/corrections';
 import type {PlannerEvidence} from './evidence/contract';
 
 interface AttentionView {
@@ -40,9 +41,10 @@ export async function ignoreTasks(s:PatchServices,q:Scope,selector:string,view:A
 export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:string|undefined,view:AttentionView){
     const a=s.patchAccess;
     if(selector){
-        const matched=view.plan?.corrections.filter(c=>String(c.target.number)===selector||c.target.session===selector);
+        const targets=(c:CorrectionAssessment)=>String(c.target.number)===selector||c.target.session===selector;
+        const matched=view.plan?.corrections.filter(targets);
         if(matched?.length&&!view.items.some(i=>canResolve(i)&&(String(i.number)===selector||i.session===selector))){
-            const correction=pendingCorrections(matched).at(-1)??matched.at(-1)!;
+            const correction=view.plan?.pendingCorrections.filter(targets).at(-1)??matched.at(-1)!;
             s.output('Patch #'+correction.target.number+' already has integrated correction #'+correction.response.number+
                 (correction.proof?' — affected failure verified by '+correction.proof.session:' — awaiting verification of the affected scope')+
                 '. No new resolution requested.\nUse patch status for current actions.\n');
@@ -51,8 +53,8 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
     }
     const selected=selector===undefined?nextUnrequestedFailure(view):selectFailure(view,selector);
     if(!selected){
-        const prepared=view.items.filter(i=>canResolve(i)&&i.resolution?.copied&&!i.resolution.ignored);
-        const investigated=view.items.filter(i=>canResolve(i)&&i.investigation&&!i.resolution?.ignored);
+        const prepared=view.items.filter(i=>canResolve(i)&&isRequested(i));
+        const investigated=view.items.filter(i=>canResolve(i)&&isInvestigated(i));
         if(!prepared.length&&!investigated.length){
             if([...identifyResponseLinks(view.items,view.links??[]).covered].some(canResolve)){
                 s.output('No new resolution requests. An answer has been received; use patch status for current actions.\n');
@@ -119,7 +121,7 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
         let extra='';
         let optionalArchive:string|undefined;
         if(!rebase&&report){
-            for(const path of [i.resolution?.archive,i.archive])if(path){
+            for(const path of [resolutionReceipt(i)?.archive,i.archive])if(path){
                 try{if(await s.configFiles.inspect(path)==='file'){optionalArchive=path;break;}}catch{/* Recreate if the earlier file has gone. */}
             }
         }
@@ -128,7 +130,7 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
             // has been removed. Never construct a missing patch from a subject.
             let members:Member[]=[],reusable:string|undefined;
             if(rebase){
-                for(const path of [i.resolution?.archive,i.archive]){
+                for(const path of [resolutionReceipt(i)?.archive,i.archive]){
                     if(!path)continue;
                     try{
                         const old=s.decodeDelivery(await a.read(path));

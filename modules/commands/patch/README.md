@@ -703,3 +703,11 @@ changes are needed.
 
 Tests exercise the rules with alternate representations without Git or
 filesystem access, and compare planner, status and resolve decisions.
+
+Attention now retains the investigation assessment (including its matched
+receipts) and the selected correction assessment, rather than flattening
+them into receipt flags and patch numbers for other consumers to interpret.
+The planner calculates pending corrections once. Link correlation uses the
+planner's proof when available and retains the legacy verification fallback
+for unresolved legacy references. Status and resolve consume the identified
+results; legacy status JSON fields are projected only at the output boundary.

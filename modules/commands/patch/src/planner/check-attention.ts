@@ -2,7 +2,6 @@ import type {AttentionItem} from '../index';
 import type {Verification} from '../attention';
 import type {TaskPatch} from '../task-activity';
 import type {ResolutionPlan,FailureAttention} from './resolution-planner';
-import {pendingCorrections} from './corrections';
 import {describeFailure} from './format-plan';
 
 /** A check (standalone, direct or shared) is not a diagnosis. Preserve the observation session,
@@ -17,7 +16,7 @@ export function checkAttention(check:Verification,plan:ResolutionPlan|undefined,
     const actionable=failures.filter(f=>f.actionability==='investigate');
     const candidates=new Map(actionable.flatMap(f=>f.candidates.map(c=>[JSON.stringify([c.key,c.session]),c] as const)));
     const numbers=[...new Set(actionable.flatMap(f=>f.candidates.map(c=>c.number)))];
-    const corrections=pendingCorrections(plan?.corrections??[]).filter(c=>c.failureSession===session);
+    const corrections=(plan?.pendingCorrections??[]).filter(c=>c.failureSession===session);
     const result:AttentionItem[]=[];
     const add=(p:TaskPatch,scope:readonly FailureAttention[])=>{
         if(result.some(i=>i.key===p.key&&i.deliverySession===p.session))return;

@@ -1,3 +1,4 @@
+import {identifyAttention} from '../../src/attention-identification';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ignoredFailures,selectFailure,attentionActions} from '../../src/attention-actions';
@@ -7,6 +8,7 @@ import type {ResolutionActivity} from '../../src/task-activity';
 const first:AttentionItem={filename:'first.zip',number:17,session:'first',key:'review/first',thread:'review',title:'Review',attempt:1,revision:'a'.repeat(40),state:'rebase required'};
 const second:AttentionItem={filename:'second.zip',number:42,session:'second',key:'migration/second',thread:'migration',title:'Migration',attempt:2,state:'check failed'};
 const activity:ResolutionActivity={targetSession:'second',key:'migration/second',number:42,filename:'second.zip',copied:false,ignored:true,session:'ignored',started:null,completed:null};
+const withReceipt=(i:AttentionItem,receipt:ResolutionActivity)=>{const row={...i};identifyAttention([row],[],[receipt]);return row;};
 const view={items:[first,second,{...first,number:99,session:'ready',state:'ready'}],history:[{session:'second'},{session:'first'}]};
 
 test('failure selection follows receipt history rather than input order',()=>{
@@ -15,12 +17,12 @@ test('failure selection follows receipt history rather than input order',()=>{
     assert.equal(selectFailure(view,'17'),first);
     assert.equal(selectFailure(view,'second'),second);
     for(const selector of ['-2','99','999999','0','x'])assert.throws(()=>selectFailure(view,selector),/No matching outstanding/);
-    const ignored={...view,items:[first,{...second,resolution:activity}]};
+    const ignored={...view,items:[first,withReceipt(second,activity)]};
     assert.equal(selectFailure(ignored,undefined),first);
     assert.throws(()=>selectFailure(ignored,'42'),/No matching outstanding/);
     const standalone={...second,session:'check',deliverySession:'second',state:'check inconclusive'};
     assert.equal(selectFailure({...view,items:[first,standalone]},undefined),standalone);
-    const correction={...second,correctionNumber:43};
+    const correction={...second,correction:{target:{number:42,key:second.key!,session:second.session!},response:{number:43,key:'review/fix',session:'fix',revision:'fixed'},failureSession:second.session!,failureIds:[]}};
     assert.equal(selectFailure({...view,items:[first,correction]},undefined),first);
     assert.deepEqual(view.items.slice(0,2),[first,second]);
 });
@@ -52,7 +54,7 @@ test('bulk ignore validates every selector before returning any records',()=>{
 });
 
 test('automatic resolution skips a copied request but explicit selectors can replay it',()=>{
-    const copied={...second,resolution:{...activity,ignored:false,copied:true}};
+    const copied=withReceipt(second,{...activity,ignored:false,copied:true});
     const requested={...view,items:[first,copied]};
     assert.equal(selectFailure(requested,undefined),first);
     assert.equal(selectFailure(requested,'42'),copied);
@@ -60,5 +62,5 @@ test('automatic resolution skips a copied request but explicit selectors can rep
     assert.equal(selectFailure(requested,'-1'),first);
     assert.equal(attentionActions(requested.items,[]).resolutionRequested[0]?.number,42);
     assert.throws(()=>selectFailure({...view,items:[copied]},undefined),/No matching outstanding/);
-    assert.equal(selectFailure({...view,items:[{...copied,resolution:{...copied.resolution,copied:false}}]},undefined)?.number,42);
+    assert.equal(selectFailure({...view,items:[withReceipt(copied,{...activity,ignored:false,copied:false})]},undefined)?.number,42);
 });

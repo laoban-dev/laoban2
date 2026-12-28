@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {defaultExecutionContext} from '@laoban/observability';
 import type {Evidence,SnapshotGraph} from '@laoban/module-discovery';
 import type {AttentionItem,DeliveryHistoryRecord,PatchServices} from '../src';
-import type {TaskPatch,ResolutionResult} from '../src/task-activity';
+import type {TaskPatch,ResolutionResult,ResolutionActivity} from '../src/task-activity';
 import {resolutionActivities} from '../src/task-activity';
 import {identifyAttention,investigationMembers,attentionActions,nextUnrequestedFailure} from '../src/attention-actions';
 import {resolveTask} from '../src/task-resolution';
@@ -52,17 +52,18 @@ test('group only scoped, outstanding candidates of the same thread, check and re
     assert.equal(actions.find(a=>a.number===198)?.nextAction,'task resolve 196');
     assert.equal(actions.find(a=>a.number===196)?.nextAction,'task resolve 196');
     assert.equal(actions.find(a=>a.number===197)?.nextAction,'task resolve 197');
+    const withReceipt=(i:AttentionItem,receipt:ResolutionActivity)=>{const row={...i};identifyAttention([row],[],[receipt]);return row;};
     const variants:AttentionItem[]=[
         {...anchor,number:201,session:'later'}, {...anchor,number:202,checkedRevision:sha(15)},
         {...anchor,number:203,state:'rebase required'}, {...anchor,number:204,failureIds:undefined},
-        {...anchor,number:205,thread:other.id}, {...anchor,number:206,correctionNumber:210},
-        {...anchor,number:207,resolution:{session:'ignored',started:null,completed:null,targetSession:checkSession,key:anchor.key!,number:207,filename:'ignored.zip',ignored:true,copied:false}},
+        {...anchor,number:205,thread:other.id}, {...anchor,number:206,correction:{target:{number:206,key:anchor.key!,session:checkSession},response:{number:210,session:'fix',key:'review/fix',revision:sha(15)},failureSession:checkSession,failureIds:[]}},
+        withReceipt({...anchor,number:207},{session:'ignored',started:null,completed:null,targetSession:checkSession,key:anchor.key!,number:207,filename:'ignored.zip',ignored:true,copied:false}),
     ];
     assert.deepEqual(investigationMembers({items:[...all,...variants],history},anchor,false).map(i=>i.number),[198,196]);
     assert.deepEqual(investigationMembers({items:all,history},variants[2]!,false),[variants[2]]);
     const sibling=all.find(i=>i.number===196)!;
-    const prepared={...sibling,resolution:{session:'prior-request',started:null,completed:null,targetSession:checkSession,
-        key:sibling.key!,number:sibling.number!,filename:sibling.filename,copied:true}};
+    const prepared=withReceipt(sibling,{session:'prior-request',started:null,completed:null,targetSession:checkSession,
+        key:sibling.key!,number:sibling.number!,filename:sibling.filename,copied:true});
     for(const replay of [false,true])assert.deepEqual(investigationMembers({items:[anchor,prepared],history},anchor,replay),[anchor]);
 });
 
@@ -93,7 +94,7 @@ test('one clipboard handover per conversation, exact scopes survive sessions and
     };
     const resolve=(selector?:string)=>resolveTask(services,context,q,selector,view());
     await assert.rejects(resolve(),/clipboard unavailable/);
-    assert.equal(view().items.filter(i=>i.resolution?.copied).length,0);
+    assert.equal(view().items.filter(i=>i.investigationResult?.state==='requested').length,0);
     failCopy=false;
     await resolve();
     assert.match(output.join(''),/Selected investigation — Tasks and Patchs — #196, #198/);

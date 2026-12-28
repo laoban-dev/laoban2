@@ -7,11 +7,19 @@ export interface InvestigationOps<I,R> {
     readonly unconfirmed:(receipt:R)=>boolean;
 }
 
+export interface InvestigationAssessment<R> {
+    readonly state:'ignored'|'no-change'|'requested'|'unrequested';
+    readonly ignored:R|undefined;
+    readonly request:R|undefined;
+    readonly noChange:R|undefined;
+    readonly unconfirmed:R|undefined;
+}
+
 /** Receipts are supplied newest first. An unchanged replay does not undo a
  * completed investigation; a new source or expanded scope can. None of these
  * states is verification evidence. */
 export function investigationRules<I,R>(ops:InvestigationOps<I,R>){
-    const identify=(receipts:readonly R[])=>(i:I)=>{
+    const identify=(receipts:readonly R[])=>(i:I):InvestigationAssessment<R>=>{
         const matching=receipts.filter(r=>ops.addresses(r,i));
         const requests=matching.filter(r=>ops.requested(r,i));
         const request=requests[0];

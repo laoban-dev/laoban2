@@ -1,3 +1,4 @@
+import {identifyAttention} from '../../src/attention-identification';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {AttentionItem,AttentionView,ChangeManifest,DeliveryHistoryRecord} from '../../src';
@@ -61,9 +62,9 @@ test('task overview, details, history filters and messages use the same acquired
 test('resolution request and ignore change actions, not retained delivery evidence',async()=>{
     const view=snapshot();
     const resolution:ResolutionActivity={targetSession:red.session,key:red.key,number:red.number,filename:red.filename,task:'rebase',copied:true,session:'resolve',started:null,completed:null};
-    view.items[0]!.resolution=resolution;view.resolutions.push(resolution);
+    identifyAttention(view.items,view.history,[resolution]);view.resolutions.push(resolution);
     assert.match(await tasks(view),/Rebase task.*Paste handover #1 \/ await response/);
-    view.items[0]!.resolution={...resolution,copied:false,ignored:true};
+    identifyAttention(view.items,view.history,[{...resolution,copied:false,ignored:true}]);
     assert.match(await tasks(view),/1 ignored/);
     assert.doesNotMatch(await tasks(view),/task resolve 1(?:\s|$)/);
     assert.equal(view.history.find(p=>p.key===red.key)?.state,'rebase required');

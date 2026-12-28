@@ -1,11 +1,12 @@
+import {isIgnored,isUnrequested} from './attention-receipts';
 import {deliveryArrival,investigationGroupKey,commissionQueue} from './planner/investigation-order';
 import type {AttentionItem} from './index';
 import {identifyResponseLinks} from './attention-identification';
 import type {TaskPatch,ResolutionResult,ResolutionLink} from './task-activity';
 
-export const canResolve=(i:AttentionItem)=>i.correctionNumber===undefined&&!(i.batch&&i.inspectSession)&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
-const unrequested=(i:AttentionItem)=>!i.resolution?.copied&&!i.investigation;
-const requestSession=(i:AttentionItem)=>i.investigation?.noChange?.requestSession??(i.resolution?.copied?i.resolution.session:undefined);
+export const canResolve=(i:AttentionItem)=>!i.correction&&!(i.batch&&i.inspectSession)&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
+const unrequested=isUnrequested;
+const requestSession=(i:AttentionItem)=>i.investigationResult?.noChange?.noChange?.requestSession??i.investigationResult?.request?.session;
 // Selection uses the already acquired attention view; it does not inspect Git.
 interface FailureSelection {
     items:readonly AttentionItem[];
@@ -14,7 +15,7 @@ interface FailureSelection {
 }
 function orderedFailures(view:FailureSelection,forIgnore=false):AttentionItem[]{
     const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
-    return view.items.filter(i=>(canResolve(i)||forIgnore&&!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed')&&!i.resolution?.ignored).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
+    return view.items.filter(i=>(canResolve(i)||forIgnore&&!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed')&&!isIgnored(i)).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
 }
 /** Prepared handovers and completed investigations are not new requests.
  * Explicit selectors still permit a deliberate replay; neither clears failure. */

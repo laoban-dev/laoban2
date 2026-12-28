@@ -1,3 +1,4 @@
+import {isIgnored,isRequested,attentionItemJson} from './attention-receipts';
 import type {Output} from '@laoban/observability';
 import {historyTable} from '@laoban/command-history';
 import type {AttentionView} from './index';
@@ -15,14 +16,14 @@ interface StatusOptions {json?:boolean;all?:boolean;full?:boolean;fullMessage?:b
 export async function presentAttention(snapshot:AttentionView,o:StatusOptions,limit:number,output:Output){
     const {threads,history,resolutions,evidence,ancestor,plan,threadDeliveries,commits:_commits,normalised,...view}=snapshot;
     const recovered=await recentRecoveries(history,evidence,view.links,view.revision,ancestor,history.length,normalised);
-    const visibleRecovered=recovered.filter(r=>!view.items.some(i=>i.key===r.patch.key&&(i.correctionNumber!==undefined||i.failureIds?.length&&canResolve(i)))).slice(0,limit);
+    const visibleRecovered=recovered.filter(r=>!view.items.some(i=>i.key===r.patch.key&&(!!i.correction||i.failureIds?.length&&canResolve(i)))).slice(0,limit);
     const seenVerified=new Set<string>();
     const verified=new Set(plan?.verified.map(d=>d.session));
     const recent=history.filter(r=>{if((r.state!=='verified'&&!verified.has(r.session))||seenVerified.has(r.key)||view.items.some(i=>i.revision===r.revision&&i.state==='check failed'))return false;seenVerified.add(r.key);return true;}).slice(0,limit);
     const actions=attentionActions(view.items,view.links,history);
     const recoveredKeys=new Set(visibleRecovered.map(r=>r.patch.key));
     const visibleRecent=recent.filter(r=>!recoveredKeys.has(r.key));
-    if(o.json){output(JSON.stringify({...view,recent,recovered:visibleRecovered,actions},null,2)+'\n');return;}
+    if(o.json){output(JSON.stringify({...view,items:view.items.map(attentionItemJson),recent,recovered:visibleRecovered,actions},null,2)+'\n');return;}
     output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
     if(!o.full){
         if(plan?.headVerification==='failed'&&view.session){
@@ -46,17 +47,17 @@ export async function presentAttention(snapshot:AttentionView,o:StatusOptions,li
     }
     if(!view.items.length)output('No outstanding deliveries\n');
     const groups=[
-        ['Ignored',view.items.filter(i=>i.resolution?.ignored)],
-        ['Needs your attention',view.items.filter(i=>!i.resolution?.ignored&&(!i.resolution?.copied||!!i.responses?.length)&&i.state!=='ready'&&!['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
+        ['Ignored',view.items.filter(i=>isIgnored(i))],
+        ['Needs your attention',view.items.filter(i=>!isIgnored(i)&&(!isRequested(i)||!!i.responses?.length)&&i.state!=='ready'&&!['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
         ['Incoming',view.items.filter(i=>i.state==='ready')],
         ['In progress',view.items.filter(i=>['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state))],
-        ['Resolution requested (clipboard prepared)',view.items.filter(i=>!i.resolution?.ignored&&i.resolution?.copied&&!i.responses?.length)]
+        ['Resolution requested (clipboard prepared)',view.items.filter(i=>!isIgnored(i)&&isRequested(i)&&!i.responses?.length)]
     ] as const;
     for(const [title,rows] of groups){
         if(!rows.length)continue;
         output('\n'+title+'\n');
         output(historyTable([['PATCH FILE','#','TASK','COMMIT MESSAGE','STATUS','NEXT ACTION'],...rows.flatMap(i=>messageRows([
-            i.filename,String(i.number??'—'),itemTask(i),i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.state,i.resolution?.ignored?'—':nextAction(i)],3,history.find(p=>p.session===(i.deliverySession??i.session))?.message??i.message??i.subject,o.fullMessage))]));
+            i.filename,String(i.number??'—'),itemTask(i),i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.state,isIgnored(i)?'—':nextAction(i)],3,history.find(p=>p.session===(i.deliverySession??i.session))?.message??i.message??i.subject,o.fullMessage))]));
         if(o.full)for(const i of rows){
             output('  '+i.filename+(i.revision?' @ '+i.revision:'')+(i.session?' ('+i.session+')':'')+'\n');
             if(i.reason)output('  Reason: '+i.reason+'\n');
@@ -80,11 +81,11 @@ export function presentThreads(view:AttentionView,o:StatusOptions,output:Output)
     const existing=new Map(view.threads.map(t=>[t.id,{...t,state:t.state as string}]));
     for(const i of view.items)if(i.thread&&!existing.has(i.thread))existing.set(i.thread,{id:i.thread,title:i.title??i.thread,state:'incoming'});
     const rows=[...existing.values()].map(t=>{
-        const items=view.items.filter(i=>i.thread===t.id&&!i.resolution?.ignored);
+        const items=view.items.filter(i=>i.thread===t.id&&!isIgnored(i));
         return {...t,attention:items,summary:items.length?items.map(i=>i.state).filter((x,i,a)=>a.indexOf(x)===i).join(', '):
             t.state==='closed'?'closed':t.revision?'no outstanding deliveries':'no deliveries yet'};
     }).filter(t=>o.all||t.state!=='closed'||t.attention.length).sort((a,b)=>Number(!!b.attention.length)-Number(!!a.attention.length)||a.id.localeCompare(b.id));
-    if(o.json){output(JSON.stringify(rows,null,2)+'\n');return;}
+    if(o.json){output(JSON.stringify(rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)})),null,2)+'\n');return;}
     if(!rows.length){output('No development threads\n');return;}
     output(historyTable([['THREAD','TITLE','STATE','LAST DELIVERY','REVISION','ATTENTION'],...rows.map(t=>[
         t.id,t.title,t.state,t.deliveryFile??'—',t.revision?.slice(0,12)??'—',t.summary])]));
@@ -101,7 +102,7 @@ export async function presentTaskStatus(view:AttentionView,pattern:string|undefi
     if(pattern!==undefined){
         let regex:RegExp;try{regex=new RegExp(pattern,'i');}catch{throw Error('Invalid task regular expression: '+pattern);}
         selected=[...tasks].filter(([id,title])=>regex.test(id)||regex.test(title)).map(([id])=>id);
-    }else selected=[...tasks.keys()].filter(id=>o.all||view.threads.find(t=>t.id===id)?.state!=='closed'||view.items.some(i=>i.thread===id&&!i.resolution?.ignored));
+    }else selected=[...tasks.keys()].filter(id=>o.all||view.threads.find(t=>t.id===id)?.state!=='closed'||view.items.some(i=>i.thread===id&&!isIgnored(i)));
     if(pattern!==undefined&&!selected.length){output('No matching development tasks.\n');return;}
     // Retain most recent task first in the structured/detail history.
     if(latest?.manifest&&selected.includes(latest.manifest.thread.id))selected=[latest.manifest.thread.id,...selected.filter(id=>id!==latest.manifest!.thread.id)];
@@ -112,19 +113,19 @@ export async function presentTaskStatus(view:AttentionView,pattern:string|undefi
         return {id,title:tasks.get(id)??id,history,attention:view.items.filter(i=>i.thread===id),resolutions:view.resolutions.filter(r=>r.task===id),links:view.links.filter(l=>l.target.key.startsWith(id+'/')||l.response.manifest.thread.id===id||view.resolutions.some(r=>r.task===id&&r.targetSession===l.target.session))};
     });
     if(pattern===undefined&&!o.full){
-        const recovered=(await recentRecoveries(view.history,view.evidence,view.links,view.revision,view.ancestor,view.history.length,view.normalised)).filter(r=>!view.items.some(i=>i.key===r.patch.key&&(i.correctionNumber!==undefined||i.failureIds?.length&&canResolve(i))));
+        const recovered=(await recentRecoveries(view.history,view.evidence,view.links,view.revision,view.ancestor,view.history.length,view.normalised)).filter(r=>!view.items.some(i=>i.key===r.patch.key&&(!!i.correction||i.failureIds?.length&&canResolve(i))));
         const overview=taskOverview(rows.map(r=>({...r,thread:view.threads.find(t=>t.id===r.id),lastDelivery:view.threadDeliveries.get(r.id)})),attentionActions(view.items,view.links,view.history),view.plan,recovered);
         const head={project:view.project,revision:view.revision,check:view.check,session:view.session,dirty:view.dirty,headMoved:view.headMoved,
             lastReceipt:latest?.manifest?{number:latest.number,task:tasks.get(latest.manifest.thread.id)??latest.manifest.thread.title,change:latest.manifest.change.id}:undefined};
-        if(o.json){output(JSON.stringify({head,overview,recovered:recovered.slice(0,5),tasks:rows},null,2)+'\n');return;}
+        if(o.json){output(JSON.stringify({head,overview,recovered:recovered.slice(0,5),tasks:rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)}))},null,2)+'\n');return;}
         output(formatTaskOverview(head,overview,recovered,o.fullMessage));return;
     }
-    if(o.json){output(JSON.stringify({tasks:rows},null,2)+'\n');return;}
+    if(o.json){output(JSON.stringify({tasks:rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)}))},null,2)+'\n');return;}
     if(!rows.length){output('No active development tasks.\n');return;}
     for(const t of rows){
         output('\nTask: '+t.title+' ('+t.id+')\n');
         if(t.attention.length)output(historyTable([['#','PATCH FILE','COMMIT MESSAGE','STATUS','NEXT ACTION'],...t.attention.flatMap(i=>messageRows([
-            String(i.number??'—'),i.filename,i.resolution?.ignored?'ignored — '+i.state:i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.resolution?.copied?'resolution requested — '+i.state:i.state,i.resolution?.ignored?'—':nextAction(i)],2,t.history.find(r=>r.session===i.session)?.message??i.subject,o.fullMessage))]));
+            String(i.number??'—'),i.filename,isIgnored(i)?'ignored — '+i.state:i.responses?.length?i.state+' — '+resolutionSummary(i.responses):isRequested(i)?'resolution requested — '+i.state:i.state,isIgnored(i)?'—':nextAction(i)],2,t.history.find(r=>r.session===i.session)?.message??i.subject,o.fullMessage))]));
         if(t.history.length)output('\nDelivery history\n'+historyTable([['#','ATTEMPT','PATCH FILE','COMMIT MESSAGE','RESULT','COMMIT','SESSION'],...t.history.flatMap(r=>messageRows([
             String(r.number),String(r.manifest?.change.attempt??'—'),r.filename,r.state+(r.batch?' ('+batchLabel(r.batch,r.session)+')':''),r.revision?.slice(0,12)??'—',r.session],3,r.message??r.subject,o.fullMessage))]));
         else output('No recorded deliveries.\n');

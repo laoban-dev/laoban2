@@ -1,3 +1,4 @@
+import type {CorrectionAssessment} from './planner/corrections';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {selectSessionHistory} from '@laoban/session';
 import type {DeliveryHistoryRecord} from './index';
@@ -105,13 +106,18 @@ export interface ResolutionLink {target:ResolutionReference;response:ResponseDel
  * a response until its integrated revision has definitive successful evidence. */
 export async function resolutionLinks(history:readonly TaskPatch[],requests:readonly ResolutionActivity[],
     incoming:readonly ResponseDelivery[],evidence:readonly import('./attention').Verification[],
-    reachable:(revision:string)=>Promise<boolean>):Promise<ResolutionLink[]>{
+    reachable:(revision:string)=>Promise<boolean>,corrections:readonly CorrectionAssessment[]=[]):Promise<ResolutionLink[]>{
     const recorded=history.flatMap(p=>p.manifest?[{...p,manifest:p.manifest}]:[]);
     const sources=[...incoming.filter(p=>!recorded.some(r=>r.manifest&&logicalKey(r.manifest)===logicalKey(p.manifest)&&r.manifest.change.attempt===p.manifest.change.attempt)),...recorded];
     const links:ResolutionLink[]=[];
     const reach=new Map<string,Promise<boolean>>();
     for(const response of sources){
         for(const target of response.manifest.resolves??[]){
+            // A modern assessment owns the proof. Legacy links (including
+            // rebases) still use the recorded verification fallback.
+            const assessment=corrections.find(c=>c.target.session===target.session&&c.target.key===target.key&&
+                c.target.number===target.number&&c.response.session===response.session);
+            if(assessment?.proof){links.push({target,response,state:'verified',proof:assessment.proof});continue;}
             const original=history.find(r=>r.session===target.session&&r.key===target.key&&r.number===target.number&&
                 ['rebase required','check failed','check inconclusive'].includes(r.state));
             const request=requests.find(r=>r.copied&&!r.ignored&&r.targetSession===target.session&&r.key===target.key&&r.number===target.number);
@@ -129,7 +135,7 @@ export async function resolutionLinks(history:readonly TaskPatch[],requests:read
                     const checked=checkedRevision(definitive);
                     let valid=reach.get(checked);
                     if(!valid){valid=reachable(checked);reach.set(checked,valid);}
-                    state=await valid?'verified':'revision not reachable';
+                    state=await valid?(assessment?'received — verification inconclusive':'verified'):'revision not reachable';
                 }else if(definitive?.state==='failed')state='received — check failed';
                 else if(response.state==='verified')state='received — verification inconclusive';
             }

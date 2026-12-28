@@ -1,3 +1,4 @@
+import {isIgnored} from './attention-receipts';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {runWithObservability,reportOutcome} from '@laoban/command-support';
@@ -14,6 +15,8 @@ import {loadTaskInit,taskHandover,taskId} from './task-init';
 import {allocatePatchId,parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
 import {taskPatches,resolutionActivities,resolutionLinks} from './task-activity';
 import type {ResolutionResult,ResolutionActivity,ResolutionLink,TaskPatch} from './task-activity';
+import type {InvestigationAssessment} from './planner/investigation-rules';
+import type {CorrectionAssessment} from './planner/corrections';
 import {identifyAttention,resolveAttention} from './attention-identification';
 import {planResolution} from './planner/resolution-planner';
 import {revisionAncestry} from './planner/history';
@@ -262,7 +265,7 @@ export interface AttentionItem {
     thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number|undefined;filename:string;state:string;
     revision?:string|undefined;session?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;subject?:string|undefined;message?:string|undefined;reason?:string|undefined;
     deliverySession?:string|undefined;checkedRevision?:string|undefined;candidateNumbers?:number[]|undefined;failureScopes?:readonly string[]|undefined;failureIds?:readonly string[]|undefined;
-    number?:number|undefined;key?:string|undefined;batch?:VerificationBatch|undefined;resolution?:ResolutionActivity|undefined;investigation?:ResolutionActivity|undefined;responses?:ResolutionLink[]|undefined;inspectSession?:string|undefined;correctionNumber?:number|undefined;
+    number?:number|undefined;key?:string|undefined;batch?:VerificationBatch|undefined;investigationResult?:InvestigationAssessment<ResolutionActivity>|undefined;responses?:ResolutionLink[]|undefined;inspectSession?:string|undefined;correction?:CorrectionAssessment|undefined;
 }
 async function attention(s:PatchServices,q:Scope){
     const a=s.patchAccess;
@@ -385,7 +388,7 @@ async function attention(s:PatchServices,q:Scope){
     identifyAttention(items,history,resolutions);
     const rawLinks=await resolutionLinks(history,resolutions,candidates.flatMap(c=>c.manifest&&c.manifest.project===q.project&&
         !['committed','superseded','wrong-project','already-applied','applied','invalid'].includes(c.state)?
-        [{manifest:c.manifest,filename:a.fileName(c.path),state:c.state}]:[]),evidence,revision=>ancestor(revision,q.head));
+        [{manifest:c.manifest,filename:a.fileName(c.path),state:c.state}]:[]),evidence,revision=>ancestor(revision,q.head),plan?.corrections);
     const {links,outstanding}=resolveAttention(items,history,rawLinks,plan);
     return {project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items:outstanding,threads,history,resolutions,links,evidence,ancestor,plan,threadDeliveries,commits,normalised};
 }
@@ -454,7 +457,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         action:async([thread]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             if(!id(thread))throw Error('Invalid development thread ID');
             const q=await scope(s,o),view=await attention(s,q);
-            const t=view.threads.find(t=>t.id===thread),outstanding=view.items.filter(i=>i.thread===thread&&!i.resolution?.ignored);
+            const t=view.threads.find(t=>t.id===thread),outstanding=view.items.filter(i=>i.thread===thread&&!isIgnored(i));
             if(!t&&!outstanding.length)throw Error('Unknown development thread: '+thread);
             s.output('Thread: '+thread+' — '+(t?.title??outstanding[0]?.title??thread)+'\nState: '+(t?.state??'incoming')+'\n');
             for(const i of outstanding)s.output('  '+i.filename+' — '+i.state+(i.session?' ('+i.session+')':'')+(i.archive?' → '+i.archive:'')+'\n');

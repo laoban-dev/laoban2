@@ -1,3 +1,4 @@
+import type {ResolutionPlan} from '../../src/planner/resolution-planner';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {attentionActions,identifyAttention,resolveAttention,selectFailure,nextUnrequestedFailure} from '../../src/attention-actions';
@@ -59,9 +60,9 @@ test('ignore attaches only to the exact attempt and check session even when the 
     const newer={...red,session:'newer',manifest:manifest('red',2)};
     const rows=[item(red),item(newer),{...item(newer),session:'later-check',deliverySession:newer.session}];
     identifyAttention(rows,[newer,red],[ignored]);
-    assert.equal(rows[0]?.resolution,ignored);
-    assert.equal(rows[1]?.number,17);assert.equal(rows[1]?.resolution,undefined);
-    assert.equal(rows[2]?.number,17);assert.equal(rows[2]?.resolution,undefined);
+    assert.equal(rows[0]?.investigationResult?.ignored,ignored);
+    assert.equal(rows[1]?.number,17);assert.equal(rows[1]?.investigationResult?.request,undefined);
+    assert.equal(rows[2]?.number,17);assert.equal(rows[2]?.investigationResult?.request,undefined);
     const actions=attentionActions(rows,[]);
     assert.equal(actions.ignored.length,1);
     assert.deepEqual(actions.needsResolution.map(a=>a.session),['newer','later-check']);
@@ -72,12 +73,12 @@ test('attention gets patch numbers only from retained session evidence',()=>{
     identifyAttention([unrecorded],[],[request]);
     assert.equal(unrecorded.number,undefined);
     assert.equal(unrecorded.key,undefined);
-    assert.equal(unrecorded.resolution,undefined);
+    assert.equal(unrecorded.investigationResult?.request,undefined);
     const recorded=ready(red);
     identifyAttention([recorded],[red],[request]);
     assert.equal(recorded.number,17);
     assert.equal(recorded.key,red.key);
-    assert.equal(recorded.resolution,undefined);
+    assert.equal(recorded.investigationResult?.request,undefined);
 });
 
 test('a no-change investigation ends only its exact scoped request, not the outstanding failure',()=>{
@@ -86,10 +87,10 @@ test('a no-change investigation ends only its exact scoped request, not the outs
     const matching:AttentionItem={...item(red),failureIds:['compile-a']};
     const independent:AttentionItem={...item(red),failureIds:['compile-b']};
     identifyAttention([matching,independent],[red],[receipt,scoped]);
-    assert.equal(matching.investigation,receipt);
-    assert.equal(matching.resolution,undefined);
-    assert.equal(independent.investigation,undefined);
-    assert.equal(independent.resolution,undefined);
+    assert.equal(matching.investigationResult?.noChange,receipt);
+    assert.equal(matching.investigationResult?.state,'no-change');
+    assert.equal(independent.investigationResult?.noChange,undefined);
+    assert.equal(independent.investigationResult?.state,'unrequested');
     const view={items:[matching,independent],history:[red]};
     assert.equal(nextUnrequestedFailure(view),independent);
     assert.equal(selectFailure({items:[matching],history:[red]},'17'),matching);
@@ -104,7 +105,7 @@ test('a no-change investigation ends only its exact scoped request, not the outs
         {...item(red),failureIds:['compile-a','compile-b']}
     ] satisfies AttentionItem[]){
         identifyAttention([changed],[red],[receipt,scoped]);
-        assert.equal(changed.investigation,undefined);
+        assert.equal(changed.investigationResult?.noChange,undefined);
         assert.equal(nextUnrequestedFailure({items:[changed],history:[red]}),changed);
     }
     assert.equal(nextUnrequestedFailure({items:[matching],history:[red]}),undefined);
@@ -112,10 +113,37 @@ test('a no-change investigation ends only its exact scoped request, not the outs
     // A duplicate clipboard handover cannot erase the earlier conclusion.
     const duplicate={...scoped,session:'duplicate'};
     identifyAttention([matching],[red],[duplicate,receipt,scoped]);
-    assert.equal(matching.investigation,receipt);
+    assert.equal(matching.investigationResult?.noChange,receipt);
     assert.equal(nextUnrequestedFailure({items:[matching],history:[red]}),undefined);
     const refreshed={...duplicate,sourceRevision:'c'.repeat(40)};
     identifyAttention([matching],[red],[refreshed,receipt,scoped]);
-    assert.equal(matching.investigation,undefined);
-    assert.equal(matching.resolution,refreshed);
+    assert.equal(matching.investigationResult?.noChange,undefined);
+    assert.equal(matching.investigationResult?.request,refreshed);
+});
+
+test('modern correction proof is retained once and cannot hide an independent open scope',async()=>{
+    const response={...fixed,manifest:{...fixed.manifest!,resolves:[ref(red)]}};
+    const target=ref(red);
+    const assessment={target,response:{session:response.session,key:response.key,number:response.number,revision:response.revision!},
+        failureSession:red.session,failureIds:['scope-a'],proof:{session:'later-check',revision:response.revision!}};
+    const history=[response,red];
+    const links=await resolutionLinks(history,[],[],[],async()=>{throw Error('Do not recalculate modern proof');},[assessment]);
+    assert.equal(links[0]?.proof,assessment.proof);
+    assert.equal(links[0]?.state,'verified');
+    const {proof:_proof,...pending}=assessment;
+    const legacyGreen:Verification={revision:response.revision!,session:response.session,state:'passed'};
+    const unproved=await resolutionLinks(history,[],[],[legacyGreen],async()=>true,[pending]);
+    assert.equal(unproved[0]?.state,'received — verification inconclusive');
+    const plan:ResolutionPlan={head:response.revision!,headVerification:'partial',outstandingChecks:[],verified:[],failures:[],
+        corrections:[pending],pendingCorrections:[pending],investigationQueue:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]};
+    const waiting=item(red);
+    identifyAttention([waiting],history,[]);
+    const projected=resolveAttention([waiting],history,unproved,plan);
+    assert.equal(projected.outstanding[0]?.correction,pending);
+    assert.equal(attentionActions(projected.outstanding,projected.links).resolutionReceived[0]?.status,'correction #43 integrated — verify scope');
+    const independent={...item(red),failureIds:['scope-b']};
+    identifyAttention([independent],history,[]);
+    const remaining=resolveAttention([independent],history,links,{...plan,corrections:[assessment],pendingCorrections:[]});
+    assert.equal(remaining.outstanding[0]?.correction,undefined);
+    assert.equal(nextUnrequestedFailure({items:remaining.outstanding,history}),independent);
 });

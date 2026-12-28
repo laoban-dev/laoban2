@@ -1,3 +1,4 @@
+import {isIgnored,isRequested,isInvestigated} from './attention-receipts';
 import {batchLabel} from './delivery/verification-batch';
 import type {AttentionItem} from './index';
 import type {ResolutionLink,TaskPatch} from './task-activity';
@@ -5,8 +6,8 @@ import type {ResolutionLink,TaskPatch} from './task-activity';
 import {identifyResponseLinks} from './attention-identification';
 import {canResolve,attentionQueue,investigationKey} from './attention-selection';
 export {canResolve,attentionQueue,nextUnrequestedFailure,investigationMembers,selectFailure,ignoredFailures} from './attention-selection';
-export const nextAction=(i:AttentionItem)=>i.correctionNumber!==undefined?'laoban check --all --build':i.responses?.some(l=>l.state==='received — new')?'patch receive':
-    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':i.inspectSession?'laoban log --failure --session '+i.inspectSession+' --clip':i.investigation?'laoban log --failure --session '+i.session+' --clip':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
+export const nextAction=(i:AttentionItem)=>!!i.correction?'laoban check --all --build':i.responses?.some(l=>l.state==='received — new')?'patch receive':
+    i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state))?'Wait / check status':i.inspectSession?'laoban log --failure --session '+i.inspectSession+' --clip':isInvestigated(i)?'laoban log --failure --session '+i.session+' --clip':canResolve(i)?'task resolve '+i.number:i.state==='ready'||i.state==='rebase required'?'patch receive':
     ['check required','check inconclusive','check pending'].includes(i.state)?'laoban check --all':
     i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover'?'Wait / check status':
     i.state==='closed-thread'?'Reopen task':i.state.startsWith('interrupted')?'patch receive':i.reason??'Inspect';
@@ -34,13 +35,13 @@ export function attentionActions(items:readonly AttentionItem[],links:readonly R
     for(const group of attentionQueue(selectable))for(const i of group)
         if(investigationKey(i))handovers.set(i,group[0]!.number!);
     for(const i of items){
-        const ignored=!!i.resolution?.ignored;
+        const ignored=isIgnored(i);
         if(!ignored&&covered.has(i))continue;
         const resolves=[...new Set(linked.filter(x=>x.response===i).map(x=>x.link.target.number))];
         const stage:AttentionStage=ignored?'ignored':active(i)?'inProgress':canResolve(i)?
-            i.resolution?.copied?'resolutionRequested':i.inspectSession||i.investigation?'needsAttention':'needsResolution':
-            resolves.length||i.correctionNumber!==undefined?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
-        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,status:(i.correctionNumber!==undefined?'correction #'+i.correctionNumber+' integrated — verify scope':i.state+(i.investigation?' — investigated, no change':i.checkedRevision?' — candidate':''))+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves,
+            isRequested(i)?'resolutionRequested':i.inspectSession||isInvestigated(i)?'needsAttention':'needsResolution':
+            resolves.length||!!i.correction?'resolutionReceived':i.state==='ready'?'incoming':'needsAttention';
+        actions[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:i.inspectSession&&i.filename==='laoban check'?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,status:(i.correction?'correction #'+i.correction.response.number+' integrated — verify scope':i.state+(i.investigationResult?.noChange?' — investigated, no change':i.checkedRevision?' — candidate':''))+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves,
             nextAction:ignored?'—':stage==='resolutionRequested'?'Return to conversation':stage==='needsResolution'&&handovers.has(i)?'task resolve '+handovers.get(i):nextAction({...i,responses:undefined})});
     }
     return actions;
