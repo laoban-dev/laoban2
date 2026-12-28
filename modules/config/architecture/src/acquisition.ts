@@ -1,7 +1,7 @@
 import {isValue,makeErrorFromException} from '@laoban/errors';
 import {acquireSourceEvidence,discoverModuleSources,readSourceFacts} from '@laoban/source-analysis';
 import type {SourceFiles} from '@laoban/source-analysis';
-import {evaluateArchitecture} from './policies';
+import {evaluateArchitecture,requiresArchitectureSources} from './policies';
 import type {ArchitectureModule,ArchitectureReport,PolicyConfig,LanguageAcquirer,LanguageFacts,Policy,Violation,DependencyFact,ClassFact,ImportFact,GlobalFact} from './policies';
 
 export type ArchitectureSources=SourceFiles;
@@ -10,7 +10,7 @@ export type ArchitectureSources=SourceFiles;
 export async function acquireAndCheckArchitecture(config:PolicyConfig,root:string,modules:readonly ArchitectureModule[],
                                                   definitions:ReadonlyMap<string,unknown>,sources:ArchitectureSources,
                                                   languages:ReadonlyMap<string,LanguageAcquirer>):Promise<ArchitectureReport>{
-    const sourcePolicies=config.policies.filter(p=>p!=='components');
+    const sourcePolicies=config.policies.filter(requiresArchitectureSources);
     const contentPolicies=sourcePolicies.filter(p=>p!=='language-conformance');
     const conformance=config.policies.includes('language-conformance');
     const hex=config.policies.includes('hexagonal');

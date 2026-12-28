@@ -26,6 +26,14 @@ the existing per-component metric; no role exempts code from the language rule.
 Register adapters at the application composition root; do not add language
 branches to the policy evaluator.
 
+The `publish-dependency` policy is a pure check over module metadata and
+internal dependency edges. It uses the same publication default as the release
+guard (missing means true, otherwise only boolean true enables publication).
+Production and peer links from enabled modules must target enabled modules;
+development-only links are exempt. Like the components policy it needs no
+language adapter or source acquisition. It measures declared publication intent,
+not whether a registry has received the package.
+
 See the workspace README for opt-in settings, role directions and exceptions.
 
 `architectureMeasurements` projects each enabled policy into a component count,

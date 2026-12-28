@@ -2,7 +2,7 @@ import {acquireComplexity,complexityDefinitions,complexityMeasurements} from '@l
 import type {ComplexityMetric} from '@laoban/code-complexity';
 import {complexityReport,renderComplexityReport,complexityContextMetrics,complexityPresentation} from './complexity-report';
 import type {ComplexityReportOptions,ComplexityPresentation} from './complexity-report';
-import {acquireAndCheckArchitecture,architectureMeasurements,architectureMetricDefinitions,parseArchitectureConfig} from '@laoban/architecture';
+import {acquireAndCheckArchitecture,architectureMeasurements,architectureMetricDefinitions,parseArchitectureConfig,requiresArchitectureSources} from '@laoban/architecture';
 import type {ArchitectureModule,ArchitectureReport,Policy,PolicyConfig,ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
 import {configuredMetrics,evaluateMetrics,metricDecisionMessage,parseMetricsConfig,updateRatchets} from '@laoban/quality-metrics';
 import type {MetricMeasurements,MetricsConfig,MetricDecision,RatchetOperation,MetricDefinition,MetricMeasurement} from '@laoban/quality-metrics';
@@ -86,7 +86,7 @@ const qualityCollectors:Readonly<Record<string,QualityCollector>>={
             const policies=enabled as readonly Policy[];
             const architecture=await acquireArchitecture(workspace,{...settings.architecture,policies},
                 services.architectureSources??{list:async()=>errors('No architecture source acquisition configured'),read:async()=>errors('No architecture source acquisition configured')},
-                policies.some(p=>p!=='components')?services.architectureLanguages?.()??new Map():new Map());
+                policies.some(requiresArchitectureSources)?services.architectureLanguages?.()??new Map():new Map());
             const modules=architectureModules(workspace);
             return {measurements:architectureMeasurements(architecture,modules,workspace.projects[0].componentDefinitions.keys()).architecture!,
                 evidence:architecture,summary:renderArchitectureReport(architecture,modules,'component',true)};

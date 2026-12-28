@@ -1,6 +1,8 @@
 architecture:
   components:
     enforcement: gate
+  publish-dependency:
+    enforcement: gate
   hexagonal:
     enforcement: ratchet
     values:

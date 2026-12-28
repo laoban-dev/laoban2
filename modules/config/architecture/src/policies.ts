@@ -6,8 +6,9 @@ import {buildGraph} from '@laoban/graph';
 import type {GraphEdge} from '@laoban/graph';
 import {cyclicComponents} from '@laoban/topological-sort';
 
-export const policies = ['components', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance'] as const;
+export const policies = ['components', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance', 'publish-dependency'] as const;
 export type Policy = typeof policies[number];
+export const requiresArchitectureSources=(policy:Policy):boolean=>policy!=='components'&&policy!=='publish-dependency';
 export type Role = 'behaviour' | 'adapter' | 'composition';
 export type Scope = 'production' | 'peer' | 'development';
 export interface DependencyFact {readonly name:string; readonly scope:Scope}
@@ -142,6 +143,24 @@ export function checkComponents(modules:readonly ArchitectureModule[],definition
         ...cycleIssues('components','observed-component-cycle',[...definitions.keys()],[...observed.values()]));
     return {violations:problems,exceptions:[...approved.values()]};
 }
+/** Publication sees the module dictionary, not generated manifests. Missing
+ * publish defaults to true; only an explicit boolean true also enables it. */
+const publishable=(module:ArchitectureModule):boolean=>
+    object(module.authored)&&(module.authored.publish===undefined||module.authored.publish===true);
+
+export function checkPublishDependencies(modules:readonly ArchitectureModule[]):Violation[]{
+    const byName=new Map(modules.map(module=>[module.name,module]));
+    const violations:Violation[]=[];
+    for(const module of modules.filter(publishable))for(const dependency of module.links){
+        if(dependency.scope==='development')continue;
+        const target=byName.get(dependency.name);
+        if(!target)violations.push(issue('publish-dependency','unknown-module',
+            module.name+' -> '+dependency.name+' ('+dependency.scope+')',module));
+        else if(!publishable(target))violations.push(issue('publish-dependency','unpublished-dependency',
+            module.name+' is publishable but depends on non-publishable '+target.name+' ('+dependency.scope+')',module));
+    }
+    return violations;
+}
 export function evaluateArchitecture(config:PolicyConfig,modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>,
                                      facts:ReadonlyMap<string,LanguageFacts>,acquisitionViolations:readonly Violation[]=[]):ArchitectureReport {
     const violations:Violation[]=[...acquisitionViolations];
@@ -151,6 +170,7 @@ export function evaluateArchitecture(config:PolicyConfig,modules:readonly Archit
         const checked=checkComponents(modules,definitions);
         violations.push(...checked.violations);exceptions.push(...checked.exceptions);
     }
+    if(enabled.has('publish-dependency'))violations.push(...checkPublishDependencies(modules));
     if(enabled.has('language-conformance'))for(const module of modules)
         for(const file of new Set(facts.get(module.name)?.nonConformingFiles??[]))
             violations.push({...issue('language-conformance','non-conforming-source',
