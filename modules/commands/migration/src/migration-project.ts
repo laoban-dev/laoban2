@@ -1,10 +1,9 @@
 import {canonicaliseContribution,configurationReferences,decodeDocument,encodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
 import {parseProject,nonBlank,buildModuleGraph,ownedModules} from '@laoban/module-discovery';
-import {valueOrThrow,errors} from '@laoban/errors';
+import {valueOrThrow} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import {deepCombineTwoObject} from '@laoban/records';
-import {compileTextTemplate} from '@laoban/template';
 import {parseScriptFragments,resolveScripts,standardExecutorSyntax} from '@laoban/script-config';
 import {portablePath,loadFolderTemplateCatalog,readTemplateBytes} from '@laoban/template-config';
 import type {ExecutionContext} from '@laoban/observability';
@@ -12,7 +11,8 @@ import {reportOutcome} from '@laoban/command-support';
 import {bundledTarget,discoverMigration,findMigrationRoot} from './migration-inventory';
 import {sameDocument,sameObservation} from './migration-convert';
 import type {MigrationConvertOptions,MigrationObservation} from './migration-convert';
-import {migrateTemplateText} from './migration-templates';
+import {translateLegacyScripts} from './migration-script-translation';
+import {requireDocumentObject as object} from './migration-document-validation';
 import type {MigrationCommandServices} from './index';
 import {proposedProjectFiles} from './migration-proposed-files';
 import {migrationCatalogue} from './migration-catalogue';
@@ -26,70 +26,11 @@ const target='.laoban/laoban.yaml',prefix='@laoban@/';
 const bundlePaths=['.laoban/bundles/common.yaml','.laoban/bundles/typescript.yaml','.laoban/bundles/node-test.yaml','.laoban/bundles/jest.yaml'];
 const reporter='.laoban/reporters/node-test-json.mjs';
 const bytesEqual=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
-const object=(v:DocumentValue|undefined,label:string):DocumentObject=>{
-    if(!isDocumentObject(v))throw Error(label+': expected object');return v;
-};
 const dictionary=(v:DocumentValue|undefined,label:string):DocumentObject=>v===undefined?{}:object(v,label);
 const keys=(d:DocumentObject)=>Object.keys(d).sort();
 const safe=(v:DocumentValue):boolean=>Array.isArray(v)?v.every(safe):!isDocumentObject(v)||Object.entries(v).every(([k,x])=>!['__proto__','constructor','prototype'].includes(k)&&safe(x));
 const parentOf=(path:string)=>path.includes('/')?path.slice(0,path.lastIndexOf('/')):'.';
 interface ProjectFile {readonly path:string;readonly bytes:Uint8Array;readonly before:MigrationObservation}
-
-/** Only selected scripts are translated. A script reference in the old
- * dictionary uses module (not generation's moduleDetails) in V2. */
-function rewriteScriptText(text:string):string{
-    return migrateTemplateText(text.replace(/\$\{packageDetails\.guards\./g,'${packageDetails.'),false)
-        .replace(/\$\{moduleDetails(?=\.|\})/g,'${module');
-}
-function migrateGuard(v:DocumentValue,label:string):DocumentValue{
-    if(typeof v==='boolean')return v;
-    if(typeof v==='string')return rewriteScriptText(v);
-    const d=object(v,label);
-    if(Object.keys(d).some(k=>!['value','default'].includes(k))||typeof d.value!=='string'||
-        (d.default!==undefined&&typeof d.default!=='boolean'))throw Error(label+': unsupported guard');
-    return {value:rewriteScriptText(d.value),...(d.default===undefined?{}:{default:d.default})};
-}
-function translateScript(name:string,input:DocumentValue,legacyManager:string,warnings:Set<string>):DocumentObject{
-    const label='Legacy script '+name,d=object(input,label);
-    const supported=['description','commands','guard','inLinksOrder','osGuard','showShell','commandArgs','env'];
-    if(Object.keys(d).some(k=>!supported.includes(k)))throw Error(label+': unsupported fields '+keys(d).filter(k=>!supported.includes(k)).join(', '));
-    if(!nonBlank(d.description)||!Array.isArray(d.commands)||!d.commands.length)throw Error(label+': expected description and commands');
-    for(const k of ['env','commandArgs'])if(Object.keys(dictionary(d[k],label+'.'+k)).length)throw Error(label+': '+k+' requires manual migration');
-    for(const k of ['showShell','inLinksOrder'])if(d[k]!==undefined&&typeof d[k]!=='boolean')throw Error(label+': '+k+' must be boolean');
-    if(d.showShell)warnings.add(label+': showShell not migrated');
-    if(d.osGuard!==undefined&&!nonBlank(d.osGuard))throw Error(label+': invalid osGuard');
-    const rewrite=(text:string)=>{
-        // Preserve the manager used by an explicitly requested legacy script;
-        // V2's standard workflows still use pnpm.
-        const rewritten=rewriteScriptText(text).replace(/\$\{packageManager\}/g,legacyManager);
-        valueOrThrow(compileTextTemplate(rewritten));return rewritten;
-    };
-    const steps=d.commands.map((entry,i):DocumentObject=>{
-        const commandLabel=label+' command '+(i+1),c=typeof entry==='string'?{command:entry}:object(entry,commandLabel);
-        if(Object.keys(c).some(k=>!['command','name','guard','directory','status','executionScope'].includes(k)))throw Error(commandLabel+': unsupported command fields');
-        if(!nonBlank(c.command))throw Error(commandLabel+': expected command');
-        if(c.executionScope!==undefined&&c.executionScope!=='eachPackage'&&c.executionScope!=='oncePerWorkSpace')throw Error(commandLabel+': unsupported scope');
-        if(c.status!==undefined&&typeof c.status!=='boolean')throw Error(commandLabel+': status must be boolean');
-        if(d.guard!==undefined&&c.guard!==undefined)throw Error(commandLabel+': combined script and command guards require manual migration');
-        const workspace=c.executionScope==='oncePerWorkSpace';
-        const text=c.command==='js:process.cwd()'?'file:pwd':c.command.replace(/^file:mkdir(?=\()/,'file:mkDir');
-        const executor=/^([a-zA-Z][\w-]*):/.exec(text)?.[1];
-        if(executor!==undefined&&!['shell','file'].includes(executor))throw Error(commandLabel+': unsupported legacy executor; migrate manually');
-        if(executor==='file'&&/\$\{laobanDirectory\}/.test(text))throw Error(commandLabel+': project-relative file operation needs manual migration (V2 file operations are working-directory relative)');
-        const command=rewrite(text);
-        if(c.directory!==undefined&&!nonBlank(c.directory))throw Error(commandLabel+': invalid directory');
-        const guard=c.guard??d.guard;
-        if(workspace&&(/\$\{module[.}]/.test(command)||guard!==undefined&&JSON.stringify(guard).includes('packageDetails')))
-            throw Error(commandLabel+': workspace command references module metadata');
-        return {command,...(workspace?{scope:'workspace',singleton:true}:{}),
-            ...(c.name===undefined?{}:{name:c.name}),
-            ...(guard===undefined?{}:{guard:migrateGuard(guard,commandLabel)}),
-            ...(c.directory===undefined?{}:{directory:rewrite(c.directory as string)}),
-            ...(c.status===undefined?{}:{status:c.status}),
-            ...(d.inLinksOrder===undefined?{}:{linksOrder:workspace?false:d.inLinksOrder})};
-    });
-    return {description:d.description,...(d.osGuard===undefined?{}:{osGuard:d.osGuard}),script:steps};
-}
 
 export async function migrationProject(context:ExecutionContext,services:MigrationCommandServices,options:MigrationProjectOptions,includeFollowUp=true){
     const report=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);
@@ -204,13 +145,8 @@ export async function migrationProject(context:ExecutionContext,services:Migrati
             await prepare(path,bytes,doc);
         }else await prepare(path,bytes);
     }
-    const selected=options.scripts===undefined?[]:options.scripts.split(',').map(s=>s.trim());
-    if(selected.some(s=>!s)||new Set(selected).size!==selected.length)throw Error('--scripts requires a comma-separated list of distinct legacy script names');
-    const migrated:DocumentObject=Object.fromEntries(selected.map(name=>{
-        if(!Object.hasOwn(scripts,name))throw Error('Unknown legacy script: '+name);
-        if(reservedScripts.has(name))throw Error('Legacy script '+name+' conflicts with a standard V2 command; use the V2 command or migrate manually under another name');
-        return [name,translateScript(name,scripts[name]!,legacyManager,warnings)];
-    }));
+    const {selected,migrated,warnings:scriptWarnings}=translateLegacyScripts(scripts,options.scripts,reservedScripts,legacyManager);
+    scriptWarnings.forEach(warning=>warnings.add(warning));
     valueOrThrow(resolveScripts(syntax,valueOrThrow(parseScriptFragments(target,migrated))));
     const doc:DocumentObject={
         ...(legacy.name===undefined?{}:{name:legacy.name}),...(legacy.description===undefined?{}:{description:legacy.description}),

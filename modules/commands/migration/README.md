@@ -211,6 +211,15 @@ nonempty env or commandArgs and names conflicting with standard V2 commands
 are rejected rather than silently changing behaviour. Such scripts require
 manual review. Scripts are never executed by migration.
 
+`migration-script-translation.ts` is the pure translation boundary: given the
+effective legacy script dictionary, requested names, reserved V2 names and
+legacy package manager, it returns selected names, translated definitions and
+warnings. Independent field validators use the shared validation library;
+conversion retains the original first-error ordering, including dependent
+command/executor, guard and template checks. The project orchestrator still
+validates the result with the normal V2 script parser and resolver before
+planning or applying the generated project configuration.
+
 The root package manifest, workspace file, lockfile and dependencies are not
 changed. V2 workflows use pnpm and its per-package build/test conventions;
 review a legacy Yarn/npm project before actually running any workflow.

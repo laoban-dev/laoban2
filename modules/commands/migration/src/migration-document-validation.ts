@@ -1,5 +1,5 @@
 import {isDocumentObject,configurationReferences} from '@laoban/config-discovery';
-import type {DocumentObject} from '@laoban/config-discovery';
+import type {DocumentObject,DocumentValue} from '@laoban/config-discovery';
 import {nonBlank,parseModuleDependencies} from '@laoban/module-discovery';
 import {combineValidators,validateMap} from '@laoban/validate';
 import type {Validator} from '@laoban/validate';
@@ -24,4 +24,10 @@ export function validateLegacyModule(path:string,doc:DocumentObject){
         ...migrationFindings('invalid-legacy-module',path,validateMap<DocumentObject,void>(path,moduleFields)(doc,()=>undefined)),
         ...migrationFindings('invalid-legacy-module',path,parseModuleDependencies(path,doc))
     ];
+}
+
+/** The throwing conversion boundary retains the legacy diagnostic wording. */
+export function requireDocumentObject(v:DocumentValue|undefined,label:string):DocumentObject{
+    if(!isDocumentObject(v))throw Error(label+': expected object');
+    return v;
 }
