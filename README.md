@@ -203,11 +203,10 @@ existing commits, history and verification evidence.
 
 Durable local task and delivery state lives in `.laoban/state/`: the thread
 registry, patch-number counter, pending receipt, and per-revision check records.
-It is not configuration, source or disposable cache. The first patch/task
-access after upgrading migrates the former Git-directory records without
-renumbering deliveries or changing check outcomes. Stop old Laoban invocations
-before upgrading. Both forms of `laoban clean` preserve this directory; source
-review archives exclude it. Git tags remain in Git.
+It is not configuration, source or disposable cache. Laoban reads and writes
+application state exclusively under `.laoban/state/`; legacy application files
+in Git administrative directories are ignored. Both forms of `laoban clean`
+preserve this directory; source review archives exclude it. Git tags remain in Git.
 
 ## CLI and observations
 

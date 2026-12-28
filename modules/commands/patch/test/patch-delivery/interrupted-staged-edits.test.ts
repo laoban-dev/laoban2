@@ -2,7 +2,7 @@ import {runCli,fixture} from '../../test-support/typed-fixture';
 import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {access,rename} from 'node:fs/promises';
+import {access,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 test('interrupted uncommitted delivery still refuses unrelated staged edits and discard',async t=>{
@@ -14,19 +14,29 @@ test('interrupted uncommitted delivery still refuses unrelated staged edits and 
     f.git('restore','--source=HEAD','--staged','--worktree','other.txt');await f.ok('discard');assert.equal(f.sha(),before);assert.equal(f.git('status','--porcelain'),'');
 });
 
-test('a pending legacy Git-directory receipt migrates and resumes the same delivery',async t=>{
+test('a pending worktree receipt resumes the same delivery without reading or changing legacy Git files',async t=>{
     const f=await fixture(t),before=f.sha();await f.make();
     const a=nativeDeliveryAccess(gitProjectRoot);
     const failure=await runCli(f.root,['patch','receive'],{patchAccess:{...a,commit:async()=>{throw Error('commit interrupted');}}});
-    assert.notEqual(failure.status,0);assert.equal(f.sha(),before);
+    assert.notEqual(failure.status,0);assert.match(failure.stderr,/commit interrupted/);
+    assert.equal(f.sha(),before);assert.match(f.git('status','--porcelain'),/^M  source.txt$/);
     const state=join(f.root,'.laoban','state'),git=join(f.root,'.git');
-    for(const name of ['delivery.json','patch-ids.json'])
-        await rename(join(state,name),join(git,'laoban-'+name));
-    await f.ok('receive');
-    assert.notEqual(f.sha(),before);
+    await access(join(state,'delivery.json'));
+    const counter=await readFile(join(state,'patch-ids.json'),'utf8');
+    // The obsolete Git files must not participate in recovery.
+    for(const name of ['delivery.json','patch-ids.json']){
+        await assert.rejects(access(join(git,'laoban-'+name)),{code:'ENOENT'});
+        await f.put('.git/laoban-'+name,'invalid legacy state');
+    }
+    const output=await f.ok('receive');
+    assert.match(output,/Recovering interrupted delivery/);assert.match(output,/check PASSED/);
+    const committed=f.sha();
+    assert.equal(f.git('rev-parse','HEAD^'),before);
+    assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
+    assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'changed\n');
     assert.equal(f.git('status','--porcelain'),'');
     for(const name of ['delivery.json','patch-ids.json'])
-        await assert.rejects(access(join(git,'laoban-'+name)),{code:'ENOENT'});
+        assert.equal(await readFile(join(git,'laoban-'+name),'utf8'),'invalid legacy state');
     await assert.rejects(access(join(state,'delivery.json')),{code:'ENOENT'});
-    await access(join(state,'patch-ids.json'));
+    assert.equal(await readFile(join(state,'patch-ids.json'),'utf8'),counter);
 });
