@@ -19,6 +19,9 @@ import {selectPnpmVersion,pnpmVersionSourceLabel} from './migration-pnpm-version
 import {defaultMigrationCatalogue} from './migration-catalogue';
 import {migrationBuildPermissions,renderMigrationBuildPermissions} from './migration-build-permissions';
 import {migrationExoticDependencies,exoticDependencyComment,leadingWorkspaceComments,renderMigrationExoticDependencies} from './migration-exotic-dependencies';
+import {retainedPackageManagerPaths,retainedPackageManagerWarning,packageManagerFollowUpWarnings} from './migration-package-manager-review';
+import {existingWorkspaceTemplateErrors,workspaceRegistrationErrors,serialisationErrors,generatedWorkspaceErrors,
+    exoticRationaleErrors,managedWorkspaceFile,generatedWorkspaceReplacement} from './migration-workspace-comparison';
 
 import {packageManagerInventoryErrors,packageManagerRootErrors,packageManagerDocument,packageManagerDictionary,
     splitPackageManagerManifest,selectWorkspacePatterns,reconcilePackageOverrides} from './migration-package-manager-rules';
@@ -93,24 +96,23 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         Object.entries(packageManagerDictionary(rest[field],field)).filter(([name,v])=>names.has(name)&&typeof v==='string'&&!v.startsWith('workspace:')).map(([name])=>field+'.'+name));
     if(rootLinks.length)warnings.push('Root dependencies on converted modules retained; review workspace: links: '+rootLinks.sort().join(', '));
     const inspect=files.inspectEntry??files.inspect;
-    for(const path of ['yarn.lock','package-lock.json','.yarnrc','.yarnrc.yml','.npmrc','pnpm-lock.yaml']){
-        if(await inspect(paths.join(root,path))===undefined)continue;
-        if(path==='pnpm-lock.yaml')warnings.push('Existing pnpm lockfile retained; check it against regenerated manifests before installation.');
-        else if(path.endsWith('lock')||path.endsWith('lock.json'))warnings.push(path+' retained for rollback; no lockfile imported or generated.');
-        else warnings.push(path+' retained unchanged; review registry, authentication and package manager settings.');
+    for(const path of retainedPackageManagerPaths){
+        if(await inspect(paths.join(root,path))!==undefined)warnings.push(retainedPackageManagerWarning(path));
     }
-    if(includeFollowUp)warnings.push('Module package manifests are not edited here; run Laoban 2 update to generate workspace:* links before pnpm install.');
+    warnings.push(...packageManagerFollowUpWarnings(includeFollowUp));
+    const requireComparison=(errors:readonly string[])=>{
+        if(errors[0]!==undefined)throw Error(errors[0]);
+    };
     const templatePlans=await Promise.all([
         {path:templateManifest,doc:sourceManifest},{path:templateWorkspace,doc:sourceWorkspace},{path:templatePath,doc:rootTemplate}
     ].map(async p=>{
         const before=await access.observe(p.path);
-        if(before.kind==='directory'||before.kind==='file'&&!sameDocument(read(p.path,before),p.doc))
-            throw Error('Existing workspace template differs; leaving untouched: '+p.path);
+        const actual=before.kind==='file'?{kind:before.kind,document:read(p.path,before)}:before;
+        requireComparison(existingWorkspaceTemplateErrors(p.path)({expected:p.doc,actual}));
         return {...p,before};
     }));
     // An existing implicit or inherited registration named workspace is not ours.
-    if(inventory.templates.current.some(t=>t.name==='workspace'&&t.path!==templatePath))
-        throw Error('Existing workspace template registration; choose a different root template manually');
+    requireComparison(workspaceRegistrationErrors(templatePath)(inventory.templates.current));
     const plan:{path:PackageManagerMigrationFile,before:MigrationObservation,doc:DocumentObject}[]=[
         {path:workspacePath,before:workspaceBefore,doc:nextWorkspace},{path:manifestPath,before:manifestBefore,doc:nextManifest},
         ...templatePlans,{path:projectPath,before:projectBefore,doc:nextProject}
@@ -120,7 +122,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         const encoded=unchanged&&p.before.kind==='file'?p.before.bytes:valueOrThrow(encodeDocument(files.paths,p.path,p.doc,formats));
         const bytes=p.path===templateWorkspace&&!unchanged&&workspaceComments?
             new TextEncoder().encode(workspaceComments+new TextDecoder('utf-8',{fatal:true}).decode(encoded)):encoded;
-        if(!sameDocument(p.doc,valueOrThrow(decodeDocument(files.paths,p.path,bytes,formats))))throw Error('Serialisation changed '+p.path);
+        requireComparison(serialisationErrors(p.path)({expected:p.doc,actual:valueOrThrow(decodeDocument(files.paths,p.path,bytes,formats))}));
         return {...p,bytes,action:unchanged?'unchanged':p.before.kind==='missing'?'create':'update'};
     });
     // Use the actual loader and generator against the proposed filesystem before
@@ -132,18 +134,13 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     const sources=report(await acquireGenerationSources(proposed,rootContext.module.effectiveTemplate));
     const generated=report(generateModule(rootContext,rootContext.module.effectiveTemplate,sources,{formats}));
     for(const p of prepared.slice(0,2)){
-        const output=generated.files.find(f=>f.target===p.path&&f.ownership==='managed');
-        if(!output||!sameDocument(p.doc,valueOrThrow(decodeDocument(files.paths,p.path,output.bytes,formats))))
-            throw Error('Root template does not reproduce migrated '+p.path+'; review metadata manually');
-        if(p.path===workspacePath&&rationale){
-            const lines=new Set(new TextDecoder('utf-8',{fatal:true}).decode(output.bytes).split(/\r?\n/));
-            if(rationale.split('\n').filter(line=>line.startsWith('#')).some(line=>!lines.has(line)))
-                throw Error('Root template did not preserve the exotic dependency rationale; no files written');
-        }
+        const output=managedWorkspaceFile(p.path,generated.files);
+        const actual=valueOrThrow(decodeDocument(files.paths,p.path,output.bytes,formats));
+        requireComparison(generatedWorkspaceErrors(p.path)({expected:p.doc,actual}));
+        if(p.path===workspacePath&&rationale)
+            requireComparison(exoticRationaleErrors(p.path)({rationale,generated:new TextDecoder('utf-8',{fatal:true}).decode(output.bytes)}));
         // Store exactly the bytes which the normal update command will generate.
-        if(p.before.kind!=='file'||!sameObservation(p.before,{kind:'file',bytes:output.bytes})){
-            p.bytes=output.bytes;p.action=p.before.kind==='missing'?'create':'update';
-        }else{p.bytes=p.before.bytes;p.action='unchanged';}
+        Object.assign(p,generatedWorkspaceReplacement(p.before,output.bytes));
     }
     if(!options.dryRun){
         for(const p of prepared)if(!sameObservation(p.before,await access.observe(p.path)))throw Error('Package manager migration target changed: '+p.path);
