@@ -2,7 +2,8 @@ import type {IntegrationFact,InvestigationFact,VerificationFact,FailureIdentity}
 import type {ResolutionReference} from '../delivery/manifest';
 import {resolutionIdentity} from '../delivery/manifest';
 import type {RevisionOps} from './rules';
-import {observedFailures} from './failures';
+import type {VerificationAssessment} from './failures';
+import {failuresFor} from './failures';
 
 export interface CorrectionDeclaration {
     readonly target:ResolutionReference;
@@ -19,11 +20,11 @@ export const correctionDeclarations=(integrations:readonly IntegrationFact[]):Co
 /** Bind declarations to exact historical observations. Legacy unscoped or
  * ambiguous references are not guessed. No proof is calculated here. */
 export function associateCorrections(declarations:readonly CorrectionDeclaration[],integrations:readonly IntegrationFact[],
-    verification:readonly VerificationFact[],investigations:readonly InvestigationFact[],ancestry:RevisionOps<string>):AssociatedCorrection[]{
+    verification:VerificationAssessment,investigations:readonly InvestigationFact[],ancestry:RevisionOps<string>):AssociatedCorrection[]{
     const result:AssociatedCorrection[]=[];
     for(const declaration of declarations){
         const {response,target}=declaration;
-        const original=verification.find(v=>(v.outcome==='failed'||v.outcome==='inconclusive')&&v.session===target.session&&
+        const original=verification.observations.find(v=>(v.outcome==='failed'||v.outcome==='inconclusive')&&v.session===target.session&&
             (v.delivery&&matches(v.delivery,target)||integrations.some(i=>matches(i,target)&&i.revision===v.revision)||
                 investigations.some(i=>i.targetSession===target.session&&i.key===target.key&&i.number===target.number&&i.kind==='requested')));
         if(!original||original.revision===response.revision||!ancestry.contains(original.revision,response.revision))continue;
@@ -39,7 +40,7 @@ export function associateCorrections(declarations:readonly CorrectionDeclaration
         // A shared observation needs a scoped request. Legacy single-delivery
         // references with one symptom retain their semantics, never a whole batch
         // or several unrelated symptoms without recorded scope.
-        const all=observedFailures(original);
+        const all=failuresFor(verification)(original);
         const symptoms=request?.failureIds!==undefined?all.filter(f=>request.failureIds!.includes(f.failure.id)):
             original.batch||all.length>1?[]:all;
         if(all.length&&!symptoms.length)continue;

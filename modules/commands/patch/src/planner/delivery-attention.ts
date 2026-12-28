@@ -1,6 +1,8 @@
 import type {AdmissionFact,DeliveryIdentity,IntegrationFact,InvestigationFact,VerificationFact} from '../evidence/contract';
-import type {revisionAncestry} from './history';
+import type {VerificationAssessment} from './failures';
+export {latestVerificationByRevision} from './failures';
 
+import type {revisionAncestry} from './history';
 type Ancestry=ReturnType<typeof revisionAncestry>;
 const identity=(r:DeliveryIdentity)=>JSON.stringify([r.session,r.key,r.number]);
 export function ignoredDeliveries(investigations:readonly InvestigationFact[]){
@@ -22,17 +24,6 @@ export function outstandingRebases(admissions:readonly AdmissionFact[],ancestry:
     return [...latest.values()].sort((a,b)=>a.number-b.number||cmp(a.key,b.key));
 }
 
-/** A later incomplete result never replaces a definitive observation. */
-export function latestVerificationByRevision(verification:readonly VerificationFact[]):Map<string,VerificationFact>{
-    const rows=new Map<string,VerificationFact>();
-    const definitive=(v:VerificationFact)=>v.outcome==='passed'||v.outcome==='failed';
-    for(const v of [...verification].sort((a,b)=>(b.completed??'').localeCompare(a.completed??'')||b.session.localeCompare(a.session))){
-        const previous=rows.get(v.revision);
-        if(!previous||!definitive(previous)&&definitive(v)||previous.outcome==='passed'&&!previous.wholeProject&&definitive(v)&&v.wholeProject)rows.set(v.revision,v);
-    }
-    return rows;
-}
-
 export interface UnverifiedDelivery extends DeliveryIdentity {
     readonly revision:string;
     readonly state:'pending'|'unverified';
@@ -41,11 +32,11 @@ export interface UnverifiedDelivery extends DeliveryIdentity {
 /** Report integrations lacking a completed check, not old failed checks as
  * pending. A whole-project descendant pass covers earlier integrated trees.
  * A batch completion is evidence of a check, never proof of individual blame. */
-export function unverifiedDeliveries(integrations:readonly IntegrationFact[],verification:readonly VerificationFact[],ancestry:Ancestry):UnverifiedDelivery[]{
-    const fullPasses=[...latestVerificationByRevision(verification).values()].filter(v=>v.outcome==='passed'&&v.wholeProject);
+export function unverifiedDeliveries(integrations:readonly IntegrationFact[],verification:VerificationAssessment):UnverifiedDelivery[]{
+    const observations=verification.observations;
     return integrations.flatMap((i):UnverifiedDelivery[]=>{
-        if(fullPasses.some(v=>ancestry.contains(i.revision,v.revision)))return [];
-        const related=verification.filter(v=>v.revision===i.revision||v.batch?.members.some(m=>m.session===i.session&&m.revision===i.revision));
+        if(verification.passedRevisions.has(i.revision))return [];
+        const related=observations.filter(v=>v.revision===i.revision||v.batch?.members.some(m=>m.session===i.session&&m.revision===i.revision));
         if(related.some(v=>v.outcome==='passed'||v.outcome==='failed'||v.outcome==='inconclusive'))return [];
         return [{session:i.session,key:i.key,number:i.number,revision:i.revision,...(i.task?{task:i.task}:{}),
             state:related.some(v=>v.outcome==='pending')?'pending':'unverified'}];

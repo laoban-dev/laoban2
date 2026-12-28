@@ -1,3 +1,5 @@
+import {assessVerification} from '../../src/planner/failures';
+import {revisionAncestry} from '../../src/planner/history';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {restartContext,restartThread} from '../../src/task-handover';
@@ -47,7 +49,7 @@ test('restart does not invent a scoped resolution absent from the planner queue'
     const view:Parameters<typeof restartContext>[0]={history:[failed],items:[{thread:thread.id,filename:failed.filename,
         state:'check failed',number:failed.number,key:failed.key,session:failed.session,checkedRevision:revision,failureIds:['test:A']}],
         links:[],resolutions:[],threadDeliveries:new Map(),revision,check:'failed',dirty:false,
-        plan:{verificationAssessment:{outstanding:[],recovered:[]},investigationAssessments:[],head:revision,headVerification:'failed',outstandingChecks:[],verified:[],failures:[],corrections:[],pendingCorrections:[],
+        plan:{verificationAssessment:assessVerification([],revisionAncestry({head:'checked',complete:true,revisions:[]})),investigationAssessments:[],head:revision,headVerification:'failed',outstandingChecks:[],verified:[],failures:[],corrections:[],pendingCorrections:[],
             investigationQueue:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]}};
     const current=restartContext(view,thread).split('### Current outstanding work for this task')[1];
     assert.match(current??'',/Needs attention: #1/);

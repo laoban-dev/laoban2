@@ -810,13 +810,26 @@ Compact and detailed output deliberately retain their existing different
 
 #### Retained verification and investigation results
 
-The verification rule returns both outstanding occurrences and recovered
-occurrences with their qualifying proof observations (exact session and
-revision references to the source evidence, not repeated report payloads). `ResolutionPlan`
-retains that assessment. Recent recovery history uses the retained proof
-for modern report contracts rather than testing compatibility a second
-time; legacy evidence without a comparable definition keeps its existing
-ancestry-based fallback.
+The verification domain assesses each snapshot once. It retains the normalized
+failure occurrences, positive absence evidence indexed by exact report scope
+and observation, outstanding and recovered occurrences with their qualifying
+proofs, diagnostic bounds for outstanding occurrences, latest definitive
+verification by revision, and revisions covered by those whole-project passes.
+The indexes refer to acquired facts, not copies of reports or persisted
+calculations. A subsequent whole-project pass can bound diagnosis without
+proving recovery under a changed check definition.
+
+Correction rules consume the retained absence evidence, then apply their own
+response revision and replacement-window rules. Attribution consumes the
+retained diagnostic bounds; delivery verification and pending-state selection
+use the same latest-revision result. Modern recovery history consumes the
+retained common proof for the reported scope, even when another module failed
+in that check. It labels a non-whole-project proof as scope recovery, not green
+HEAD. A check with no common proof is not given a single recovery provenance.
+Legacy evidence without a comparable definition keeps its existing ancestry
+fallback. Diagnostic JSON continues to show compact outstanding/recovered
+occurrences and their proof identities; the other indexes are snapshot-local.
+No session or delivery format changes are needed.
 
 The investigation domain identifies each exact observation and complete
 candidate scope once (target session, delivery key/number, checked revision

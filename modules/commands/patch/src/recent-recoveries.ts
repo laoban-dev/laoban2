@@ -1,4 +1,5 @@
 import type {VerificationAssessment} from './planner/failures';
+import {recoveryProofs,wholeProjectPass} from './planner/failures';
 import {checkedRevision} from './attention';
 import type {Verification} from './attention';
 import type {ResolutionLink,TaskPatch} from './task-activity';
@@ -7,7 +8,7 @@ export interface Recovery {
     patch:TaskPatch;
     failureSession:string;
     failure:string;
-    kind:'resolved'|'green'|'rebased';
+    kind:'resolved'|'green'|'rebased'|'scope';
     proof:{session?:string|undefined;revision:string;number?:number|undefined;filename?:string|undefined;attempt?:number|undefined};
 }
 
@@ -29,10 +30,11 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
         return result;
     };
     const byRevision=(revision:string)=>history.find(p=>p.revision===revision);
-    const proof=(e:Verification)=>{
-        const p=history.find(p=>p.session===(e.batch?.session??e.session))??byRevision(checkedRevision(e));
-        return {session:e.batch?.session??e.session,revision:checkedRevision(e),number:p?.number,filename:p?.filename,attempt:p?.manifest?.change.attempt};
+    const proofFor=(session:string|undefined,revision:string)=>{
+        const p=history.find(p=>p.session===session)??byRevision(revision);
+        return {session,revision,number:p?.number,filename:p?.filename,attempt:p?.manifest?.change.attempt};
     };
+    const proof=(e:Verification)=>proofFor(e.batch?.session??e.session,checkedRevision(e));
     // Retain direct receipt failures; an independent check at its revision
     // does not establish that the delivery was the candidate.
     const candidates=history.flatMap<{patch:TaskPatch;failureSession:string;failure:string;e:Verification|undefined}>(p=>{
@@ -58,18 +60,20 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
             }
             continue;
         }
-        if(!e||!passes.length||!await ancestor(checkedRevision(e),head))continue;
+        if(!e)continue;
+        const session=e.batch?.session??e.session;
+        const retained=session===undefined||!assessment?undefined:recoveryProofs(assessment,session,checkedRevision(e));
+        if(retained!==undefined){
+            const pass=retained[0];
+            if(pass)rows.push({patch,failureSession,failure,kind:wholeProjectPass(pass)?'green':'scope',proof:proofFor(pass.session,pass.revision)});
+            continue;
+        }
+        // Only legacy/thread-only observations use the original ancestry rule.
+        if(!passes.length||!await ancestor(checkedRevision(e),head))continue;
         const failureIndex=evidence.indexOf(e);
         const later=passes.filter(p=>evidence.indexOf(p)<failureIndex);
         const earlier=passes.filter(p=>evidence.indexOf(p)>=failureIndex);
-        const sameObservation=(v:{session:string;revision:string},row:Verification)=>v.session===(row.batch?.session??row.session)&&v.revision===checkedRevision(row);
-        // Modern symptoms consume the exact retained proof; legacy rows still
-        // use the existing ancestry-based recovery rule.
-        const unresolved=assessment?.outstanding.some(f=>sameObservation(f.observation,e)&&f.failure.definition!==undefined);
-        if(unresolved)continue;
-        const symptoms=assessment?.recovered.filter(f=>sameObservation(f.occurrence.observation,e)&&f.occurrence.failure.definition!==undefined)??[];
         for(const pass of [...later,...earlier]){
-            if(!symptoms.every(f=>f.proofs.some(v=>sameObservation(v,pass))))continue;
             if(checkedRevision(pass)===checkedRevision(e)&&evidence.indexOf(pass)>=failureIndex)continue;
             if(!await ancestor(checkedRevision(e),checkedRevision(pass))||!await ancestor(checkedRevision(pass),head))continue;
             rows.push({patch,failureSession,failure,kind:'green',proof:proof(pass)});
@@ -103,5 +107,5 @@ export async function recentRecoveries(history:readonly TaskPatch[],evidence:rea
 export function recoveryStatus(r:Recovery):string{
     const p=r.proof,at=p.number!==undefined?'#'+p.number+(r.kind==='rebased'&&p.attempt?' attempt '+p.attempt:''):
         p.session??p.revision.slice(0,12);
-    return r.failure+' → '+(r.kind==='resolved'?'resolved by ':r.kind==='rebased'?'rebased by ':'green at ')+at;
+    return r.failure+' → '+(r.kind==='resolved'?'resolved by ':r.kind==='rebased'?'rebased by ':r.kind==='scope'?'scope recovered at ':'green at ')+at;
 }

@@ -1,7 +1,8 @@
 import type {DeliveryIdentity,IntegrationFact,InvestigationFact,VerificationFact,FailureIdentity} from '../evidence/contract';
 import type {ResolutionReference} from '../delivery/manifest';
 import type {revisionAncestry} from './history';
-import {covers} from './failures';
+import type {VerificationAssessment} from './failures';
+import {absenceProof,wholeProjectPass} from './failures';
 import type {FailureOccurrence} from './failures';
 import {associateCorrections,correctionDeclarations,matches} from './correction-evidence';
 import type {CorrectionDeclaration} from './correction-evidence';
@@ -19,17 +20,17 @@ export interface CorrectionAssessment {
 /** An integrated answer and a verified answer are different facts. Only
  * exact references to a reachable failed observation can retire its request.
  * A failure at or after the corrective revision is new evidence. */
-export function assessCorrections(integrations:readonly IntegrationFact[],verification:readonly VerificationFact[],
+export function assessCorrections(integrations:readonly IntegrationFact[],verification:VerificationAssessment,
     investigations:readonly InvestigationFact[],ancestry:ReturnType<typeof revisionAncestry>):CorrectionAssessment[]{
     const declarations=correctionDeclarations(integrations);
     const associated=associateCorrections(declarations,integrations,verification,investigations,ancestry);
     // Keep all declarations in the proof window, including ambiguous ones.
     const rules=correctionRules<CorrectionDeclaration&{failures?:readonly FailureIdentity[]},string,FailureIdentity,VerificationFact>(
         ancestry,{revision:c=>c.response.revision,sameTarget:(a,b)=>matches(a.target,b.target),failures:c=>c.failures??[]},
-        {revision:v=>v.revision,completed:v=>v.completed!==null,provesAbsent:covers,
-            wholeProjectPass:v=>v.outcome==='passed'&&v.wholeProject,
+        {revision:v=>v.revision,completed:v=>v.completed!==null,provesAbsent:absenceProof(verification),
+            wholeProjectPass,
             compareCompletion:(a,b)=>(a.completed??'').localeCompare(b.completed??'')||a.session.localeCompare(b.session)});
-    const prove=rules.proof(declarations,verification);
+    const prove=rules.proof(declarations,verification.observations);
     const result=associated.map(({target,response,original,failures})=>{
         const proof=prove({target,response,failures});
         const {session,key,number,task,revision}=response;

@@ -1,6 +1,5 @@
 import type {DeliveryIdentity,IntegrationFact,VerificationFact} from '../evidence/contract';
 import type {revisionAncestry} from './history';
-import {priorPasses} from './failures';
 import type {FailureOccurrence} from './failures';
 import {attributionRules} from './rules';
 
@@ -19,9 +18,8 @@ function impactOn(i:IntegrationFact,module:string|null):'affected'|'excluded'|Un
     return i.affected.value.includes(module)?'affected':'excluded';
 }
 
-export function attributeOccurrence(origin:FailureOccurrence,verification:readonly VerificationFact[],integrations:readonly IntegrationFact[],
+export function attributeOccurrence(origin:FailureOccurrence,passes:readonly VerificationFact[],integrations:readonly IntegrationFact[],
     ancestry:ReturnType<typeof revisionAncestry>,complete:boolean){
-    const passes=priorPasses(origin,verification,ancestry);
     const rules=attributionRules(
         {contains:ancestry.contains},
         (v:VerificationFact)=>v.revision,

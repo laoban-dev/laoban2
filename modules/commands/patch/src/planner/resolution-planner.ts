@@ -1,9 +1,9 @@
 import type {PlannerEvidence,IntegrationFact,VerificationFact,FailureIdentity,AdmissionFact,InvestigationFact,DeliveryIdentity} from '../evidence/contract';
 import type {RevisionHistory} from './history';
 import {revisionAncestry} from './history';
-import {assessVerification,firstOccurrences,wholeGreenAfter} from './failures';
+import {assessVerification,firstOccurrences,diagnosisFor} from './failures';
 import type {FailureOccurrence,VerificationAssessment} from './failures';
-import {ignoredDeliveries,ignoredVerification,outstandingRebases,unverifiedDeliveries,latestVerificationByRevision} from './delivery-attention';
+import {ignoredDeliveries,ignoredVerification,outstandingRebases,unverifiedDeliveries} from './delivery-attention';
 import type {UnverifiedDelivery} from './delivery-attention';
 import {assessCorrections,pendingCorrections,unansweredOccurrences} from './corrections';
 import type {CorrectionAssessment} from './corrections';
@@ -48,16 +48,17 @@ export interface ResolutionPlan {
 const sorted=(x:Iterable<string>)=>[...new Set(x)].sort();
 const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
 type Ancestry=ReturnType<typeof revisionAncestry>;
-function failureAttention(group:readonly FailureOccurrence[],verification:readonly VerificationFact[],integrations:readonly IntegrationFact[],investigations:readonly InvestigationFact[],ancestry:Ancestry,complete:boolean):FailureAttention{
+function failureAttention(group:readonly FailureOccurrence[],verification:VerificationAssessment,integrations:readonly IntegrationFact[],investigations:readonly InvestigationFact[],ancestry:Ancestry,complete:boolean):FailureAttention{
     const ordered=[...group].sort((a,b)=>cmp(a.observation.session,b.observation.session));
     // A prior definition may remain unresolved for recovery purposes. It cannot
     // commission deliveries from before a subsequent full green.
-    const active=ordered.filter(f=>!wholeGreenAfter(f,verification,ancestry));
+    const diagnosis=diagnosisFor(verification);
+    const active=ordered.filter(f=>!diagnosis(f).wholeGreenAfter);
     const origins=firstOccurrences(active,ancestry);
     const failure=ordered[0]!.failure;
     // A session-specific fallback describes missing diagnostic evidence, not a
     // comparable symptom. Do not manufacture a historical blame interval for it.
-    const analyses=failure.stable&&failure.module!==null?origins.map(f=>attributeOccurrence(f,verification,integrations,ancestry,complete)):[];
+    const analyses=failure.stable&&failure.module!==null?origins.map(f=>attributeOccurrence(f,diagnosis(f).priorPasses,integrations,ancestry,complete)):[];
     const unique=<T extends {number:number;revision:string;session:string}>(rows:readonly T[])=>[...new Map(rows.map(i=>[i.revision,i])).values()].sort(deliveryArrival);
     const candidates=unique(analyses.flatMap(a=>a.candidates));
     const uncertainCandidates=unique(analyses.flatMap(a=>a.uncertainCandidates));
@@ -83,7 +84,7 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const integrations=evidence.integrations.filter(i=>reachable.has(i.revision));
     const verificationAssessment=assessVerification(verification,ancestry);
     const open=verificationAssessment.outstanding;
-    const corrections=assessCorrections(integrations,verification,evidence.investigations,ancestry);
+    const corrections=assessCorrections(integrations,verificationAssessment,evidence.investigations,ancestry);
     const pending=pendingCorrections(corrections);
     const unanswered=unansweredOccurrences(corrections,ancestry)(open);
     const groups=new Map<string,FailureOccurrence[]>();
@@ -91,20 +92,18 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
         const group=groups.get(f.failure.id)??[];group.push(f);groups.set(f.failure.id,group);
     }
     const failures=[...groups].sort(([a],[b])=>cmp(a,b)).map(([,group])=>
-        failureAttention(group,verification,integrations,evidence.investigations,ancestry,history.complete));
+        failureAttention(group,verificationAssessment,integrations,evidence.investigations,ancestry,history.complete));
     const rebaseAttention=outstandingRebases(evidence.admissions,ancestry,history.head);
     const ignored=ignoredDeliveries(evidence.investigations);
     const rebases=rebaseAttention.filter(r=>!ignored(r)),ignoredRebases=rebaseAttention.filter(ignored);
-    const unverified=unverifiedDeliveries(integrations,verification,ancestry);
-    const byRevision=latestVerificationByRevision(verification);
-    const current=byRevision.get(history.head);
+    const unverified=unverifiedDeliveries(integrations,verificationAssessment);
+    const current=verificationAssessment.latest.get(history.head);
     const headVerification:ResolutionPlan['headVerification']=current?.outcome==='passed'&&!current.wholeProject?'partial':current?.outcome??'unverified';
-    const passes=[...byRevision.values()].filter(v=>v.outcome==='passed'&&v.wholeProject);
-    const wholePass=(revision:string)=>passes.some(v=>ancestry.contains(revision,v.revision));
+    const wholePass=(revision:string)=>verificationAssessment.passedRevisions.has(revision);
     const openSessions=new Set(unanswered.map(f=>f.observation.session));
     for(const c of pending)openSessions.add(c.failureSession);
     const outstandingChecks=[...verification].filter(v=>v.outcome==='failed'?openSessions.has(v.session):
-        v===byRevision.get(v.revision)&&v.outcome!=='passed'&&!wholePass(v.revision))
+        v===verificationAssessment.latest.get(v.revision)&&v.outcome!=='passed'&&!wholePass(v.revision))
         .sort((a,b)=>cmp(b.completed??'',a.completed??'')||cmp(b.session,a.session));
     // A whole-project pass under a different definition is not recovery of a
     // known failure on the delivery or its shared check.

@@ -4,9 +4,9 @@ import {decodeStatus} from '@laoban/session';
 import {isErrors} from '@laoban/errors';
 import type {StatusRecord} from '@laoban/session';
 import {checkObservations,failureIdentity} from '../src/evidence/check-observations';
-import {covers,observedFailures,assessVerification} from '../src/planner/failures';
+import {covers,observedFailures,assessVerification,absenceProof,diagnosisFor,failuresFor,recoveryProofs} from '../src/planner/failures';
 import {revisionAncestry} from '../src/planner/history';
-import {recentRecoveries} from '../src/recent-recoveries';
+import {recentRecoveries,recoveryStatus} from '../src/recent-recoveries';
 import {latestVerificationByRevision} from '../src/planner/delivery-attention';
 import type {VerificationFact} from '../src/evidence/contract';
 import {fixture,runCli} from '../test-support/typed-fixture';
@@ -156,4 +156,58 @@ test('native module reports retain the real producer command but compare indepen
     assert.equal(whole.checkDefinition,selected.checkDefinition);
     assert.equal(whole.command,'node producer.cjs a b');
     assert.equal(selected.command,'node producer.cjs a');
+});
+
+test('retained evidence distinguishes diagnostic bounds, exact absence and revision status',()=>{
+    const before={...fact([pass()],false),session:'before',revision:'before'};
+    const original={...fact([base],true,'failed'),session:'original',revision:'original'};
+    const changed={...fact([pass({checkDefinition:two})]),session:'changed',revision:'changed'};
+    const pending={...changed,session:'pending',completed:null,outcome:'pending' as const};
+    const ancestry=revisionAncestry({head:changed.revision,complete:true,revisions:[
+        {revision:before.revision,parents:[]},{revision:original.revision,parents:[before.revision]},{revision:changed.revision,parents:[original.revision]}]});
+    const assessment=assessVerification([pending,changed,original,before],ancestry);
+    const [f]=assessment.outstanding;assert.ok(f);
+    assert.deepEqual(failuresFor(assessment)({...original}),[f]);
+    const absent=absenceProof(assessment);
+    assert.equal(absent({...before},{...f.failure}),true);
+    assert.equal(absent(changed,f.failure),false);
+    assert.equal(absent(pending,f.failure),false);
+    assert.deepEqual(diagnosisFor(assessment)({...f,observation:{...original}}),{wholeGreenAfter:true,priorPasses:[before]});
+    assert.equal(assessment.latest.get(changed.revision),changed);
+    assert.ok(assessment.passedRevisions.has(original.revision));
+    assert.deepEqual(recoveryProofs(assessment,original.session,original.revision),[]);
+    assert.deepEqual(assessment,assessVerification([before,original,changed,pending],ancestry));
+});
+
+test('same symptom ID in different report scopes retains different proof',()=>{
+    const original={...fact([base,{...base,instance:'r2',reportSource:{...base.reportSource!,file:'other.json'}}],true,'failed'),session:'original',revision:'original'};
+    const later={...fact([pass()],false),session:'later',revision:'later'};
+    const ancestry=revisionAncestry({head:later.revision,complete:true,revisions:[{revision:original.revision,parents:[]},{revision:later.revision,parents:[original.revision]}]});
+    const assessment=assessVerification([original,later],ancestry);
+    assert.equal(assessment.outstanding.length,1);
+    assert.equal(assessment.recovered.length,1);
+    const open=assessment.outstanding[0]!,closed=assessment.recovered[0]!;
+    assert.equal(open.failure.id,closed.occurrence.failure.id);
+    assert.equal(absenceProof(assessment)(later,open.failure),false);
+    assert.equal(absenceProof(assessment)(later,closed.occurrence.failure),true);
+    assert.deepEqual(recoveryProofs(assessment,original.session,original.revision),[]);
+});
+
+test('recovery history consumes retained scope proof even when the proving check failed elsewhere',async()=>{
+    const original={...fact([base],true,'failed'),session:'original',revision:'original'};
+    const independent={...base,instance:'other',directory:'modules/b',attribution:{...base.attribution!,module:'b'},
+        reportSource:{...base.reportSource!,module:'b'},errors:['case — test/b.test.ts:12:4']};
+    const proof={...fact([pass(),independent],true,'failed'),session:'proof',revision:'proof'};
+    const ancestry=revisionAncestry({head:proof.revision,complete:true,revisions:[{revision:original.revision,parents:[]},{revision:proof.revision,parents:[original.revision]}]});
+    const assessment=assessVerification([original,proof],ancestry);
+    assert.equal(assessment.outstanding.length,1);
+    assert.equal(assessment.outstanding[0]?.failure.module,'b');
+    assert.deepEqual(recoveryProofs(assessment,original.session,original.revision),[proof]);
+    const history=[{key:'review/change',number:1,session:original.session,filename:'failed.zip',revision:original.revision,state:'check failed',started:null,completed:null}];
+    const rows=await recentRecoveries(history,[{revision:original.revision,state:'failed',session:original.session}],[],proof.revision,
+        async()=>{throw Error('Retained proof must not reacquire ancestry');},5,assessment);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0]?.kind,'scope');
+    assert.equal(rows[0]?.proof.session,proof.session);
+    assert.match(recoveryStatus(rows[0]!),/scope recovered at/);
 });

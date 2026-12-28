@@ -20,7 +20,10 @@ export function registerPlannerDiagnostic<C>(cli:CliTypeclass<C>,root:C,parent:C
             const view=await inspect(q);
             if(!view.plan||!view.normalised)throw Error('Planner evidence acquisition unavailable');
             const decision=resolutionDecision(view),plan=operationalPlan(view.plan,decision);
-            if(options.json){services.output(JSON.stringify({project:q.project,plan,evidence:view.normalised,resolutionQueue:resolutionQueue(decision)},null,2)+'\n');return;}
+            if(options.json){
+                const {outstanding,recovered}=plan.verificationAssessment;
+                const report={...plan,verificationAssessment:{outstanding,recovered}};
+                services.output(JSON.stringify({project:q.project,plan:report,evidence:view.normalised,resolutionQueue:resolutionQueue(decision)},null,2)+'\n');return;}
             services.output(renderResolutionPlan(q.project,projectPlan(plan,decision),options.full));
         })});
 }
