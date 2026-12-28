@@ -613,14 +613,84 @@ The planner binds pure, representation-independent rules to session facts:
 through small typeclass contracts; `failures.ts` and `module-attribution.ts`
 bind the existing evidence interpretation to these rules.
 
-Correction and investigation handling follow the same split:
+### Domains and ownership of results
 
-| Layer | Responsibility |
-| --- | --- |
-| Identification (`correction-evidence.ts`, `investigation-evidence.ts`, `attention-identification.ts`) | Match exact references, observations, failure scopes and receipts; handle old or missing evidence. |
-| Rules (`correction-rules.ts`, `investigation-rules.ts`) | Derive proof and investigation state from injected capabilities. No I/O or formatting. |
-| Selection (`investigation-order.ts`, `attention-selection.ts`) | Group unrequested candidates by conversation and observation, order by delivery arrival, retain deliberate replay and legacy selectors. |
-| Display (`format-plan.ts`, `attention-actions.ts`, `status-presentation.ts`) | Render identified evidence and queue anchors; do not match receipts or infer recovery. |
+We model the patch lifecycle as a graph of distinct problems, not a stack of
+mandatory architectural layers. Each domain has its own vocabulary, rules and
+meaningful results. The result of solving one problem becomes evidence for
+another. Keep these results rather than discarding and reconstructing them.
+
+The intended ownership is:
+
+| Domain | Question | Owned results |
+| --- | --- | --- |
+| Delivery and historical evidence | What actually happened? | Delivery identities, attempts, integrated revisions, receipt and check facts, available inbox packages. |
+| Impact analysis | What might a change affect? | Changed and affected modules in the context of that revision's graph; explicit uncertainty. |
+| Verification | What has been demonstrated at a revision? | Comparable observations, known-good boundaries, outstanding failure identities and recovery evidence. |
+| Attribution | Which deliveries could explain an outstanding failure? | Candidate deliveries, exclusions, uncertain impact and attribution boundary. |
+| Investigation | What work has been requested or completed? | Matched investigation receipts, request state, no-change and ignore evidence. |
+| Corrective delivery assessment | What was answered, and is there proof of recovery? | Exact correction associations, pending corrections and qualifying verification proof. |
+| Resolution planning | What should the developer do? | Ordered investigation groups, delivery attention and recommended actions. |
+| Presentation | How do we communicate those results? | Labels, tables, command text and JSON projections. |
+
+The dependencies are a graph, not a prescribed sequence of modules:
+
+```mermaid
+flowchart TD
+    E[Historical evidence] --> V[Verification]
+    E --> M[Impact evidence]
+    E --> I[Investigation]
+    E --> C[Correction assessment]
+    V --> A[Attribution]
+    M --> A
+    E --> A
+    V --> C
+    I --> C
+    A --> R[Resolution planning]
+    V --> R
+    I --> R
+    C --> R
+    E --> R
+    R --> D[Display]
+    R --> X[Execution]
+```
+
+For example, a shared check fails test A after deliveries #210 and #211.
+Verification establishes that A is outstanding; attribution identifies both
+deliveries as leads. Investigation finds a completed no-change receipt for
+#210 and no request for #211. Resolution planning recommends investigating
+#211. Display renders `task resolve 211`; execution prepares that handover.
+The no-change receipt does not clear A, and neither display nor execution
+decides again which delivery to investigate.
+
+#### Design rules
+
+- Give each semantic result one owner. Reuse its result within an evaluation,
+  rather than repeating the calculation or converting it into strings and
+  parsing those strings back into decisions.
+- Separate identification (matching facts to their identities and scopes)
+  from decisions (applying rules to the identified facts).
+- Acquire Git, session and inbox evidence outside pure rules. Missing evidence
+  remains explicit; a read-only diagnostic may have less evidence than a live
+  command. Equivalent supplied facts should produce equivalent decisions.
+- Retain meaningful intermediate results for independent tests and consumers.
+  Use existing typeclasses and partially applied pure functions where they
+  separate rules from representation. This does not require a new service,
+  persisted schema, cache or module per domain.
+- Distinguish verification, correction and investigation states: an integrated
+  response or completed investigation is not itself proof of recovery.
+- Choose and order actions as structured domain results. Renderers may choose
+  which details to show, but should not infer recovery, match receipts, choose
+  investigations or interpret formatted labels as business data.
+
+In the current implementation, `correction-evidence.ts`,
+`investigation-evidence.ts` and `attention-identification.ts` identify facts;
+`correction-rules.ts` and `investigation-rules.ts` derive proof and request
+state. `investigation-order.ts` and `attention-selection.ts` share ordering
+rules. The planner and attention views still have separate decision paths;
+the legacy attention and presentation code is not yet fully aligned with
+the ownership above. Prefer removing redundant calculations and preserving
+existing behaviour over adding a new abstraction just to fit the diagram.
 
 A no-change receipt completes only its investigation, not the failure.
 An integrated answer awaits compatible proof of recovery. A newer response
