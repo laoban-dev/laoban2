@@ -23,6 +23,6 @@ test('genuine overlapping edit creates rebase archive, names conflicted file and
     const members=decodeArchive(await readFile(archive));
     const note=members.find(m=>m.path==='.laoban/handover/FOR_AI.md');
     assert.match(new TextDecoder().decode(note!.bytes),/Unresolved files:\s+source.txt/);
-    await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),{code:'ENOENT'});
-    await assert.rejects(access(join(f.root,'.git','laoban-delivery.json')),{code:'ENOENT'});
+    await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),{code:'ENOENT'});
+    await assert.rejects(access(join(f.root,'.laoban','state','delivery.json')),{code:'ENOENT'});
 });

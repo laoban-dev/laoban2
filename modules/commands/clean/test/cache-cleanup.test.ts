@@ -69,3 +69,17 @@ test('cleanup refuses a redirected cache root and unlinks nested links without r
     await assert.rejects(lstat(f.at('.laoban/cache')),{code:'ENOENT'});
     assert.equal(await readFile(f.at('outside/keep'),'utf8'),'keep');
 });
+
+test('both cleanup modes preserve durable local state and never list it in dry runs',async t=>{
+    const f=await fixture(t);
+    const names=['threads.json','patch-ids.json','delivery.json','checks/revision.json'];
+    for(const name of names)await f.write('.laoban/state/'+name,name);
+    for(const mode of [[],['--full']]){
+        await f.write('.laoban/cache/history.json','disposable');
+        const preview=await f.run([...mode,'--dry-run']);ok(preview);
+        assert.doesNotMatch(preview.stdout,/\.laoban\/state/);
+        ok(await f.run(mode));
+        for(const name of names)assert.equal(await readFile(f.at('.laoban/state/'+name),'utf8'),name);
+        await assert.rejects(lstat(f.at('.laoban/cache')),{code:'ENOENT'});
+    }
+});

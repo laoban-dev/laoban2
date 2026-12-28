@@ -11,3 +11,4 @@ target/
 
 **/.laoban/metrics-result.json
 **/.laoban/cache/
+**/.laoban/state/

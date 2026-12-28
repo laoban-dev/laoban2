@@ -165,7 +165,7 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     const logs=(await readdir(sessionRoot,{recursive:true})).filter(name=>name.endsWith('.log'));
     assert.ok((await Promise.all(logs.map(name=>readFile(join(sessionRoot,name),'utf8')))).some(log=>log.includes('delivered-marker')));
     assert.ok(integrated);assert.notEqual(git(project,'rev-parse','HEAD'),integrated);
-    assert.equal(JSON.parse(await readFile(join(project,'.git','laoban-check-'+integrated+'.json'),'utf8')).state,'passed');
+    assert.equal(JSON.parse(await readFile(join(project,'.laoban','state','checks',integrated+'.json'),'utf8')).state,'passed');
     const finalJobs=(await readdir(join(shared,'jcl'))).sort();
     assert.deepEqual((await store.state(finalJobs.at(-1)!)).result,{status:'succeeded',revision:integrated});
     // Generic scripts may change their own checkout; changes are not copied

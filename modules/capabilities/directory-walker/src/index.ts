@@ -103,6 +103,8 @@ export const gitFilter = (read: ReadTextFile): DirectoryStrategy<FilterRules> =>
         childRules: rules
     };
 };
+// Durable local application state is never project source, even under a keep rule.
+const projectState=(path:string,name:string)=>path.split('/').at(-1)?.toLowerCase()==='.laoban'&&name.toLowerCase()==='state';
 export const laobanFilter = (read: ReadTextFile): DirectoryStrategy<FilterRules> => async (inherited, path, contents) => {
     const rules: FilterRules = {
         git: [...inherited.git, ...await readRules(read, path, contents, '.gitignore', parseIgnoreRules)],
@@ -110,8 +112,9 @@ export const laobanFilter = (read: ReadTextFile): DirectoryStrategy<FilterRules>
         keep: [...inherited.keep, ...await readRules(read, path, contents, '.laobanKeep', parseKeepRules)]
     };
     return {
-        keepFiles: withoutGit(contents.files).filter(name => projectAllows(rules, join(path, name), false)),
+        keepFiles: withoutGit(contents.files).filter(name => !projectState(path,name)&&projectAllows(rules, join(path, name), false)),
         descendInto: withoutGit(contents.directories).filter(name => {
+            if(projectState(path,name))return false;
             const child = join(path, name);
             return projectAllows(rules, child, true) || couldKeepBelow(rules, child);
         }),

@@ -31,7 +31,7 @@ test('second receive merges the first committed change while its normal check is
         }
         assert.ok(started,'first ordinary check started');
         const revision=f.sha();
-        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),{code:'ENOENT'});
+        await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),{code:'ENOENT'});
         const out=await f.ok('receive','--file',two);
         assert.match(out,/Concurrent changes merged automatically/);assert.match(out,/check PASSED/);
         assert.equal(f.git('rev-parse','HEAD^'),revision);

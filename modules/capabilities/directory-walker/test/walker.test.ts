@@ -40,3 +40,12 @@ test('read failures propagate instead of silently dropping a directory or rule',
     await assert.rejects(walkDirectory(lookup({'':contents([],['gone'])}),gitFilter(lookup<string>({})),allFiles,emptyRules),{message: "unexpected access: gone"});
     await assert.rejects(walkDirectory(lookup({'':contents(['.gitignore'])}),gitFilter(lookup<string>({})),allFiles,emptyRules),{message: "unexpected access: .gitignore"});
 });
+
+test('local durable Laoban state is never kept or descended into even with explicit keep rules',async()=>{
+    const tree={'':contents(['.laobanKeep'],['.laoban','child']),
+        '.laoban':contents(['laoban.yaml'],['state']),child:contents([],['.laoban']),
+        'child/.laoban':contents(['laoban.yaml'],['state'])};
+    const read=lookup({'.laobanKeep':'/.laoban/\n/child/.laoban/\n'});
+    assert.deepEqual((await walkDirectory(lookup(tree),laobanFilter(read),allFiles,emptyRules)).sort(),
+        ['.laoban/laoban.yaml','.laobanKeep','child/.laoban/laoban.yaml'].sort());
+});

@@ -25,7 +25,7 @@ test('rebases and retries reuse retained IDs; pruning loses associations but nev
     await f.put('source.txt','human edit\n');f.git('add','.');f.git('commit','-qm','human');
     await f.bad('receive','--file',conflict);
     const old=(await linkedStatus(f)).items.find(i=>i.filename==='old.zip')!;
-    const path=join(f.root,'.git','laoban-patch-ids.json'),sessions=join(f.root,'.laoban','sessions');
+    const path=join(f.root,'.laoban','state','patch-ids.json'),sessions=join(f.root,'.laoban','sessions');
     const counter=async()=>JSON.parse(await readFile(path,'utf8')) as {version:number;next:number};
     assert.deepEqual(await counter(),{version:1,next:old.number+1});
     await rm(conflict);
@@ -59,7 +59,7 @@ test('old map migrates into session evidence without renumbering, even without a
     const session=(await linkedStatus(f)).items.find(i=>i.filename==='one.zip')!.session;
     const dir=join(f.root,'.laoban','sessions',session),events=join(dir,'events.jsonl'),result=join(dir,'result.json');
     const untouched=await readFile(result,'utf8');
-    const path=join(f.root,'.git','laoban-patch-ids.json');
+    const path=join(f.root,'.laoban','state','patch-ids.json');
     const legacy={version:1,next:186,numbers:{'review/first':99,'deleted/old':100}};
     await writeFile(path,JSON.stringify(legacy));await rm(one);
     assert.equal((await linkedStatus(f)).items.find(i=>i.filename==='one.zip')?.number,99);
@@ -85,7 +85,7 @@ test('migration preserves an unfinished delivery even if its final result arrive
     const directory=join(f.root,'.laoban','sessions',session),result=join(directory,'result.json');
     const original=await readFile(result,'utf8');
     await rm(result);await writeFile(join(directory,'.active'),'active\n');
-    const path=join(f.root,'.git','laoban-patch-ids.json');
+    const path=join(f.root,'.laoban','state','patch-ids.json');
     await writeFile(path,JSON.stringify({version:1,next:186,numbers:{'review/first':99}}));
     await rm(one);await f.ok('receive','--defer-check');
     assert.deepEqual(JSON.parse(await readFile(path,'utf8')),{version:1,next:186});

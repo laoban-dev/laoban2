@@ -28,7 +28,7 @@ test('a second delivery commits and verifies while the first check is blocked; o
         const started=await waitForFile(join(f.temp,'first-started')),revision1=f.sha();
         assert.equal(started.revision,revision1);assert.equal(started.cwd,f.root);assert.equal(started.config,1);
         assert.equal(started.source,'changed\n');assert.equal(started.other,'original\n');
-        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),(e:NodeJS.ErrnoException)=>e.code==='ENOENT');
+        await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),(e:NodeJS.ErrnoException)=>e.code==='ENOENT');
         assert.match(await f.ok('inbox'),/HEAD check: PENDING/);
         const two=await f.make('two.zip',{change:{id:'second',attempt:1}},'other.txt','next\n');
         await f.ok('receive','--file',two);
@@ -52,8 +52,8 @@ test('a second delivery commits and verifies while the first check is blocked; o
         assert.equal(rows.length,2);
         assert.equal(rows[0]!.revision,revision2);assert.equal(rows[0]!.check,true);assert.equal(rows[0]!.headMoved,false);
         assert.equal(rows[1].revision,revision1);assert.equal(rows[1].check,false);assert.equal(rows[1].headMoved,true);
-        assert.equal(JSON.parse(await readFile(join(f.root,'.git','laoban-check-'+revision1+'.json'),'utf8')).state,'inconclusive');
-        assert.equal(JSON.parse(await readFile(join(f.root,'.git','laoban-check-'+revision2+'.json'),'utf8')).state,'passed');
+        assert.equal(JSON.parse(await readFile(join(f.root,'.laoban','state','checks',revision1+'.json'),'utf8')).state,'inconclusive');
+        assert.equal(JSON.parse(await readFile(join(f.root,'.laoban','state','checks',revision2+'.json'),'utf8')).state,'passed');
         assert.equal(f.git('worktree','list','--porcelain').split('worktree ').length-1,1);
     }finally{await writeFile(join(f.temp,'release'),'');await first;}
 });

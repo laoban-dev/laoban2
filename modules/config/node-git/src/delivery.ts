@@ -1,8 +1,8 @@
 import {execute,gitAt,gitInputAt} from './git-process';
-import {lstat,readFile,readdir,writeFile,mkdir,rm,mkdtemp,rename,rmdir,realpath} from 'node:fs/promises';
+import {lstat,readFile,readdir,writeFile,rm,mkdtemp,realpath} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {join,resolve,isAbsolute,basename,dirname} from 'node:path';
-const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+import {join,resolve,isAbsolute,basename} from 'node:path';
+import {deliveryState,checkFile} from './delivery-state';
 const missing=(e:unknown)=>(e as {code?:string}).code==='ENOENT';
 const limit=64*1024*1024;
 async function ordinaryBytes(file:string):Promise<Uint8Array>{
@@ -52,7 +52,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
     };
     const gitPath=async(root:string,name:string,gitDirectory?:string)=>gitDirectory===undefined
         ?resolve(root,(await git(root,'rev-parse','--git-path',name)).replace(/\r?\n$/,'')):join(gitDirectory,name);
-    const receiptPath=(root:string,gitDirectory?:string)=>gitPath(root,'laoban-delivery.json',gitDirectory);
+    const localState=deliveryState((root,gitDirectory)=>gitPath(root,'.',gitDirectory),ordinaryBytes);
     const head=async(root:string)=>(await git(root,'rev-parse','--verify','HEAD')).trim();
     const status=(root:string)=>git(root,'status','--porcelain=v1','-z','--untracked-files=all','--no-renames','--ignore-submodules=none');
     const tree=async(root:string)=>(await git(root,'write-tree')).trim();
@@ -285,27 +285,13 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             return {kind:'merged',patch:checked.bytes,tree:merged,...evidence};
         }finally{await rm(dir,{recursive:true,force:true});}
     };
-    const readMetadata=async(root:string,name:string,gitDirectory?:string):Promise<unknown>=>{
-        try{return JSON.parse(new TextDecoder().decode(await ordinaryBytes(await gitPath(root,name,gitDirectory))));}
-        catch(e){if(missing(e))return undefined;throw e;}
-    };
-    const writeMetadata=async(root:string,name:string,data:unknown,gitDirectory?:string)=>{
-        const target=await gitPath(root,name,gitDirectory),dir=await mkdtemp(join(dirname(target),'laoban-metadata-'));
-        try{const path=join(dir,'data.json');await writeFile(path,JSON.stringify(data,null,2)+'\n',{flag:'wx'});await rename(path,target);}
-        finally{await rm(dir,{recursive:true,force:true});}
-    };
-    // Store the outcome of the ordinary live-tree check independently of
-    // mutable thread tags. No repository transaction lock is needed here.
-    const checkFile=(revision:string)=>{
-        if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision))throw Error('Invalid check revision');
-        return 'laoban-check-'+revision+'.json';
-    };
+    // Retain the existing per-revision verification record, independent of mutable tags.
     const verificationState=async(root:string,revision:string,gitDirectory?:string):Promise<'pending'|'passed'|'failed'|'inconclusive'|undefined>=>{
-        const value=await readMetadata(root,checkFile(revision),gitDirectory) as {state?:unknown}|undefined;
+        const value=await localState.read(root,checkFile(revision),gitDirectory) as {state?:unknown}|undefined;
         const state=value?.state;
         return state==='pending'||state==='passed'||state==='failed'||state==='inconclusive'?state:undefined;
     };
-    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive',gitDirectory?:string)=>writeMetadata(root,checkFile(revision),{revision,state},gitDirectory);
+    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive',gitDirectory?:string)=>localState.write(root,checkFile(revision),{revision,state},gitDirectory);
     return {
         root,repository,fileName:basename,
         defaultDirectory:()=>join(homedir(),'Downloads'),
@@ -379,26 +365,14 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             if(checked.problem)throw Error(checked.problem);
             await applyInput(root,checked.bytes,...applyOptions);
         },
-        readReceipt:(root:string,gitDirectory?:string)=>readMetadata(root,'laoban-delivery.json',gitDirectory),
-        writeReceipt:(root:string,data:unknown,gitDirectory?:string)=>writeMetadata(root,'laoban-delivery.json',data,gitDirectory),
-        readPatchIds:(root:string,gitDirectory?:string)=>readMetadata(root,'laoban-patch-ids.json',gitDirectory),
-        writePatchIds:(root:string,data:unknown,gitDirectory?:string)=>writeMetadata(root,'laoban-patch-ids.json',data,gitDirectory),
-        readThreads:(root:string,gitDirectory?:string)=>readMetadata(root,'laoban-threads.json',gitDirectory),
-        writeThreads:(root:string,data:unknown,gitDirectory?:string)=>writeMetadata(root,'laoban-threads.json',data,gitDirectory),
-        clearReceipt:async(root:string,gitDirectory?:string)=>rm(await receiptPath(root,gitDirectory),{force:true}),
-        lock:async<T>(root:string,work:()=>Promise<T>,gitDirectory?:string):Promise<T>=>{
-            const lock=await gitPath(root,'laoban-delivery.lock',gitDirectory);
-            const deadline=Date.now()+30000;
-            for(;;){
-                try{await mkdir(lock);break;}
-                catch(e){
-                    if((e as {code?:string}).code!=='EEXIST')throw e;
-                    if(Date.now()>=deadline)throw Error('Patch transaction still locked (active or interrupted): '+lock+'; inspect Git state and confirm no transaction is running before removing a stale lock');
-                    await delay(50);
-                }
-            }
-            try{return await work();}finally{await rmdir(lock);}
-        },
+        readReceipt:(root:string,gitDirectory?:string)=>localState.read(root,'delivery.json',gitDirectory),
+        writeReceipt:(root:string,data:unknown,gitDirectory?:string)=>localState.write(root,'delivery.json',data,gitDirectory),
+        readPatchIds:(root:string,gitDirectory?:string)=>localState.read(root,'patch-ids.json',gitDirectory),
+        writePatchIds:(root:string,data:unknown,gitDirectory?:string)=>localState.write(root,'patch-ids.json',data,gitDirectory),
+        readThreads:(root:string,gitDirectory?:string)=>localState.read(root,'threads.json',gitDirectory),
+        writeThreads:(root:string,data:unknown,gitDirectory?:string)=>localState.write(root,'threads.json',data,gitDirectory),
+        clearReceipt:localState.clearReceipt,
+        lock:localState.lock,
         commit:async(root:string,message:string)=>{await gitInputAt(root)(new TextEncoder().encode(message),'commit','--file=-','--cleanup=verbatim');return head(root);},
         tag:async(root:string,thread:string,sha:string)=>{await git(root,'update-ref','refs/tags/laoban/thread/'+thread,sha);},
         threads:async(root:string)=>(await git(root,'for-each-ref','--format=%(refname:strip=4)%09%(objectname)','refs/tags/laoban/thread/')).split(/\r?\n/).filter(Boolean),

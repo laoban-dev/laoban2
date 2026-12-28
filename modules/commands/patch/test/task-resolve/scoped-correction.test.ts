@@ -30,7 +30,7 @@ test('an integrated correction for #99 is not requested again; a failed full che
     const originalResult=JSON.parse(await readFile(receipt,'utf8'));
     originalResult.completionMetadata.delivery.patchNumber=99;
     // Simulate a pre-registry receipt from an older installation.
-    await rm(join(f.root,'.git','laoban-patch-ids.json'));
+    await rm(join(f.root,'.laoban','state','patch-ids.json'));
     await writeFile(receipt,JSON.stringify(originalResult));
     const original=(await linkedStatus(f)).items[0]!,ref=reference(original);
     assert.equal(ref.number,99);

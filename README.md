@@ -196,6 +196,14 @@ new deliveries for it, or use `laoban task reopen workers` to resume intake.
 Both accept an exact thread ID or an unambiguous task title and preserve
 existing commits, history and verification evidence.
 
+Durable local task and delivery state lives in `.laoban/state/`: the thread
+registry, patch-number counter, pending receipt, and per-revision check records.
+It is not configuration, source or disposable cache. The first patch/task
+access after upgrading migrates the former Git-directory records without
+renumbering deliveries or changing check outcomes. Stop old Laoban invocations
+before upgrading. Both forms of `laoban clean` preserve this directory; source
+review archives exclude it. Git tags remain in Git.
+
 ## CLI and observations
 
 ```sh

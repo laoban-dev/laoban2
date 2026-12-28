@@ -6,7 +6,7 @@ import {join} from 'node:path';
 
 test('verify of a legacy receipt identifies the downloaded patch when its exact commit matches',async t=>{
     const f=await fixture(t);await f.make('older-receipt.zip');await f.ok('receive');
-    const registry=join(f.root,'.git','laoban-threads.json');
+    const registry=join(f.root,'.laoban','state','threads.json');
     const records=JSON.parse(await readFile(registry,'utf8'));
     delete records.threads[0]!.deliveryFile;await writeFile(registry,JSON.stringify(records));
     assert.match(await f.ok('verify'),/Patch: older-receipt\.zip\nCommit: fix: verified change\n$/);

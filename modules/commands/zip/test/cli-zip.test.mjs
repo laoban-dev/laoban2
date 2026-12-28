@@ -13,11 +13,13 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
     execFileSync('git',['init','-q',root]);
     await mkdir(join(root,'modules'));await mkdir(join(root,'.laoban'));
     await writeFile(join(root,'.gitignore'),'*.zip\n*.log\n');
-    await writeFile(join(root,'.laobanKeep'),'/.laoban/laoban.yaml\n/.laoban/AI_DELIVERY.md\n');
+    await writeFile(join(root,'.laobanKeep'),'/.laoban/laoban.yaml\n/.laoban/AI_DELIVERY.md\n/.laoban/state/threads.json\n');
     await writeFile(join(root,'.laoban','laoban.yaml'),'name: sample\n');
     const guide=await readFile(new URL('../../../../.laoban/AI_DELIVERY.md',import.meta.url));
     await writeFile(join(root,'.laoban','AI_DELIVERY.md'),guide);
     await writeFile(join(root,'.laoban','config.yaml'),'private');
+    await mkdir(join(root,'.laoban','state'));
+    await writeFile(join(root,'.laoban','state','threads.json'),'private task state');
     await writeFile(join(root,'modules','a.ts'),'export {}');
     await writeFile(join(root,'modules','private.log'),'not included');
     const cli=fileURLToPath(new URL('../test-support/entry.cjs',import.meta.url));

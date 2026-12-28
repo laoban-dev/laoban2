@@ -25,10 +25,14 @@ workflow are unchanged. It does not globally prefer either side or apply
 Git's union merge driver to arbitrary files.
 
 Patch commands acquire the repository root and its worktree administrative
-directory together. The invocation passes that location for Laoban's fixed
-metadata filenames and operation markers. The adapter does not retain it
-between commands, and does not cache metadata, marker existence, HEAD,
-index or working-tree state. Standalone calls keep Git path resolution.
+directory together. The invocation passes that location for Git operation markers, private merge
+indexes and migration from the former application metadata files. The separate
+local delivery-state access in this adapter stores records under
+`.laoban/state/` and uses the old Git-directory lock only for migration.
+It remembers successful migration within the adapter instance, not metadata,
+marker existence, HEAD, index or working-tree state. Standalone calls keep Git
+path resolution for the legacy directory. Verification format and semantics
+are unchanged.
 Commit information includes the exact tree and ordered parents with the
 message, avoiding a second process after committing a delivery.
 

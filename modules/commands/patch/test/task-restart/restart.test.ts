@@ -32,13 +32,13 @@ test('restart uses the same thread with current source, recent history and only 
     await f.put('other.txt','new source\n');f.git('add','.');f.git('commit','-qm','intervening change');
     await f.make('workers-next.zip',{thread:identity.thread,change:{id:'worker-next',attempt:1}},'source.txt','next worker change\n');
     await f.make('unrelated.zip',{thread:{id:'other',title:'Other'},change:{id:'unrelated',attempt:1}},'source.txt','other change\n');
-    const oldRegistry=await readFile(join(f.root,'.git','laoban-threads.json'),'utf8');
+    const oldRegistry=await readFile(join(f.root,'.laoban','state','threads.json'),'utf8');
     const before=f.sha(),native=nativeCommandServices(()=>{},()=>{});
     let copied='';
     const result=await runCli(f.root,['task','restart','Workers','--clip'],{
         copyToClipboard:async text=>{copied=text;},
         rebaseArchive:async(...args)=>{
-            await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),{code:'ENOENT'});
+            await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),{code:'ENOENT'});
             return native.rebaseArchive(...args);
         }
     });
@@ -54,7 +54,7 @@ test('restart uses the same thread with current source, recent history and only 
     assert.ok(outstanding);assert.match(outstanding,/workers-next\.zip/);
     assert.doesNotMatch(outstanding,/workers-delivered\.zip|unrelated\.zip/);
     assert.equal(f.sha(),before);assert.equal(f.git('rev-parse','laoban/thread/workers'),tag);assert.equal(tag,head);
-    assert.equal(await readFile(join(f.root,'.git','laoban-threads.json'),'utf8'),oldRegistry);
+    assert.equal(await readFile(join(f.root,'.laoban','state','threads.json'),'utf8'),oldRegistry);
     assert.equal(f.git('status','--porcelain'),'');
     const repeated=await restart(f,'workers');assert.equal(repeated.status,0,repeated.stderr);
     const second=await archiveContents(repeated.stdout);assert.notEqual(second.path,archive.path);

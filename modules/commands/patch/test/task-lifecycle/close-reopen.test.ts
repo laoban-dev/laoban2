@@ -9,7 +9,7 @@ import {parseThreads} from '../../src/threads/registry';
 import type {ThreadView} from '../../src/threads/registry';
 
 const task=(f:Fixture,...args:string[])=>runCli(f.root,['task',...args]);
-const registry=async(f:Fixture)=>parseThreads(JSON.parse(await readFile(join(f.root,'.git','laoban-threads.json'),'utf8')));
+const registry=async(f:Fixture)=>parseThreads(JSON.parse(await readFile(join(f.root,'.laoban','state','threads.json'),'utf8')));
 const inbox=async(f:Fixture)=>JSON.parse(await f.ok('inbox','--json')) as Inbox;
 
 test('task selector prefers an exact ID, matches titles literally and rejects ambiguity and unknown tasks',()=>{
@@ -30,7 +30,7 @@ test('task close and reopen share the existing transition, preserve evidence and
     await f.ok('receive','--file',delivered);
     const received=await registry(f),head=f.sha(),tag=f.git('rev-parse','laoban/thread/worker-task');
     const sessions=join(f.root,'.laoban','sessions'),beforeSessions=await readdir(sessions);
-    const checkFile=join(f.root,'.git','laoban-check-'+head+'.json'),check=await readFile(checkFile,'utf8');
+    const checkFile=join(f.root,'.laoban','state','checks',head+'.json'),check=await readFile(checkFile,'utf8');
     // Lifecycle changes preserve the current effective check, just like the
     // existing thread command (the registry's cached check may have been pending).
     const effective={...received,threads:received.threads.map(row=>({...row,check:{revision:head,state:'passed' as const}}))};
@@ -64,7 +64,7 @@ test('unknown and ambiguous titles do not mutate the registry; closed tasks rema
     const f=await deliveryFixture(runCli,t);
     await f.ok('thread','start','one','--title','Same title');
     await f.ok('thread','start','two','--title','Same title');
-    const path=join(f.root,'.git','laoban-threads.json'),before=await readFile(path,'utf8');
+    const path=join(f.root,'.laoban','state','threads.json'),before=await readFile(path,'utf8');
     for(const action of ['close','reopen']){
         const bad=await task(f,action,'Same title');assert.notEqual(bad.status,0);assert.match(bad.stderr,/Ambiguous.*one.*two/);
         const unknown=await task(f,action,'missing');assert.notEqual(unknown.status,0);assert.match(unknown.stderr,/Unknown development thread/);

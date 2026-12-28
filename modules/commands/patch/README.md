@@ -142,7 +142,7 @@ or `--json` for structured evidence.
 
 Patch numbers identify logical changes while their delivery sessions remain.
 The existing short Git transaction lock protects allocation from the durable
-`laoban-patch-ids.json` counter in the Git metadata directory. It contains
+`.laoban/state/patch-ids.json` counter. It contains
 only `version` and `next`; the assigned number belongs to the delivery
 session. On upgrade, the next receive migrates retained assignments from the
 old registry into the existing session event logs before replacing the map
@@ -338,7 +338,7 @@ commands remain supported with their exact-ID syntax.
 
 An unknown thread is announced and registered upon successful commit. Existing
 thread tags are recognised as active until explicitly closed. Thread state and
-check outcomes live in repository-local Git metadata; tags remain lightweight,
+check outcomes live in worktree-local Laoban state; tags remain lightweight,
 mutable local markers. `thread <id>` shows commits and the file diff summary since
 that thread's last delivery. No branches or pushes are created.
 
@@ -349,12 +349,40 @@ restores an unchanged, uncommitted pending receipt. No package instructions are
 executed, but repository checks and Git hooks do execute your own repository code:
 only accept trusted patches.
 
-One pending receipt is kept in Git's local metadata, not the working tree. Do not
+One pending receipt is kept in `.laoban/state/delivery.json`. Do not
 manually edit the receipt. If an operation was interrupted and a lock remains,
 check that no process is active and inspect the index and HEAD before manually
-removing the stale `laoban-delivery.lock` directory. A crash before receipt creation
+removing the stale `.laoban/state/delivery.lock` directory. A crash before receipt creation
 may leave staged changes which need manual inspection. There is no automatic
 rollback of arbitrary human edits.
+
+### Local state and upgrade
+
+| Path under `.laoban/state/` | Contents |
+| --- | --- |
+| `threads.json` | Task identity, title, lifecycle and latest delivery references |
+| `patch-ids.json` | Durable patch-number counter (or legacy map before existing event migration) |
+| `delivery.json` | Pending recovery receipt, present only during an incomplete integration |
+| `checks/<revision>.json` | The existing per-revision verification record |
+| `delivery.lock/` | Transient integration lock, held across the same transaction as before |
+
+Laoban creates a local ignore file so existing projects do not need a tracked
+configuration change. Project ZIP selection excludes the state directory even
+if an explicit keep rule matches it. Neither retained nor full clean removes
+the durable state. Each Git worktree has its own state directory, with the same
+worktree-local scope as the old records.
+
+On first application-state access, older `laoban-threads.json`,
+`laoban-patch-ids.json`, `laoban-delivery.json` and
+`laoban-check-<revision>.json` files are migrated from that worktree's Git
+administrative directory under its old delivery lock. Files are copied
+atomically before removing the old copy (also works with a separate Git
+directory on another filesystem). Identical interrupted copies are resumable;
+differing copies refuse migration without discarding either. Resolve any
+conflict before retrying. Stop old Laoban processes before upgrading; mixing
+old and new versions against the same worktree is not supported. A stale old
+`laoban-delivery.lock` still requires the same manual recovery inspection.
+Git operation markers, tags and the temporary private merge index stay in Git.
 
 ## Package contract (version 1)
 

@@ -21,7 +21,7 @@ test('task start inherits a diamond once, adds local context and gives subsequen
     f.git('add','.');f.git('commit','-qm','task context');const before=f.sha();
     const native=nativeCommandServices(()=>{},()=>{});
     const r=await runCli(f.root,['task','start','Remote Workers'],{rebaseArchive:async(...args)=>{
-        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),e=>e instanceof Error&&'code' in e&&e.code==='ENOENT');
+        await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),e=>e instanceof Error&&'code' in e&&e.code==='ENOENT');
         return native.rebaseArchive(...args);
     }});
     assert.equal(r.status,0,r.stderr+'\n'+r.stdout);assert.match(r.stdout,/Project @test\/project: Remote Workers \(remote-workers\)/);

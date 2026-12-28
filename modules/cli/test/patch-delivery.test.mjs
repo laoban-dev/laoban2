@@ -81,12 +81,12 @@ test('receive holds lock only through applicability/apply/commit, then uses the 
     const executors={...native.executors,executors:new Map(native.executors.executors)};
     executors.executors.set('shell',async(request,sink)=>{
         calls.push({directory:request.directory,command:request.command});
-        await assert.rejects(access(join(f.root,'.git','laoban-delivery.lock')),e=>e.code==='ENOENT');
+        await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),e=>e.code==='ENOENT');
         assert.notEqual(f.sha(),before);assert.match(f.git('log','-1','--format=%B'),/Change-Id: first/);
         stages.push('check');
         return original(request,sink);
     });
-    const before=f.sha(),locked=()=>access(join(f.root,'.git','laoban-delivery.lock'));
+    const before=f.sha(),locked=()=>access(join(f.root,'.laoban','state','delivery.lock'));
     const result=await runCli(f.root,['patch','receive','--file',file],{executors,patchAccess:{...adapter,
         applyCheck:async(...args)=>{await locked();stages.push('applicability');return adapter.applyCheck(...args);},
         apply:async(...args)=>{await locked();stages.push('apply');return adapter.apply(...args);},

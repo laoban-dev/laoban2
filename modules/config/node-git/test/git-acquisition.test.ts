@@ -68,12 +68,12 @@ test('batched operation markers are checked in the correct linked worktree, with
     }
 });
 
-test('metadata replacement uses the path Git resolves for a linked worktree and leaves no temporary directory',async t=>{
+test('metadata replacement uses local worktree state and leaves no temporary directory',async t=>{
     const {dir,root}=await fixture(t);
     const worktree=join(dir,'metadata worktree');
     git(root,'worktree','add','-q','-b','fixture-metadata',worktree);
     const {gitDirectory}=await access.repository(worktree);
-    const target=resolve(worktree,git(worktree,'rev-parse','--git-path','laoban-delivery.json').trim());
+    const target=join(worktree,'.laoban','state','delivery.json');
     await access.writeReceipt(worktree,{version:1,body:'first'},gitDirectory);
     assert.deepEqual(await access.readReceipt(worktree,gitDirectory),{version:1,body:'first'});
     await access.writeReceipt(worktree,{version:1,body:'second £'},gitDirectory);
@@ -132,11 +132,11 @@ test('one scoped Git location supplies fresh metadata, lock and commit evidence 
             assert.equal(await realpath(location.gitDirectory),await realpath(separate));
             const {gitDirectory}=location;
             await access.lock(root,async()=>{
-                assert.ok((await readdir(separate)).includes('laoban-delivery.lock'));
+                assert.ok((await readdir(join(root,'.laoban','state'))).includes('delivery.lock'));
                 await access.idle(root,gitDirectory);
                 await access.writeReceipt(root,{version:1},gitDirectory);
                 assert.deepEqual(await access.readReceipt(root,gitDirectory),{version:1});
-                await writeFile(join(separate,'laoban-delivery.json'),'{"version":2}');
+                await writeFile(join(root,'.laoban','state','delivery.json'),'{"version":2}');
                 assert.deepEqual(await access.readReceipt(root,gitDirectory),{version:2});
                 await access.clearReceipt(root,gitDirectory);
                 assert.equal(await access.readReceipt(root,gitDirectory),undefined);
@@ -149,7 +149,8 @@ test('one scoped Git location supplies fresh metadata, lock and commit evidence 
                 assert.equal(await access.verificationState(root,revision,gitDirectory),'passed');
                 assert.equal((await access.commitInfo(root,revision)).tree,expectedTree);
             },gitDirectory);
-            assert.ok(!(await readdir(separate)).includes('laoban-delivery.lock'));
+            assert.ok(!(await readdir(join(root,'.laoban','state'))).includes('delivery.lock'));
+            assert.ok(!(await readdir(separate)).some(name=>name.startsWith('laoban-')));
         }finally{
             if(previous===undefined)delete process.env.GIT_TRACE2_EVENT;else process.env.GIT_TRACE2_EVENT=previous;
         }
