@@ -7,4 +7,4 @@ patches:
   scanLimit: 20
   gitHistoryDepth: 10
 workers:
-  dispatch: true
+  dispatch: false
