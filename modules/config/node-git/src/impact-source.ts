@@ -1,6 +1,8 @@
 import {relative,dirname,basename,sep} from 'node:path';
 import type {ProjectSnapshot} from '@laoban/module-discovery';
 import {execute,gitAt} from './git-process';
+import {maxBlobBytes,withGitBlobReader} from './git-blob-reader';
+import type {ReadGitBlob} from './git-blob-reader';
 
 const shaPattern=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const split=(s:string)=>s.split('\0').filter(Boolean);
@@ -23,7 +25,7 @@ type Kind='file'|'directory'|'other'|'symlink';
 type Entry={kind:Kind;oid:string};
 /** Read-only filesystem view of the selected project tree. No checkout,
  * index mutation, or accidental lookup of today's descriptor files. */
-export async function gitRevisionFiles(root:string,sha:string){
+async function revisionFileView(root:string,sha:string){
     const git=gitAt(root);await assertRevision(git,sha);
     const entries=new Map<string,Entry>([['',{kind:'directory',oid:''}]]);
     const directories=new Map<string,{name:string;kind:Kind}[]>();
@@ -39,7 +41,7 @@ export async function gitRevisionFiles(root:string,sha:string){
         children.push({name:basename(file!),kind});directories.set(key,children);
     }
     const key=(file:string)=>relative(root,file).split(sep).join('/');
-    return {
+    return (readBlob:ReadGitBlob)=>({
         inspect:async(file:string)=>entries.get(key(file))?.kind,
         readDirectoryEntries:async(file:string)=>{
             const k=key(file);if(entries.get(k)?.kind!=='directory')throw Error('Not a Git tree directory: '+file);
@@ -47,8 +49,20 @@ export async function gitRevisionFiles(root:string,sha:string){
         },
         readBytes:async(file:string):Promise<Uint8Array>=>{
             const e=entries.get(key(file));if(e?.kind!=='file')throw Error('Not a Git tree file: '+file);
-            const {stdout}=await execute('git',['--no-optional-locks','-C',root,'cat-file','blob',e.oid],{encoding:'buffer',maxBuffer:32*1024*1024,windowsHide:true});
-            return stdout;
+            return readBlob(e.oid);
         }
-    };
+    });
+}
+
+/** Retain the standalone view for callers that do not own a read scope. */
+export async function gitRevisionFiles(root:string,sha:string){
+    const view=await revisionFileView(root,sha);
+    return view(async oid=>(await execute('git',['--no-optional-locks','-C',root,'cat-file','blob',oid],
+        {encoding:'buffer',maxBuffer:maxBlobBytes,windowsHide:true})).stdout);
+}
+
+/** Historical discovery owns its reader only until the acquisition settles. */
+export async function withGitRevisionFiles<T>(root:string,sha:string,work:(files:Awaited<ReturnType<typeof gitRevisionFiles>>)=>Promise<T>):Promise<T>{
+    const view=await revisionFileView(root,sha);
+    return withGitBlobReader(root,read=>work(view(read)));
 }

@@ -31,3 +31,10 @@ between commands, and does not cache metadata, marker existence, HEAD,
 index or working-tree state. Standalone calls keep Git path resolution.
 Commit information includes the exact tree and ordered parents with the
 message, avoiding a second process after committing a delivery.
+
+Historical impact acquisition uses one scoped, unbuffered `git cat-file --batch`
+subprocess per revision. The existing tree listing and project discovery still
+determine which files are read. Requests use exact blob IDs, responses are
+byte-framed and bounded, and the reader is closed when discovery finishes,
+including on error. No blob contents or reader processes are cached between
+reads or acquisitions. Standalone revision file access remains available.

@@ -10,6 +10,7 @@ import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import {revisionSnapshot} from '@laoban/module-discovery';
+import {profileGitProcesses} from '@laoban/node-git';
 import {nativeImpactService} from '../src/impact-service';
 
 test('historical graphs come from pinned Git trees and use module discovery boundaries',async()=>{
@@ -22,6 +23,8 @@ test('historical graphs come from pinned Git trees and use module discovery boun
         await put('a/module.laoban.yaml','name: a\n');
         await put('b/module.laoban.yaml','name: b\nlinks: [a]\n');
         await put('c/module.laoban.yaml','name: c\n');
+        await put('.laobanIgnore','ignored/\n');
+        await put('ignored/module.laoban.yaml','name: ignored\n');
         await put('nested/.laoban/laoban.yaml','name: nested\n');
         await put('nested/hidden/module.laoban.yaml','name: hidden\n');
         git('add','.');git('commit','-qm','before');const before=revisionSnapshot(git('rev-parse','HEAD'));
@@ -31,7 +34,16 @@ test('historical graphs come from pinned Git trees and use module discovery boun
         const formats=standardFileFormats(yamlFileFormat);
         const local=createLocalModuleServices(localFileAccess,createLocalWalker(readLocalDirectoryEntries,readLocalTextFile).walkProjectFilesWith,formats);
         const service=nativeImpactService(localFileAccess,formats,local.discoverLocalProject);
-        const result=await service(root,before,after);
+        const previous=process.env.GIT_TRACE2_EVENT;
+        const result=await profileGitProcesses(async env=>{
+            process.env.GIT_TRACE2_EVENT=env.GIT_TRACE2_EVENT;
+            try{return await service(root,before,after);}
+            finally{if(previous===undefined)delete process.env.GIT_TRACE2_EVENT;else process.env.GIT_TRACE2_EVENT=previous;}
+        },profile=>{
+            assert.equal(profile.incomplete,0);
+            assert.equal(profile.samples['git.cat-file']?.length,2);
+            assert.equal(profile.samples['git.ls-tree']?.length,2);
+        });
         assert.deepEqual(result.impact,{kind:'known',value:{changed:['a','b','c'],affected:['a','b','c'],fullValidation:false}});
         assert.equal(result.beforeGraph.kind,'known');
         if(result.beforeGraph.kind==='known')assert.deepEqual(result.beforeGraph.value.modules.map(m=>m.name),['a','b','c']);

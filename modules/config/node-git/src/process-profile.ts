@@ -2,7 +2,7 @@ import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-const commands=new Set('add apply archive branch bundle cat-file checkout clone commit config diff diff-index fetch for-each-ref hash-object init log ls-files merge-base merge-file patch-id read-tree reset restore rev-list rev-parse show status symbolic-ref tag update-index update-ref version worktree write-tree'.split(' '));
+const commands=new Set('add apply archive branch bundle cat-file checkout clone commit config diff diff-index fetch for-each-ref hash-object init log ls-files ls-tree merge-base merge-file patch-id read-tree reset restore rev-list rev-parse show status symbolic-ref tag update-index update-ref version worktree write-tree'.split(' '));
 const object=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value);
 export interface GitProcessProfile {samples:Record<string,number[]>;incomplete:number}
 
