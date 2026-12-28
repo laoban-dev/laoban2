@@ -1,3 +1,4 @@
+import {migrationDevelopment} from './migration-development';
 import {migrationAll} from './migration-all';
 import type {MigrationAllOptions} from './migration-all';
 import type {UpdateAccess} from '@laoban/generation';
@@ -101,6 +102,15 @@ export function registerMigrationCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,
             {flags:'--test-runner <name>',description:'V2 test runner (node or jest)'}],
         action:async(_args:[],options:MigrationProjectOptions)=>
             runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationProject(context,services,options);})
+    });
+    registerCommand(cli,migration,{
+        name:'development',description:'Supply missing project identity and task delivery configuration without reconverting the project',
+        options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
+            {flags:'--dry-run',description:'Preview development configuration repair without writing files'},
+            {flags:'--dryRun',description:'Alias for --dry-run'},
+            {flags:'--json',description:'Emit structured repair report'}],
+        action:async(_args:[],options:MigrationConvertOptions)=>
+            runWithObservability(cli.options<GlobalOptions>(root),services.output,async context=>{await migrationDevelopment(context,services,options);})
     });
     registerCommand(cli,migration,{
         name:'package-manager',description:'Migrate root package metadata to pnpm and create the managed workspace template',

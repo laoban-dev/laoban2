@@ -5,6 +5,7 @@ import {prepareUpdates,validateProjectFiles,standardCompileRule,validationGroups
 import type {UpdateAccess,ValidationResult} from '@laoban/generation';
 import {isErrors} from '@laoban/errors';
 import type {MigrationInventory} from './migration-inventory';
+import {inspectDevelopment} from './migration-development-evidence';
 import {pinnedPnpm} from './migration-pnpm-version';
 
 export interface MigrationReadiness {
@@ -65,6 +66,9 @@ export async function assessMigrationReadiness(inventory:Evidence,files:LocalFil
         if(pending.length)return result('incomplete',['Run laoban update to generate or refresh planned files.'],pending);
         if(!pm?.declared||!pinnedPnpm.test(pm.declared)||pm.manifest!=='valid'||pm.workspace!=='valid')
             return result('blocked',['Review the managed workspace root template; expected an exact pnpm pin and valid root files.']);
+        const development=await inspectDevelopment(files,inventory.root,formats,inventory.project.current.name);
+        if(development.errors.length)return result('blocked',development.errors);
+        if(development.missing.length)return result('incomplete',[...development.missing,'Run laoban admin migration development to supply missing development configuration.']);
         return result('ready-for-verification');
     }catch{
         return result('blocked',['Could not verify managed file generation; run laoban update --dry-run for details.']);

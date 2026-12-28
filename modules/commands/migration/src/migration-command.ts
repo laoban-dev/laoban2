@@ -66,8 +66,9 @@ function diagnosticLines(inventory:MigrationInventory):string[]{
     ]);
 }
 export function renderMigrationDiagnostics(inventory:MigrationInventory):string{
-    return ['Migration diagnostics: '+inventory.root,diagnosticCount(inventory),'',...diagnosticLines(inventory),
-        ...(inventory.readiness.validation?['','Proposed project validation:',...inventory.readiness.reasons.map(r=>'  '+r)]:[])].join('\n')+'\n';
+    return ['Migration diagnostics: '+inventory.root,diagnosticCount(inventory),
+        ...(inventory.readiness.reasons.length?['',inventory.readiness.validation?'Proposed project validation:':'Conversion readiness:',...inventory.readiness.reasons.map(r=>'  '+r)]:[]),
+        '',...diagnosticLines(inventory)].join('\n')+'\n';
 }
 export function renderMigrationStatus(inventory:MigrationInventory,full=false,showHints=true):string{
     const {summary:s}=inventory;

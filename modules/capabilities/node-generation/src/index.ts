@@ -21,21 +21,21 @@ export function localMigrationAccess(root:string,inspect:InspectPath,read:ReadBi
     const allowed=(directory:string,target:string,create:boolean)=>{
         if(target==='module.laoban.yaml'||directory==='.'&&['.laoban/version.yaml','.laoban/laoban.yaml',
             '.laoban/bundles/common.yaml','.laoban/bundles/typescript.yaml','.laoban/bundles/node-test.yaml','.laoban/bundles/jest.yaml',
-            '.laoban/reporters/node-test-json.mjs'].includes(target))return;
+            '.laoban/reporters/node-test-json.mjs','.laoban/init.yaml','.laoban/AI_DELIVERY.md'].includes(target))return;
         if(directory==='.'&&target.split('/').length>=4){
             const catalogue=['.laoban/templates/','.laoban/templates2/'].find(prefix=>target.startsWith(prefix));
             if(catalogue){valueOrThrow(portablePath(target.slice(catalogue.length),true));return;}
         }
-        if(!create&&(target==='package.details.json'||directory==='.'&&target==='version.txt'))return;
+        if(!create&&(target==='package.details.json'||directory==='.'&&['version.txt','laoban.json','package.json'].includes(target)))return;
         throw Error('Not a migration metadata path: '+target);
     };
     return {observe:(directory:string,target:string)=>{allowed(directory,target,false);return access.observe(directory,target);},
         create:(directory:string,target:string,bytes:Uint8Array)=>{allowed(directory,target,true);return access.write(directory,target,bytes,{kind:'missing'});},
         replace:(directory:string,target:string,bytes:Uint8Array,expected:Extract<Observation,{kind:'file'}>)=>{
-            // Narrow repair port: only converted modules and template sources.
+            // Guarded repair of converted metadata; development defaults remain create-only.
             allowed(directory,target,true);
-            if(target!=='module.laoban.yaml'&&!/^\.laoban\/templates2?\/.+\/package\.json$/.test(target))
-                throw Error('Not an eligible compilation repair path: '+target);
+            if(target!=='module.laoban.yaml'&&!(directory==='.'&&target==='.laoban/laoban.yaml')&&!/^\.laoban\/templates2?\/.+\/package\.json$/.test(target))
+                throw Error('Not an eligible migration repair path: '+target);
             return access.write(directory,target,bytes,expected);
         }};
 }

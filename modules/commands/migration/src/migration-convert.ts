@@ -11,7 +11,7 @@ import {migrateModuleBuild} from './migration-builds';
 import type {MigrationCommandServices} from './index';
 
 export type MigrationObservation = {readonly kind:'missing'|'directory'}|{readonly kind:'file';readonly bytes:Uint8Array};
-/** Create plus explicitly checked compilation repair. Native composition uses the guarded update adapter. */
+/** Create plus explicitly checked migration repair. Native composition uses the guarded update adapter. */
 export interface MigrationAccess {
     observe(directory:string,filename:string):Promise<MigrationObservation>;
     create(directory:string,filename:string,bytes:Uint8Array):Promise<void>;

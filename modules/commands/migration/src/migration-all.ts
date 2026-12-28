@@ -5,6 +5,7 @@ import {buildModuleGraph,ownedModules,moduleContextsMatching,rootTemplateContext
 import {prepareUpdates,applyUpdates} from '@laoban/generation';
 import {migrationConvert} from './migration-convert';
 import {migrationTemplates} from './migration-templates';
+import {migrationDevelopment} from './migration-development';
 import {migrationProject} from './migration-project';
 import type {MigrationProjectOptions} from './migration-project';
 import {migrationPackageManager} from './migration-package-manager';
@@ -47,6 +48,7 @@ export async function migrationAll(context:ExecutionContext,services:MigrationCo
     const templates=await run('templates',()=>migrationTemplates(quiet,proposedServices(),stageOptions));
     const project=await run('project',()=>migrationProject(quiet,proposedServices(),stageOptions,false));
     const packageManager=await run('package-manager',()=>migrationPackageManager(quiet,proposedServices(),stageOptions,false));
+    const development=await run('development',()=>migrationDevelopment(quiet,proposedServices(),stageOptions));
     const generate=await run('generate',async()=>{
         const files=plan.virtualFiles();
         const loaded=report(await load(root,files));
@@ -72,7 +74,7 @@ export async function migrationAll(context:ExecutionContext,services:MigrationCo
     });
     if(!dryRun)await plan.apply();
     const result={root:status.root,dryRun,writeCount:plan.writeCount,stages:{
-        convert:{...convert,dryRun},templates:{...templates,dryRun},project:{...project,dryRun},packageManager:{...packageManager,dryRun},generate,status
+        convert:{...convert,dryRun},templates:{...templates,dryRun},project:{...project,dryRun},packageManager:{...packageManager,dryRun},development:{...development,dryRun},generate,status
     }};
     if(options.json){context.output(JSON.stringify(result)+'\n');return;}
     const stages=[
@@ -80,6 +82,7 @@ export async function migrationAll(context:ExecutionContext,services:MigrationCo
         {name:'Convert templates',files:templates.files,warnings:templates.warnings},
         {name:'Convert project configuration',files:project.files,warnings:project.warnings},
         {name:'Migrate package manager and root template',files:packageManager.files,warnings:packageManager.warnings},
+        {name:'Supply development configuration',files:development.files,warnings:[]},
         {name:'Generate managed files',files:generate.modules.flatMap(m=>m.files.map(f=>({...f,target:m.directory==='.'?f.target:m.directory+'/'+f.target}))),warnings:[]}
     ];
     const lines=['Migration all'+(dryRun?' (dry run)':'')+': '+status.root];

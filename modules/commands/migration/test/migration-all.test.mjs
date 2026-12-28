@@ -81,7 +81,7 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
     assert.doesNotMatch(full.stdout,/Run admin migration package-manager|run Laoban 2 update|Run with --diagnostics/);
     assert.deepEqual(await snapshot(f.root),before);
     const applied=JSON.parse((await success(f.run([...options,'--json']))).stdout);
-    plan.dryRun=false;for(const stage of ['convert','templates','project','packageManager'])plan.stages[stage].dryRun=false;
+    plan.dryRun=false;for(const stage of ['convert','templates','project','packageManager','development'])plan.stages[stage].dryRun=false;
     assert.deepEqual(applied,plan);
     assert.deepEqual(JSON.parse((await success(runCli(f.root,['admin','migration','status','--json']))).stdout),applied.stages.status);
     assert.equal((await f.doc('modules/a/package.json')).version,'2.3.4');
@@ -105,7 +105,7 @@ test('all previews the entire fresh V1 migration, generates managed files and ma
 test('all produces the same bytes as the individual stages followed by ordinary update',async t=>{
     const a=await fixture(t),b=await fixture(t);
     await success(a.run(options));
-    for(const [stage,args] of [['convert',[]],['templates',[]],['project',['--test-runner','jest','--scripts','custom']],['package-manager',pin]])
+    for(const [stage,args] of [['convert',[]],['templates',[]],['project',['--test-runner','jest','--scripts','custom']],['package-manager',pin],['development',[]]])
         await success(runCli(b.root,['admin','migration',stage,...args]));
     await success(runCli(b.root,['update']));
     assert.deepEqual(await snapshot(a.root),await snapshot(b.root));
@@ -114,6 +114,7 @@ test('later preflight failures leave even earlier stages unwritten',async t=>{
     for(const [name,setup,pattern] of [
         ['no pin',async()=>{},/stage package-manager failed.*no files written/s],
         ['unsupported selector',f=>f.put('package.json',{name:'demo',resolutions:{'parent/child':'2'}}),/stage package-manager failed.*no files written/s],
+        ['invalid task initialization',f=>f.put('.laoban/init.yaml',{prompt:'${unknown}'}),/stage development failed.*no files written/s],
         ['bad generation',f=>f.put('templates/node/package.json',{name:'${packageDetails.name}',version:'${properties.missing}'}),/stage generate failed.*no files written/s],
         ['directory target',async f=>{await rm(join(f.root,'modules/a/package.json'));await mkdir(join(f.root,'modules/a/package.json'));},/stage (generate|package-manager) failed.*no files written/s]
     ])await t.test(name,async t=>{
@@ -211,6 +212,7 @@ test('readiness follows the filesystem, including stale generation, missing meta
     assert.equal((await status()).readiness.state,'incomplete');
     const pm=await success(runCli(f.root,['admin','migration','package-manager',...pin]));
     assert.match(pm.stdout,/run Laoban 2 update/);
+    await success(runCli(f.root,['admin','migration','development']));
     let s=await status();assert.equal(s.readiness.state,'incomplete');
     assert.ok(s.readiness.pendingFiles.includes('modules/b/package.json'));
     const before=await snapshot(f.root);await success(runCli(f.root,['admin','migration','status','--full']));assert.deepEqual(await snapshot(f.root),before);

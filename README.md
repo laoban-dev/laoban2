@@ -936,11 +936,17 @@ laoban admin migration all -d path/to/project
 ```
 
 This converts descriptors, templates, project configuration and package manager
-metadata, then generates managed files and reports the resulting migration status.
+metadata, establishes the project name and missing task/delivery configuration,
+then generates managed files and reports the resulting migration status.
 It does not install dependencies, execute scripts or delete legacy files.
 Review the diagnostics before installing and testing. See the
-[complete migration command](modules/commands/inspect/README.md#migrate-in-one-command)
+[complete migration command](modules/commands/migration/README.md#migrate-in-one-command)
 for options and safety guarantees.
+
+For an already migrated project, use `laoban admin migration development --dry-run`
+then `laoban admin migration development` to repair missing AI delivery and task
+configuration without reconverting managed files. Existing authored files and
+project names are retained.
 
 ## Qualitative technical debt
 

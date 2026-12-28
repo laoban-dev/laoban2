@@ -401,8 +401,9 @@ laoban admin migration all -d path/to/project --dry-run --json
 2. Convert templates into `.laoban/templates`.
 3. Convert project configuration and install standard workflow definitions.
 4. Migrate package manager metadata and register a managed workspace root template.
-5. Generate the root and module files using the ordinary V2 update pipeline.
-6. Validate and report the resulting migration readiness, cleanup state and diagnostics.
+5. Establish a stable project identity and supply missing development configuration.
+6. Generate the root and module files using the ordinary V2 update pipeline.
+7. Validate and report the resulting migration readiness, cleanup state and diagnostics.
 
 Standalone migration commands suggest the next command when relevant; `all`
 omits instructions for stages it has already performed.
@@ -416,7 +417,7 @@ I/O failure during application is not transactional: already-written paths are
 reported so that Git can be used to review or revert them.
 
 `--full` displays planned file actions and detailed status; `--json` contains
-the six stage reports, root, dry-run flag and number of planned write operations.
+the seven stage reports, root, dry-run flag and number of planned write operations.
 `--clip` copies the report while still printing it. Use `--scripts name1,name2`
 to opt into legacy scripts, `--test-runner node|jest` to choose the test runner,
 and optionally `--pnpm-version` to supply an exact version instead of discovery.
@@ -426,6 +427,40 @@ files and already-registered workspace root templates are not silently rewritten
 This command does **not** run pnpm install, build, tests, publish, other scripts,
 or remove legacy descriptors, templates or lockfiles. Review diagnostics and Git
 diffs before manually installing and testing. Legacy cleanup is separate.
+
+### Development configuration and repair
+
+For a project already migrated to Laoban 2, preview and repair just the
+development prerequisites without repeating template conversion, root registration
+or managed-file generation:
+
+```powershell
+laoban admin migration development -d path/to/project --dry-run
+laoban admin migration development -d path/to/project
+laoban admin migration status -d path/to/project
+```
+
+A valid explicit V2 project name is retained. If the name is missing, the
+first non-blank value is chosen from the explicit legacy name, the root
+package.json name (including its scope), or the project directory name. The
+chosen name is written to `.laoban/laoban.yaml`; subsequent development
+migrations preserve it. An explicitly invalid V2 project configuration is
+reported rather than silently rewritten. Legacy configuration conversion and package-manager migration can still
+be run separately; run the development stage afterwards to complete the
+development setup.
+
+Missing `.laoban/init.yaml` and `.laoban/AI_DELIVERY.md` are copied from the
+standard project demo. Existing authored files are never overwritten. The
+effective task initialization configuration, prompt variables and local
+context references are checked using the same rules as task start. Invalid
+configuration blocks repair before writes. Remote context URLs are validated
+but not fetched. No task, Git commit, machine-local configuration or patch
+intake history is created.
+
+Migration readiness also checks these prerequisites: absent files or identity
+mean incomplete migration, while invalid task configuration blocks readiness.
+Ready for verification is not a guarantee of successful installation, testing
+or delivery: normal Git and machine-local intake prerequisites still apply.
 
 ### Compilation contract and repair
 
