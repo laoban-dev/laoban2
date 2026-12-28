@@ -10,6 +10,7 @@ import {sameDocument,sameObservation} from './migration-convert';
 import type {MigrationConvertOptions,MigrationObservation} from './migration-convert';
 import {rootTemplateContext} from '@laoban/module-discovery';
 import {releaseTag} from '@laoban/script-config';
+import {rootWorkspaceDocuments} from './migration-workspace-template';
 import {portablePath} from '@laoban/template-config';
 import {acquireGenerationSources,generateModule} from '@laoban/generation';
 import {proposedProjectFiles} from './migration-proposed-files';
@@ -78,20 +79,11 @@ export async function migrationPackageManager(context:ExecutionContext,services:
     const rationale=exoticDependencyComment(compatibility.allowed);
     const workspaceComments=(workspaceBefore.kind==='file'?leadingWorkspaceComments(workspaceBefore.bytes):'')+rationale;
     const version=inventory.version.current.version;
-    const nextManifest:DocumentObject={...rest,packageManager:manager,...(version===undefined?{}:{version})};
-    const nextWorkspace:DocumentObject={...compatibility.workspace,packages:patterns,...(Object.keys(overrides).length?{overrides}:{}),
-        ...(version===undefined?{}:{tag:releaseTag(version)})};
-    // Root files are not TypeScript modules. Use a neutral language so generation
-    // cannot inject module identity or dependency defaults. Only the version/tag
-    // fields are dynamic; existing shell scripts with literal dollar expressions
-    // must never be interpreted as Laoban templates.
-    const rootTemplate:DocumentObject={language:'workspace',files:version===undefined?[manifestPath,workspacePath]:[
-        {file:manifestPath,parse:'json',inject:[{from:'version',to:'version'}]},
-        {file:workspacePath,parse:'yaml',...(workspaceComments?{preserveFormatting:true}:{}),inject:[{from:'releaseTag',to:'tag'}]}
-    ]};
-    const sourceManifest={...nextManifest},sourceWorkspace={...nextWorkspace};
-    if(version!==undefined){delete sourceManifest.version;delete sourceWorkspace.tag;}
-    else warnings.push('No V2 version configuration; root version and tag are retained as literal values. Add version/releaseTag injections if versioning is introduced.');
+    const {nextManifest,nextWorkspace,sourceManifest,sourceWorkspace,rootTemplate,nextProject,warnings:rootWarnings}=
+        rootWorkspaceDocuments({manifestFields:rest,workspaceFields:compatibility.workspace,project,catalogue,manager,patterns,overrides,
+            version,files:{manifest:manifestPath,workspace:workspacePath},
+            preserveWorkspaceFormatting:!!workspaceComments});
+    warnings.push(...rootWarnings);
     if(version!==undefined&&manifest.version!==undefined&&manifest.version!==version)warnings.push('Root manifest version now follows V2 version.yaml.');
     if(version!==undefined&&workspace.tag!==undefined&&workspace.tag!==releaseTag(version))warnings.push('Workspace publication tag now follows V2 releaseTag.');
     const scriptNames=Object.entries(packageManagerDictionary(rest.scripts,'scripts')).filter(([name,v])=>name==='laoban'||typeof v==='string'&&/\byarn(?:\b|\.cmd)|\blaoban\b/.test(v)).map(([name])=>name).sort();
@@ -121,7 +113,7 @@ export async function migrationPackageManager(context:ExecutionContext,services:
         throw Error('Existing workspace template registration; choose a different root template manually');
     const plan:{path:PackageManagerMigrationFile,before:MigrationObservation,doc:DocumentObject}[]=[
         {path:workspacePath,before:workspaceBefore,doc:nextWorkspace},{path:manifestPath,before:manifestBefore,doc:nextManifest},
-        ...templatePlans,{path:projectPath,before:projectBefore,doc:{...project,templates:catalogue,template:'workspace'}}
+        ...templatePlans,{path:projectPath,before:projectBefore,doc:nextProject}
     ];
     const prepared=plan.map(p=>{
         const unchanged=p.before.kind==='file'&&sameDocument(p.doc,read(p.path,p.before));
