@@ -26,5 +26,5 @@ test('global help and nested command help describe observations; bad syntax exit
     assert.equal(systems.status,0,systems.stderr);
     assert.equal(systems.stderr,'');
     assert.deepEqual(systems.stdout.trim().split(/\r?\n/).map(line=>line.split(':')[0]),
-        ['clean','config','files','git','module-graph','modules','scripts','update','variables','zip']);
+        ['clean','config','files','git','impact','module-graph','modules','scripts','update','variables','zip']);
 });
