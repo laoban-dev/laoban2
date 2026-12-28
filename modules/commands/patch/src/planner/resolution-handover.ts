@@ -1,3 +1,4 @@
+import {failureKey} from '../evidence/failure-identity';
 import type {AttentionItem} from '../index';
 import type {ResolutionActivity,ResolutionResult,ResolutionTarget} from '../task-activity';
 import type {ResolutionPlan} from './resolution-planner';
@@ -10,20 +11,20 @@ import {nonblank} from '../delivery/validation';
  * blame or fetches another Git history. Full authored messages provide context. */
 export function resolutionContext(item:AttentionItem,plan:ResolutionPlan|undefined,commits:ReadonlyMap<string,string>,integrations:readonly IntegrationFact[]=[],members:readonly AttentionItem[]=[item]):string{
     if(!plan||!members.some(i=>i.failureIds?.length))return '';
-    const selected=plan.failures.filter(f=>members.some(i=>i.failureIds?.includes(f.failure.id)&&f.observedSessions.includes(i.session??'')));
+    const selected=plan.failures.filter(f=>members.some(i=>i.failureIds?.includes(failureKey(f.failure))&&f.observedSessions.includes(i.session??'')));
     if(!selected.length)return '';
     const revisions=new Set(selected.filter(f=>f.lastKnownGood.length).flatMap(f=>[...f.candidates.map(c=>c.revision),...f.uncertainCandidates.map(c=>c.revision),...f.otherRevisions]));
     const unrelated=plan.failures.filter(f=>!selected.includes(f)&&f.actionability!=='ignored'&&
         (f.observedSessions.includes(item.session??'')||f.observedAt.includes(plan.head)));
     const lines=['Investigation scope (candidate, not established cause):'];
     for(const f of selected){
-        lines.push('- '+describeFailure(f)+' ['+f.failure.id+']',
+        lines.push('- '+describeFailure(f)+' ['+failureKey(f.failure)+']',
             '  Confidence: '+f.confidence+'; last green or compatible scope pass: '+(f.lastKnownGood.join(', ')||'unknown'),
             '  First observed: '+f.firstObserved.join(', '),
             '  Recorded module-impact leads: '+(f.candidates.map(c=>'#'+c.number+' '+c.key).join(', ')||'none'),
             ...(f.uncertainCandidates.length?['  Uncertain deliveries (not commissioned by this evidence): '+f.uncertainCandidates.map(c=>'#'+c.number+' '+c.key+' ('+c.reason+')').join(', ')]:[]),
             ...(f.attributionGaps.length?['  Evidence gaps: '+f.attributionGaps.join(', ')]:[]));
-        for(const member of members.filter(i=>i.failureIds?.includes(f.failure.id))){
+        for(const member of members.filter(i=>i.failureIds?.includes(failureKey(f.failure)))){
             const contribution=integrations.find(i=>i.key===member.key&&i.session===(member.deliverySession??member.session));
             if(contribution)lines.push('  Recorded affected modules'+(members.length>1?' for #'+member.number:'')+': '+(contribution.affected.kind==='known'?contribution.affected.value.join(', ')||'(none)':'unknown'));
         }

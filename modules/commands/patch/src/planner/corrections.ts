@@ -1,3 +1,4 @@
+import {failureKey,occurrenceKey} from '../evidence/failure-identity';
 import type {DeliveryIdentity,IntegrationFact,InvestigationFact,VerificationFact,FailureIdentity} from '../evidence/contract';
 import type {ResolutionReference} from '../delivery/manifest';
 import type {revisionAncestry} from './history';
@@ -12,6 +13,7 @@ export interface CorrectionAssessment {
     readonly target:ResolutionReference;
     readonly response:DeliveryIdentity&{readonly revision:string};
     readonly failureSession:string;
+    readonly failureRevision?:string;
     readonly failureIds:readonly string[];
     readonly proof?:{readonly session:string;readonly revision:string};
 }
@@ -34,7 +36,7 @@ export function assessCorrections(integrations:readonly IntegrationFact[],verifi
     const result=associated.map(({target,response,original,failures})=>{
         const proof=prove({target,response,failures});
         const {session,key,number,task,revision}=response;
-        return {target,response:{session,key,number,revision,...(task?{task}:{})},failureSession:original.session,failureIds:failures.map(f=>f.id),
+        return {target,response:{session,key,number,revision,...(task?{task}:{})},failureSession:original.session,failureRevision:original.revision,failureIds:failures.map(failureKey),
             ...(proof?{proof:{session:proof.session,revision:proof.revision}}:{})};
     });
     return result.sort((a,b)=>a.target.session.localeCompare(b.target.session)||a.response.session.localeCompare(b.response.session));
@@ -51,12 +53,11 @@ export function pendingCorrections(corrections:readonly CorrectionAssessment[]):
  * A recurrence after a compatible pass or at/after the response is new. */
 export const unansweredOccurrences=(corrections:readonly CorrectionAssessment[],ancestry:ReturnType<typeof revisionAncestry>)=>
     (open:readonly FailureOccurrence[]):FailureOccurrence[]=>{
-        const key=(f:FailureOccurrence)=>JSON.stringify([f.observation.session,f.failure.id]);
         const answered=new Set(corrections.flatMap(c=>c.failureIds.flatMap(id=>{
-            const original=open.find(f=>f.observation.session===c.failureSession&&f.failure.id===id);
-            return original?open.filter(f=>f.failure.id===id&&f.observation.revision!==c.response.revision&&
+            const original=open.find(f=>f.observation.session===c.failureSession&&(!c.failureRevision||f.observation.revision===c.failureRevision)&&failureKey(f.failure)===id);
+            return original?open.filter(f=>failureKey(f.failure)===id&&f.observation.revision!==c.response.revision&&
                 ancestry.contains(original.observation.revision,f.observation.revision)&&
-                ancestry.contains(f.observation.revision,c.response.revision)).map(key):[];
+                ancestry.contains(f.observation.revision,c.response.revision)).map(occurrenceKey):[];
         })));
-        return open.filter(f=>!answered.has(key(f)));
+        return open.filter(f=>!answered.has(occurrenceKey(f)));
     };

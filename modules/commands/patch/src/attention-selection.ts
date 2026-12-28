@@ -1,3 +1,4 @@
+import {failureKey} from './evidence/failure-identity';
 import {isIgnored,isUnrequested} from './attention-receipts';
 import {deliveryArrival,investigationGroupIdentity,commissionQueue} from './planner/investigation-order';
 import type {ResolutionPlan} from './planner/resolution-planner';
@@ -55,7 +56,7 @@ export function decideResolution(view:FailureSelection):ResolutionDecision{
         const members=group.members.flatMap(m=>{
             const row=available.find(i=>i.session===group.session&&i.deliverySession===m.delivery.session&&
                 i.key===m.delivery.key&&i.number===m.delivery.number&&i.checkedRevision===group.checkedRevision&&
-                i.failureIds?.length===m.failures.length&&m.failures.every(f=>i.failureIds!.includes(f.failure.id)));
+                i.failureIds?.length===m.failures.length&&m.failures.every(f=>i.failureIds!.includes(failureKey(f.failure))));
             return row?[{row,member:m}]:[];
         });
         return members.length?[{group,members}]:[];
@@ -90,7 +91,7 @@ export const resolutionQueue=(decision:ResolutionDecision)=>decision.groups.map(
 
 /** Keep the historical evidence, but publish only currently available handovers. */
 export function operationalPlan(plan:ResolutionPlan,decision:ResolutionDecision):ResolutionPlan{
-    const ids=new Set(decision.scoped.flatMap(g=>g.members.flatMap(m=>m.failures.map(f=>f.failure.id))));
+    const ids=new Set(decision.scoped.flatMap(g=>g.members.flatMap(m=>m.failures.map(f=>failureKey(f.failure)))));
     const rebases=new Set(decision.queue.flatMap(g=>g.filter(i=>i.state==='rebase required').map(i=>i.session)));
     return {...plan,investigationQueue:decision.scoped.slice(),recommended:plan.recommended.filter(a=>
         a.action==='investigate'?ids.has(a.reference):a.action==='rebase'?rebases.has(a.reference):true)};

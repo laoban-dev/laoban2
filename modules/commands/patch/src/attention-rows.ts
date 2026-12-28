@@ -1,3 +1,4 @@
+import {failureKey} from './evidence/failure-identity';
 import type {PatchServices,AttentionItem} from './index';
 import type {Scope} from './project-scope';
 import type {AttentionEvidence} from './attention-evidence';
@@ -91,7 +92,7 @@ export async function verificationAttention(s:PatchServices,q:Scope,facts:Attent
         items.push({...(uncertain?{inspectSession:checkedSession}:{}),thread:e.thread??thread?.id??trailer,title:thread?.title??threads.find(t=>t.id===(e.thread??trailer))?.title,filename:uncertain&&!e.filename?'laoban check':e.filename??thread?.deliveryFile??'laoban check',
             change,attempt:positive(attempt)?attempt:undefined,revision:e.revision,state:e.state==='failed'?'check failed':e.state==='inconclusive'?'check inconclusive':'check required',
             session:e.session,archive:e.archive,failureReport:e.failureReport,subject:e.subject??subject(message),batch:e.batch,
-            ...(e.state==='failed'&&!e.batch&&observed.length?{failureIds:observed.map(f=>f.failure.id),failureScopes:observed.map(describeFailure)}:{})});
+            ...(e.state==='failed'&&!e.batch&&observed.length?{failureIds:observed.map(f=>failureKey(f.failure)),failureScopes:observed.map(describeFailure)}:{})});
     }
     for(const t of threads)if(t.check?.state==='pending'&&t.revision&&await ancestor(t.revision,q.head)&&
         !items.some(i=>i.revision===t.revision)&&!plan?.verified.some(i=>i.revision===t.revision)&&verification.current!=='passed'){

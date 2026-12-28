@@ -1,3 +1,4 @@
+import {failureKey,observationKey,occurrenceKey} from '../evidence/failure-identity';
 import type {CheckFact,FailureIdentity,VerificationFact} from '../evidence/contract';
 import type {revisionAncestry} from './history';
 import {verificationRules} from './rules';
@@ -38,13 +39,9 @@ export function covers(v:VerificationFact,f:FailureIdentity):boolean{
     // A stable, fully identified failure list also establishes absence of a
     // particular symptom. Unknown/omitted diagnostics are not such evidence.
     return compatible.length>0&&compatible.every(({check:c,match})=>c.outcome==='passed'||match==='exact'&&c.outcome==='failed'&&f.stable&&
-        c.failures.kind==='known'&&c.failures.value.length>0&&c.failures.value.every(x=>x.stable&&x.id!==f.id));
+        c.failures.kind==='known'&&c.failures.value.length>0&&c.failures.value.every(x=>x.stable&&failureKey(x)!==failureKey(f)));
 }
 const identity=({session,revision}:VerificationFact)=>({session,revision});
-const observationKey=(session:string,revision:string)=>JSON.stringify([session,revision]);
-// A report scope is part of compatibility even if two reporters emit the same symptom ID.
-const symptomKey=(f:FailureIdentity)=>JSON.stringify([f.id,f.check,f.module,f.definition,f.reportScope,f.stable]);
-const occurrenceKey=(f:FailureOccurrence)=>JSON.stringify([observationKey(f.observation.session,f.observation.revision),symptomKey(f.failure)]);
 export const wholeProjectPass=(v:VerificationFact)=>v.outcome==='passed'&&v.wholeProject;
 const completionOrder=(a:VerificationFact,b:VerificationFact)=>(a.completed??'').localeCompare(b.completed??'')||a.session.localeCompare(b.session);
 
@@ -67,17 +64,13 @@ export function assessVerification(verification:readonly VerificationFact[],ance
         (a.completed??'').localeCompare(b.completed??''));
     const failuresByObservation=new Map(ordered.map(v=>[observationKey(v.session,v.revision),observedFailures(v)]));
     const failuresOf=failuresFor({failuresByObservation});
-    const symptoms=new Map([...failuresByObservation.values()].flatMap(fs=>fs.map(f=>[symptomKey(f.failure),f.failure] as const)));
+    const symptoms=new Map([...failuresByObservation.values()].flatMap(fs=>fs.map(f=>[failureKey(f.failure),f.failure] as const)));
     const absence=new Map([...symptoms].map(([key,f])=>[key,new Set(ordered.filter(v=>covers(v,f)).map(v=>observationKey(v.session,v.revision)))]));
     const provesAbsent=absenceProof({absence});
     const boundRules=rules(ancestry,v=>failuresOf(v).map(f=>f.failure),provesAbsent);
     const {outstanding,recovered}=boundRules.assess(ordered);
     const wholePasses=ordered.filter(wholeProjectPass);
-    const diagnoses=new Map(outstanding.map(f=>[occurrenceKey(f),{
-        wholeGreenAfter:wholePasses.some(v=>later(v,f.observation,ancestry)),
-        priorPasses:boundRules.latest(ordered.filter(v=>later(f.observation,v,ancestry)&&(wholeProjectPass(v)||provesAbsent(v,f.failure))))
-    }]));
-    // Different contracts can bound diagnosis without proving the earlier symptom absent.
+    const laterWholePass=new Set(outstanding.filter(f=>wholePasses.some(v=>later(v,f.observation,ancestry))).map(occurrenceKey));
     const latest=latestVerificationByRevision(ordered);
     const passedRevisions=new Set([...latest.values()].filter(wholeProjectPass).flatMap(v=>[...ancestry.ancestors(v.revision)]));
     // Modern recovery history needs a common proof for the entire reported scope.
@@ -95,15 +88,26 @@ export function assessVerification(verification:readonly VerificationFact[],ance
         observations:ordered,
         outstanding,recovered:recovered.map(({occurrence,proofs})=>({
             occurrence:{observation:identity(occurrence.observation),failure:occurrence.failure},proofs:proofs.map(identity)})),
-        failuresByObservation,absence,diagnoses,latest,passedRevisions,recoveryByObservation
+        failuresByObservation,absence,laterWholePass,diagnoses:new Map<string,readonly VerificationFact[]>(),latest,passedRevisions,recoveryByObservation
     };
 }
 export type VerificationAssessment=ReturnType<typeof assessVerification>;
 export const failuresFor=(assessment:{readonly failuresByObservation:ReadonlyMap<string,readonly FailureOccurrence[]>})=>(v:VerificationFact)=>
     assessment.failuresByObservation.get(observationKey(v.session,v.revision))??[];
 export const absenceProof=(assessment:{readonly absence:ReadonlyMap<string,ReadonlySet<string>>})=>(v:VerificationFact,f:FailureIdentity)=>
-    assessment.absence.get(symptomKey(f))?.has(observationKey(v.session,v.revision))??false;
-export const diagnosisFor=(assessment:VerificationAssessment)=>(f:FailureOccurrence)=>assessment.diagnoses.get(occurrenceKey(f))!;
+    assessment.absence.get(failureKey(f))?.has(observationKey(v.session,v.revision))??false;
+export const hasLaterWholePass=(assessment:VerificationAssessment)=>(f:FailureOccurrence)=>assessment.laterWholePass.has(occurrenceKey(f));
+/** Compute maximal diagnostic bounds only for the selected origins, not every
+ * inherited occurrence. Whole-project green bounds blame, not exact recovery. */
+export function withDiagnosticBounds(assessment:VerificationAssessment,origins:readonly FailureOccurrence[],ancestry:Ancestry):VerificationAssessment{
+    const provesAbsent=absenceProof(assessment),boundRules=rules(ancestry);
+    const diagnoses=new Map(origins.map(f=>[occurrenceKey(f),boundRules.latest(assessment.observations.filter(v=>
+        later(f.observation,v,ancestry)&&(wholeProjectPass(v)||provesAbsent(v,f.failure))))]));
+    return {...assessment,diagnoses};
+}
+export const diagnosisFor=(assessment:VerificationAssessment)=>(f:FailureOccurrence)=>({
+    wholeGreenAfter:hasLaterWholePass(assessment)(f),priorPasses:assessment.diagnoses.get(occurrenceKey(f))??[]
+});
 export const recoveryProofs=(assessment:VerificationAssessment,session:string,revision:string)=>
     assessment.recoveryByObservation.get(observationKey(session,revision));
 export function outstandingFailures(verification:readonly VerificationFact[],ancestry:Ancestry):FailureOccurrence[]{

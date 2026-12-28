@@ -4,7 +4,7 @@ import {decodeStatus} from '@laoban/session';
 import {isErrors} from '@laoban/errors';
 import type {StatusRecord} from '@laoban/session';
 import {checkObservations,failureIdentity} from '../src/evidence/check-observations';
-import {covers,observedFailures,assessVerification,absenceProof,diagnosisFor,failuresFor,recoveryProofs} from '../src/planner/failures';
+import {covers,observedFailures,assessVerification,absenceProof,diagnosisFor,withDiagnosticBounds,failuresFor,recoveryProofs} from '../src/planner/failures';
 import {revisionAncestry} from '../src/planner/history';
 import {recentRecoveries,recoveryStatus} from '../src/recent-recoveries';
 import {latestVerificationByRevision} from '../src/planner/delivery-attention';
@@ -172,7 +172,7 @@ test('retained evidence distinguishes diagnostic bounds, exact absence and revis
     assert.equal(absent({...before},{...f.failure}),true);
     assert.equal(absent(changed,f.failure),false);
     assert.equal(absent(pending,f.failure),false);
-    assert.deepEqual(diagnosisFor(assessment)({...f,observation:{...original}}),{wholeGreenAfter:true,priorPasses:[before]});
+    assert.deepEqual(diagnosisFor(withDiagnosticBounds(assessment,[f],ancestry))({...f,observation:{...original}}),{wholeGreenAfter:true,priorPasses:[before]});
     assert.equal(assessment.latest.get(changed.revision),changed);
     assert.ok(assessment.passedRevisions.has(original.revision));
     assert.deepEqual(recoveryProofs(assessment,original.session,original.revision),[]);
@@ -210,4 +210,21 @@ test('recovery history consumes retained scope proof even when the proving check
     assert.equal(rows[0]?.kind,'scope');
     assert.equal(rows[0]?.proof.session,proof.session);
     assert.match(recoveryStatus(rows[0]!),/scope recovered at/);
+});
+
+test('diagnostic work is bounded by origins rather than the count of inherited failures',()=>{
+    const rows=Array.from({length:150},(_,i)=>({
+        ...fact([i<100?pass():base],true,i<100?'passed':'failed'),
+        session:String(i).padStart(3,'0'),revision:String(i)
+    }));
+    const ancestry=revisionAncestry({head:'149',complete:true,revisions:rows.map((v,i)=>({revision:v.revision,parents:i?[String(i-1)]:[]}))});
+    let comparisons=0;
+    const counted={...ancestry,contains:(a:string,b:string)=>{comparisons++;return ancestry.contains(a,b);}};
+    const assessed=assessVerification(rows,counted);
+    assert.equal(assessed.diagnoses.size,0);
+    assert.equal(assessed.outstanding.length,50);
+    const bounded=withDiagnosticBounds(assessed,[assessed.outstanding[0]!],counted);
+    assert.equal(bounded.diagnoses.size,1);
+    assert.deepEqual(diagnosisFor(bounded)(assessed.outstanding[0]!).priorPasses.map(p=>p.revision),['99']);
+    assert.ok(comparisons<25000,'Unexpected repeated diagnostic comparisons: '+comparisons);
 });

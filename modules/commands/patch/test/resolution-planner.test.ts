@@ -454,3 +454,57 @@ test('last green bounds the investigation despite changed definitions; old failu
     const advanced=formatResolutionPlan('@test/project',planResolution({...e,investigations:[request]},history(15)));
     assert.match(advanced,/Beta — task resolve 12[\s\S]*Alpha — task resolve 5/);
 });
+
+test('different report scopes for the same historical symptom have independent origins and candidates',()=>{
+    const scope=(reportScope:string,failed:boolean):CheckFact=>({
+        ...checks([]),definition:'v2:one',reportScope,outcome:failed?'failed':'passed',
+        failures:known(failed?[{...failure('same-file'),definition:'v2:one',reportScope}]:[])
+    });
+    const first=observed(12,[scope('one',true),scope('two',false)]);
+    const second=observed(13,[scope('one',true),scope('two',true)]);
+    const base=facts([integration(12),integration(13)],[observed(11,[scope('one',false),scope('two',false)]),first,second]);
+    const plan=planResolution(base,history(13));
+    const one=plan.failures.find(f=>f.failure.reportScope==='one')!;
+    const two=plan.failures.find(f=>f.failure.reportScope==='two')!;
+    assert.equal(plan.failures.length,2);
+    assert.deepEqual(one.firstObserved,[sha(12)]);
+    assert.deepEqual(two.firstObserved,[sha(13)]);
+    assert.deepEqual(two.candidates.map(c=>c.number),[13]);
+    assert.equal(plan.verificationAssessment.diagnoses.size,2);
+    const request={session:'request-12',targetSession:first.session,key:integration(12).key,number:12,
+        kind:'requested' as const,checkedRevision:first.revision,sourceRevision:first.revision,failureIds:['same-file']};
+    const requested=planResolution({...base,investigations:[request]},history(13));
+    assert.deepEqual(requested.investigationQueue.flatMap(g=>g.members.map(m=>m.delivery.number)),[13]);
+    const noChange={...request,session:'answer-12',kind:'no-change' as const,requestSession:request.session,evidence:'investigated'};
+    const completed=planResolution({...base,investigations:[request,noChange]},history(13));
+    assert.equal(completed.investigationAssessments.find(a=>a.delivery.number===12)?.assessment.state,'no-change');
+    assert.deepEqual(completed.investigationQueue.flatMap(g=>g.members.map(m=>m.delivery.number)),[13]);
+    assert.deepEqual(request.failureIds,['same-file']); // unchanged historical receipt
+    // Two scopes present in the referenced observation: an old ID cannot
+    // establish which was requested, even if one subsequently recovers.
+    const ambiguous={...request,targetSession:second.session,key:integration(13).key,number:13,checkedRevision:second.revision};
+    const ambiguousPlan=planResolution({...base,investigations:[ambiguous]},history(13));
+    assert.ok(ambiguousPlan.investigationQueue.some(g=>g.members.some(m=>m.delivery.number===13)));
+    const modernId=plan.investigationAssessments.find(a=>a.delivery.number===13)!.scope.failureIds![0]!;
+    const exact=planResolution({...base,investigations:[{...ambiguous,failureIds:[modernId]}]},history(13));
+    assert.ok(!exact.investigationQueue.some(g=>g.members.some(m=>m.delivery.number===13)));
+    const correction={...integration(14),session:'response-14',resolves:[{number:13,key:integration(13).key,session:second.session}]};
+    const input={...base,integrations:[...base.integrations,correction],verification:[...base.verification,observed(14,[scope('one',false),scope('two',true)])]};
+    const unbound=planResolution({...input,investigations:[ambiguous]},history(14));
+    assert.equal(unbound.corrections.length,0);
+    const bound=planResolution({...input,investigations:[{...ambiguous,failureIds:[modernId]}]},history(14));
+    assert.equal(bound.corrections.length,1);
+    assert.equal(bound.corrections[0]?.proof,undefined);
+    assert.deepEqual(bound.failures.map(f=>f.failure.reportScope),['two']); // recurrence on the response itself
+});
+
+test('many inherited observations retain proof but compute diagnostic bounds for the single origin',()=>{
+    const passes=Array.from({length:100},(_,i)=>observed(i+10,[checks([])]));
+    const failures=Array.from({length:50},(_,i)=>observed(i+110,[checks(['same'])]));
+    const plan=planResolution(facts([integration(110)],[...passes,...failures]),history(159));
+    assert.equal(plan.verificationAssessment.outstanding.length,50);
+    assert.equal(plan.verificationAssessment.diagnoses.size,1);
+    assert.equal(plan.failures.length,1);
+    assert.deepEqual(plan.failures[0]?.firstObserved,[sha(110)]);
+    assert.deepEqual(plan.failures[0]?.lastKnownGood,[sha(109)]);
+});

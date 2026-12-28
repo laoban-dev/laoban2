@@ -1,3 +1,4 @@
+import {failureKey} from '../evidence/failure-identity';
 import type {ResolutionDecision} from '../attention-selection';
 import type {ResolutionPlan} from './resolution-planner';
 
@@ -5,8 +6,8 @@ export type PlanAdvice={kind:'resolve';number?:number}|{kind:'inspect';session:s
 /** Select semantic results before rendering, including the same handover as execution. */
 export function projectPlan(plan:ResolutionPlan,decision?:ResolutionDecision){
     const recommended=new Set(plan.recommended.filter(a=>a.action==='investigate').map(a=>a.reference));
-    const actionable=plan.failures.filter(f=>f.actionability==='investigate'&&recommended.has(f.failure.id));
-    const commissioned=plan.failures.filter(f=>f.actionability==='investigate'&&!recommended.has(f.failure.id)).length;
+    const actionable=plan.failures.filter(f=>f.actionability==='investigate'&&recommended.has(failureKey(f.failure)));
+    const commissioned=plan.failures.filter(f=>f.actionability==='investigate'&&!recommended.has(failureKey(f.failure))).length;
     const insufficient=plan.failures.filter(f=>f.actionability==='insufficient-evidence').length;
     const historical=plan.failures.filter(f=>f.actionability==='historical').length;
     const ignored=plan.failures.filter(f=>f.actionability==='ignored').length;

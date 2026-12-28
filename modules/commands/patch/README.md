@@ -841,11 +841,22 @@ Compact and detailed output deliberately retain their existing different
 The verification domain assesses each snapshot once. It retains the normalized
 failure occurrences, positive absence evidence indexed by exact report scope
 and observation, outstanding and recovered occurrences with their qualifying
-proofs, diagnostic bounds for outstanding occurrences, latest definitive
+proofs, whether a later full green bounds each outstanding occurrence, latest definitive
 verification by revision, and revisions covered by those whole-project passes.
 The indexes refer to acquired facts, not copies of reports or persisted
 calculations. A subsequent whole-project pass can bound diagnosis without
-proving recovery under a changed check definition.
+proving recovery under a changed check definition. Once corrections and the
+last green have identified the remaining first occurrences, verification
+retains maximal prior-pass bounds for those origins only. Inherited failures
+do not need their own diagnostic interval.
+
+The same failure key is used for absence proof, attribution, correction scope,
+investigation receipts and operational rows. A report scope is part of the
+identity, even when two reports name the same test file. Historical receipt
+IDs are interpreted against all the original observation's failures (including
+recovered ones). An unambiguous alias maps to its exact current key; an
+ambiguous or missing alias cannot establish a scoped request or correction.
+Session records are never rewritten.
 
 Correction rules consume the retained absence evidence, then apply their own
 response revision and replacement-window rules. Attribution consumes the

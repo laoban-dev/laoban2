@@ -1,3 +1,4 @@
+import {failureKey} from './failure-identity';
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {StatusRecord} from '@laoban/session';
 import type {Evidence} from '@laoban/module-discovery';
@@ -59,7 +60,7 @@ export function checkObservations(records:readonly StatusRecord[],session:string
         const scope=reportScope(first);
         return {check:checkId(first),module:first.attribution?.module??null,...(scope?{reportScope:scope}:{}),...(first.checkDefinition?{definition:first.checkDefinition}:{}),outcome,
             failures:failed.some(r=>!r.errors.length)?{kind:'missing',reasons:['Failed observation has no diagnostic identities']}:
-                {kind:'known',value:[...new Map(failures.map(f=>[f.id,f])).values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)}};
+                {kind:'known',value:[...new Map(failures.map(f=>[failureKey(f),f])).values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)}};
     })};
 }
 

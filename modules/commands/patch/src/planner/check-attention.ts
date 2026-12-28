@@ -1,3 +1,4 @@
+import {failureKey} from '../evidence/failure-identity';
 import type {AttentionItem} from '../index';
 import type {Verification} from '../attention';
 import type {TaskPatch} from '../task-activity';
@@ -24,7 +25,7 @@ export function checkAttention(check:Verification,plan:ResolutionPlan|undefined,
         result.push({thread:m.thread.id,title:m.thread.title,change:m.change.id,attempt:m.change.attempt,
             filename:p.filename,subject:p.subject,message:p.message,number:p.number,key:p.key,
             state:'check failed',session,deliverySession:p.session,revision:p.revision,checkedRevision:check.revision,
-            candidateNumbers:numbers,failureScopes:scope.map(describeFailure),failureIds:scope.map(f=>f.failure.id),failureReport:check.failureReport,archive:check.archive,reason:'Candidate, not established cause'});
+            candidateNumbers:numbers,failureScopes:scope.map(describeFailure),failureIds:scope.map(f=>failureKey(f.failure)),failureReport:check.failureReport,archive:check.archive,reason:'Candidate, not established cause'});
     };
     for(const {delivery:c,failures:scope} of candidates){
         const patch=history.find(p=>p.session===c.session&&p.key===c.key&&p.number===c.number&&p.revision===c.revision);

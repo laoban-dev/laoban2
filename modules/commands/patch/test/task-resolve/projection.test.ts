@@ -136,6 +136,10 @@ test('modern correction proof is retained once and cannot hide an independent op
     const legacyGreen:Verification={revision:response.revision!,session:response.session,state:'passed'};
     const unproved=await resolutionLinks(history,[],[],[legacyGreen],async()=>true,[pending]);
     assert.equal(unproved[0]?.state,'received — verification inconclusive');
+    // An unbound scoped request cannot fall back to whole-revision success.
+    const ambiguous={...request,checkedRevision:red.revision,failureIds:['old-ambiguous-id']};
+    const unbound=await resolutionLinks(history,[ambiguous],[],[legacyGreen],async()=>true,[]);
+    assert.equal(unbound[0]?.state,'received — verification inconclusive');
     const plan:ResolutionPlan={verificationAssessment:assessVerification([],revisionAncestry({head:'checked',complete:true,revisions:[]})),investigationAssessments:[],head:response.revision!,headVerification:'partial',outstandingChecks:[],verified:[],failures:[],
         corrections:[pending],pendingCorrections:[pending],investigationQueue:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]};
     const waiting=item(red);

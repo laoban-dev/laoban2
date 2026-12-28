@@ -1,3 +1,4 @@
+import {failureKey} from '../evidence/failure-identity';
 import {compareSessionHistory} from '@laoban/session';
 import type {DeliveryIdentity,InvestigationFact} from '../evidence/contract';
 import type {FailureAttention} from './resolution-planner';
@@ -62,7 +63,7 @@ export function assessInvestigations(failures:readonly FailureAttention[],receip
     const ordered=[...receipts].sort(compareSessionHistoryFact);
     const identify=factReceipts.identify(ordered);
     return identifyCandidates(failures).map(c=>{
-        const scope={targetSession:c.session,key:c.delivery.key,number:c.delivery.number,checkedRevision:c.revision,failureIds:c.failures.map(f=>f.failure.id)};
+        const scope={targetSession:c.session,key:c.delivery.key,number:c.delivery.number,checkedRevision:c.revision,failureIds:c.failures.map(f=>failureKey(f.failure))};
         return {...c,scope,assessment:identify(scope)};
     });
 }

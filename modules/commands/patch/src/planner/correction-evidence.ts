@@ -1,3 +1,4 @@
+import {failureKey} from '../evidence/failure-identity';
 import type {IntegrationFact,InvestigationFact,VerificationFact,FailureIdentity} from '../evidence/contract';
 import type {ResolutionReference} from '../delivery/manifest';
 import {resolutionIdentity} from '../delivery/manifest';
@@ -35,15 +36,15 @@ export function associateCorrections(declarations:readonly CorrectionDeclaration
         // not a particular request. Conflicting requested scopes are ambiguous;
         // do not guess which request the corrective archive was answering.
         const scopes=new Set(requests.map(i=>i.failureIds===undefined?null:JSON.stringify([...new Set(i.failureIds)].sort())));
-        if(scopes.size>1)continue;
+        if(scopes.size>1||requests.some(r=>r.checkedRevision!==undefined&&r.checkedRevision!==original.revision))continue;
         const request=requests[0];
         // A shared observation needs a scoped request. Legacy single-delivery
         // references with one symptom retain their semantics, never a whole batch
         // or several unrelated symptoms without recorded scope.
         const all=failuresFor(verification)(original);
-        const symptoms=request?.failureIds!==undefined?all.filter(f=>request.failureIds!.includes(f.failure.id)):
+        const symptoms=request?.failureIds!==undefined?all.filter(f=>request.failureIds!.includes(failureKey(f.failure))):
             original.batch||all.length>1?[]:all;
-        if(all.length&&!symptoms.length)continue;
+        if(all.length&&!symptoms.length||request?.failureIds?.some(id=>!symptoms.some(f=>failureKey(f.failure)===id)))continue;
         result.push({...declaration,original,failures:symptoms.map(f=>f.failure)});
     }
     return result;
