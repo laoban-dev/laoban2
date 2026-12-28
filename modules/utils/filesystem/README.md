@@ -8,7 +8,9 @@ console.log(await readLocalDirectoryEntries('.'))
 console.log(await readLocalTextFile('.gitignore'))
 ```
 
-Directory entries are sorted immediate children (including hidden names): regular files, directories, symbolic links, or other entries. Consumers decide whether to traverse them. Text and binary readers preserve their different contracts. `inspectLocalPath` returns undefined only for a missing path; other errors propagate. Link inspection uses lstat, not stat.
+Directory entries are sorted immediate children (including hidden names): regular files, directories, symbolic links, or other entries. Consumers decide whether to traverse them. Text and binary readers preserve their different contracts. `inspectLocalPath` returns undefined only for a missing path; other errors propagate. Link inspection uses lstat, not stat. The optional `InspectFileRevision`
+port supplies an opaque revision of an ordinary file for disposable reader
+memoisation; missing or non-ordinary files have no revision.
 
 `renameLocalFile` retries transient Windows rename errors (EPERM, EACCES, EBUSY) with bounded backoff. All other errors propagate immediately. It never deletes a destination to make a rename succeed. The injectable `createLocalRename` factory allows deterministic fault tests.
 

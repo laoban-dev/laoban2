@@ -5,6 +5,10 @@ export type ReadDirectoryEntries = (directory: string) => Promise<readonly Direc
 export type ReadTextFile = (file: string) => Promise<string>;
 export type ReadBinaryFile = (file: string) => Promise<Uint8Array>;
 export type InspectPath = (path: string) => Promise<EntryKind | undefined>;
+/** Opaque revision of an ordinary file, without following its final path component.
+ * Undefined means unavailable, missing or not an ordinary file. Equal revisions
+ * allow a reader to reuse previously acquired content of that file. */
+export type InspectFileRevision = (path:string) => Promise<string|undefined>;
 
 export type CanonicalPath = (path: string) => Promise<string>;
 

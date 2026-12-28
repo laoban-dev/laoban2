@@ -1,6 +1,6 @@
 import {errors,value,makeErrorFromException,isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
-import type {InspectPath,PathOperations,ReadBinaryFile,ReadDirectoryEntries} from '@laoban/filesystem';
+import type {InspectFileRevision,InspectPath,PathOperations,ReadBinaryFile,ReadDirectoryEntries} from '@laoban/filesystem';
 import {validObservationSession} from './observation';
 import {compareTime} from './history';
 
@@ -9,6 +9,7 @@ export interface SessionHistoryAccess {
     readonly inspect:InspectPath;
     readonly readBytes:ReadBinaryFile;
     readonly list:ReadDirectoryEntries;
+    readonly fileRevision?:InspectFileRevision;
 }
 type Reader=Pick<SessionHistoryAccess,'paths'|'inspect'|'readBytes'>;
 export interface SessionHistoryRecord {
@@ -53,7 +54,9 @@ async function sessionsDirectory(access:Reader,root:string):Promise<string|undef
     }
     return directory;
 }
-async function readDocument(access:Reader,directory:string,session:string,name:'session.json'|'invocation.json'|'result.json'):Promise<ErrorsOr<unknown>>{
+type DocumentName='session.json'|'invocation.json'|'result.json';
+type ReadDocument=(directory:string,session:string,name:DocumentName)=>Promise<ErrorsOr<unknown>>;
+async function readDocument(access:Reader,directory:string,session:string,name:DocumentName):Promise<ErrorsOr<unknown>>{
     try{
         const file=access.paths.join(directory,name),kind=await access.inspect(file);
         if(kind===undefined)return value(undefined);
@@ -61,15 +64,74 @@ async function readDocument(access:Reader,directory:string,session:string,name:'
         return value(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await access.readBytes(file))));
     }catch{return errors(session+': cannot read '+name);}
 }
+/** Reuse only versioned, successfully decoded documents. Discovery, parent
+ * inspection and mutable activity stay fresh. Bound retained raw document
+ * bytes (not an exact heap-size estimate), since results can contain observations. */
+function memoisedDocuments(access:SessionHistoryAccess):ReadDocument{
+    const fresh:ReadDocument=(directory,session,name)=>readDocument(access,directory,session,name);
+    const fileRevision=access.fileRevision;
+    if(!fileRevision)return fresh;
+    const maxBytes=64*1024*1024,maxEntries=8192;
+    interface CachedDocument {readonly revision:string;readonly bytes:number;readonly data:ErrorsOr<unknown>}
+    const cached=new Map<string,CachedDocument>();
+    const pending=new Map<string,Promise<ErrorsOr<unknown>>>();
+    let retainedBytes=0;
+    const forget=(path:string)=>{
+        const previous=cached.get(path);
+        if(previous){retainedBytes-=previous.bytes;cached.delete(path);}
+    };
+    const revision=async(path:string)=>{
+        try{return await fileRevision(path);}catch{return undefined;}
+    };
+    const remember=(path:string,entry:CachedDocument)=>{
+        forget(path);
+        if(entry.bytes>maxBytes)return;
+        while(retainedBytes+entry.bytes>maxBytes||cached.size>=maxEntries){
+            const oldest=cached.keys().next();
+            if(oldest.done)break;
+            forget(oldest.value);
+        }
+        cached.set(path,entry);retainedBytes+=entry.bytes;
+    };
+    return async(directory,session,name)=>{
+        const path=access.paths.join(directory,name),stamp=await revision(path);
+        if(stamp===undefined){forget(path);return fresh(directory,session,name);}
+        const previous=cached.get(path);
+        if(previous?.revision===stamp){
+            // Access order rather than insertion order controls eviction.
+            cached.delete(path);cached.set(path,previous);
+            return previous.data;
+        }
+        forget(path);
+        const key=JSON.stringify([path,stamp]),existing=pending.get(key);
+        if(existing)return existing;
+        const load=async():Promise<ErrorsOr<unknown>>=>{
+            try{
+                const bytes=await access.readBytes(path);
+                const data=value<unknown>(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
+                // An exclusive document write can still be in progress. Never
+                // remember a read under a revision that changed during acquisition.
+                if(await revision(path)===stamp)remember(path,{revision:stamp,bytes:bytes.byteLength,data});
+                return data;
+            }catch{return errors(session+': cannot read '+name);}
+        };
+        const work=load();pending.set(key,work);
+        try{return await work;}finally{pending.delete(key);}
+    };
+}
+
 /** Read invocation only: useful when a running session has no final result. */
 export async function readSessionInvocation(access:Reader,root:string,id:string):Promise<unknown>{
+    return readInvocation(access,root,id,(directory,session,name)=>readDocument(access,directory,session,name));
+}
+async function readInvocation(access:Reader,root:string,id:string,read:ReadDocument):Promise<unknown>{
     if(!validObservationSession(id))return undefined;
     try{
         const directory=await sessionsDirectory(access,root);
         if(!directory)return undefined;
         const child=access.paths.join(directory,id);
         if(await access.inspect(child)!=='directory')return undefined;
-        const doc=await readDocument(access,child,id,'session.json');
+        const doc=await read(child,id,'session.json');
         if(isErrors(doc)||!object(doc.value)||doc.value.schema!==1||doc.value.session!==id)return undefined;
         return doc.value.invocation;
     }catch{return undefined;}
@@ -101,6 +163,9 @@ export async function readSessionRecord(access:Reader,root:string,id:string,invo
 /** Each directory is a session, even when either recording flag was off.
  * Corruption of one document is evidence unavailable, not a failed execution. */
 export async function readSessionHistory(access:SessionHistoryAccess,root:string):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>{
+    return readHistory(access,root,(directory,session,name)=>readDocument(access,directory,session,name));
+}
+async function readHistory(access:SessionHistoryAccess,root:string,read:ReadDocument):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>{
     try{
         const directory=await sessionsDirectory(access,root);
         if(!directory)return value([]);
@@ -111,7 +176,7 @@ export async function readSessionHistory(access:SessionHistoryAccess,root:string
             const batch=await Promise.all(entries.slice(i,i+16).map(async ({name:id})=>{
                 const child=access.paths.join(directory,id);
                 if(await access.inspect(child)!=='directory')return errors(id+': session directory unavailable');
-                const [metadata,result]=await Promise.all([readDocument(access,child,id,'session.json'),readDocument(access,child,id,'result.json')]);
+                const [metadata,result]=await Promise.all([read(child,id,'session.json'),read(child,id,'result.json')]);
                 const decoded=decodeSessionHistory(id,isErrors(metadata)?undefined:metadata.value,isErrors(result)?undefined:result.value);
                 const issues=[...(isErrors(metadata)?metadata.errors:[]),...(isErrors(result)?result.errors:[]),...(decoded.warnings??[])];
                 return {...decoded,warnings:issues};
@@ -157,7 +222,7 @@ export function retainedSessionIds(sessions:readonly SessionHistoryRecord[],obse
 
 /** Structured session evidence, independent of the filesystem and of any
  * task/patch projection. Large logs and failure reports are not history data.
- * Each call reads current evidence; caching is a separate concern. */
+ * Returned documents are read-only evidence. Each call observes current file revisions. */
 export interface SessionDataAccess {
     history(root:string):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>;
     invocation(root:string,session:string):Promise<unknown>;
@@ -175,6 +240,7 @@ export interface SessionActivity {
  * Optional evidence is absent when unreadable; history retains its diagnostics.
  * JSONL may contain a partial trailing event, so decode complete lines separately. */
 export function filesystemSessionData(access:SessionHistoryAccess):SessionDataAccess{
+    const read=memoisedDocuments(access);
     const directory=async(root:string,id:string,invocation?:string):Promise<string|undefined>=>{
         if(!validObservationSession(id)||invocation!==undefined&&!/^\d+-[A-Za-z0-9_-]+$/.test(invocation))return undefined;
         let parent=await sessionsDirectory(access,root);
@@ -185,17 +251,17 @@ export function filesystemSessionData(access:SessionHistoryAccess):SessionDataAc
         }
         return parent;
     };
-    const document=async(root:string,id:string,name:string,invocation?:string):Promise<unknown>=>{
+    const document=async(root:string,id:string,name:DocumentName,invocation?:string):Promise<unknown>=>{
         try{
             const parent=await directory(root,id,invocation);
             if(!parent)return undefined;
-            const path=access.paths.join(parent,name);
-            return await access.inspect(path)==='file'?JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await access.readBytes(path))):undefined;
+            const result=await read(parent,id,name);
+            return isErrors(result)?undefined:result.value;
         }catch{return undefined;}
     };
     return {
-        history:root=>readSessionHistory(access,root),
-        invocation:(root,id)=>readSessionInvocation(access,root,id),
+        history:root=>readHistory(access,root,read),
+        invocation:(root,id)=>readInvocation(access,root,id,read),
         activity:async(root,id,includeActive)=>{
             try{
                 const parent=await directory(root,id);

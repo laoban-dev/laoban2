@@ -14,7 +14,7 @@ function fileBindings(require){
     const fs=require('@laoban/filesystem-local');
     const execution=require('@laoban/node-execution');
     const files=execution.nativeFileAccess(fs.nativePathOperations,fs.inspectLocalPath,fs.readLocalDirectoryEntries);
-    const cleanup={...files,readText:fs.readLocalTextFile,readBytes:fs.readLocalBinaryFile,replaceText:fs.replaceLocalTextFile};
+    const cleanup={...files,readText:fs.readLocalTextFile,readBytes:fs.readLocalBinaryFile,fileRevision:fs.inspectLocalFileRevision,replaceText:fs.replaceLocalTextFile};
     return {...fs,files,cleanup};
 }
 function scriptBindings(require,script,formats){

@@ -1,10 +1,10 @@
-import {readLocalDirectoryEntries, readLocalTextFile, readLocalBinaryFile, inspectLocalPath, createLocalRename} from '../src';
+import {readLocalDirectoryEntries, readLocalTextFile, readLocalBinaryFile, inspectLocalPath, inspectLocalFileRevision, createLocalRename} from '../src';
 import {localPathIdentity} from '../src';
 import {nativePathOperations as paths,localFileAccess} from '../src';
 import * as native from 'node:path';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, writeFile, symlink, rm} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, symlink, rm, rename, utimes} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -67,4 +67,30 @@ test('native path port supplies host semantics and is shared by file access',()=
     assert.equal(paths.sep,native.sep);
     for(const path of ['C:\\file','C:file','\\\\server\\share','/file','file'])
         assert.equal(paths.windowsIsAbsolute(path),native.win32.isAbsolute(path),path);
+});
+
+test('ordinary file revisions detect same-size rewrites and same-name replacements, without following links',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-file-revision-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const file=join(root,'result.json'),replacement=join(root,'replacement');
+    assert.equal(await inspectLocalFileRevision(file),undefined);
+    assert.equal(await inspectLocalFileRevision(root),undefined);
+    await writeFile(file,'one');
+    const first=await inspectLocalFileRevision(file);
+    assert.ok(first);assert.equal(await inspectLocalFileRevision(file),first);
+    await writeFile(file,'two');
+    // Explicit timestamp change keeps the test portable across filesystem resolutions.
+    await utimes(file,new Date('2025-01-01T00:00:00Z'),new Date('2025-01-01T00:00:00Z'));
+    const changed=await inspectLocalFileRevision(file);
+    assert.ok(changed);assert.notEqual(changed,first);
+    await writeFile(replacement,'two');
+    await utimes(replacement,new Date('2025-01-01T00:00:00Z'),new Date('2025-01-01T00:00:00Z'));
+    await rename(replacement,file);
+    assert.notEqual(await inspectLocalFileRevision(file),changed);
+    await rm(file);
+    assert.equal(await inspectLocalFileRevision(file),undefined);
+    // Junctions avoid requiring Windows developer mode or administrator rights.
+    await mkdir(replacement);
+    try{await symlink(replacement,file,'junction');}
+    catch(e){if(e instanceof Error&&'code' in e&&['EPERM','EACCES','ENOSYS'].includes(String(e.code)))return;throw e;}
+    assert.equal(await inspectLocalFileRevision(file),undefined);
 });

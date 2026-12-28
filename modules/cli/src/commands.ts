@@ -28,7 +28,7 @@ import {registerHistoryCommands} from '@laoban/command-history';
 import type {HistoryCommandServices} from '@laoban/command-history';
 import {nativeExecutors,nativeFileAccess,nativePnpmVersion,nativeExecutionDefaults} from '@laoban/node-execution';
 import {createLocalWalker} from '@laoban/directory-walker-local';
-import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
+import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalFileRevision,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit,nativeInitServices} from '@laoban/node-init';
 import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess,profileGitProcesses} from '@laoban/node-git';
@@ -134,6 +134,6 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
         ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,profileGitProcesses,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
             nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
-        ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData(cleanup)),
+        ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData({...cleanup,fileRevision:inspectLocalFileRevision})),
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
 };

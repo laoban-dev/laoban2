@@ -84,8 +84,23 @@ The filesystemSessionData adapter wraps the existing filesystem reader;
 history preserves warning/error outcomes and optional activity, invocation and
 result reads expose available evidence without inventing a completion. Event
 lines are decoded individually so an interrupted append does not lose earlier
-events. Each call currently reads fresh evidence. No cache or global state is
-introduced.
+events. The CLI supplies a non-following file revision inspector to enable
+per-adapter in-memory memoisation of successfully decoded session, result and
+invocation JSON documents. History discovery and ordinary-directory checks
+still run on each request; document reads share one memo regardless of which
+semantic method acquired them first. Each reuse checks the current file
+revision, including after a write or integration-lock boundary. A missing,
+unreadable or changing revision falls back to fresh acquisition; failed JSON
+decodes are never remembered. A newly written result, changed document or
+same-name replacement is discovered without an explicit invalidation call.
+
+The memo lives only for the lifetime of the adapter (normally one CLI
+invocation), coalesces simultaneous reads of the same revision and retains
+at most 8192 documents or 64 MiB of source JSON bytes, whichever is reached
+first. This is a source-byte budget, not an exact heap-size limit; least
+recently used entries are evicted. Adapters without revision inspection read
+fresh as before. Returned documents are read-only evidence. Activity markers,
+event journals and invocation directory membership always read fresh.
 
 Consumers and freshness requirements:
 
@@ -102,11 +117,14 @@ migration; those are not generic session concepts. Observation journals,
 large logs, failure reports, archive copying and deletion preflight remain
 separate access paths. The adapter does not eagerly read those payloads.
 The existing low-level history helpers are retained for compatibility and
-adapter tests; command code uses the semantic port. Future memoisation must
-preserve fresh reads at write/lock boundaries.
+adapter tests and still read fresh; command code uses the semantic port.
+Completed-session event appends (legacy patch-number migration) are visible
+without invalidating the structured-document memo.
 
 .laoban/cache/ is reserved for disposable derived data and ignored by Git;
 both forms of laoban clean remove it. No persistent cache is written yet.
+The first acquisition in each CLI process remains a cold scan; a persistent
+incremental snapshot and incomplete-session timeout are separate future work.
 
 ## Tests
 

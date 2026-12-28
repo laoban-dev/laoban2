@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {dirname,join,relative,resolve,isAbsolute,sep,basename,normalize,extname,win32} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Dirent, Stats} from 'node:fs';
-import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, PathOperations, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile, RenameFile} from '@laoban/filesystem';
+import type {CanonicalPath, DirectoryEntry, EntryKind, InspectPath, InspectFileRevision, PathOperations, ReadBinaryFile, ReadDirectoryEntries, ReadTextFile, RenameFile} from '@laoban/filesystem';
 
 function kind(entry: Dirent | Stats): EntryKind {
     if (entry.isSymbolicLink()) return 'symlink';
@@ -23,6 +23,18 @@ export const inspectLocalPath: InspectPath = async path => {
     try { return kind(await lstat(path)); }
     catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw error;
+    }
+};
+
+/** Include identity and change time as well as size and modification time.
+ * A same-name replacement or same-size rewrite is not the same revision. */
+export const inspectLocalFileRevision:InspectFileRevision=async path=>{
+    try{
+        const entry=await lstat(path,{bigint:true});
+        return entry.isFile()?[entry.dev,entry.ino,entry.birthtimeNs,entry.ctimeNs,entry.mtimeNs,entry.size].join(':'):undefined;
+    }catch(error){
+        if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;
         throw error;
     }
 };
