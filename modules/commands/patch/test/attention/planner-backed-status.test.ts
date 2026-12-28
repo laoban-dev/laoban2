@@ -11,7 +11,14 @@ test('status reuses the planner and bulk ancestry, preserves recovery, and does 
     const f=await deliveryFixture(runCli,t,{fail:true});
     await f.make('red.zip');await f.bad('receive');
     const redPlan=await f.ok('plan');
-    assert.match(redPlan,/Next: laoban log --failure --session .*patch-receive --clip/);
+    // A legacy direct failed receipt is still resolvable, but the plan must
+    // retain the insufficient-attribution warning rather than claim cause.
+    assert.match(redPlan,/lack enough evidence for attribution/);
+    const redStatus=JSON.parse(await f.ok('status','--json'));
+    const redDiagnostic=JSON.parse(await f.ok('plan','--json'));
+    assert.deepEqual(redDiagnostic.resolutionQueue,redStatus.resolutionQueue);
+    assert.equal(redDiagnostic.resolutionQueue[0][0].number,redStatus.actions.needsResolution[0].number);
+    assert.match(redPlan,new RegExp('Next: laoban task resolve '+redDiagnostic.resolutionQueue[0][0].number));
     await f.make('green.zip',{change:{id:'green',attempt:1}},'source.txt','fixed\n');
     await f.ok('receive','--defer-check');
     const before=await f.ok('status');

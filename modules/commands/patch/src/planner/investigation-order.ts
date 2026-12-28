@@ -30,7 +30,7 @@ export function commissionQueue<T>(ops:QueueOps<T>){
 }
 
 type Member={delivery:DeliveryIdentity;failures:FailureAttention[]};
-export type InvestigationGroup={session:string;members:Member[]};
+export type InvestigationGroup={session:string;checkedRevision?:string;members:Member[]};
 type Candidate=Member&{session:string;revision:string|undefined;receipts:InvestigationFact[]};
 export const investigationGroupKey=(thread:string,session:string,revision:string|undefined)=>JSON.stringify([thread,session,revision]);
 const groupKey=(c:Candidate)=>investigationGroupKey(c.delivery.task?.id??c.delivery.key.split('/')[0]!,c.session,c.revision);
@@ -62,5 +62,5 @@ const unrequested=(c:Candidate)=>{
 export function investigationQueue(failures:readonly FailureAttention[]):InvestigationGroup[]{
     return commissionQueue<Candidate>({unrequested,conversation:groupKey,
         compare:(a,b)=>deliveryArrival(a.delivery,b.delivery)||compare(a.session,b.session)})(identifyCandidates(failures))
-        .map(group=>({session:group[0]!.session,members:group.map(({delivery,failures})=>({delivery,failures}))}));
+        .map(group=>({session:group[0]!.session,...(group[0]!.revision?{checkedRevision:group[0]!.revision}:{}),members:group.map(({delivery,failures})=>({delivery,failures}))}));
 }

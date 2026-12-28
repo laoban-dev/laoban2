@@ -741,9 +741,9 @@ In the current implementation, `correction-evidence.ts`,
 `investigation-evidence.ts` and `attention-identification.ts` identify facts;
 `correction-rules.ts` and `investigation-rules.ts` derive proof and request
 state. `investigation-order.ts` and `attention-selection.ts` share ordering
-rules. The planner and attention views still have separate decision paths;
-the legacy attention and presentation code is not yet fully aligned with
-the ownership above. Prefer removing redundant calculations and preserving
+rules. The planner owns the scoped investigation queue. The operational
+decision joins it to the identified attention rows and incoming replies,
+and appends compatible legacy handovers. Prefer removing redundant calculations and preserving
 existing behaviour over adding a new abstraction just to fit the diagram.
 
 A no-change receipt completes only its investigation, not the failure.
@@ -751,8 +751,8 @@ An integrated answer awaits compatible proof of recovery. A newer response
 to the same target bounds the earlier answer's verification window, even when
 the newer response's scope is ambiguous. An expanded scope needs a new
 request if no existing receipt covers it in full. The plan carries its
-derived queue; status and resolve use the same grouping rule over identified
-attention rows (including legacy actions). No session or delivery format
+derived queue; status and resolve consume the same operational decision
+(including legacy actions). No session or delivery format
 changes are needed.
 
 Tests exercise the rules with alternate representations without Git or
@@ -765,3 +765,44 @@ The planner calculates pending corrections once. Link correlation uses the
 planner's proof when available and retains the legacy verification fallback
 for unresolved legacy references. Status and resolve consume the identified
 results; legacy status JSON fields are projected only at the output boundary.
+
+
+Stage 4: the pure operational decision retains the planner's exact scoped
+members, matches them to the current attention rows, removes members with
+received answers and appends legacy/rebase actions. The first surviving
+delivery determines a conversation's queue position. No new scoped target
+can be invented by the live projection. Missing or inconsistent scope
+evidence remains visible for inspection. Explicit resolve selectors can
+still replay a prior handover.
+
+`patch plan` now reads the same read-only attention snapshot as status and
+resolve, so inbox replies and legacy actions are included. Its JSON
+`resolutionQueue` is the ordered actionable handover list, also available
+in `patch status --json` and default `task status --json`. The plan's
+`investigationQueue` contains the scoped subset; failure attribution and
+historical evidence remain unchanged. Legacy direct delivery failures may
+still have a handover despite missing attribution evidence; the diagnostic
+retains that warning and shows the same command as status.
+
+The presentation boundary is explicit:
+
+- `attention-outcomes.ts` owns the attention groups and typed action choices.
+  It consumes the retained resolution decision, including its shared handover
+  numbers; it does not infer candidates or match receipts again.
+- `status-model.ts` selects recent outcomes, task and thread rows; the existing
+  recovery acquisition is invoked separately by the command.
+  `task-overview-model.ts` selects each task's result, actions and ordering
+  using structured outcomes, never the text of a command or status label.
+- `planner/plan-outcomes.ts` selects the diagnostic summary and next advice
+  from the same resolution decision.
+- `status-presentation.ts` orchestrates the read-only commands. The renderers
+  (`status-render.ts`, `task-overview.ts`, `attention-actions.ts`,
+  and `planner/format-plan.ts`) translate decisions into the existing
+  console and JSON representations. Column widths, verbosity, labels and
+  command spelling belong here; receipt matching, recovery and action
+  selection do not.
+
+Compact and detailed output deliberately retain their existing different
+  visibility rules. No rendered command or status string is an input to
+  another decision. Changing presentation text cannot change the
+  resolution queue or task priority.

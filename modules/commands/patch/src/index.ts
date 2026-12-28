@@ -1,4 +1,6 @@
 import {isIgnored} from './attention-receipts';
+import {decideResolution} from './attention-selection';
+import type {ResolutionDecision} from './attention-selection';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {runWithObservability,reportOutcome} from '@laoban/command-support';
@@ -394,9 +396,10 @@ async function attention(s:PatchServices,q:Scope,knownThreads?:ThreadView[]){
         !['committed','superseded','wrong-project','already-applied','applied','invalid'].includes(c.state)?
         [{manifest:c.manifest,filename:a.fileName(c.path),state:c.state}]:[]),evidence,revision=>ancestor(revision,q.head),plan?.corrections);
     const {links,outstanding}=resolveAttention(items,history,rawLinks,plan);
-    return {project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items:outstanding,threads,history,resolutions,links,evidence,ancestor,plan,threadDeliveries,commits,normalised};
+    const decision=decideResolution({items:outstanding,history,links,plan});
+    return {decision,project:q.project,revision:q.head,check:currentStatus,session:verification.session,dirty,headMoved:!stable,items:outstanding,threads,history,resolutions,links,evidence,ancestor,plan,threadDeliveries,commits,normalised};
 }
-export type AttentionView=Omit<Awaited<ReturnType<typeof attention>>,'history'>&{history:TaskPatch[]};
+export type AttentionView=Omit<Awaited<ReturnType<typeof attention>>,'history'|'decision'>&{history:TaskPatch[];decision?:ResolutionDecision};
 async function showAttention(s:PatchServices,q:Scope,o:Options){
     const limit=reportOutcome(compileSessionQuery({last:o.last??'5'}),s.error).count!;
     await presentAttention(await attention(s,q),o,limit,s.output);
@@ -470,7 +473,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
     }
     const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
     cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
-    registerPlannerDiagnostic(cli,root,parent,s);
+    registerPlannerDiagnostic(cli,root,parent,s,q=>attention(s,q));
     const threadCommand=registerCommand(cli,parent,{name:'thread',description:'Inspect changes to integration history since the thread last delivered',
         arguments:[{syntax:'<id>',description:'Development thread ID'}],options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([thread]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{

@@ -1,3 +1,5 @@
+import {projectPlan} from './plan-outcomes';
+import type {ResolutionDecision} from '../attention-selection';
 import type {DeliveryIdentity} from '../evidence/contract';
 import type {FailureAttention,ResolutionPlan} from './resolution-planner';
 import type {UnverifiedDelivery} from './delivery-attention';
@@ -34,13 +36,11 @@ function unverifiedLines(rows:readonly UnverifiedDelivery[],full:boolean):string
 }
 
 /** The default projection is for the developer, not a trace of the planner. */
-export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=false):string{
-    const recommended=new Set(plan.recommended.filter(a=>a.action==='investigate').map(a=>a.reference));
-    const actionable=plan.failures.filter(f=>f.actionability==='investigate'&&recommended.has(f.failure.id));
-    const commissioned=plan.failures.filter(f=>f.actionability==='investigate'&&!recommended.has(f.failure.id)).length;
-    const insufficient=plan.failures.filter(f=>f.actionability==='insufficient-evidence').length;
-    const historical=plan.failures.filter(f=>f.actionability==='historical').length;
-    const ignored=plan.failures.filter(f=>f.actionability==='ignored').length;
+export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=false,decision?:ResolutionDecision):string{
+    return renderResolutionPlan(project,projectPlan(plan,decision),full);
+}
+export function renderResolutionPlan(project:string,model:ReturnType<typeof projectPlan>,full=false):string{
+    const {plan,actionable,commissioned,insufficient,historical,ignored,currentUnattributed,legacy,queue,advice,operational}=model;
     const lines=['Resolution plan — '+project,'HEAD '+(full?plan.head:plan.head.slice(0,12))+' — '+plan.headVerification.toUpperCase()];
     if(plan.rebases.length)lines.push('', 'Rebase required ('+plan.rebases.length+')',...plan.rebases.map(r=>'  '+deliveryName(r)+(full?' ('+r.session+')':'')));
     lines.push(...unverifiedLines(plan.unverified,full));
@@ -49,7 +49,6 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
         lines.push('', 'Corrections awaiting verification');
         for(const c of awaiting)lines.push('  #'+c.target.number+' — response #'+c.response.number+' integrated; verify affected scope');
     }
-    const queue=plan.investigationQueue;
     if(actionable.length){
         lines.push('', 'Investigate ('+actionable.length+') — earliest delivery first');
         for(const f of actionable){
@@ -68,18 +67,19 @@ export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=fal
         }
     }
     if(historical)lines.push('',historical+' historical failure group(s) predate a later whole-project green; evidence retained, no new investigation.');
-    if(commissioned)lines.push('',commissioned+' unresolved failure group(s) already commissioned; see task status.');
+    if(commissioned)lines.push('',commissioned+' unresolved failure group(s) already commissioned'+(operational?' or not currently actionable':'')+'; see task status.');
     if(insufficient)lines.push('',insufficient+' unresolved failure observation(s) lack enough evidence for attribution.');
-    const currentUnattributed=plan.failures.filter(f=>f.actionability==='insufficient-evidence'&&f.failure.stable&&
-        plan.headSession!==undefined&&f.observedSessions.includes(plan.headSession));
     if(currentUnattributed.length)lines.push('Current failed scope:',...currentUnattributed.slice(0,full?currentUnattributed.length:3).map(f=>'  '+describeFailure(f)));
     if(plan.ignoredRebases.length||ignored)lines.push('Ignored: '+plan.ignoredRebases.length+' rebase(s), '+ignored+' failure group(s) (evidence retained).');
-    if(queue.length)lines.push('Next: laoban task resolve '+queue[0]!.members[0]!.delivery.number+' (or laoban task resolve)');
-    else if(plan.rebases.length)lines.push('Next: laoban task resolve');
-    else if(plan.recommended.some(a=>a.action==='retry'))lines.push('Next: verify current HEAD (laoban check --all --build).');
-    else if(plan.recommended.some(a=>a.action==='wait'))lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');
-    else if(plan.headVerification==='failed'&&plan.headSession)lines.push('Next: laoban log --failure --session '+plan.headSession+' --clip');
-    else if(!plan.recommended.length)lines.push('No recommended actions from recorded evidence.');
+    if(legacy.length)lines.push('', 'Other resolution handovers',...legacy.map(g=>'  #'+g[0]!.number+' '+(g[0]!.title??g[0]!.thread??'Unknown task')+' — '+g[0]!.state));
+    switch(advice.kind){
+        case 'resolve':lines.push(advice.number===undefined?'Next: laoban task resolve':'Next: laoban task resolve '+advice.number+' (or laoban task resolve)');break;
+        case 'retry':lines.push('Next: verify current HEAD (laoban check --all --build).');break;
+        case 'wait':lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');break;
+        case 'inspect':lines.push('Next: laoban log --failure --session '+advice.session+' --clip');break;
+        case 'none':lines.push('No recommended actions from recorded evidence.');break;
+        case 'unspecified':break;
+    }
     if(full&&plan.ignoredRebases.length)lines.push('', 'Ignored rebases',...plan.ignoredRebases.map(r=>'  '+deliveryName(r)+' ('+r.session+')'));
     if(full&&plan.failures.length)lines.push('', 'Failure details',...plan.failures.map(f=>detail(f).trimEnd()));
     if(full)lines.push('Historical sessions outside HEAD ancestry: '+plan.historicalSessions.length);

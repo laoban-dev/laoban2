@@ -6,8 +6,8 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import type {Scope} from './project-scope';
 import type {ResolutionResult,ResolutionTarget,TaskPatch,ResolutionLink} from './task-activity';
 import {itemTask} from './attention-actions';
-import {canResolve,selectFailure,ignoredFailures,nextUnrequestedFailure,investigationMembers} from './attention-selection';
-import {identifyResponseLinks} from './attention-identification';
+import {canResolve,selectFailure,ignoredFailures,nextUnrequestedFailure,investigationMembers,resolutionDecision} from './attention-selection';
+import type {ResolutionDecision} from './attention-selection';
 import {resolutionContext} from './planner/resolution-handover';
 import {parseManifest,sameLogicalChange,resolutionIdentity} from './delivery/manifest';
 import type {ResolutionReference} from './delivery/manifest';
@@ -23,6 +23,7 @@ interface AttentionView {
     readonly history:readonly TaskPatch[];
     readonly links?:readonly ResolutionLink[];
     readonly plan:ResolutionPlan|undefined;
+    readonly decision?:ResolutionDecision;
     readonly commits:ReadonlyMap<string,string>;
     readonly normalised:PlannerEvidence|undefined;
 }
@@ -51,15 +52,17 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
             return;
         }
     }
-    const selected=selector===undefined?nextUnrequestedFailure(view):selectFailure(view,selector);
+    const decision=resolutionDecision(view),chosen={...view,decision};
+    const selected=selector===undefined?nextUnrequestedFailure(chosen):selectFailure(chosen,selector);
     if(!selected){
         const prepared=view.items.filter(i=>canResolve(i)&&isRequested(i));
         const investigated=view.items.filter(i=>canResolve(i)&&isInvestigated(i));
         if(!prepared.length&&!investigated.length){
-            if([...identifyResponseLinks(view.items,view.links??[]).covered].some(canResolve)){
+            if([...decision.responses.covered].some(canResolve)){
                 s.output('No new resolution requests. An answer has been received; use patch status for current actions.\n');
                 return;
             }
+            if(decision.selectable.length){s.output('No new resolution requests. Inspect outstanding evidence with patch status.\n');return;}
             throw Error('No matching outstanding failed delivery; use patch status to see actions');
         }
         const numbers=(items:readonly AttentionItem[])=>[...new Set(items.map(i=>'#'+i.number))].join(', ');
@@ -70,7 +73,7 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
         return;
     }
     const i=selected,number=i.number!,targetSession=i.session!;
-    const members=investigationMembers(view,i,selector!==undefined);
+    const members=investigationMembers(chosen,i,selector!==undefined);
     const rowFor=(member:AttentionItem)=>view.history.find(r=>r.session===(member.deliverySession??member.session))??view.history.find(r=>r.key===member.key);
     const row=rowFor(i);
     const target=(member:AttentionItem):ResolutionTarget=>({targetSession:member.session!,key:member.key!,number:member.number!,task:member.thread,

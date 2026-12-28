@@ -1,14 +1,16 @@
+import {projectTaskOverview} from '../../src/task-overview-model';
+import type {Recovery} from '../../src/recent-recoveries';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attentionActions} from '../../src/attention-actions';
-import {taskOverview,formatTaskOverview,compactPatchName,compactSubject,messageRows} from '../../src/task-overview';
+import {attentionOutcomes} from '../../src/attention-outcomes';
+import {taskOverview,formatOverview,formatTaskOverview,compactPatchName,compactSubject,messageRows} from '../../src/task-overview';
 import type {OverviewTask} from '../../src/task-overview';
 import type {TaskPatch} from '../../src/task-activity';
 
 const latest:TaskPatch={session:'s-patch-receive',key:'tasks/latest',number:15,filename:'latest.zip',subject:'feat: '+ 'x'.repeat(75),message:'feat: '+ 'x'.repeat(75)+'\n\nExplain purpose',state:'check running',revision:'a'.repeat(40),started:null,completed:null};
 const task:OverviewTask={id:'tasks',title:'Tasks and Patchs',history:[latest]};
 test('unfinished checks are not claimed to be running, and ambiguous standalone failures are not attributed to the last task',()=>{
-    const actions=attentionActions([
+    const actions=attentionOutcomes([
         {thread:'tasks',title:task.title,session:latest.session,number:15,filename:'latest.zip',subject:'feat: '+ 'x'.repeat(75),message:'feat: '+ 'x'.repeat(75)+'\n\nExplain purpose',state:'check running'},
         {thread:'tasks',title:task.title,session:'check',number:25,filename:'laoban check',state:'check failed',inspectSession:'check'},
     ],[]);
@@ -26,7 +28,7 @@ test('one row per outstanding delivery, including identical next actions; idle t
     const old:TaskPatch={...latest,session:'old-patch-receive',key:'tasks/old',number:23,filename:'old.zip',state:'check failed'};
     const other:TaskPatch={...latest,session:'other-patch-receive',key:'tasks/other',number:24,filename:'other.zip',state:'check running'};
     const idle:OverviewTask={id:'idle',title:'Idle task',history:[{...latest,session:'idle-patch-receive',number:22,filename:'idle.zip',state:'verified'},old]};
-    const actions=attentionActions([
+    const actions=attentionOutcomes([
         {thread:'tasks',title:task.title,session:old.session,number:old.number,filename:old.filename,state:'check failed'},
         {thread:'tasks',title:task.title,session:other.session,number:other.number,filename:other.filename,state:'check running'},
         {thread:'tasks',title:task.title,session:latest.session,number:latest.number,filename:latest.filename,state:'check pending'},
@@ -61,4 +63,36 @@ test('compact columns bound filenames and first-line subjects, preferring natura
     assert.equal(compactSubject('x'.repeat(80)).length,36);
     assert.equal(compactPatchName('short.zip'),'short.zip');
     assert.deepEqual(messageRows(['x'],1,'subject\nbody',true),[['x','subject'],['','body']]);
+});
+
+test('task ordering and actions use typed outcomes, not the wording of a diagnostic',()=>{
+    const blocked={thread:'z-blocked',filename:'blocked.zip',state:'blocked',reason:'Verify when ready (see HEAD)'};
+    const awaiting={thread:'a-pending',filename:'pending.zip',state:'check pending'};
+    const groups=attentionOutcomes([blocked,awaiting],[]);
+    assert.deepEqual(groups.needsAttention.map(r=>r.action),[
+        {kind:'inspect',reason:blocked.reason},{kind:'verify',full:false}
+    ]);
+    const tasks:OverviewTask[]=[{id:'a-pending',title:'A pending',history:[]},{id:'z-blocked',title:'Z blocked',history:[]}];
+    const model=projectTaskOverview(tasks,groups,undefined,[]);
+    assert.deepEqual(model.rows.map(r=>r.id),['z-blocked','a-pending']);
+    assert.deepEqual(model.rows.map(r=>r.actions[0]?.next.kind),['inspect','await-verification']);
+    const formatted=formatOverview(model);
+    // Identical text does not make an inspection a verification action.
+    assert.equal(formatted.rows[0]?.actions[0]?.next,formatted.rows[1]?.actions[0]?.next);
+    assert.equal(formatted.rows[0]?.actions[0]?.status,'blocked');
+    assert.equal(formatted.rows[1]?.actions[0]?.status,'awaiting verification');
+    assert.ok(!('state' in formatted.rows[0]!.actions[0]!));
+});
+
+test('task outcome and recovery provenance remain available before formatting',()=>{
+    const recovery:Recovery={patch:latest,failureSession:'failed-check',failure:'check failed',kind:'green',
+        proof:{session:'successful-check',revision:latest.revision!,number:42}};
+    const model=projectTaskOverview([task],attentionOutcomes([],[]),undefined,[recovery]);
+    assert.deepEqual(model.rows[0]?.result,{kind:'recovered',recovery});
+    assert.equal(formatOverview(model).rows[0]?.result,'check failed → green at #42');
+    const ongoing=projectTaskOverview([task],attentionOutcomes([{
+        filename:latest.filename,thread:task.id,session:latest.session,number:latest.number,state:'check pending'
+    }],[]),undefined,[recovery]);
+    assert.deepEqual(ongoing.rows[0]?.result,{kind:'awaiting'});
+    assert.equal(formatOverview(ongoing).rows[0]?.result,'awaiting verification');
 });

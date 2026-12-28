@@ -1,3 +1,5 @@
+import {projectPlan} from '../src/planner/plan-outcomes';
+import {attentionOutcomes} from '../src/attention-outcomes';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultExecutionContext} from '@laoban/observability';
@@ -6,6 +8,8 @@ import type {AttentionItem,DeliveryHistoryRecord,PatchServices} from '../src';
 import type {TaskPatch,ResolutionResult,ResolutionActivity} from '../src/task-activity';
 import {resolutionActivities} from '../src/task-activity';
 import {identifyAttention,investigationMembers,attentionActions,nextUnrequestedFailure} from '../src/attention-actions';
+import {decideResolution,operationalPlan,resolutionQueue} from '../src/attention-selection';
+import {formatResolutionPlan} from '../src/planner/format-plan';
 import {resolveTask} from '../src/task-resolution';
 import {noChangeResult} from '../src/planner/resolution-handover';
 import {normalisePlannerEvidence} from '../src/evidence/adapter';
@@ -172,8 +176,10 @@ test('expanded symptom scope gives plan, status and resolve the same handover',(
     assert.deepEqual(expanded.investigationQueue.map(g=>g.members.map(m=>[m.delivery.number,m.failures.map(f=>f.failure.id)])),[[[196,['A','extra']]]]);
     const rows=checkAttention({revision:failed.revision,session:checkSession,state:'failed'},expanded,history);
     identifyAttention(rows,history,resolutionActivities(records));
-    assert.equal(nextUnrequestedFailure({items:rows,history})?.number,196);
-    assert.equal(attentionActions(rows,[],history).needsResolution[0]?.nextAction,'task resolve 196');
+    const view={items:rows,history,plan:expanded};
+    const decision=decideResolution(view);
+    assert.equal(nextUnrequestedFailure({...view,decision})?.number,196);
+    assert.equal(attentionActions(rows,[],history,decision).needsResolution[0]?.nextAction,'task resolve 196');
 });
 
 test('status and automatic resolve use the same queue when an incoming answer is visible',()=>{
@@ -182,11 +188,50 @@ test('status and automatic resolve use the same queue when an incoming answer is
     const response:AttentionItem={state:'ready',filename:'correction.zip',thread:task.id,change:'correction',attempt:1};
     const links=[{target:{number:196,key:target.key!,session:checkSession},
         response:{manifest,filename:response.filename,state:'ready'},state:'received — new'}];
-    const view={items:[...rows,response],history,links};
-    const status=attentionActions(view.items,links,history);
+    const view={items:[...rows,response],history,links,plan};
+    const decision=decideResolution(view);
+    const retained={...view,decision};
+    const status=attentionActions(view.items,links,history,decision);
     assert.equal(status.needsResolution.some(i=>i.number===196),false);
-    assert.equal(nextUnrequestedFailure(view)?.number,197);
+    assert.equal(nextUnrequestedFailure(retained)?.number,197);
+    assert.deepEqual(resolutionQueue(decision).map(g=>g.map(i=>i.number)),[[197],[198]]);
+    const outcomes=attentionOutcomes(view.items,links,history,decision);
+    assert.deepEqual(outcomes.needsResolution.find(r=>r.item.number===197)?.action,{kind:'resolve',number:197});
+    assert.deepEqual(projectPlan(operationalPlan(plan,decision),decision).advice,{kind:'resolve',number:197});
+
+    assert.match(formatResolutionPlan(project,operationalPlan(plan,decision),false,decision),/Next: laoban task resolve 197/);
     assert.equal(status.needsResolution.find(i=>i.number===198)?.nextAction,'task resolve 198');
     // Explicit selectors can still replay the old target if desired.
-    assert.deepEqual(investigationMembers(view,target,true).map(i=>i.number),[196,198]);
+    assert.deepEqual(investigationMembers(retained,target,true).map(i=>i.number),[196,198]);
+});
+
+test('authoritative decision retains exact scopes, group order, and legacy fallback',()=>{
+    const rows=items();
+    const legacy:AttentionItem={filename:'legacy.zip',session:'legacy',number:99,key:'old/legacy',state:'rebase required'};
+    const view={items:[legacy,...rows].reverse(),history,plan};
+    const decision=decideResolution(view);
+    const retained={...view,decision};
+    assert.deepEqual(decision.queue.map(g=>g.map(i=>i.number)),[[196,198],[197],[99]]);
+    assert.equal(nextUnrequestedFailure(retained)?.number,196);
+    assert.deepEqual(investigationMembers(retained,decision.queue[0]![0]!,false),decision.queue[0]);
+    assert.equal(attentionActions(view.items,[],history,decision).needsResolution.find(i=>i.number===198)?.nextAction,'task resolve 196');
+    // A stale projection cannot invent a scoped handover or act on a different observation.
+    for(const changed of [
+        {...rows.find(i=>i.number===196)!,checkedRevision:sha(99)},
+        {...rows.find(i=>i.number===196)!,failureIds:['wrong']},
+        {...rows.find(i=>i.number===196)!,deliverySession:'wrong'}
+    ]){
+        const stale={items:[changed,legacy],history,plan};
+        const result=decideResolution(stale);
+        assert.deepEqual(result.queue,[[legacy]]);
+        assert.equal(attentionActions(stale.items,[],history,result).needsAttention[0]?.nextAction,'laoban log --failure --session '+checkSession+' --clip');
+    }
+    assert.deepEqual(decideResolution({items:[legacy],history}).queue,[[legacy]]);
+    // A direct legacy row requiring inspection is not an automatic handover,
+    // but remains selectable deliberately.
+    const inspect={...legacy,state:'check failed',inspectSession:'legacy'};
+    const inspection=decideResolution({items:[inspect],history});
+    assert.deepEqual(inspection.queue,[]);
+    assert.deepEqual(inspection.selectable,[inspect]);
+    assert.match(attentionActions([inspect],[],history,inspection).needsAttention[0]!.nextAction,/laoban log --failure/);
 });

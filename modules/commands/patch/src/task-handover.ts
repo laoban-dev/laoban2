@@ -7,6 +7,7 @@ import {loadTaskInit,taskHandover} from './task-init';
 import {changeThread} from './threads/lifecycle';
 import {attentionActions,actionHeadings} from './attention-actions';
 import type {AttentionStage} from './attention-actions';
+import {decideResolution} from './attention-selection';
 
 export type TaskHandoverAction='start'|'restart';
 export interface PreparedTaskHandover {readonly archive:string;readonly prompt:string}
@@ -30,7 +31,7 @@ export function duplicateTaskMessage(thread:ThreadView):string{
 
 /** Reuse the current attention projection. Historical outcomes are evidence,
  * not decisions about whether a failure is still outstanding. */
-export function restartContext(view:Pick<AttentionView,'history'|'items'|'links'|'resolutions'|'threadDeliveries'|'revision'|'check'|'dirty'>,thread:ThreadView):string{
+export function restartContext(view:Pick<AttentionView,'history'|'items'|'links'|'resolutions'|'threadDeliveries'|'revision'|'check'|'dirty'> & Partial<Pick<AttentionView,'plan'>>,thread:ThreadView):string{
     const history=view.history.filter(p=>p.key.startsWith(thread.id+'/')).slice(0,10);
     const lines=['## Restart of an existing development task',
         'This is a new AI conversation for the same development thread. Preserve previous work and use the existing thread ID.',
@@ -49,7 +50,9 @@ export function restartContext(view:Pick<AttentionView,'history'|'items'|'links'
     let count=0;
     // Project this task before folding response rows, so a response from a
     // different thread cannot hide this task's outstanding target.
-    const actions=attentionActions(view.items.filter(i=>i.thread===thread.id),view.links,view.history);
+    const items=view.items.filter(i=>i.thread===thread.id);
+    const decision=decideResolution({items,links:view.links,history:view.history,plan:view.plan});
+    const actions=attentionActions(items,view.links,view.history,decision);
     for(const [stage,rows] of Object.entries(actions) as [AttentionStage,typeof actions[AttentionStage]][]){
         if(stage==='ignored')continue;
         for(const row of rows.filter(r=>r.taskId===thread.id)){

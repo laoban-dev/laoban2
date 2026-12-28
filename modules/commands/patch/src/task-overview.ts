@@ -1,112 +1,60 @@
-import type {AttentionAction,AttentionStage} from './attention-actions';
-import type {VerificationState} from './attention';
+import type {AttentionOutcomes} from './attention-outcomes';
 import type {ResolutionPlan} from './planner/resolution-planner';
-import {describeFailure} from './planner/format-plan';
-import type {ResolutionLink,TaskPatch} from './task-activity';
-import type {ThreadView} from './threads/registry';
-import {recoveryStatus} from './recent-recoveries';
 import type {Recovery} from './recent-recoveries';
+import {recoveryStatus} from './recent-recoveries';
 import {subject} from './delivery/commit-trailers';
 import {historyTable} from '@laoban/command-history';
-
-export interface OverviewTask {
-    id:string;title:string;thread?:ThreadView|undefined;lastDelivery?:{filename:string;number?:number|undefined;message:string;attempt:number}|undefined;history:readonly TaskPatch[];links?:readonly ResolutionLink[];
-}
-export interface OverviewAction {
-    stage:AttentionStage;number?:number|undefined;session?:string|undefined;deliverySession?:string|undefined;filename:string;delivery:string;message?:string|undefined;status:string;next:string;
-}
-export interface TaskOverviewRow {
-    id:string;title:string;closed:boolean;latest:string;message?:string|undefined;result:string;actions:OverviewAction[];ignored:number;
-}
-export interface OverviewHead {
-    project:string;revision:string;check:VerificationState;dirty:boolean;headMoved:boolean;session?:string|undefined;
-    lastReceipt?:{number:number;task:string;change:string}|undefined;
-}
-const verificationPending=(state:string)=>['check pending','check required','check queued','check running','check offered','check deferred','check inconclusive'].includes(state);
-const uncertainVerification=(state:string)=>verificationPending(state)?'awaiting verification':state;
-const label=(n:number|undefined)=>n===undefined?'':' #'+n;
-const deliveryLabel=(number:number|undefined,name:string)=>(number===undefined?'':'#'+number+' ')+name;
-const patchLabel=(p:TaskPatch)=>deliveryLabel(p.number,p.filename)+
-    (p.manifest&&p.manifest.change.attempt>1?' (attempt '+p.manifest.change.attempt+')':'');
-const latestDelivery=(t:OverviewTask)=>t.history.find(r=>r.session.endsWith('-patch-receive')||r.session.endsWith('-patch-commit'))??t.history[0];
-const actionIdentity=(a:OverviewAction,p:TaskPatch)=>(a.deliverySession??a.session)===p.session||!a.session&&a.number===p.number&&a.filename===p.filename;
-function overviewAction(stage:AttentionStage,a:AttentionAction):OverviewAction{
-    const status=uncertainVerification(a.status.split(' (')[0]!);
-    const next=stage==='ignored'?'—':stage==='resolutionRequested'?'Paste handover'+label(a.number)+' / await response':
-        status==='awaiting verification'||a.nextAction.startsWith('laoban check --all')?'Verify when ready (see HEAD)':
-        a.nextAction==='Wait / check status'?'Inspect unfinished receive: patch status --full':a.nextAction;
-    return {stage,number:a.number,session:a.session,deliverySession:a.deliverySession,filename:a.filename,delivery:deliveryLabel(a.number,a.filename),message:a.message??a.subject,status,next};
-}
-function resultFor(latest:TaskPatch|undefined,t:OverviewTask,actions:readonly OverviewAction[],plan:ResolutionPlan|undefined,recovered:readonly Recovery[]):string{
-    const thread=t.thread;
-    if(!latest&&actions.some(a=>a.stage==='incoming'||a.status==='ready'))return 'ready to receive';
-    if(!latest)return thread?.deliveryFile?thread.check?.state==='passed'?'recorded pass':
-        thread.check?.state==='pending'?'awaiting verification':thread.check?.state==='failed'?'recorded failure':'verification unknown':'no delivery yet';
-    const outstanding=actions.find(a=>a.stage!=='ignored'&&actionIdentity(a,latest));
-    if(outstanding)return outstanding.status;
-    const recovery=recovered.find(r=>r.patch.session===latest.session);
-    if(recovery)return recoveryStatus(recovery);
-    const corrections=plan?.corrections.filter(c=>c.target.session===latest.session&&c.target.key===latest.key&&c.target.number===latest.number)??[];
-    const proved=corrections.find(c=>c.proof);
-    if(proved)return 'failure resolved by #'+proved.response.number;
-    if(corrections.length)return 'correction #'+corrections.at(-1)!.response.number+' integrated — verify scope';
-    const incoming=t.links?.find(l=>l.target.session===latest.session&&l.target.key===latest.key&&l.target.number===latest.number&&l.state==='received — new');
-    if(incoming)return 'response ready to receive';
-    if(plan?.verified.some(v=>v.session===latest.session))return 'verified';
-    const scopes=plan?.corrections.filter(c=>c.response.session===latest.session&&c.proof)??[];
-    if(scopes.length)return 'scope verified for '+[...new Set(scopes.map(c=>'#'+c.target.number))].join(', ');
-    const ignored=actions.find(a=>a.stage==='ignored'&&actionIdentity(a,latest));
-    if(ignored)return 'ignored — '+ignored.status;
-    if(plan?.unverified.some(v=>v.session===latest.session))return 'awaiting verification';
-    return latest.state==='verified'?'recorded pass':latest.state==='check failed'?'historical failure':uncertainVerification(latest.state);
-}
-function newRow(t:OverviewTask,actions:OverviewAction[],plan:ResolutionPlan|undefined,recovered:readonly Recovery[]):TaskOverviewRow{
-    const latest=latestDelivery(t);
-    // Some batch members have no separate attention item. Preserve the
-    // planner's explicit unverified integration without inventing a check.
-    for(const v of plan?.unverified??[])if(v.task?.id===t.id&&!actions.some(a=>a.session===v.session||a.number===v.number)){
-        actions.push({stage:'needsAttention',number:v.number,session:v.session,filename:v.key,delivery:deliveryLabel(v.number,v.key),status:'awaiting verification',next:'Verify when ready (see HEAD)'});
+import {formatNextAction,statusLabel} from './attention-actions';
+import {projectTaskOverview,headAdvice} from './task-overview-model';
+import {describeFailure} from './planner/format-plan';
+import type {OverviewResult,OverviewTask,OverviewHead,OverviewAction as ActionDecision,TaskOverviewRow as RowDecision} from './task-overview-model';
+export type {OverviewTask,OverviewHead} from './task-overview-model';
+export type OverviewAction=Omit<ActionDecision,'next'|'state'|'status'>&{next:string;status:string};
+export type TaskOverviewRow=Omit<RowDecision,'actions'|'result'>&{actions:OverviewAction[];result:string};
+export function formatResult(result:OverviewResult):string{
+    switch(result.kind){
+        case 'state':return result.state;
+        case 'attention':return statusLabel(result.item);
+        case 'recovered':return recoveryStatus(result.recovery);
+        case 'resolved':return 'failure resolved by #'+result.number;
+        case 'correction':return 'correction #'+result.number+' integrated — verify scope';
+        case 'verified-scopes':return 'scope verified for '+result.numbers.map(n=>'#'+n).join(', ');
+        case 'ignored':return 'ignored — '+formatResult(result.result);
+        case 'ready':return 'ready to receive';
+        case 'recorded-pass':return 'recorded pass';
+        case 'recorded-failure':return 'recorded failure';
+        case 'unknown':return 'verification unknown';
+        case 'no-delivery':return 'no delivery yet';
+        case 'awaiting':return 'awaiting verification';
+        case 'response-ready':return 'response ready to receive';
+        case 'verified':return 'verified';
+        case 'historical-failure':return 'historical failure';
     }
-    const result=resultFor(latest,t,actions,plan,recovered);
-    const rank=(a:OverviewAction)=>{
-        const index=t.history.findIndex(p=>actionIdentity(a,p));
-        if(index>=0)return index;
-        const fallback=t.history.findIndex(p=>p.number===a.number);
-        return fallback>=0?fallback:Number.MAX_SAFE_INTEGER;
-    };
-    const outstanding=actions.filter(a=>a.stage!=='ignored').sort((a,b)=>rank(a)-rank(b)).map(a=>{
-        // A later standalone check can refer to the same numbered delivery.
-        // Use the recorded name only for presentation, not as check identity.
-        const patch=t.history.find(p=>actionIdentity(a,p))??t.history.find(p=>p.number===a.number);
-        return patch?{...a,filename:patch.filename,delivery:patchLabel(patch),message:patch.message??a.message??patch.subject}:a;
-    });
-    return {id:t.id,title:t.title,closed:t.thread?.state==='closed',
-        latest:latest?patchLabel(latest):t.lastDelivery?deliveryLabel(t.lastDelivery.number,t.lastDelivery.filename)+(t.lastDelivery.attempt>1?' (attempt '+t.lastDelivery.attempt+')':''):t.thread?.deliveryFile??actions.find(a=>a.status==='ready')?.filename??'—',
-        message:latest?.message??latest?.subject??t.lastDelivery?.message,result,actions:outstanding,ignored:actions.filter(a=>a.stage==='ignored').length};
 }
-const priority=(r:TaskOverviewRow)=>r.actions.some(a=>a.stage!=='resolutionRequested'&&a.next!=='Verify when ready (see HEAD)')?0:r.actions.some(a=>a.next==='Verify when ready (see HEAD)')?1:r.actions.length?2:3;
+const overviewAction=({state:_state,...a}:ActionDecision):OverviewAction=>({...a,status:formatResult(a.status),next:
+    a.next.kind==='await-conversation'?'Paste handover'+(a.number===undefined?'':' #'+a.number)+' / await response':
+    a.next.kind==='await-verification'?'Verify when ready (see HEAD)':
+    a.next.kind==='inspect-unfinished'?'Inspect unfinished receive: patch status --full':formatNextAction(a.next)});
+export function formatOverview(model:ReturnType<typeof projectTaskOverview>){
+    return {...model,rows:model.rows.map(r=>({...r,result:formatResult(r.result),actions:r.actions.map(overviewAction)})),failedScopes:model.failedScopes.map(describeFailure),otherActions:model.otherActions.map(overviewAction)};
+}
+export const taskOverview=(tasks:readonly OverviewTask[],groups:AttentionOutcomes,plan:ResolutionPlan|undefined,recovered:readonly Recovery[])=>
+    formatOverview(projectTaskOverview(tasks,groups,plan,recovered));
 
-/** A read-only projection of the existing attention/action view. Neither the
- * clipboard nor an unfinished session establishes conversational/process liveness. */
-export function taskOverview(tasks:readonly OverviewTask[],groups:Record<AttentionStage,AttentionAction[]>,plan:ResolutionPlan|undefined,recovered:readonly Recovery[]){
-    const byTask=new Map<string|undefined,OverviewAction[]>();
-    for(const [stage,rows] of Object.entries(groups) as [AttentionStage,AttentionAction[]][])for(const a of rows){
-        const bucket=byTask.get(a.taskId)??[];bucket.push(overviewAction(stage,a));byTask.set(a.taskId,bucket);
-    }
-    const rows=tasks.map(t=>newRow(t,byTask.get(t.id)??[],plan,recovered)).sort((a,b)=>priority(a)-priority(b)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
-    return {rows,failedScopes:plan?.failures.filter(f=>f.failure.stable&&f.actionability!=='ignored'&&plan.headSession!==undefined&&f.observedSessions.includes(plan.headSession)).map(describeFailure)??[],otherActions:(byTask.get(undefined)??[]).filter(a=>a.stage!=='ignored'),
-        ignored:groups.ignored.length};
-}
 export function overviewHead(head:OverviewHead):string{
     const suffix=head.dirty?' (working tree dirty)':head.headMoved?' (HEAD moved)':'';
-    const next=head.headMoved?'HEAD changed during inspection; run task status again.':head.dirty?'Working tree dirty; inspect changes before verification.':
-        head.check==='pending'?'Verification unfinished; if no check is running: laoban check --all --build':
-        head.check==='failed'?head.session?'Inspect failure: laoban log --failure --session '+head.session+' --clip':'Inspect failure: laoban patch plan --full':
-        head.check==='passed'?'Current HEAD verified.':'Verify HEAD: laoban check --all --build';
+    const advice=headAdvice(head);
+    const next=advice.kind==='moved'?'HEAD changed during inspection; run task status again.':
+        advice.kind==='dirty'?'Working tree dirty; inspect changes before verification.':
+        advice.kind==='pending'?'Verification unfinished; if no check is running: laoban check --all --build':
+        advice.kind==='inspect-session'?'Inspect failure: laoban log --failure --session '+advice.session+' --clip':
+        advice.kind==='inspect-plan'?'Inspect failure: laoban patch plan --full':
+        advice.kind==='verified'?'Current HEAD verified.':'Verify HEAD: laoban check --all --build';
     const last=head.lastReceipt;
     return 'Tasks — '+head.project+'\nHEAD '+head.revision.slice(0,12)+' — '+head.check.toUpperCase()+suffix+'\n'+next+'\n'+
         (last?'Latest receipt: #'+last.number+' '+last.task+' — '+last.change+'\n':'');
 }
+
 // Compact names preserve the identifying end (including .zip or attempt).
 const columnWidth=36;
 export function compactPatchName(name:string):string{

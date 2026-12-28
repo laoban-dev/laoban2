@@ -35,10 +35,22 @@ test('ignored work stays historical, but a response in another thread cannot hid
         thread:{id:'other',title:'Other'},change:{id:'fix',attempt:1}};
     const view:Parameters<typeof restartContext>[0]={history:[failed,unresolved],resolutions:[resolution],threadDeliveries:new Map(),
         revision:'a'.repeat(40),check:'failed',dirty:false,
-        items:[{thread:'workers',filename:failed.filename,state:'check failed',number:1,key:failed.key,session:failed.session,resolution},
+        items:[{thread:'workers',filename:failed.filename,state:'check failed',number:1,key:failed.key,session:failed.session,investigationResult:{state:'ignored',ignored:resolution,request:undefined,noChange:undefined,unconfirmed:undefined}},
             {thread:'workers',filename:unresolved.filename,state:'check failed',number:2,key:unresolved.key,session:unresolved.session},
             {thread:'other',change:'fix',attempt:1,filename:'response.zip',state:'ready'}],
         links:[{target:{number:2,key:unresolved.key,session:unresolved.session},response:{manifest:responseManifest,filename:'response.zip',state:'new'},state:'received — new'}]};
     const current=restartContext(view,thread).split('### Current outstanding work for this task')[1]?.split('### Recent resolution activity')[0];
     assert.match(current??'',/patch-2\.zip/);assert.doesNotMatch(current??'',/patch-1\.zip|response\.zip/);
+});
+test('restart does not invent a scoped resolution absent from the planner queue',()=>{
+    const failed=make(1),revision='a'.repeat(40);
+    const view:Parameters<typeof restartContext>[0]={history:[failed],items:[{thread:thread.id,filename:failed.filename,
+        state:'check failed',number:failed.number,key:failed.key,session:failed.session,checkedRevision:revision,failureIds:['test:A']}],
+        links:[],resolutions:[],threadDeliveries:new Map(),revision,check:'failed',dirty:false,
+        plan:{head:revision,headVerification:'failed',outstandingChecks:[],verified:[],failures:[],corrections:[],pendingCorrections:[],
+            investigationQueue:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]}};
+    const current=restartContext(view,thread).split('### Current outstanding work for this task')[1];
+    assert.match(current??'',/Needs attention: #1/);
+    assert.match(current??'',/laoban log --failure --session/);
+    assert.doesNotMatch(current??'',/task resolve 1/);
 });
