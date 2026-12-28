@@ -13,7 +13,8 @@ import type {LoadedWorkspace} from '@laoban/module-discovery';
 import type {ChangeSet,GitSnapshot} from '@laoban/module-discovery';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutorRegistry} from '@laoban/execution';
-import type {ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource,InheritedSession,SessionLogPaths,DecodedByteOutput,OperationProfile} from '@laoban/session';
+import {filesystemSessionData} from '@laoban/session';
+import type {SessionDataAccess,ByteOutput,SessionStore,InstanceLogStore,ObservationStore,ObservationSource,InheritedSession,SessionLogPaths,DecodedByteOutput,OperationProfile} from '@laoban/session';
 
 export interface ScriptRuntimeServices {
     readonly platform:()=>string;
@@ -50,6 +51,7 @@ export interface ScriptCommandServices extends ScriptRuntimeServices {
     readonly cleanup:ReportAccess;
     readonly executors:ExecutorRegistry;
     readonly scriptOutput?:ByteOutput;
+    readonly sessionData:SessionDataAccess;
     readonly sessionStores:(root:string)=>{sessions:SessionStore;logs:InstanceLogStore};
     readonly observationStore:(root:string)=>ObservationStore;
     readonly observationSource:(root:string)=>ObservationSource;
@@ -66,6 +68,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
         {flags:'--runtime-config <path>',description:'Explicit machine runtime configuration (with --local)'},
         {flags:'--make',description:'Validate impacted modules (default; where configured)'},
         {flags:'--build',description:'Request full selected validation; retain native incremental state'},
+        {flags:'--session <id>',description:'Original release session for standalone publishPackages or tagRelease recovery'},
         {flags:'--version <version>',description:'Supply an exact release version as the first script argument (does not change project version)'},
         {flags:'--links-order <order>',description:'Override module and partitionable workspace step ordering (forward, reverse or none)'},
         {flags:'--failing',description:'Retry only modules with a latest failed status for this script or its composed scripts'},
@@ -95,7 +98,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
 export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:ScriptCommandServices['loadWorkspace'],executors:ExecutorRegistry,cleanup:ReportAccess,sessionStores:ScriptCommandServices['sessionStores'],observationStore:(root:string)=>ObservationStore&ObservationSource,formats:StructuredFileFormats,changes:NonNullable<ScriptCommandServices['changes']>,gitSnapshot:NonNullable<ScriptCommandServices['gitSnapshot']>,runtime:ScriptRuntimeServices,scriptExecutor:ScriptExecutor=invokeScript)=>({
     scriptExecutor,executors,configFiles,cleanup,formats,
     changes,gitSnapshot,...runtime,
-    sessionStores,
+    sessionStores,sessionData:filesystemSessionData({...cleanup,readBytes:configFiles.readBytes}),
     observationStore,observationSource:observationStore,loadWorkspace
 });
 export * from './script-command';

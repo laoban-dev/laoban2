@@ -25,7 +25,7 @@ const candidates:ReadyCandidate[]=steps.map(([script,call,step,command],i)=>({
 const plan=valueOrThrow(normaliseExecutionPlan({isAbsolute},{candidates,edges:candidates.slice(1).map((c,i)=>edge(c.id,candidates[i]!.id,'script'))}));
 async function outcome(fail:number|undefined){
     const result=valueOrThrow(await runExecutionPlan(plan,async c=>Number(c.id)===fail?errors('fixture failure'):value({kind:'completed'}),1));
-    return publicationLifecycle('publish','1.2.3',plan,result);
+    return publicationLifecycle('publish','1.2.3',plan,result,'2026-12-28-001-publish');
 }
 test('release journey reports all completed phases without asserting new registry uploads',async()=>{
     const lifecycle=await outcome(undefined);
@@ -55,11 +55,12 @@ test('each failure distinguishes completed, failed and unexecuted operations and
     assert.match(upload.summary,/Package upload: 1 failed/);
     assert.match(upload.summary,/Tag and push: 2 not run/);
     assert.match(upload.recovery.join('\n'),/original dist artifacts/);
-    assert.match(upload.recovery.join('\n'),/laoban publishPackages --build/);
+    assert.match(upload.recovery.join('\n'),/laoban publishPackages --build --session 2026-12-28-001-publish/);
     const tagPush=await outcome(7);
     assert.ok(tagPush.operations.includes('Create release tag: 1 completed'));
     assert.ok(tagPush.operations.includes('Push release tag: 1 failed'));
     assert.match(tagPush.recovery.join('\n'),/push only that tag/);
+    assert.match(tagPush.recovery.join('\n'),/laoban tagRelease --build --session 2026-12-28-001-publish/);
     assert.doesNotMatch(tagPush.recovery.join('\n'),/laoban publishPackages --build/);
 });
 test('custom and incomplete plans never get speculative release restart instructions',()=>{

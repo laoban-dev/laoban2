@@ -27,10 +27,11 @@ import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {runWithValidationProgress} from './validation-progress';
 import {publicationLifecycle} from './publication-lifecycle';
+import {checkPublicationRecovery,isRecoveryScript} from './publication-recovery';
 import {releaseVersion} from '@laoban/script-config';
 
 export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
-    local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;
+    local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;session?:string;
 }
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:ScriptInvocationEvidence):Promise<void>{
     const inherited=services.inheritedSession?.();
@@ -96,6 +97,8 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
     if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
     if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
+    const recoveryScript='name' in request&&isRecoveryScript(request.name)?request.name:undefined;
+    if(options.session!==undefined&&!recoveryScript)report(errors('--session is only for publishPackages or tagRelease recovery'));
     const verification='name' in request&&request.name==='verifyPublish';
     const compactValidation=!!capture&&isValidationScript(capture.script)&&!options.verbose;
     const requestedVersion=verification&&args[0]!==undefined?report(releaseVersion(args[0])):undefined;
@@ -262,6 +265,8 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const git=runtime.session.metadata||capture?await snapshot():undefined;
     if(capture&&git)capture.start=git;
     if(git)debugMessage(context,'scripts',()=>formatGitSnapshot(git));
+    if(recoveryScript&&(!parent||parent.rootCommand!=='publish'||options.session!==undefined))
+        report(await checkPublicationRecovery(services.sessionData,workspace.root,recoveryScript,options.session,git??await snapshot()));
     const root=paths.join(workspace.root,'.laoban','sessions');
     const store=services.sessionStores(root);
     const observationStore=services.observationStore(paths.join(workspace.root,'.laoban'));
@@ -272,7 +277,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     }}:observationStore;
     const failedPackages=new Set<string>();
     const selectionMetadata={module:options.module,component:options.component,project:options.project,folder:options.folder,
-        directory:options.directory,all:options.all,workers:options.workers,...(verification?{version:verificationVersion}: {})};
+        directory:options.directory,all:options.all,workers:options.workers,...(verification?{version:verificationVersion}: {}),...(options.session?{session:options.session}:{})};
     const wholeProject=options.all===true&&!options.module&&!options.component&&!options.project&&!options.folder&&intent.mode!=='failing'&&impact.fullValidation===true;
     const recorded=report(await observed('scripts.run',()=>runSession(store.sessions,runtime.session,
         {request,args,options:intent,workers,runtime:runtimeVariables,directory:start,metadata:{command:'name' in request?request.name:'run',selection:selectionMetadata,wholeProject,...(git?{git}:{})}},planDocument,async session=>{
@@ -373,7 +378,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const script='name' in request?request.name:undefined;
     const publication=script!==undefined&&isPublicationScript(script)&&!options.verbose;
     if(capture&&isPublicationScript(capture.script)){
-        capture.lifecycle=publicationLifecycle(capture.script,capture.releaseVersion,plan,result);
+        capture.lifecycle=publicationLifecycle(capture.script,capture.releaseVersion,plan,result,options.session??capture.session?.id);
         if(publication&&!parent){
             context.output(capture.lifecycle.summary+'\n');
             if(!result.succeeded&&capture.lifecycle.recovery.length)context.output(capture.lifecycle.recovery[0]+'\n');

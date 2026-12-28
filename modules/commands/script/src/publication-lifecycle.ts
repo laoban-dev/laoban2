@@ -65,7 +65,7 @@ function labelFor(c:ReadyCandidate,phase:Phase|undefined):string{
     }
     return leaf+' (step '+c.step+')';
 }
-function recoveryFor(group:ReadonlyMap<Phase,Counts>,version:string|undefined,script:string,known:boolean):string[]{
+function recoveryFor(group:ReadonlyMap<Phase,Counts>,version:string|undefined,script:string,known:boolean,session:string):string[]{
     const started=(phase:Phase)=>{const c=group.get(phase);return !!c&&(c.completed+c.failed)>0;};
     const completed=(phase:Phase)=>{const c=group.get(phase);return !!c&&c.completed>0&&!c.failed&&!c.blocked;};
     if(!known)return ['Custom or incomplete release plan: inspect the recorded operations before choosing a recovery command.'];
@@ -74,11 +74,11 @@ function recoveryFor(group:ReadonlyMap<Phase,Counts>,version:string|undefined,sc
     }
     if((script==='publish'&&completed('Package upload'))||(script==='tagRelease'&&started('Tag and push'))){
         return [script==='publish'?'Upload completed (including any versions already visible). Do not upload again just to repair a tag.':'Tagging may be partial. Do not upload again just to repair a tag.',
-            'Inspect local and remote release tags. If the local tag is correct but not on origin, push only that tag; if neither exists, run laoban tagRelease --build after confirming the release commit and registry state. Never overwrite a release tag.'];
+            'Inspect local and remote release tags. If the local tag is correct but not on origin, push only that tag; if neither exists, run laoban tagRelease --build --session '+session+' after confirming the release commit and registry state. Never overwrite a release tag.'];
     }
     if(started('Package upload')){
         return ['Package upload may be partial. Retain the original dist artifacts.',
-            'After checking Git, registry visibility and the exact prepared package versions'+(version?' ('+version+')':'')+', resume with laoban publishPackages --build only if they still match the intended release. Already visible exact versions are skipped.',
+            'After checking Git, registry visibility and the exact prepared package versions'+(version?' ('+version+')':'')+', resume with laoban publishPackages --build --session '+session+' only if they still match the intended release. Already visible exact versions are skipped.',
             'For a full release, inspect tags and complete tagging before cleanup; do not assume an upload exit code proves registry absence.'];
     }
     if(started('Commit and push'))return ['Upload did not run in this invocation. A commit or push may already have succeeded; inspect HEAD and origin before retrying the release.'];
@@ -90,7 +90,7 @@ function recoveryFor(group:ReadonlyMap<Phase,Counts>,version:string|undefined,sc
 
 /** Derive evidence from physical terminal results of this invocation only.
  * Completed means command success, not proof of new registry side effects. */
-export function publicationLifecycle(script:string,version:string|undefined,plan:ExecutionPlan,result:RunResult):PublicationLifecycle{
+export function publicationLifecycle(script:string,version:string|undefined,plan:ExecutionPlan,result:RunResult,session='<original-session-id>'):PublicationLifecycle{
     const operations=new Map<string,Operation>(),group=new Map<Phase,Counts>();
     let known=true;
     for(const r of result.results){
@@ -111,7 +111,7 @@ export function publicationLifecycle(script:string,version:string|undefined,plan
     const full=script==='publish'&&phases.every(p=>group.has(p))&&known;
     const lines=[...operations.values()].map(o=>o.label+': '+describe(o));
     // Never prescribe a recovery operation for unknown/custom full-release layouts.
-    const recovery=result.succeeded?[]:recoveryFor(group,version,script,script==='publish'?full:known);
+    const recovery=result.succeeded?[]:recoveryFor(group,version,script,script==='publish'?full:known,session);
     const heading='Release'+(version?' '+version:'')+' operations:';
     const total=[...operations.values()].reduce((a,o)=>({completed:a.completed+o.completed,failed:a.failed+o.failed,blocked:a.blocked+o.blocked}),empty());
     const summary=full?(result.succeeded?heading+' all six phases completed.':

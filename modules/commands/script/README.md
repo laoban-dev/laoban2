@@ -62,6 +62,13 @@ Resume advice depends on the observed stage, not a new release database:
 fix preflight/preparation before starting again; inspect Git after an
 interrupted commit or push; retain original dist artifacts after an upload
 failure and confirm their versions before explicitly resuming uploads.
+Use `laoban publishPackages --build --session <original-session-id>` or
+`laoban tagRelease --build --session <original-session-id>` to recover.
+Laoban reads the original upload invocation's recorded Git SHA (after the
+release commit), refuses missing or ambiguous evidence, and aborts before
+running any commands if current HEAD differs. Standalone uploads may also
+reference a successful preparation on an unchanged clean commit. No separate
+release state is stored. This does not establish artifact integrity.
 After a tagging failure inspect local and remote tags rather than
 republishing; after successful tagging retry only cleanup if appropriate.
 Registry visibility is independent and may lag. No command is replayed

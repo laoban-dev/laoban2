@@ -790,10 +790,19 @@ set `publish: false` and keep their manifests private. The default npm distribut
 is derived from the release version in the workspace configuration and prepared artifact, not in module development manifests. `preparePublish` does
 not publish or require credentials. Dry runs never read a token or contact
 the registry. Publication is explicit and may partially succeed. Rerun
-`publishPackages --build` with the original prepared artifacts to resume:
+`publishPackages --build --session <original-session-id>` with the original prepared artifacts to resume:
 exact versions already visible in npm are treated as successful prerequisites;
 only missing versions are uploaded. This checks version identity, not tarball
-byte equality. Other registry errors fail the step. The release tag
+byte equality. Other registry errors fail the step.
+Standalone upload and tagging recovery require the original release session
+(`tagRelease --build --session <original-session-id>` for a missing tag).
+Before running any recovery command, Laoban checks that HEAD matches the clean
+release commit recorded at the start of the original upload invocation, not the
+outer publish's pre-commit HEAD. A missing or ambiguous record, or a different
+HEAD, stops recovery with an explanation. For independent preparation, an upload
+may instead reference a successful `preparePublish` session that started and
+ended on the same clean commit. Dry runs and normal full publication are unchanged.
+This is a revision check, not an artifact-integrity or registry-state check. The release tag
 is distinct from the configured npm distribution tag.
 
 Supply `NPM_TOKEN` from the publishing process environment. The optional
