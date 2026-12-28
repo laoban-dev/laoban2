@@ -589,3 +589,25 @@ and legacy rebase selection retain their existing behaviour.
 
 Use `patch plan --full` to see the leads, uncertain deliveries, excluded
 deliveries and evidence gaps. A lead is not established root cause.
+
+### Planner rules
+
+The planner binds pure, representation-independent rules to session facts:
+
+- A later observation with positive evidence of a symptom's absence recovers
+  that symptom. Missing, incomparable and blocked observations cannot.
+- First occurrences and latest observations are selected by revision ancestry
+  and completion order, not by input order or patch number.
+- Attribution considers only revisions on the failure's ancestry, outside
+  the common known-good boundary. Impact is affected, excluded or uncertain;
+  missing impact is never exclusion.
+- An integrated correction retires the investigation of the original and
+  inherited pre-response observations, not the underlying failure evidence.
+
+`planner/rules.ts` expresses recovery, observation ordering and attribution
+through small typeclass contracts; `failures.ts` and `module-attribution.ts`
+bind the existing evidence interpretation to these rules. The correction
+and attention projections keep the existing public plan and receipt contracts.
+Tests exercise the same rules with tuple and object representations, without
+Git or filesystem access. Session acquisition, CLI decisions and presentation
+remain outside the rule functions.

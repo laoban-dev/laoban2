@@ -5,7 +5,7 @@ import {outstandingFailures,firstOccurrences,wholeGreenAfter} from './failures';
 import type {FailureOccurrence} from './failures';
 import {ignoredDeliveries,ignoredVerification,outstandingRebases,unverifiedDeliveries,latestVerificationByRevision} from './delivery-attention';
 import type {UnverifiedDelivery} from './delivery-attention';
-import {assessCorrections,pendingCorrections} from './corrections';
+import {assessCorrections,pendingCorrections,unansweredOccurrences} from './corrections';
 import type {CorrectionAssessment} from './corrections';
 import {deliveryArrival,investigationQueue} from './investigation-order';
 import {attributeOccurrence,deliveryIdentity} from './module-attribution';
@@ -79,18 +79,9 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const integrations=evidence.integrations.filter(i=>reachable.has(i.revision));
     const open=outstandingFailures(verification,ancestry);
     const corrections=assessCorrections(integrations,verification,evidence.investigations,ancestry);
-    // A correction covers the original still-open symptom and inherited
-    // observations on its pre-correction ancestry. A recurrence after a
-    // compatible pass or at/after the response revision is new evidence.
-    const answered=new Set(corrections.flatMap(c=>c.failureIds.flatMap(id=>{
-        const original=open.find(f=>f.observation.session===c.failureSession&&f.failure.id===id);
-        return original?open.filter(f=>f.failure.id===id&&f.observation.revision!==c.response.revision&&
-            ancestry.contains(original.observation.revision,f.observation.revision)&&
-            ancestry.contains(f.observation.revision,c.response.revision)).map(f=>JSON.stringify([f.observation.session,id])):[];
-    })));
+    const unanswered=unansweredOccurrences(corrections,ancestry)(open);
     const groups=new Map<string,FailureOccurrence[]>();
-    for(const f of open){
-        if(answered.has(JSON.stringify([f.observation.session,f.failure.id])))continue;
+    for(const f of unanswered){
         const group=groups.get(f.failure.id)??[];group.push(f);groups.set(f.failure.id,group);
     }
     const failures=[...groups].sort(([a],[b])=>cmp(a,b)).map(([,group])=>
@@ -104,7 +95,7 @@ export function planResolution(evidence:PlannerEvidence,history:RevisionHistory)
     const headVerification:ResolutionPlan['headVerification']=current?.outcome==='passed'&&!current.wholeProject?'partial':current?.outcome??'unverified';
     const passes=[...byRevision.values()].filter(v=>v.outcome==='passed'&&v.wholeProject);
     const wholePass=(revision:string)=>passes.some(v=>ancestry.contains(revision,v.revision));
-    const openSessions=new Set(open.filter(f=>!answered.has(JSON.stringify([f.observation.session,f.failure.id]))).map(f=>f.observation.session));
+    const openSessions=new Set(unanswered.map(f=>f.observation.session));
     for(const c of pendingCorrections(corrections))openSessions.add(c.failureSession);
     const outstandingChecks=[...verification].filter(v=>v.outcome==='failed'?openSessions.has(v.session):
         v===byRevision.get(v.revision)&&v.outcome!=='passed'&&!wholePass(v.revision))

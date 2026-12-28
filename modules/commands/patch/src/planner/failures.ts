@@ -1,9 +1,13 @@
 import type {CheckFact,FailureIdentity,VerificationFact} from '../evidence/contract';
 import type {revisionAncestry} from './history';
-export interface FailureOccurrence {
-    readonly failure:FailureIdentity;
-    readonly observation:VerificationFact;
-}
+import {verificationRules} from './rules';
+import type {Occurrence} from './rules';
+export type FailureOccurrence=Occurrence<VerificationFact,FailureIdentity>;
+const rules=(ancestry:Ancestry)=>verificationRules<VerificationFact,FailureIdentity>({
+    later:(before,after)=>later(after,before,ancestry),
+    failures:v=>observedFailures(v).map(f=>f.failure),
+    provesAbsent:covers
+});
 type Ancestry=ReturnType<typeof revisionAncestry>;
 const fallback=(v:VerificationFact,check:string,module:string|null,definition?:string,reportScope?:string):FailureIdentity=>({
     id:JSON.stringify([v.session,check,module,...(definition?[definition]:[]),'unknown failure identity']),check,module,stable:false,...(definition?{definition}:{}),...(reportScope?{reportScope}:{})
@@ -40,8 +44,7 @@ export function covers(v:VerificationFact,f:FailureIdentity):boolean{
         c.failures.kind==='known'&&c.failures.value.length>0&&c.failures.value.every(x=>x.stable&&x.id!==f.id));
 }
 export function outstandingFailures(verification:readonly VerificationFact[],ancestry:Ancestry):FailureOccurrence[]{
-    const all=verification.flatMap(observedFailures);
-    return all.filter(f=>!verification.some(v=>later(v,f.observation,ancestry)&&covers(v,f.failure)));
+    return rules(ancestry).outstanding(verification);
 }
 /** A clean whole-project green bounds diagnosis even when the check definition
  * changed. It does not establish recovery of an earlier, differently defined symptom. */
@@ -50,8 +53,8 @@ export function wholeGreenAfter(f:FailureOccurrence,verification:readonly Verifi
 }
 export function priorPasses(f:FailureOccurrence,verification:readonly VerificationFact[],ancestry:Ancestry):VerificationFact[]{
     const prior=verification.filter(v=>later(f.observation,v,ancestry)&&(v.wholeProject&&v.outcome==='passed'||covers(v,f.failure)));
-    return prior.filter(v=>!prior.some(other=>v!==other&&later(other,v,ancestry)));
+    return rules(ancestry).latest(prior);
 }
 export function firstOccurrences(failures:readonly FailureOccurrence[],ancestry:Ancestry):FailureOccurrence[]{
-    return failures.filter(f=>!failures.some(other=>other!==f&&later(f.observation,other.observation,ancestry)));
+    return rules(ancestry).first(failures);
 }

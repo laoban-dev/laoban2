@@ -2,6 +2,7 @@ import type {DeliveryIdentity,IntegrationFact,InvestigationFact,VerificationFact
 import type {ResolutionReference} from '../delivery/manifest';
 import type {revisionAncestry} from './history';
 import {covers,observedFailures} from './failures';
+import type {FailureOccurrence} from './failures';
 
 export interface CorrectionAssessment {
     readonly target:ResolutionReference;
@@ -56,3 +57,18 @@ export function pendingCorrections(corrections:readonly CorrectionAssessment[]):
     return corrections.filter(c=>!c.proof&&!corrections.some(other=>other.proof&&matches(other.target,c.target)&&other.response.session>c.response.session&&
         c.failureIds.every(id=>other.failureIds.includes(id))));
 }
+
+/** A response retires investigation of its original open symptom and its
+ * inherited pre-response observations, not the failure evidence itself.
+ * A recurrence after a compatible pass or at/after the response is new. */
+export const unansweredOccurrences=(corrections:readonly CorrectionAssessment[],ancestry:ReturnType<typeof revisionAncestry>)=>
+    (open:readonly FailureOccurrence[]):FailureOccurrence[]=>{
+        const key=(f:FailureOccurrence)=>JSON.stringify([f.observation.session,f.failure.id]);
+        const answered=new Set(corrections.flatMap(c=>c.failureIds.flatMap(id=>{
+            const original=open.find(f=>f.observation.session===c.failureSession&&f.failure.id===id);
+            return original?open.filter(f=>f.failure.id===id&&f.observation.revision!==c.response.revision&&
+                ancestry.contains(original.observation.revision,f.observation.revision)&&
+                ancestry.contains(f.observation.revision,c.response.revision)).map(key):[];
+        })));
+        return open.filter(f=>!answered.has(key(f)));
+    };
