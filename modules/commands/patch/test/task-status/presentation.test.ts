@@ -80,11 +80,11 @@ test('incoming, blocked and retained thread rows display from evidence',async()=
     assert.equal(threads.find(t=>t.id==='review')?.summary,'ready');
     assert.ok(!threads.some(t=>t.id==='closed'));
     const reason='Working tree or index is not clean';
-    view.items=['one.zip','two.zip'].map(filename=>({filename,state:'blocked',reason}));
+    view.items=['one.zip','two.zip'].map(filename=>({filename,state:'blocked',reason,blocker:{kind:'dirty-workspace',changes:[' M source.ts']}}));
     view.dirty=true;view.check='inconclusive';
     const text=await attention(view);assert.match(text,/^HEAD .* INCONCLUSIVE \(working tree dirty\)$/m);
-    for(const name of ['one.zip','two.zip'])assert.match(text,new RegExp(name.replace('.','\\.')+'.*blocked\\s+'+reason));
-    assert.equal(text.split(reason).length-1,2);
+    for(const name of ['one.zip','two.zip'])assert.match(text,new RegExp(name.replace('.','\\.')+'.*blocked\\s+git status --short'));
+    assert.equal(text.split("git status --short").length-1,2);
     const conflict={...item(red),archive:'handover.zip',reason:'Conflict in source.txt'};
     view.items=[conflict];
     assert.match(await attention(view),/conflict\.zip.*task resolve 1/);

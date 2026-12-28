@@ -15,14 +15,21 @@ test('status table identifies each dirty-tree blocker without changing Git or du
             const output=await f.ok('status');
             assert.match(output,/^HEAD .* INCONCLUSIVE \(working tree dirty\)$/m);
             for(const name of ['one.zip','two.zip']){
-                assert.match(statusRow(output,name),/\s+blocked\s+Working tree or index is not clean$/);
+                assert.match(statusRow(output,name),/\s+blocked\s+git status --short$/);
             }
-            assert.equal(output.split(reason).length-1,2);
+            assert.equal(output.split("git status --short").length-1,2);
         }
         const json=await state(f);
         assert.equal(json.dirty,true);
         assert.equal(json.items.length,2);
         assert.ok(json.items.every(i=>i.state==='blocked'&&i.reason===reason));
+        const guidance=await runCli(f.root,['task','resolve'],{copyToClipboard:async()=>assert.fail('blocked resolution must be read-only')});
+        assert.equal(guidance.status,0,guidance.stderr);
+        assert.match(guidance.stdout,/protecting your uncommitted work/);
+        assert.match(guidance.stdout,/Next: git status --short/);
+        assert.match(guidance.stdout,/Then run: laoban task resolve/);
+        assert.match(guidance.stdout,new RegExp(before.includes('untracked.txt')?'untracked.txt':'source.txt'));
+        assert.doesNotMatch(guidance.stdout,/Next: Working tree/);
         assert.equal(f.sha(),head);
         assert.equal(f.git('status','--porcelain'),before);
     };

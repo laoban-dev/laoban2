@@ -9,7 +9,12 @@ import {attentionKey} from './attention-identity';
 import {identifyResponseLinks} from './attention-identification';
 import type {TaskPatch,ResolutionResult,ResolutionLink} from './task-activity';
 
-export const canResolve=(i:AttentionItem)=>!i.correction&&!(i.batch&&i.inspectSession)&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
+/** A recorded batch member is a valid investigation destination, not proof
+ * that it caused the shared failure. Never invent a destination for a check. */
+export const canCommissionShared=(i:AttentionItem)=>i.state==='check failed'&&!!i.thread&&!!i.key&&
+    !!i.session&&i.number!==undefined&&i.filename!=='laoban check'&&!!i.batch&&i.inspectSession===i.batch.session&&
+    i.batch.members.some(m=>m.session===(i.deliverySession??i.session)&&m.revision===i.revision&&m.filename===i.filename);
+export const canResolve=(i:AttentionItem)=>!i.correction&&(!(i.batch&&i.inspectSession)||canCommissionShared(i))&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
 export const canIgnorePresent=(i:AttentionItem)=>i.state==='present'&&!!i.manifest;
 export const canIgnore=(i:AttentionItem)=>canResolve(i)||canIgnorePresent(i)||!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed';
 const unrequested=isUnrequested;
@@ -55,7 +60,7 @@ export interface ResolutionDecision {
 export function decideResolution(view:FailureSelection):ResolutionDecision{
     const responses=identifyResponseLinks(view.items,view.links??[]);
     const selectable=orderedFailures(view),ordered=requestOrder(view,selectable);
-    const available=ordered.filter(i=>unrequested(i)&&!i.inspectSession&&!responses.coveredKeys.has(attentionKey(i)));
+    const available=ordered.filter(i=>unrequested(i)&&(!i.inspectSession||canCommissionShared(i))&&!responses.coveredKeys.has(attentionKey(i)));
     const projected=(view.plan?.investigationQueue??[]).flatMap(group=>{
         const members=group.members.flatMap(m=>{
             const row=available.find(i=>i.session===group.session&&i.deliverySession===m.delivery.session&&
@@ -76,7 +81,7 @@ export function decideResolution(view:FailureSelection):ResolutionDecision{
     const legacy=view.plan?available.filter(i=>!investigationKey(i)):available;
     const rank=new Map(ordered.map((row,i)=>[attentionKey(row),i]));
     groups.push(...commissionQueue<AttentionItem>({unrequested:()=>true,conversation:investigationKey,
-        compare:(a,b)=>rank.get(attentionKey(a))!-rank.get(attentionKey(b))!})(legacy).map(members=>groupResult(members,investigationIdentity(members[0]!))));
+        compare:(a,b)=>Number(canCommissionShared(a))-Number(canCommissionShared(b))||rank.get(attentionKey(a))!-rank.get(attentionKey(b))!})(legacy).map(members=>groupResult(members,investigationIdentity(members[0]!))));
     const queue=groups.map(g=>g.members);
     const handovers=new Map(groups.flatMap(group=>group.members.map(i=>[attentionKey(i),group] as const)));
     return {queue,scoped,selectable,ignorable:orderedFailures(view,true),ordered,responses,groups,handovers};

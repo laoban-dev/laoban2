@@ -13,13 +13,17 @@ export function formatNextAction(action:NextAction):string{
         case 'verify':return 'laoban check --all'+(action.full?' --build':'');
         case 'inspect-failure':return action.session?'laoban log --failure --session '+action.session+' --clip':'laoban patch plan --full';
         case 'ignore-present':return 'task ignore '+action.selector;
-        case 'resolve':return 'task resolve '+action.number;
+        case 'resolve':return 'task resolve'+(action.number===undefined?'':' '+action.number);
         case 'receive':return 'patch receive';
-        case 'wait':return 'Wait / check status';
-        case 'reopen':return action.thread?'task reopen '+action.thread:'Inspect task status';
+        case 'wait':return 'patch status --full';
+        case 'reopen':return action.thread?'task reopen '+action.thread:'task status --all';
         case 'none':return '—';
         case 'return-to-conversation':return 'Return to conversation';
-        case 'inspect':return action.reason??'Inspect';
+        case 'clean-workspace':return 'git status --short';
+        case 'recover-delivery':return 'patch receive';
+        case 'replace-invalid':return 'Replace invalid ZIP; patch receive';
+        case 'review-match':return action.revision?'git show '+action.revision.slice(0,12):'laoban patch inbox --all';
+        case 'inspect-delivery':return 'laoban patch inbox --all';
     }
 }
 export const nextAction=(i:AttentionItem,decision?:ResolutionDecision,includeResponses=true)=>formatNextAction(nextActionDecision(i,decision,includeResponses));

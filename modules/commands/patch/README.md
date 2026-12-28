@@ -913,3 +913,15 @@ then identification attaches retained assessments and the resolution
 decision is made once. Presentation consumes the results; execution uses the
 same decision. This is a decomposition of the existing workflow, not an
 additional persistent store or a new service.
+
+When `task resolve` cannot proceed, it explains the blocker and gives the next action.
+For a dirty workspace it lists changed paths (bounded), directs you to `git status --short` and
+explains how to preserve local work before retrying. It does not discard, stash, or commit
+your changes. Present deliveries require explicit confirmation before acceptance; a matching
+commit subject alone is not proof. Unfinished checks are not assumed to be running.
+
+When a shared local check fails without reliable attribution, `task resolve` may prepare
+an investigation for a recorded batch member (after attributed work), and an exact patch
+number can deliberately select that member. The handover identifies the actual checked
+revision and session and does not claim that the selected delivery caused the failure.
+A standalone unattributed check still requires inspection; no task is invented.

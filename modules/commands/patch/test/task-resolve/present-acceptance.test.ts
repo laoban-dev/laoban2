@@ -27,7 +27,7 @@ test('present rebase response can be accepted by number without integrating or c
     assert.equal(view.actions.needsAttention[0]?.nextAction,'task ignore '+original.number);
     const guidance=await resolve(f,undefined,noClipboard);
     assert.equal(guidance.status,0,guidance.stderr);
-    assert.match(guidance.stdout,new RegExp('Next: task ignore '+original.number));
+    assert.match(guidance.stdout,new RegExp('Next: laoban task ignore '+original.number));
     assert.match(guidance.stdout,/attempt-2.zip/);
     assert.match((await runCli(f.root,['task','status'])).stdout,new RegExp('task ignore '+original.number));
     const ignored=await runCli(f.root,['task','ignore',String(original.number)],{copyToClipboard:noClipboard});

@@ -70,15 +70,16 @@ test('task ordering and actions use typed outcomes, not the wording of a diagnos
     const awaiting={thread:'a-pending',filename:'pending.zip',state:'check pending'};
     const groups=attentionOutcomes([blocked,awaiting],[]);
     assert.deepEqual(groups.needsAttention.map(r=>r.action),[
-        {kind:'inspect',reason:blocked.reason},{kind:'verify',full:false}
+        {kind:'inspect-delivery'},{kind:'verify',full:false}
     ]);
     const tasks:OverviewTask[]=[{id:'a-pending',title:'A pending',history:[]},{id:'z-blocked',title:'Z blocked',history:[]}];
     const model=projectTaskOverview(tasks,groups,undefined,[]);
     assert.deepEqual(model.rows.map(r=>r.id),['z-blocked','a-pending']);
-    assert.deepEqual(model.rows.map(r=>r.actions[0]?.next.kind),['inspect','await-verification']);
+    assert.deepEqual(model.rows.map(r=>r.actions[0]?.next.kind),['inspect-delivery','await-verification']);
     const formatted=formatOverview(model);
-    // Identical text does not make an inspection a verification action.
-    assert.equal(formatted.rows[0]?.actions[0]?.next,formatted.rows[1]?.actions[0]?.next);
+    // The diagnostic is never used as the next action.
+    assert.equal(formatted.rows[0]?.actions[0]?.next,'laoban patch inbox --all');
+    assert.equal(formatted.rows[1]?.actions[0]?.next,'Verify when ready (see HEAD)');
     assert.equal(formatted.rows[0]?.actions[0]?.status,'blocked');
     assert.equal(formatted.rows[1]?.actions[0]?.status,'awaiting verification');
     assert.ok(!('state' in formatted.rows[0]!.actions[0]!));

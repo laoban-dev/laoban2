@@ -1,5 +1,5 @@
 import {isIgnored,isRequested,isInvestigated,isUnrequested} from './attention-receipts';
-import {canResolve,canIgnorePresent,decideResolution,handoverFor,selectFailure} from './attention-selection';
+import {canResolve,canCommissionShared,canIgnorePresent,decideResolution,handoverFor,selectFailure} from './attention-selection';
 import type {ResolutionDecision} from './attention-selection';
 import {attemptSelector} from './inbox/present-acceptance';
 import {attentionKey} from './attention-identity';
@@ -14,24 +14,29 @@ export type NextAction=
     | {kind:'ignore-present';selector:string}
     | {kind:'receive'|'wait'|'none'|'return-to-conversation'}
     | {kind:'reopen';thread:string|undefined}
-    | {kind:'inspect';reason:string|undefined};
+    | {kind:'clean-workspace';changes:readonly string[]}
+    | {kind:'recover-delivery'|'replace-invalid'|'inspect-delivery'}
+    | {kind:'review-match';revision:string|undefined};
 
 export const active=(i:AttentionItem)=>['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state);
 export const unattributed=(i:AttentionItem)=>!!i.inspectSession&&i.filename==='laoban check';
 export function nextActionDecision(i:AttentionItem,decision?:ResolutionDecision,includeResponses=true):NextAction{
+    if(i.blocker?.kind==='dirty-workspace')return {kind:'clean-workspace',changes:i.blocker.changes};
+    if(i.blocker?.kind==='pending-delivery'||i.state.startsWith('interrupted'))return {kind:'recover-delivery'};
+    if(i.state==='invalid')return {kind:'replace-invalid'};
+    if(i.state==='likely-applied'||i.state==='present'&&!i.manifest)return {kind:'review-match',revision:i.matchedRevision};
     if(canIgnorePresent(i))return {kind:'ignore-present',selector:i.number===undefined||decision&&decision.ignorable.filter(row=>row.number===i.number).length>1?attemptSelector(i.manifest!):String(i.number)};
     if(i.correction)return {kind:'verify',full:true};
     if(includeResponses&&i.responses?.some(l=>l.state==='received — new'))return {kind:'receive'};
     if(includeResponses&&i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state)))return {kind:'wait'};
-    if(i.inspectSession||isInvestigated(i))return {kind:'inspect-failure',session:i.inspectSession??i.session};
+    if(i.inspectSession&&!canCommissionShared(i)||isInvestigated(i))return {kind:'inspect-failure',session:i.inspectSession??i.session};
     if(canResolve(i))return decision&&isUnrequested(i)&&!handoverFor(decision,i)?
         {kind:'inspect-failure',session:i.session}:{kind:'resolve',number:(decision?handoverFor(decision,i)?.number:undefined)??i.number};
     if(i.state==='ready'||i.state==='rebase required')return {kind:'receive'};
     if(['check required','check inconclusive','check pending','check deferred'].includes(i.state))return {kind:'verify',full:false};
     if(i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover')return {kind:'wait'};
     if(i.state==='closed-thread')return {kind:'reopen',thread:i.thread};
-    if(i.state.startsWith('interrupted'))return {kind:'receive'};
-    return {kind:'inspect',reason:i.reason};
+    return {kind:'inspect-delivery'};
 }
 
 export interface AttentionOutcome {
@@ -52,7 +57,7 @@ export function attentionOutcomes(items:readonly AttentionItem[],links:readonly 
         if(!ignored&&coveredKeys.has(attentionKey(item)))continue;
         const resolves=[...new Set(linked.filter(x=>attentionKey(x.response)===attentionKey(item)).map(x=>x.link.target.number))];
         const stage:AttentionStage=ignored?'ignored':active(item)?'inProgress':canResolve(item)?
-            isRequested(item)?'resolutionRequested':item.inspectSession||isInvestigated(item)||!handoverFor(decision,item)?'needsAttention':'needsResolution':
+            isRequested(item)?'resolutionRequested':item.inspectSession&&!canCommissionShared(item)||isInvestigated(item)||!handoverFor(decision,item)?'needsAttention':'needsResolution':
             resolves.length||!!item.correction?'resolutionReceived':item.state==='ready'?'incoming':'needsAttention';
         const action:NextAction=ignored?{kind:'none'}:stage==='resolutionRequested'?{kind:'return-to-conversation'}:nextActionDecision(item,decision,false);
         groups[stage].push({item,stage,action,resolves});

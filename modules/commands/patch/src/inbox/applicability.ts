@@ -48,12 +48,12 @@ export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:reado
             const delivery={...base,threadState};
             if(threadState==='closed'){candidates.push({...delivery,state:'closed-thread',reason:'Thread is closed; use patch thread reopen '+m.thread.id});continue;}
             if(pending){candidates.push({...delivery,state:sameLogicalChange(pending.manifest,m)&&pending.manifest.change.attempt===m.change.attempt?'applied':'blocked',
-                reason:'An interrupted delivery is pending; use patch receive to recover' });continue;}
+                blocker:{kind:'pending-delivery'},reason:'An interrupted delivery is pending; use patch receive to recover' });continue;}
             if(snapshot?.rebases?.some(r=>sameLogicalChange(r,m)&&r.change.attempt===m.change.attempt)){
                 candidates.push({...delivery,state:'conflict',reason:'Rebase already recorded for this attempt'});continue;
             }
             status??=await a.status(q.root);
-            if(status){candidates.push({...delivery,state:'blocked',reason:'Working tree or index is not clean'});continue;}
+            if(status){candidates.push({...delivery,state:'blocked',blocker:{kind:'dirty-workspace',changes:status.split('\0').filter(Boolean)},reason:'Working tree or index is not clean'});continue;}
             const problem=await a.applyCheck(q.root,p.patch);
             if(!problem){candidates.push({...delivery,state:'new'});continue;}
             // Legacy/manual commits have no delivery trailers. A stable patch ID

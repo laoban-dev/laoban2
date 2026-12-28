@@ -254,6 +254,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
     s.output('Discarded only the pending delivery; HEAD unchanged\n');
 }
 export interface AttentionItem {
+    blocker?:import('./inbox/candidate').DeliveryBlocker|undefined;matchedRevision?:string|undefined;
     manifest?:ChangeManifest|undefined;ignoredPresent?:true;
     thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number|undefined;filename:string;state:string;
     revision?:string|undefined;session?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;subject?:string|undefined;message?:string|undefined;reason?:string|undefined;

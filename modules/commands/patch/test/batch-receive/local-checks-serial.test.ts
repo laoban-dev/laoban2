@@ -74,3 +74,31 @@ test('a moving HEAD during a shared local check does not verify any member',asyn
     const rows=(await status(f)).items.filter(r=>r.state==='check inconclusive');
     assert.deepEqual(rows.map(r=>r.filename).sort(),['first.zip','last.zip']);
 });
+
+test('an unattributed shared check still permits handovers for its recorded members',async t=>{
+    const f=await deliveryFixture(runCli,t,{fail:true});await configure(f,false);
+    await arrival(await f.make('task-list.zip',{...identity('first'),thread:{id:'tasks-and-patchs',title:'Tasks and Patchs'}},'other.txt'),1);
+    await arrival(await f.make('quality.zip',{...identity('last'),thread:{id:'quality-ratchets',title:'Quality Ratchets'}},'third.txt','changed\n'),2);
+    const receive=await f.bad('receive');
+    assert.match(receive.stdout,/Shared local check/);
+    const head=f.sha(),rows=(await status(f)).items;
+    const quality=rows.find(r=>r.filename==='quality.zip')!,list=rows.find(r=>r.filename==='task-list.zip')!;
+    assert.ok(quality?.number&&list?.number);
+    let clipboard='';
+    const run=(number?:number)=>runCli(f.root,['task','resolve',...(number?[String(number)]:[])],{copyToClipboard:async text=>{clipboard=text;}});
+    const automatic=await run();
+    assert.equal(automatic.status,0,automatic.stderr);assert.match(automatic.stdout,/Quality Ratchets/);
+    assert.match(automatic.stdout,/AI instructions copied to clipboard/);
+    assert.match(clipboard,/cause is unknown/);assert.match(clipboard,/Failure report:/);
+    assert.match(clipboard,new RegExp('number: '+quality.number));
+    assert.match(clipboard,new RegExp('Checked revision: '+head));
+    assert.match(clipboard,/Review ZIP:/);
+    const explicit=await run(list.number);
+    assert.equal(explicit.status,0,explicit.stderr);assert.match(explicit.stdout,/Tasks and Patchs/);
+    assert.match(clipboard,new RegExp('number: '+list.number));
+    assert.match(clipboard,new RegExp('Verification session: '+quality.session));
+    assert.match(clipboard,new RegExp('Checked revision: '+head));
+    assert.equal(f.sha(),head);
+    clipboard='';const exhausted=await run();
+    assert.equal(exhausted.status,0,exhausted.stderr);assert.equal(clipboard,'');
+});

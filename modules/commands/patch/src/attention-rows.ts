@@ -37,7 +37,7 @@ export async function deliveryAttention(s:PatchServices,q:Scope,facts:AttentionE
         const m=c.manifest;if(m&&active.some(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
         const e=m&&rebases.find(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt);
         items.push({filename:a.fileName(c.path),state:e?.archive?'rebase required':c.state==='new'?'ready':c.state==='conflict'?'rebase required':c.state,
-            ...(m?{...byManifest(m),manifest:m}:{}),subject:c.subject,message:c.pkg?.message,reason:c.reason?.split(/\r?\n/)[0],
+            ...(m?{...byManifest(m),manifest:m}:{}),subject:c.subject,message:c.pkg?.message,reason:c.reason?.split(/\r?\n/)[0],blocker:c.blocker,matchedRevision:c.matchedCommit?.revision,
             ...(e?.archive?{session:e.session,archive:e.archive}:{})});
     }
     for(const p of history){
@@ -98,6 +98,7 @@ export async function verificationAttention(s:PatchServices,q:Scope,facts:Attent
         items.push({...(uncertain?{inspectSession:checkedSession}:{}),thread:e.thread??thread?.id??trailer,title:thread?.title??threads.find(t=>t.id===(e.thread??trailer))?.title,filename:uncertain&&!e.filename?'laoban check':e.filename??thread?.deliveryFile??'laoban check',
             change,attempt:positive(attempt)?attempt:undefined,revision:e.revision,state:e.state==='failed'?'check failed':e.state==='inconclusive'?'check inconclusive':'check required',
             session:e.session,archive:e.archive,failureReport:e.failureReport,subject:e.subject??subject(message),batch:e.batch,
+            ...(uncertain&&e.batch?{checkedRevision:e.batch.revision,candidateNumbers:history.filter(p=>e.batch!.members.some(m=>m.session===p.session&&m.revision===p.revision)).map(p=>p.number),reason:'Shared verification failed; attribution uncertain'}:{}),
             ...(e.state==='failed'&&!e.batch&&observed.length?{failureIds:observed.map(f=>failureKey(f.failure)),failureScopes:observed.map(describeFailure)}:{})});
     }
     for(const t of threads)if(t.check?.state==='pending'&&t.revision&&await ancestor(t.revision,q.head)&&
