@@ -1,5 +1,5 @@
 localWorkers: 20
-pnpmWorkspaceConcurrency: 4
+pnpmWorkspaceConcurrency: 6
 nodeTestConcurrency: 2
 isolatedNodeTestConcurrency: 6
 patches:
