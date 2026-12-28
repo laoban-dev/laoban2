@@ -44,7 +44,7 @@ test('publication hides successful preflight noise, preserves logs, shows valida
     assert.match(result.stdout,/Check PASSED/);
     assert.match(result.stdout,/UPLOAD_RAN/);
     assert.match(result.stdout,/^publish PASSED$/m);
-    assert.doesNotMatch(result.stdout,/Failure report:|Copy failure report:/);
+    assert.doesNotMatch(result.stdout,/Failure report:|Copy failure report:|Next steps:/);
     const logs=await readFile(join(root,'.log'),'utf8');
     assert.match(logs,/PREFLIGHT_PLAN/);assert.match(logs,/PREFLIGHT_WARNING/);
     assert.match(logs,/VALIDATION_RAW/);
@@ -89,6 +89,7 @@ test('quiet preflight failures are visible and stop the release; nested check fa
     assert.match(consoleText,/publish FAILED/);
     assert.equal(consoleText.match(/Full logs \(from /g)?.length,1);
     assert.equal(consoleText.match(/Copy failure report: /g)?.length,1);
+    assert.equal(consoleText.match(/^Next steps:/gm)?.length,1);
     assert.doesNotMatch(consoleText,/PREFLIGHT_PLAN|UPLOAD_RAN|publish PASSED/);
     const report=consoleText.match(/^Failure report: (.+)$/m)?.[1]?.trim();
     assert.ok(report,consoleText);
@@ -120,6 +121,11 @@ test('failed upload retains exact command evidence and a read-only recovery path
     assert.match(markdown,/git status --short/);
     assert.match(markdown,/laoban verifyPublish --version 1[.]2[.]3/);
     assert.match(markdown,/Do not repeat publish or upload commands/);
+    assert.equal(failed.stdout.match(/^Next steps:/gm)?.length,1);
+    assert.match(failed.stdout,/git status --short/);
+    assert.match(failed.stdout,/laoban verifyPublish --version 1[.]2[.]3/);
+    assert.match(failed.stdout,/Custom or incomplete release plan/);
+    assert.doesNotMatch(failed.stdout,/laoban (publishPackages|tagRelease) --build --session/);
     const hint=markdown.match(/Inspect: laoban log --session ([^ ]+) --path "([^"]+)"/);
     assert.ok(hint&&hint[1]&&hint[2],markdown);
     const replay=spawnSync(process.execPath,[...sourcePreload,resolve(__dirname,'../../../cli/src/index.ts'),'log','--session',hint[1],'--path',hint[2]],{cwd:root,encoding:'utf8',timeout:60000});
@@ -136,9 +142,39 @@ test('publication planning errors have a report but dry runs never write one',as
     assert.ok(report,failed.stdout+failed.stderr);
     assert.match(await readFile(report,'utf8'),/Publish error/);
     assert.doesNotMatch(failed.stdout,/Full logs \(from /);
+    assert.match(failed.stdout,/No release commands were started/);
+    assert.doesNotMatch(failed.stdout,/verifyPublish --version/);
     assert.doesNotMatch(await readFile(report,'utf8'),/laoban verifyPublish --version/);
     const preview=await runCli(root,['publish','--dry-run','--workers','invalid']);
     assert.equal(preview.status,1);
     assert.doesNotMatch(preview.stdout,/Failure report:/);
     assert.equal((await readdir(join(root,'.laoban','sessions'))).length,1);
+});
+
+test('known release shows the guarded next command directly in the terminal after upload or tag failure',async t=>{
+    const root=await fixture(t);
+    const phase=(name:string)=>({command:'global:node phase.cjs '+name+' --build',singleton:true});
+    const scripts={
+        publish:{description:'Publish',script:[
+            {command:'script:releasePreflight'},phase('preparePublish'),{command:'script:commitRelease'},
+            phase('publishPackages'),{command:'script:tagRelease'},phase('cleanupRelease')
+        ]},
+        releasePreflight:{description:'Preflight',script:phase('releasePreflight')},
+        commitRelease:{description:'Commit',script:phase('commitRelease')},
+        tagRelease:{description:'Tag',script:phase('tagRelease')}
+    };
+    await writeFile(join(root,'.laoban','laoban.yaml'),JSON.stringify({name:'fixture',scripts}));
+    await writeFile(join(root,'phase.cjs'),"if(require('node:fs').readFileSync('fail-phase','utf8')===process.argv[2])process.exit(7)");
+    for(const [failing,retry] of [['publishPackages','publishPackages'],['tagRelease','tagRelease']] as const){
+        await writeFile(join(root,'fail-phase'),failing);
+        const result=await runCli(root,['publish','--build']);
+        assert.equal(result.status,1,result.stdout+result.stderr);
+        const session=result.stdout.match(/^Session: (\S+) — publish /m)?.[1];
+        assert.ok(session,result.stdout);
+        assert.equal(result.stdout.match(/^Next steps:/gm)?.length,1);
+        assert.ok(result.stdout.includes('laoban '+retry+' --build --session '+session),result.stdout);
+        assert.match(result.stdout,/laoban verifyPublish --version 1[.]2[.]3/);
+        assert.doesNotMatch(result.stdout,/Custom or incomplete release plan/);
+        if(failing==='tagRelease')assert.doesNotMatch(result.stdout,/laoban publishPackages --build --session/);
+    }
 });

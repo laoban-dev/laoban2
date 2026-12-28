@@ -151,6 +151,17 @@ export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnaps
     return report.length<=24000?report:report.slice(0,24000)+'\n\n[Report truncated; consult full session evidence.]\n';
 }
 
+// Project the same lifecycle advice used by the full failure report.
+// Planning failures have no executed release to inspect.
+export function renderPublicationNextSteps(e:FailureEvidence,hadExecutionSession:boolean):string{
+    const advice=hadExecutionSession?[
+        ...(e.lifecycle?.recovery??['Inspect the recorded operations and actual release state before retrying.']),
+        'Inspect Git: git status --short',
+        ...(e.releaseVersion?['Check registry visibility (read only): laoban verifyPublish --version '+e.releaseVersion]:[])
+    ]:['Correct the reported error before retrying. No release commands were started.'];
+    return ['Next steps:',...advice.map(line=>'  '+line)].join('\n')+'\n';
+}
+
 /** Compact console presentation, based only on this invocation. Counts refer
  * to commands, not inferred module outcomes. Compilation and test totals cover observed reports. */
 export function renderValidationSummary(result:RunResult,e:FailureEvidence,firstScript:string|undefined):string {

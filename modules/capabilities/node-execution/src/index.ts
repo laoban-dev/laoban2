@@ -111,8 +111,11 @@ export const nativeFileAccess=(paths:PathOperations,inspectLocalPath:InspectPath
 export async function localPublishToken(directory:string,environment:NodeJS.ProcessEnv=process.env):Promise<string>{
     if(environment.NPM_TOKEN!==undefined)return environment.NPM_TOKEN.trim();
     try{return (parseEnv(await readFile(join(directory,'.env'),'utf8')).NPM_TOKEN??'').trim();}
-    catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return '';throw Error('Cannot read publication .env');}
+    catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return '';throw e;}
 }
+// Credential acquisition and JSON parsing can throw messages containing secrets.
+// Only expose a safe OS error code at those boundaries.
+const errorCode=(e:unknown):string=>typeof e==='object'&&e!==null&&'code' in e&&typeof e.code==='string'&&/^[A-Z][A-Z0-9_]*$/.test(e.code)?' ('+e.code+')':'';
 const publishCommand='pnpm publish --ignore-scripts --no-git-checks';
 
 /** Capture machine-readable output without logging credentials or treating a
@@ -177,13 +180,27 @@ export const publicationGitCheck=(run:ShellRunner):Executor=>async(request,sink)
 /** Registry identity comes from the prepared manifest, not the development
  * manifest (whose version is deliberately 0.0.0). */
 async function publishMissing(run:ShellRunner,request:Parameters<ShellRunner>[0],sink:OutputSink):Promise<ErrorsOr<ExecutionResult>>{
-    const manifest=JSON.parse(await readFile(join(request.directory,'dist','package.json'),'utf8'));
-    const {name,version}=manifest;
-    if(typeof name!=='string'||! /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)||
-        typeof version!=='string'||! /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/.test(version)||
-        manifest.private===true||manifest.publishConfig?.registry!=='https://registry.npmjs.org/')return errors('Invalid prepared npm publication identity or registry');
+    const path=join(request.directory,'dist','package.json');
+    let source:string;
+    try{source=await readFile(path,'utf8');}
+    catch(e){return errors('Cannot read prepared npm manifest '+path+errorCode(e)+'. Check that preparation completed and the artifact is readable.');}
+    let manifest:unknown;
+    try{manifest=JSON.parse(source);}
+    catch{return errors('Invalid JSON in prepared npm manifest '+path+'. Inspect the prepared artifact.');}
+    if(typeof manifest!=='object'||manifest===null||Array.isArray(manifest))return errors('Expected an object in prepared npm manifest '+path);
+    const {name,version,private:privatePackage,publishConfig}=manifest as Record<string,unknown>;
+    if(typeof name!=='string'||! /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name))
+        return errors('Invalid package name in prepared npm manifest '+path);
+    if(typeof version!=='string'||! /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/.test(version))
+        return errors('Invalid package version in prepared npm manifest '+path);
     const identity=name+'@'+version;
-    const probe=await capture(run,{...request,command:'npm view "'+identity+'" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000'});
+    if(privatePackage===true)return errors('Cannot publish private package '+identity);
+    if(typeof publishConfig!=='object'||publishConfig===null||!('registry' in publishConfig)||publishConfig.registry!=='https://registry.npmjs.org/')
+        return errors('Invalid publication registry for '+identity+' in '+path+'; expected https://registry.npmjs.org/');
+    let probe:Awaited<ReturnType<typeof capture>>;
+    try{probe=await capture(run,{...request,command:'npm view "'+identity+'" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000'});}
+    catch(e){return makeErrorFromException('Check registry visibility for '+identity,e);}
+    if('errors' in probe.result)return errors('Cannot check registry visibility for '+identity+': '+probe.result.errors.join('; '));
     const visibility=registryVisibility(probe,identity);
     if(visibility.kind==='published'){
         await sink({channel:'stdout',content:Buffer.from('Already published: '+identity+'\n')});
@@ -191,15 +208,21 @@ async function publishMissing(run:ShellRunner,request:Parameters<ShellRunner>[0]
     }
     // Only explicit E404 permits upload, and the upload itself must succeed.
     if(visibility.kind==='unknown')return errors(visibility.reason+' for '+identity+': '+probe.stdout+' '+probe.stderr);
-    return run(request,sink);
+    try{
+        const result=await run(request,sink);
+        return 'errors' in result?{...result,errors:result.errors.map(message=>'Upload '+identity+': '+message)}:result;
+    }catch(e){return makeErrorFromException('Upload '+identity,e);}
 }
 export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Promise<string>):Executor=>async(request,sink)=>{
     if(request.command==='validate-git')return publicationGitCheck(run)(request,sink);
     if(request.command!=='pnpm publish --ignore-scripts'&&request.command!==publishCommand)return errors('npm-publish expects a publication command');
-    let temp:string|undefined;
+    let token:string;
+    try{token=await tokenFor(request.directory);}
+    catch(e){return errors('Cannot read publication credentials for '+request.directory+errorCode(e)+'. Check NPM_TOKEN and the project .env file.');}
+    let temp:string|undefined,stage='Prepare temporary npm authentication';
+    const clean=(message:string)=>token?message.split(token).join('[REDACTED]'):message;
     try{
-        const token=await tokenFor(request.directory);
-        if(!token)return await publishMissing(run,request,sink);
+        if(!token){stage='Publish prepared npm package';return await publishMissing(run,request,sink);}
         temp=await mkdtemp(join(tmpdir(),'laoban-npm-auth-'));
         const config=join(temp,'auth.ini');
         // Never write the token value to disk. pnpm 11 expands this only
@@ -220,12 +243,12 @@ export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Pr
             pieces.push(bytes.subarray(0,bytes.length-keep));pending.set(chunk.channel,bytes.subarray(bytes.length-keep));
             const content=Buffer.concat(pieces);if(content.length)await sink({channel:chunk.channel,content});
         };
+        stage='Publish prepared npm package';
         const result=await publishMissing(run,{...request,env},redact);
         for(const [channel,content] of pending)if(content.length)await sink({channel,content});
-        const clean=(message:string)=>message.split(token).join('[REDACTED]');
         return {...result,...('errors' in result?{errors:result.errors.map(clean)}:{}),
             ...(result.warnings?{warnings:result.warnings.map(clean)}:{})};
-    }catch{return errors('Publication could not be started or completed');}
+    }catch(e){return errors(stage+' in '+request.directory+': '+clean(e instanceof Error?e.message:String(e)));}
     finally{if(temp)await rm(temp,{recursive:true,force:true});}
 };
 /** Conservative host-shell budgets, leaving headroom for shell wrapping.

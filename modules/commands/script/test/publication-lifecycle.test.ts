@@ -5,6 +5,7 @@ import {errors,value,valueOrThrow} from '@laoban/errors';
 import {edge,normaliseExecutionPlan,runExecutionPlan} from '@laoban/script-runner';
 import type {ReadyCandidate,RunResult} from '@laoban/script-runner';
 import {publicationLifecycle} from '../src/publication-lifecycle';
+import {createFailureEvidence,renderPublicationNextSteps} from '../src/failure-report';
 
 const steps=[
     ['releasePreflight',1,1,'git fetch --tags origin'],
@@ -71,4 +72,22 @@ test('custom and incomplete plans never get speculative release restart instruct
     assert.deepEqual(lifecycle.operations,['publish (step 1): 1 failed']);
     assert.match(lifecycle.recovery.join('\n'),/Custom or incomplete release plan/);
     assert.doesNotMatch(lifecycle.recovery.join('\n'),/laoban (publishPackages|tagRelease|cleanupRelease)/);
+});
+
+test('compact terminal uses the complete phase-specific recovery advice, including the original session',async()=>{
+    const evidence=createFailureEvidence('publish');evidence.releaseVersion='1.2.3';
+    for(const [index,command] of [[5,'laoban publishPackages --build --session 2026-12-28-001-publish'],[7,'laoban tagRelease --build --session 2026-12-28-001-publish'],[8,'cleanupRelease --build']] as const){
+        evidence.lifecycle=await outcome(index);
+        const terminal=renderPublicationNextSteps(evidence,true);
+        assert.ok(terminal.includes(command),terminal);
+        for(const advice of evidence.lifecycle.recovery)assert.ok(terminal.includes(advice),terminal);
+        assert.match(terminal,/git status --short/);
+        assert.match(terminal,/laoban verifyPublish --version 1[.]2[.]3/);
+        if(index!==5)assert.doesNotMatch(terminal,/laoban publishPackages --build/);
+    }
+    const planning=renderPublicationNextSteps(evidence,false);
+    assert.match(planning,/No release commands were started/);
+    assert.doesNotMatch(planning,/verifyPublish|cleanupRelease|tagRelease|publishPackages/);
+    delete evidence.lifecycle;
+    assert.match(renderPublicationNextSteps(evidence,true),/Inspect the recorded operations/);
 });

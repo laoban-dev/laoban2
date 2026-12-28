@@ -22,7 +22,7 @@ import {reportOutcome,failureLogHints} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {dryRunLines, commandText} from './dry-run';
-import {isValidationScript,isPublicationScript,createFailureEvidence,renderFailureReport,exceptionDetails,renderValidationSummary,renderValidationObservations,renderValidationFailureDetails} from './failure-report';
+import {isValidationScript,isPublicationScript,createFailureEvidence,renderFailureReport,renderPublicationNextSteps,exceptionDetails,renderValidationSummary,renderValidationObservations,renderValidationFailureDetails} from './failure-report';
 import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {runWithValidationProgress} from './validation-progress';
@@ -85,9 +85,10 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 reportWritten=true;
                 if(!options.verbose&&!nestedPublication){
                     context.output('Copy failure report: laoban log --failure --session '+capture.session.id+' --clip\n');
-                    if(isPublicationScript(capture.script))context.output('Before retrying, inspect Git and registry state; see the failure report.\n');
                 }
             }catch(problem){services.error('Could not write '+capture.script+' failure report: '+String(problem)+'\n');}
+            if(!options.verbose&&isPublicationScript(capture.script)&&!(capture.session?.invocationId&&isPublicationScript(capture.session.rootCommand)))
+                context.output(renderPublicationNextSteps(capture,hadExecutionSession));
             if(!options.verbose&&capture.session&&capture.root&&(isPublicationScript(capture.script)?hadExecutionSession:reportWritten)&&
                 !(capture.session.invocationId&&isPublicationScript(capture.session.rootCommand)))
                 context.output('Full logs (from '+capture.root+'): laoban log --session '+capture.session.id+'\n');
@@ -395,7 +396,6 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
         capture.lifecycle=publicationLifecycle(capture.script,capture.releaseVersion,plan,result,options.session??capture.session?.id);
         if(publication&&!parent){
             context.output(capture.lifecycle.summary+'\n');
-            if(!result.succeeded&&capture.lifecycle.recovery.length)context.output(capture.lifecycle.recovery[0]+'\n');
             if(result.succeeded&&!recordingErrors.length&&capture.script==='publish'&&capture.releaseVersion)
                 context.output('Registry visibility is separate: laoban verifyPublish --version '+capture.releaseVersion+'\n');
         }

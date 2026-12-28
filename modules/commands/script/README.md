@@ -48,6 +48,13 @@ Publication keeps successful quality checks, Git preflight probes, internal dry 
 Publication failures (including preflight, artifact preparation, upload and cleanup) write the same session-local Markdown evidence even when no validation command ran. Use the root
 `laoban log --failure --session <id> --clip` hint to copy all root and nested reports; use the exact `laoban log --session <id> --path <log>` command in a report to replay only the failed instance. Reports include the configured release version when known and advise inspecting Git and registry state before retrying a possibly partial release. Registry verification is read-only; no automatic retry, rollback or publication is performed.
 
+The compact root failure output includes the same phase-specific next steps
+as the saved report, including the original-session upload or tag command
+when the recorded phase supports it. It also displays the read-only Git and
+registry inspection commands. A planning refusal does not suggest release
+recovery commands; fix the reported problem first. Nested invocations do not
+repeat the root guidance.
+
 ### Release lifecycle and recovery
 
 Actual publication invocations identify the configured release version.
