@@ -13,9 +13,9 @@ test('rebase survives deletion of download and disappears when a higher attempt 
     assert.match(s.items[0]!.archive,/\.zip$/);assert.match(s.items[0]!.session,/-patch-receive$/);
     assert.ok(s.items[0]!.reason);
     assert.match(await f.ok('inbox'),/REBASE ALREADY REQUESTED  conflict.zip/);
-    assert.equal((await f.ok('receive')).trim(),'No actionable delivery packages found');
+    assert.equal((await f.ok('receive')).trim(),'No new deliveries.');
     assert.match(await f.ok('receive','--full'),/REBASE ALREADY REQUESTED  conflict.zip/);
-    assert.equal((await f.ok('receive')).trim(),'No actionable delivery packages found');
+    assert.equal((await f.ok('receive')).trim(),'No new deliveries.');
     assert.equal((await state(f)).items[0]!.session,s.items[0]!.session);
     await rm(zip);
     s=await state(f);assert.equal(s.items[0]!.filename,'conflict.zip');assert.match((await threads(f))[0]!.summary,/rebase required/);

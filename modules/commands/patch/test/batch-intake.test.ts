@@ -138,7 +138,7 @@ for(const wrong of [false,true])test('worker verification uses pinned returned r
 test('previous rebase is skipped quietly, with detail only in full mode',async()=>{
     const normal=intake(false,['first'],{previousRebase:true});
     await normal.run();
-    assert.equal(normal.output().trim(),'No actionable delivery packages found');
+    assert.equal(normal.output().trim(),'No new deliveries.');
     assert.deepEqual(normal.events,[]);
     const full=intake(false,['first'],{previousRebase:true});
     await full.run(false,true);

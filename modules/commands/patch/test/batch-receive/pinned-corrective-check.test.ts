@@ -24,7 +24,7 @@ test('a corrective delivery running on a worker is received but not verified unt
         const live=JSON.parse(await f.ok('status','--json')) as {items:StatusRow[];links:{state:string}[]};
         assert.ok(live.items.some(i=>i.session===original.session));
         assert.equal(live.links[0]?.state,'received — check offered');
-        assert.match(await f.ok('status'),/Wait \/ check status/);
+        assert.match(await f.ok('status'),/patch status --full/);
         // Another commit can arrive while the worker checks the earlier revision.
         await f.put('third.txt','parallel\n');f.git('add','third.txt');f.git('commit','-qm','parallel work');
     }finally{held.resolve();await receiving;}

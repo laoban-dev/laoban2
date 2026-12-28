@@ -29,5 +29,5 @@ test('receive commits before verification, advances thread, finds older integrat
     assert.match(await f.ok('thread','review'),/other.txt/);
     assert.equal((JSON.parse(await f.ok('inbox','--json')) as Inbox).pending,null);
     assert.match(await f.ok('inbox','--all'),/COMMITTED  one-patch\.zip/);
-    assert.match(await f.ok('receive'),/No actionable/);
+    assert.match(await f.ok('receive'),/No new deliveries\./);
 });

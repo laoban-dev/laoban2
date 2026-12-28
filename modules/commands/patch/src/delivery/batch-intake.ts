@@ -19,7 +19,7 @@ import type {DeliveryProgressTask} from './progress';
 
 export type VerificationJob={readonly kind:'verify';readonly revision:string;readonly filename?:string;readonly message?:string;readonly task?:DeliveryProgressTask};
 export type RebaseJob={readonly kind:'rebase';readonly revision:string;readonly pkg:Package;readonly problem?:string;readonly conflicts?:readonly string[]};
-export type AfterTransaction=VerificationJob|RebaseJob|undefined;
+export type AfterTransaction=VerificationJob|RebaseJob|{readonly kind:'attention'}|undefined;
 interface BatchServices extends Pick<PatchServices,'readDeliverySessions'|'recordDelivery'|'impactService'|'output'> {
     patchAccess:Pick<PatchAccess,'lock'|'head'|'history'|'readReceipt'|'status'|'fileName'>;
 }
@@ -47,7 +47,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
     const local=localVerificationBatch();
     let closeIntake!:()=>void;
     const intakeComplete=new Promise<void>(resolve=>{closeIntake=resolve;});
-    let integrated=0,rebased=0,attempted=0;
+    let integrated=0,rebased=0,attempted=0,attention=invalid.length>0;
     // Treat a failure before a Git transaction completed as terminal for intake;
     // the recovery receipt/working tree may need human intervention.
     const launch=async(entries:readonly Discovered[])=>{
@@ -75,7 +75,9 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
         }).catch(error=>{failures.push(error);}).finally(()=>{if(!transactionFinished)signal(undefined);});
         scheduled.push(done);
         const job=await transactionDone;
-        if(!transactionFinished){await done;return false;}
+        if(!transactionFinished){attempted++;await done;return false;}
+        if(job)attempted++;
+        if(job?.kind==='attention')attention=true;
         if(job?.kind==='verify')integrated++;
         if(job?.kind==='rebase')rebased++;
         // Rebase ZIP acquisition is outside the lock, but finish it before
@@ -85,7 +87,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
     };
     try{
         // Recover a pending receipt independently of whether its download exists.
-        if(parseReceipt(await a.readReceipt(q.root,q.gitDirectory))){attempted++;if(!await launch([]))return;}
+        if(parseReceipt(await a.readReceipt(q.root,q.gitDirectory))&&!await launch([]))return;
         for(const entries of groups.values()){
             const m=entries[0]!.pkg!.manifest;
             if(acceptedPresent(history,m)||olderThanAcceptedPresent(history,m))continue;
@@ -95,11 +97,11 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
             if(previous){if(o.full)s.output('REBASE ALREADY REQUESTED  '+a.fileName(entries[0]!.path)+'\n'+rebaseRequestMessage(previous.session));continue;}
             // An already-closed task or ambiguous duplicate must not prevent
             // independent work. A dirty tree or receipt, however, is unsafe.
-            attempted++;
             const ok=await launch(entries);
             if(!ok&&(await a.readReceipt(q.root,q.gitDirectory)||await a.status(q.root)))break;
         }
-        if(!attempted)s.output('No actionable delivery packages found\n');
+        if(!attempted&&!attention)s.output('No new deliveries.\n');
+        if(invalid.length)s.output('Next: laoban task resolve\n');
     }finally{
         closeIntake();
         if(!q.dispatch&&!o.deferCheck)await local.verify(async()=>!await a.readReceipt(q.root,q.gitDirectory)&&!await a.status(q.root),

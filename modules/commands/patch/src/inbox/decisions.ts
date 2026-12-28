@@ -43,6 +43,24 @@ export function relevant(rows:readonly Candidate[],o:{file?:string;all?:boolean}
 export function eligibleDeliveries(rows:readonly Candidate[]):Candidate[]{
     return rows.filter(r=>r.state==='new'||r.state==='conflict');
 }
+/** Intake has three non-integrating outcomes: proven historical work, a
+ * diagnosis requiring inspection, or a blocker. Visibility is not eligibility. */
+const historicalReceive=(row:Candidate)=>['committed','superseded','already-applied','ignored','wrong-project'].includes(row.state);
+export type ReceiveDecision=
+    | {kind:'receive';eligible:readonly Candidate[];notices:readonly Candidate[]}
+    | {kind:'skip';notices:readonly Candidate[]}
+    | {kind:'attention';notices:readonly Candidate[]}
+    | {kind:'blocked';notices:readonly Candidate[]};
+export function decideReceive(rows:readonly Candidate[],o:{file?:string;full?:boolean}):ReceiveDecision{
+    const eligible=eligibleDeliveries(rows);
+    const notices=rows.filter(row=>!historicalReceive(row)||o.full||o.file);
+    if(eligible.length)return {kind:'receive',eligible,notices:notices.filter(row=>historicalReceive(row)||row.state==='likely-applied')};
+    if(rows.some(row=>!historicalReceive(row)&&row.state!=='likely-applied'))return {kind:'blocked',notices};
+    if(o.file&&!rows.some(row=>row.state!=='wrong-project'))return {kind:'blocked',notices};
+    if(rows.some(row=>row.state==='likely-applied'))return {kind:'attention',notices};
+    return {kind:'skip',notices};
+}
+
 export function selectDelivery(eligible:readonly Candidate[],explicitFile:string|undefined):Candidate|undefined {
     // Scan order is newest first. Superseded attempts are excluded by scan.
     const row=eligible[0];

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {commitMessage} from '../src/delivery/commit-trailers';
 import type {Package} from '../src/delivery/package';
 import type {Candidate} from '../src/inbox/candidate';
-import {eligibleDeliveries,groupArrivals,matchHistory,matchLegacySubject,mergeCandidate,preferLatestAttempts,relevant,selectDelivery} from '../src/inbox/decisions';
+import {decideReceive,eligibleDeliveries,groupArrivals,matchHistory,matchLegacySubject,mergeCandidate,preferLatestAttempts,relevant,selectDelivery} from '../src/inbox/decisions';
 
 const rev='a'.repeat(40);
 function candidate(path:string,id:string,attempt=1,project='@test/project'):Candidate & {manifest:Package['manifest'];pkg:Package}{
@@ -57,4 +57,24 @@ test('merge assessment preserves evidence and exact conflict diagnostic',()=>{
         ...base,state:'conflict',conflicts:['broken.ts'],alreadyPresent:['present.ts'],reason:'Three-way merge: conflict\nAlready present (not conflicts): present.ts'
     });
     assert.equal(mergeCandidate(base,{kind:'failed',problem:'conflict',conflicts:[]},'direct failure').reason,'direct failure\nThree-way merge: conflict');
+});
+
+test('receive distinguishes historical evidence from unresolved diagnosis and blockers',()=>{
+    const historical:Candidate['state'][]=['committed','superseded','already-applied','ignored','wrong-project'];
+    const rows=historical.map(state=>({path:state+'.zip',state}));
+    assert.deepEqual(decideReceive(rows,{}),{kind:'skip',notices:[]});
+    assert.deepEqual(decideReceive(rows,{full:true}),{kind:'skip',notices:rows});
+    assert.deepEqual(decideReceive([rows[2]!],{file:'legacy.zip'}),{kind:'skip',notices:[rows[2]!]});
+    assert.deepEqual(decideReceive([rows[4]!],{file:'wrong.zip'}),{kind:'blocked',notices:[rows[4]!]});
+    const likely:Candidate={path:'likely.zip',state:'likely-applied'};
+    assert.deepEqual(decideReceive([...rows,likely],{}),{kind:'attention',notices:[likely]});
+    for(const state of ['present','blocked','invalid','closed-thread','applied'] as const){
+        const blocker:Candidate={path:state+'.zip',state};
+        assert.deepEqual(decideReceive([...rows,blocker],{}),{kind:'blocked',notices:[blocker]});
+    }
+    for(const state of ['new','conflict'] as const){
+        const next:Candidate={path:state+'.zip',state};
+        assert.deepEqual(decideReceive([...rows,next],{}),{kind:'receive',eligible:[next],notices:[]});
+    }
+    assert.deepEqual(decideReceive([],{}),{kind:'skip',notices:[]});
 });

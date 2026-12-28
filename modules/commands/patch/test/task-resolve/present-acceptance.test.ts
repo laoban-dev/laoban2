@@ -37,7 +37,7 @@ test('present rebase response can be accepted by number without integrating or c
     assert.equal(after.actions.needsAttention.length,0);
     assert.equal(after.actions.ignored[0]?.status,'present');
     assert.equal(after.actions.ignored[0]?.number,original.number);
-    assert.match(await f.ok('receive'),/No actionable delivery packages found/);
+    assert.match(await f.ok('receive'),/No new deliveries\./);
     assert.doesNotMatch(await f.ok('receive'),/PRESENT/);
     const history=(await taskStatus(f,'review'))[0]!.history;
     assert.equal(history[0]?.state,'ignored — present');

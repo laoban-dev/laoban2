@@ -10,6 +10,6 @@ test('batch integrates outstanding deliveries in arrival order; superseded attem
     for(const [path,n] of [[old,3],[latest,2],[independent,4]] as const)await utimes(path,n,n);
     assert.match(await f.ok('inbox','--all'),/SUPERSEDED  first-patch\.zip/);
     await f.ok('receive');assert.match(f.git('log','-1','--format=%B'),/Change-Id: independent/);
-    assert.match(f.git('log','-2','--format=%B'),/Change-Attempt: 2/);assert.match(f.git('log','-1','--format=%B','HEAD~1'),/Change-Attempt: 2/);assert.match(await f.ok('receive'),/No actionable/);
+    assert.match(f.git('log','-2','--format=%B'),/Change-Attempt: 2/);assert.match(f.git('log','-1','--format=%B','HEAD~1'),/Change-Attempt: 2/);assert.match(await f.ok('receive'),/No new deliveries\./);
     assert.equal(f.git('status','--porcelain'),'');
 });

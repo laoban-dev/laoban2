@@ -44,7 +44,7 @@ import {discover} from './inbox/discovery';
 import type {Discovered} from './inbox/discovery';
 import {scan} from './inbox/applicability';
 import type {InboxAccess,InboxServices} from './inbox/applicability';
-import {relevant,eligibleDeliveries,selectDelivery} from './inbox/decisions';
+import {relevant,decideReceive,selectDelivery} from './inbox/decisions';
 import {show} from './inbox/presentation';
 import {annotateRequestedRebases} from './inbox/recorded-rebases';
 import {reason} from './diagnostics';
@@ -128,7 +128,7 @@ async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:Ver
     return verifyCommitted(s,c,q,{revision,filename,message,...(job.task?{task:job.task}:{})},result,session,beforeHandover);
 }
 async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:AfterTransaction,result:DeliveryResult,session:DeliverySession,full=false,beforeHandover?:()=>Promise<void>){
-    if(!job)return;
+    if(!job||job.kind==='attention')return;
     if(job.kind==='verify')return checkCommitted(s,c,q,job,result,session,beforeHandover);
     result.phase='rebase handover';await session.update?.();
     const {pkg:p,revision,problem,conflicts}=job;
@@ -197,11 +197,15 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const interrupted=parseReceipt(await a.readReceipt(q.root,q.gitDirectory));
     if(interrupted){if(o.file)throw Error('Interrupted delivery pending; run patch receive without --file to recover');s.output('Recovering interrupted delivery\n');return integrate(s,c,q,interrupted,result,o.full,session);}
     if(await a.status(q.root))throw Error('Working tree or index is not clean; no delivery applied');
-    const rows=await scan(s,q,o,found),eligible=eligibleDeliveries(rows);
-    const historical=rows.filter(r=>['already-applied','likely-applied'].includes(r.state));
-    if(historical.length)show(s,historical,o);
-    if(!eligible.length){const remaining=relevant(rows,o).filter(r=>!['already-applied','likely-applied'].includes(r.state));if(remaining.length||!historical.length)show(s,remaining,o);if(rows.some(r=>!['committed','wrong-project','superseded','already-applied','likely-applied','ignored'].includes(r.state))||o.file&&!rows.some(r=>['committed','superseded','already-applied','likely-applied','ignored'].includes(r.state))){s.output('Next: laoban task resolve\n');throw Error('No eligible delivery');}return;}
-    const row=selectDelivery(eligible,o.file)!,p=row.pkg!;
+    const decision=decideReceive(await scan(s,q,o,found),o);
+    if(decision.notices.length)show(s,decision.notices,o);
+    if(decision.kind==='blocked'){s.output('Next: laoban task resolve\n');throw Error('No eligible delivery');}
+    if(decision.kind==='attention'){s.output('Next: laoban task resolve\n');return {kind:'attention'};}
+    if(decision.kind==='skip'){
+        if(o.file)s.output('No new deliveries.\n');
+        return;
+    }
+    const row=selectDelivery(decision.eligible,o.file)!,p=row.pkg!;
     await reservePatchId(s,q,logicalKey(p.manifest),result,session);
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.message=p.message;result.phase='integrating';
     await session?.update?.();

@@ -222,7 +222,7 @@ already-superseded delivery is a successful no-op, not a rebase. For a conflicti
 without trailers, the recent history window is also searched for a stable Git
 patch ID or matching commit subject. A matching patch ID is shown as already
 applied; a matching subject alone is shown as likely already applied, not proof.
-Neither is automatically rebased. A clean applicable patch is never suppressed
+Neither is automatically rebased. Ordinary receive silently skips proven historical matches; subject-only matches remain visible and direct the developer to task resolve. Use receive --full, receive --file, or inbox --all to inspect the recorded proof. When nothing new requires intake, receive reports "No new deliveries." A clean applicable patch is never suppressed
 solely by a subject match. The default text displays filename and commit subject
 first; `--full` adds manifest, path and applicability details. Completed receives repeat the delivery filename and commit subject after the check or rebase report. The latest delivered filename is recorded in the local thread registry, so `patch verify` repeats it even after the downloaded ZIP is removed. Older receipts fall back to a unique exact commit-message match in the configured scan window; if unavailable, the filename is explicitly unknown. An ordinary review ZIP is not
 a delivery. `receive` takes a snapshot of the configured scan window and integrates
