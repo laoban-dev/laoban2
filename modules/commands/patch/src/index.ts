@@ -459,6 +459,15 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             if(!selectors?.length)throw Error('Supply a patch number or failure session ID');
             const q=await scope(s,o);await ignoreTasks(s,q,selectors.join(','),await attention(s,q));
         })});
+    for(const action of ['close','reopen'] as const){
+        registerCommand(cli,task,{name:action,description:action+' an existing development task',
+            arguments:[{syntax:'<task>',description:'Exact thread ID or unambiguous task title'}],
+            options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
+            action:async([selector]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
+                const q=await scope(s,o),a=s.patchAccess;
+                await a.lock(q.root,()=>changeThread(a,q.root,s.output,selector,action,undefined,q.gitDirectory,'id-or-title'),q.gitDirectory);
+            })});
+    }
     const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
     cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
     registerPlannerDiagnostic(cli,root,parent,s);

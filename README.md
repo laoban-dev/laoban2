@@ -191,6 +191,11 @@ review ZIP and rebase request instead. See the
 [AI delivery instructions](.laoban/AI_DELIVERY.md) are included in every
 initialised project and its review archives.
 
+Close a development task with `laoban task close "Workers"` to stop accepting
+new deliveries for it, or use `laoban task reopen workers` to resume intake.
+Both accept an exact thread ID or an unambiguous task title and preserve
+existing commits, history and verification evidence.
+
 ## CLI and observations
 
 ```sh

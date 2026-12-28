@@ -315,8 +315,27 @@ message inside `.laoban/handover/`, so it can be uploaded without copying termin
 outstanding work, with last delivery and specific attention items. It omits
 closed threads without outstanding work unless `--all` is supplied.
 `thread <id>` also works before the first delivery and includes outstanding
-work, session IDs and handover ZIP paths where available. `thread start` opens a named thread before any delivery;
-`thread close` prevents new receipts, and `thread reopen` makes it eligible again.
+work, session IDs and handover ZIP paths where available. `thread start` opens a named thread before any delivery.
+
+The developer-facing lifecycle commands are:
+
+```powershell
+laoban task close "Remote Workers"
+laoban task reopen remote-workers
+```
+
+Both use the existing thread registry and repository transaction lock. An exact
+thread ID takes precedence; otherwise the title must match literally,
+case-insensitively and unambiguously. If several tasks share a title, use the
+ID. Unknown tasks are rejected. Repeated close or reopen is safe. Closing
+prevents new receipts; reopening makes the thread eligible again. Neither
+command deletes the thread, changes Git tags or clears recorded delivery or
+verification evidence. Closed tasks remain visible in `task status --all`
+and may still appear in attention views when work is outstanding.
+
+The existing `patch thread close <id>` and `patch thread reopen <id>`
+commands remain supported with their exact-ID syntax.
+
 An unknown thread is announced and registered upon successful commit. Existing
 thread tags are recognised as active until explicitly closed. Thread state and
 check outcomes live in repository-local Git metadata; tags remain lightweight,
