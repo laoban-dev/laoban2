@@ -6,3 +6,5 @@ patches:
   directory: C:/Users/Phil/Downloads
   scanLimit: 20
   gitHistoryDepth: 10
+workers:
+  dispatch: true
