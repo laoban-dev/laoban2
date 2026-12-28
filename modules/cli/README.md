@@ -4,10 +4,10 @@ Application composition and command-line presentation. Commander is isolated in 
 
 ```sh
 pnpm run laoban --help
-pnpm run laoban zip --help
-pnpm run laoban zip
-pnpm run laoban zip --directory demos/typescript
-pnpm run laoban zip --metrics --profile --debug
+pnpm run laoban admin zip --help
+pnpm run laoban admin zip
+pnpm run laoban admin zip --directory demos/typescript
+pnpm run laoban admin zip --metrics --profile --debug
 pnpm run laoban --focus files zip --metrics --profile
 pnpm run laoban admin systems
 ```
@@ -130,12 +130,12 @@ only explicit baselines; check and report views are read-only.
 ## Configuration inspection
 
 ```sh
-pnpm run laoban config tree
-pnpm run laoban config tree --json --no-reduction
-pnpm run laoban config view --stage fragments
-pnpm run laoban config view --stage canonical
-pnpm run laoban config view --stage merged --context context.yaml
-pnpm run laoban config view --stage effective --context context.yaml --json
+pnpm run laoban admin config tree
+pnpm run laoban admin config tree --json --no-reduction
+pnpm run laoban admin config view --stage fragments
+pnpm run laoban admin config view --stage canonical
+pnpm run laoban admin config view --stage merged --context context.yaml
+pnpm run laoban admin config view --stage effective --context context.yaml --json
 ```
 
 The tree defaults to transitive reduction, preserving the original parent-list order; use `--no-reduction` for every authored edge. Cycles are visible and cause reduction to be skipped with a warning. Neither tree nor fragments validates scripts. The canonical stage (default) validates every acquired fragment and rejects cycles, even in excluded parents. Merged and effective views require an explicit evaluation dictionary for language-dependent contributions; without `--context` the dictionary is empty. Merged shows incomplete definitions; effective checks their final description, nonempty steps, dependency names and cycles. Neither expands script references nor runs a command.
@@ -373,16 +373,16 @@ to inspect its detailed metrics.
 ## Initialise a workspace
 
 ```powershell
-pnpm run laoban init --list
-pnpm run laoban init --all --directory examples
-pnpm run laoban init --directory examples
-pnpm run laoban init my-app --demo react --directory examples
-pnpm run laoban init --demo java --directory examples
-pnpm run laoban init --demo typescript --directory examples --force
-pnpm run laoban init --list --demo-root demos
+pnpm run laoban admin init --list
+pnpm run laoban admin init --all --directory examples
+pnpm run laoban admin init --directory examples
+pnpm run laoban admin init my-app --demo react --directory examples
+pnpm run laoban admin init --demo java --directory examples
+pnpm run laoban admin init --demo typescript --directory examples --force
+pnpm run laoban admin init --list --demo-root demos
 ```
 
-Syntax: `laoban init [name] --demo <demo> --directory <parent>`. The demo
+Syntax: `laoban admin init [name] --demo <demo> --directory <parent>`. The demo
 defaults to `typescript`, the positional name defaults to the selected demo,
 and the parent directory defaults to the current directory. The destination
 is the named child of that parent. Use `.` as the name to initialise the
@@ -466,11 +466,11 @@ Malformed or unreadable required evidence is an error. Profile without
 ## Operational cleanup
 
 ```powershell
-pnpm laoban clean --dry-run
-pnpm laoban clean
-pnpm laoban clean --last 20
-pnpm laoban clean --full
-pnpm laoban clean --directory demos/typescript --dry-run
+pnpm laoban admin clean --dry-run
+pnpm laoban admin clean
+pnpm laoban admin clean --last 20
+pnpm laoban admin clean --full
+pnpm laoban admin clean --directory demos/typescript --dry-run
 ```
 
 `clean` discovers the nearest .laoban marker without reading current YAML.
@@ -633,8 +633,8 @@ Sessions use `YYYY-MM-DD-NNN-command` names, e.g.
 append-only JSONL file per owning module under `by-module/` (mirroring its
 workspace-relative directory), with a separate `__workspace.jsonl` and
 `by-project/` for child workspaces. Older session-sharded and flat histories
-remain readable. `pnpm laoban clean` retains ten recent sessions and associated history;
-`pnpm laoban clean --full` removes all sessions, status, profile, results and local logs.
+remain readable. `pnpm laoban admin clean` retains ten recent sessions and associated history;
+`pnpm laoban admin clean --full` removes all sessions, status, profile, results and local logs.
 Both modes remove .laoban/cache/, regardless of retention count, and preserve durable .laoban/state/; dry-run previews
 the same removals.
 

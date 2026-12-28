@@ -84,7 +84,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
         {flags:'--verbose',description:'Stream full command output, including normally quiet steps and nested validation'}
     ];
     for(const name of ['script','run','*'] as const)registerCommand(cli,root,{
-        name,description:name==='run'?'Run an ad-hoc command':'Run a configured script',
+        name,hidden:name!=='run',description:name==='run'?'Run an ad-hoc command':'Run a configured script',
         arguments:[{syntax:name==='run'?'<command>':'<script>'},{syntax:'[args...]',description:'Template arguments (args, args0, args1, ...)'}],
         options:scriptOptions,
         action:async([command,args]:[string,string[]],options:ScriptOptions)=>
@@ -94,7 +94,7 @@ export function registerScriptCommands<C>(cli:CliTypeclass<C>,root:C,services:Sc
                 return services.scriptExecutor(context,services,name==='run'?{command}:{name:command},version===undefined?actualArgs:[version,...actualArgs],options);
             })
     });
-    cli.helpAfter(root,'\nConfigured scripts can also be invoked directly: laoban <script> [args...]');}
+    cli.helpAfter(root,'\nRun scripts with: laoban <script> [args...] (or laoban script <script> [args...])');}
 
 export const nativeScriptServices=(configFiles:LocalFileAccess,loadWorkspace:ScriptCommandServices['loadWorkspace'],executors:ExecutorRegistry,cleanup:ReportAccess,sessionStores:ScriptCommandServices['sessionStores'],observationStore:(root:string)=>ObservationStore&ObservationSource,formats:StructuredFileFormats,changes:NonNullable<ScriptCommandServices['changes']>,gitSnapshot:NonNullable<ScriptCommandServices['gitSnapshot']>,runtime:ScriptRuntimeServices,scriptExecutor:ScriptExecutor=invokeScript)=>({
     scriptExecutor,executors,configFiles,cleanup,formats,

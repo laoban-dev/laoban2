@@ -17,9 +17,9 @@ export interface CleanCommandServices {
     readonly sessionData:SessionDataAccess;
 }
 
-export function registerCleanCommands<C>(cli:CliTypeclass<C>,root:C,services:CleanCommandServices):void{
-    registerCommand(cli,root,{
-        name:'clean',description:'Remove caches and retain recent Laoban history, or remove all history and results (preserving durable state)',
+export function registerCleanCommands<C>(cli:CliTypeclass<C>,root:C,services:CleanCommandServices,parent:C=root,hidden=false):void{
+    registerCommand(cli,parent,{
+        name:'clean',hidden,description:'Remove caches and retain recent Laoban history, or remove all history and results (preserving durable state)',
         options:[
             {flags:'--directory <path>',description:'Start workspace discovery here'},
             {flags:'-d, --dry-run',description:'List removals without changing files'},

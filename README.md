@@ -163,7 +163,7 @@ The original TypeScript and standard demos remain fixtures. The TypeScript demo 
 ## Archive the current workspace
 
 ```sh
-pnpm run laoban zip
+pnpm run laoban admin zip
 ```
 
 Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [local walker adapter](modules/capabilities/directory-walker-local/README.md), [local filesystem adapter](modules/utils/filesystem-local/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).
@@ -208,14 +208,26 @@ Durable local task and delivery state lives in `.laoban/state/`: the thread
 registry, patch-number counter, pending receipt, and per-revision check records.
 It is not configuration, source or disposable cache. Laoban reads and writes
 application state exclusively under `.laoban/state/`; legacy application files
-in Git administrative directories are ignored. Both forms of `laoban clean`
+in Git administrative directories are ignored. Both forms of `laoban admin clean`
 preserve this directory; source review archives exclude it. Git tags remain in Git.
 
 ## CLI and observations
 
+`laoban`, `laoban --help` and `laoban help` list the nearest project's declared
+scripts with their inherited descriptions, followed by the main commands.
+The list includes guarded declarations: applicability still depends on the
+module and invocation. Help reads only recursive project configuration, not
+module descriptors or execution plans. Outside a workspace, built-in help
+remains available; malformed configuration reports why scripts cannot be listed.
+
+Administrative commands `zip`, `init`, `clean`, `debt` and `config` are now
+listed under `laoban admin --help`. Their former root paths still work but are
+omitted from root help. Use `laoban <script>` or `laoban script <script>` (also
+useful for a script whose name collides with a built-in command).
+
 ```sh
 pnpm run laoban --help
-pnpm run laoban zip --metrics --profile --focus files,zip
+pnpm run laoban admin zip --metrics --profile --focus files,zip
 pnpm run laoban admin systems
 ```
 
@@ -495,12 +507,12 @@ for the policy and timing semantics.
 ## Configuration inheritance
 
 ```sh
-pnpm run laoban config tree
-pnpm run laoban config tree --no-reduction
-pnpm run laoban config view --stage fragments
-pnpm run laoban config view --stage canonical --json
-pnpm run laoban config view --stage merged --context context.yaml
-pnpm run laoban config view --stage effective --context context.yaml
+pnpm run laoban admin config tree
+pnpm run laoban admin config tree --no-reduction
+pnpm run laoban admin config view --stage fragments
+pnpm run laoban admin config view --stage canonical --json
+pnpm run laoban admin config view --stage merged --context context.yaml
+pnpm run laoban admin config view --stage effective --context context.yaml
 ```
 
 For this repository, the context file can contain `language: typescript`. This selects the TypeScript bundle. Configuration inspection now acquires parent fragments by canonical file identity, validates them independently, evaluates inheritance guards, merges partial scripts and resolves complete script definitions. No steps execute. See [configuration](modules/config/contributions/README.md), [script configuration](modules/config/scripts/README.md), and [typed templates](modules/utils/template/README.md).
@@ -606,8 +618,8 @@ Each top-level script allocates one session in `.laoban/sessions/` and captures 
 ### Initialise a project
 
 ```powershell
-pnpm run laoban init --list
-pnpm run laoban init --all --directory examples
+pnpm run laoban admin init --list
+pnpm run laoban admin init --all --directory examples
 pnpm run laoban update --directory examples/typescript --dry-run
 pnpm run laoban update --directory examples/typescript
 pnpm --dir examples/typescript install --frozen-lockfile
@@ -617,8 +629,8 @@ pnpm run laoban check --directory examples/typescript
 The command accepts an optional project directory name, defaulting to the
 selected demo name. The demo defaults to `typescript`; `--directory`
 specifies the parent (default: current directory). For example,
-`laoban init my-app --demo react --directory examples` creates
-`examples/my-app`. Use `laoban init .` to initialise the parent itself.
+`laoban admin init my-app --demo react --directory examples` creates
+`examples/my-app`. Use `laoban admin init .` to initialise the parent itself.
 `--all` creates one child per available demo beneath the parent. It cannot be
 combined with a project name, demo selection or `--list`; `--force` remains
 optional. The complete batch is preflighted before any writes.
@@ -626,7 +638,7 @@ Keep disposable `examples/` out of Git. To reset all demo children (including
 local changes and build artifacts), run:
 
 ```powershell
-pnpm laoban init --all --directory examples --force --nuke
+pnpm laoban admin init --all --directory examples --force --nuke
 ```
 
 The parent and unrelated siblings are preserved. Managed files such as module
@@ -638,10 +650,10 @@ The source projects live in `demos/` (standard, typescript, java and react). Eac
 ## Cleanup
 
 ```powershell
-pnpm laoban clean --dry-run
-pnpm laoban clean
-pnpm laoban clean --last 20
-pnpm laoban clean --full
+pnpm laoban admin clean --dry-run
+pnpm laoban admin clean
+pnpm laoban admin clean --last 20
+pnpm laoban admin clean --full
 pnpm laoban admin clean-empty
 pnpm laoban admin clean-empty --all
 ```
@@ -985,13 +997,13 @@ findings in `.laoban/debt.yaml`. Types can inherit shared definitions using
 its findings. Findings are grouped by declared components.
 
 ```powershell
-laoban debt
-laoban debt --component execution --type architecture
-laoban debt --summary
-laoban debt --include-out-of-scope
-laoban debt types
-laoban debt --json
-laoban debt --json --clip
+laoban admin debt
+laoban admin debt --component execution --type architecture
+laoban admin debt --summary
+laoban admin debt --include-out-of-scope
+laoban admin debt types
+laoban admin debt --json
+laoban admin debt --json --clip
 ```
 
 The JSON view includes effective type descriptions and selected findings for

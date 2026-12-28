@@ -1,4 +1,4 @@
-import {errors, value, makeErrorFromException, flatMapErrorsOrK, isErrors} from '@laoban/errors';
+import {errors, value, makeErrorFromException, flatMapErrorsOrK, flatMapErrorsOr, isErrors} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {CanonicalPath, PathOperations, InspectPath, ReadBinaryFile, ReadDirectoryEntries} from '@laoban/filesystem';
 
@@ -27,8 +27,9 @@ export async function resolveProjectDirectory(files: LocalFileAccess, directory:
     } catch (error) { return makeErrorFromException('Identify project directory ' + directory, error); }
 }
 
-/** The nearest marker wins, whether or not its configuration exists. */
-export async function findWorkspaceRoot(files: LocalFileAccess, current: string): Promise<ErrorsOr<string>> {
+/** The nearest marker wins, whether or not its configuration exists. No marker
+ * is a valid result for callers such as help that do not require a workspace. */
+export async function findOptionalWorkspaceRoot(files: LocalFileAccess, current: string): Promise<ErrorsOr<string|undefined>> {
     const resolved = await resolveProjectDirectory(files, current);
     if (isErrors(resolved)) return resolved;
     try {
@@ -36,10 +37,15 @@ export async function findWorkspaceRoot(files: LocalFileAccess, current: string)
         for (;;) {
             if (await files.inspect(workspaceMarker(files.paths,directory)) === 'directory') return value(directory);
             const parent = files.paths.dirname(directory);
-            if (parent === directory) return errors('No .laoban directory found above ' + current);
+            if (parent === directory) return value(undefined);
             directory = parent;
         }
     } catch (error) { return makeErrorFromException('Find workspace above ' + current, error); }
+}
+
+export async function findWorkspaceRoot(files: LocalFileAccess, current: string): Promise<ErrorsOr<string>> {
+    return flatMapErrorsOr(await findOptionalWorkspaceRoot(files,current), root =>
+        root===undefined?errors('No .laoban directory found above ' + current):value(root));
 }
 
 export async function findConfigFile(files: LocalFileAccess, current: string): Promise<ErrorsOr<string>> {

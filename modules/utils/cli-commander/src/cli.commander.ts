@@ -34,18 +34,27 @@ export async function runCommander(
     definition: {name: string; description: string},
     register: <C>(cli: CliTypeclass<C>, root: C) => void,
     args: readonly string[],
-    output: {writeOut: (text: string) => void; writeErr: (text: string) => void}
+    output: {writeOut: (text: string) => void; writeErr: (text: string) => void},
+    rootHelp?: () => Promise<string>
 ): Promise<number> {
+    let rootHelpOutput: string[] | undefined;
     const root = new Command().name(definition.name).description(definition.description)
         .exitOverride().allowExcessArguments(false).configureHelp({showGlobalOptions: true})
-        .configureOutput(output);
+        .configureOutput({...output, writeOut: text => rootHelpOutput ? rootHelpOutput.push(text) : output.writeOut(text)});
     register(commanderCli, root);
-    if (args.length === 0) { root.outputHelp(); return 0; }
+    // Commander renders help synchronously. Buffer only requested root stdout
+    // help so its optional asynchronous catalogue is acquired exactly once.
+    if(rootHelp) root.on('beforeHelp', (event: {error: boolean}) => {
+        if(!event.error) rootHelpOutput = [];
+    });
+    let code = 0;
     try {
-        await root.parseAsync([...args], {from: 'user'});
-        return 0;
+        if (args.length === 0) root.outputHelp();
+        else await root.parseAsync([...args], {from: 'user'});
     } catch (error) {
-        if (error instanceof CommanderError) return error.exitCode;
-        throw error;
+        if (!(error instanceof CommanderError)) throw error;
+        code = error.exitCode;
     }
+    if(rootHelpOutput) output.writeOut(await rootHelp!() + rootHelpOutput.join(''));
+    return code;
 }

@@ -16,9 +16,15 @@ test('actual application command description and handler tested without Commande
     registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>'/cwd',output:output.write,error:()=>{},loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async()=>{throw Error('must not load')},zip:async(ctx,directory)=>{
         calls.push(directory);assert.equal(ctx.metrics('files').enabled,false);increment(ctx.metrics('zip'),'demo');
     }});
-    assert.deepEqual(root.children.map(c=>c.name),['zip','init','task','patch','clean','debt','config','admin','update','log','script','run','*']);
+    assert.deepEqual(root.children.filter(c=>!c.hidden).map(c=>c.name),['task','patch','admin','update','log','run']);
+    const admin=root.children.find(c=>c.name==='admin');
+    for(const name of ['zip','init','clean','debt','config']){
+        assert.equal(root.children.find(c=>c.name===name).hidden,true);
+        assert.equal(admin.children.find(c=>c.name===name).hidden,undefined);
+    }
+    assert.equal(root.children.find(c=>c.name==='script').hidden,true);
     assert.deepEqual(root.options.map(o=>o.flags),['--metrics','--profile','--debug','--focus <systems>','--clip']);
-    const zip=root.children[0];assert.equal(zip.rejectExcess,true);assert.equal(zip.options[0].flags,'--directory <path>');
+    const zip=admin.children.find(c=>c.name==='zip');assert.equal(zip.rejectExcess,true);assert.equal(zip.options[0].flags,'--directory <path>');
     assert.deepEqual(calls,[]);
     await invokeMemoryAction(zip,[],{directory:'/explicit'});await invokeMemoryAction(zip);
     assert.deepEqual(calls,['/explicit','/cwd']);

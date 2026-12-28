@@ -1,0 +1,110 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {runCli} from '../test-support/cli-fixture';
+import type {CommandServices} from '../src/commands';
+import {nativeCommandServices} from '../src/commands';
+import {increment} from '@laoban/observability';
+
+const workspace=async(root:string)=>{
+    const config=join(root,'.laoban'), module=join(root,'module');
+    await mkdir(config,{recursive:true});
+    await mkdir(module,{recursive:true});
+    await writeFile(join(config,'shared.yaml'),JSON.stringify({scripts:{
+        compile:{description:'Original compile',script:'global:echo compile'},
+        check:{description:'Inherited check',script:'global:echo check'}
+    }}));
+    await writeFile(join(config,'language.yaml'),JSON.stringify({inheritedBy:{value:'${language}',equals:'typescript'},scripts:{
+        compile:{script:'global:echo extra'}, test:{description:'TypeScript tests',script:'global:echo test'}
+    }}));
+    await writeFile(join(config,'laoban.yaml'),JSON.stringify({name:'polish-project',parents:['shared','language'],scripts:{
+        compile:{description:'Local compile'}, zip:{description:'Custom script named zip',script:'global:echo custom'}
+    }}));
+    return module;
+};
+const forbidWorkspace: Partial<CommandServices>={
+    loadWorkspace:async()=>{throw Error('Help must not acquire modules or templates');},
+    loadProject:async()=>{throw Error('Help must not discover modules');},
+    scriptExecutor:async()=>{throw Error('Help must not execute scripts');}
+};
+const commandRows=(help:string)=>help.split('Commands:\n')[1]!.split('\n').filter(line=>/^  \w/.test(line)).map(line=>line.trim().split(/\s+/)[0]);
+
+test('all root help forms show inherited descriptions once, before built-in commands without planning',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-polish-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const module=await workspace(root);
+    const base=await runCli(root,[],forbidWorkspace);
+    assert.equal(base.status,0,base.stderr);
+    assert.equal(base.stderr,'');
+    assert.match(base.stdout,/Project: polish-project/);
+    const rows=base.stdout.split('Scripts (declared; availability may depend on module):\n')[1]!.split('\n\n')[0]!.split('\n');
+    assert.deepEqual(rows.map(row=>row.trim().replace(/\s{2,}/g,'|')),['check|Inherited check','compile|Local compile','test|TypeScript tests','zip|Custom script named zip']);
+    assert.deepEqual(commandRows(base.stdout),['task','patch','admin','update','log','run','help']);
+    for(const args of [['--help'],['-h'],['help']]){
+        const other=await runCli(module,args,forbidWorkspace);
+        assert.deepEqual(other,base);
+    }
+    const copied:string[]=[];
+    assert.deepEqual(await runCli(module,['--clip','--help'],{...forbidWorkspace,copyToClipboard:async text=>{copied.push(text);}}),base);
+    assert.deepEqual(copied,[base.stdout]);
+});
+
+test('admin help exposes moved commands; old and new paths use the same global options and handlers',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-polish-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const admin=await runCli(root,['admin','--help']);
+    assert.equal(admin.status,0,admin.stderr);
+    assert.deepEqual(commandRows(admin.stdout).slice(0,5),['zip','init','clean','debt','config']);
+    for(const command of ['zip','init','clean','debt','config']){
+        const old=await runCli(root,[command,'--help']);
+        const current=await runCli(root,['admin',command,'--help']);
+        assert.equal(old.status,0,old.stderr);
+        assert.equal(current.status,0,current.stderr);
+        assert.equal(current.stdout.replace('Usage: laoban admin ','Usage: laoban '),old.stdout);
+    }
+    const dirs:string[]=[];
+    const zip:CommandServices['zip']=async (ctx,directory)=>{dirs.push(directory);increment(ctx.metrics('zip'),'probe');};
+    const legacy=await runCli(root,['zip','--directory','example','--metrics'],{zip});
+    const moved=await runCli(root,['admin','zip','--directory','example','--metrics'],{zip});
+    assert.deepEqual(moved,legacy);
+    assert.equal(moved.stdout,'Metrics:\n  probe: 1\n');
+    assert.deepEqual(dirs,['example','example']);
+});
+
+test('no project and invalid project leave built-in help available; nested help and invocations never discover the catalogue',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-polish-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const outside=await runCli(root,[]);
+    assert.equal(outside.status,0);assert.equal(outside.stderr,'');assert.match(outside.stdout,/Usage: laoban/);
+    assert.doesNotMatch(outside.stdout,/Project:|Scripts \(declared/);
+    await mkdir(join(root,'.laoban'));
+    await writeFile(join(root,'.laoban','laoban.yaml'),'parents: [missing]');
+    const broken=await runCli(root,['--help']);
+    assert.equal(broken.status,0);assert.equal(broken.stdout,outside.stdout);
+    assert.match(broken.stderr,/Cannot list project scripts: .*missing/);
+    const calls:string[]=[];
+    const scriptExecutor:CommandServices['scriptExecutor']=async(_ctx,_services,request)=>{calls.push('name' in request?request.name:request.command);};
+    const configFiles={...nativeCommandServices(()=>{},()=>{}).configFiles,inspect:async()=>{throw Error('Unexpected config discovery');}};
+    for(const args of [['probe'],['script','probe']]){
+        const result=await runCli(root,args,{configFiles,scriptExecutor});
+        assert.equal(result.status,0,result.stderr);
+    }
+    assert.deepEqual(calls,['probe','probe']);
+    assert.equal((await runCli(root,['admin','--help'],{configFiles})).stderr,'');
+});
+
+
+test('new admin paths preserve nested inspection and read-only command outcomes',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-polish-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    await workspace(root);
+    await writeFile(join(root,'.laoban','debt-types.yaml'),JSON.stringify({duplication:{description:'Duplicated knowledge'}}));
+    for(const args of [['config','tree','--json'],['config','view','--json'],['debt','types','--json'],['init','--list'],['clean','--dry-run']]){
+        const old=await runCli(root,args);
+        const moved=await runCli(root,['admin',...args]);
+        assert.equal(old.status,0,old.stderr);
+        assert.deepEqual(moved,old,args.join(' '));
+    }
+});

@@ -43,9 +43,9 @@ export interface InspectCommandServices {
     readonly executors?:{readonly syntax:ExecutorSyntax};
 }
 
-export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:InspectCommandServices):void{
-    registerDebtCommands(cli, root, services);
-    const config = cli.command(root, 'config');
+export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:InspectCommandServices,parent:C=root,hidden=false):void{
+    registerDebtCommands(cli, root, services,parent,hidden);
+    const config = cli.command(parent, 'config', [], hidden);
     cli.description(config, 'Inspect recursive configuration contributions');
     const configOptions = [
         {flags:'--directory <directory>', description:'Start discovery in this directory'},

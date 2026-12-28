@@ -69,9 +69,9 @@ async function debtCommand(context: ExecutionContext, services: InspectCommandSe
     const view = reportOutcome(selectDebt(knowledge, options), services.error);
     context.output(options.json ? JSON.stringify(options.summary ? {...view, summary: debtSummary(view)} : view, null, 2) + '\n' : renderDebt(view, options.summary));
 }
-export function registerDebtCommands<C>(cli: CliTypeclass<C>, root: C, services: InspectCommandServices): void {
-    const debt = registerCommand(cli, root, {
-        name: 'debt', description: 'Review known qualitative technical debt',
+export function registerDebtCommands<C>(cli: CliTypeclass<C>, root: C, services: InspectCommandServices, parent:C=root, hidden=false): void {
+    const debt = registerCommand(cli, parent, {
+        name: 'debt', hidden, description: 'Review known qualitative technical debt',
         options: [{flags:'-d, --directory <directory>', description:'Start workspace discovery here'},
             {flags:'--component <name>', description:'Select a declared component'},
             {flags:'--type <name>', description:'Select a debt type'},

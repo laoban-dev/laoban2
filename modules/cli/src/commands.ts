@@ -54,13 +54,16 @@ export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCom
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
     cli.option(root,'--clip','Also copy stdout to the system clipboard');
-    registerZipCommands(cli,root,services);
-    registerInitCommands(cli,root,services);
     registerPatchCommands(cli,root,{...services,...patchSessions(services)});
-    registerCleanCommands(cli,root,services);
-    registerInspectCommands(cli,root,services);
     const admin=cli.command(root,'admin');
     cli.description(admin,'Inspect and maintain Laoban projects');
+    // Register the same handlers in admin and retain the previous paths invisibly.
+    for(const [parent,hidden] of [[admin,false],[root,true]] as const){
+        registerZipCommands(cli,root,services,parent,hidden);
+        registerInitCommands(cli,root,services,parent,hidden);
+        registerCleanCommands(cli,root,services,parent,hidden);
+        registerInspectCommands(cli,root,services,parent,hidden);
+    }
     registerWorkerCommands(cli,root,admin,services,launchWorkerScript);
     registerCleanAdminCommands(cli,root,admin,services);
     registerUpdateCommands(cli,root,services);

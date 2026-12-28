@@ -7,9 +7,11 @@ import {runCommander} from './cli.commander';
 export async function runCommandApplication<S extends {readonly copyToClipboard?:(text:string)=>Promise<void>}>(
     args:readonly string[],output:LauncherOutput,
     createServices:(output:LauncherOutput['writeOut'],error:LauncherOutput['writeErr'],scriptOutput:LauncherOutput['writeBytes'])=>S,
-    register:<C>(cli:CliTypeclass<C>,root:C,services:S)=>void
+    register:<C>(cli:CliTypeclass<C>,root:C,services:S)=>void,
+    rootHelp?:(services:S)=>Promise<string>
 ):Promise<number>{
     let enabled=()=>false;
+    let describeRootHelp=async()=>'';
     let copyToClipboard:((text:string)=>Promise<void>)|undefined;
     const chunks:Uint8Array[]=[];
     const encoder=new TextEncoder();
@@ -30,7 +32,8 @@ export async function runCommandApplication<S extends {readonly copyToClipboard?
             enabled=()=>cli.options<{clip?:boolean}>(root).clip===true;
             copyToClipboard=services.copyToClipboard;
             register(cli,root,services);
-        },args,{writeOut,writeErr:output.writeErr});
+            if(rootHelp) describeRootHelp=()=>rootHelp(services);
+        },args,{writeOut,writeErr:output.writeErr},rootHelp?()=>describeRootHelp():undefined);
     }catch(error){
         code=1;
         if(isErrorsException(error))for(const problem of error.errors)output.writeErr('Error: '+problem+'\n');
