@@ -62,7 +62,7 @@ function interpolate(template:string,task:TaskIdentity):string{
 
 const member=(path:string,text:string)=>({path,bytes:new TextEncoder().encode(text)});
 const prefix='.laoban/handover/';
-export async function taskHandover(files:LocalFileAccess,root:string,init:TaskInit,task:TaskIdentity):Promise<{prompt:string;handover:Handover}>{
+export async function taskHandover(files:LocalFileAccess,root:string,init:TaskInit,task:TaskIdentity,extra?:string):Promise<{prompt:string;handover:Handover}>{
     const lines=[interpolate(init.prompt,task).trim(),'',
         'Task identity (use exactly this project and thread for every delivery):',
         'Project: '+task.project,'Thread ID: '+task.id,'Thread title: '+task.title,
@@ -93,6 +93,7 @@ export async function taskHandover(files:LocalFileAccess,root:string,init:TaskIn
         }
         lines.push('');
     }
+    if(extra)lines.push(extra,'');
     const prompt=lines.join('\n').trimEnd()+'\n';
     members.push(member(prefix+'FOR_AI.md',prompt),
         member(prefix+'task.json',JSON.stringify({version:1,project:task.project,thread:{id:task.id,title:task.title}},null,2)+'\n'));

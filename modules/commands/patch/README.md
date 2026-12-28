@@ -55,6 +55,38 @@ missing local files and unknown prompt substitutions are errors. A failed
 context or archive acquisition does not register a thread. The archive is
 created outside the integration lock.
 
+## Restart an existing development task
+
+```powershell
+laoban task restart "Remote Workers" --clip
+laoban task restart remote-workers --clip
+```
+
+Use this when the original AI conversation is lost or you want a fresh one.
+The command matches an exact thread ID first, otherwise a literal
+case-insensitive title. Ambiguous titles require an exact ID; unknown tasks
+require `task start`, and closed threads must first be reopened with
+`laoban patch thread reopen <id>`. Duplicate starts remain errors.
+
+Restart reuses the current initialisation configuration, current source ZIP
+and existing project/thread identity. The handover contains up to ten recent
+recorded deliveries (with commit messages and historical outcomes), current
+outstanding actions from the shared attention view, and up to ten recent
+resolution activities for the selected task. It distinguishes historical
+failures from current outstanding work. The restart is not a resolution
+request: use `task resolve` for the exact original patch and references.
+The source capture is not under the integration lock; if HEAD changes while
+preparing the restart, retry for current context.
+
+Both start and restart record ordinary `task-start` / `task-restart` sessions
+with project/thread identity and the archive path on success. Failed
+preparation does not claim a successful handover. Restart neither writes the
+thread registry nor changes Git, patch numbers, tags, check results or
+resolution evidence. The old conversation may still deliver under the same
+thread and normal intake rules apply. A handover records preparation, not
+upload, paste or AI conversation liveness. There is no additional task store
+or cache; session evidence is acquired through the existing semantic port.
+
 ## Receive a delivery
 
 In machine-local `.laoban/config.yaml` (not committed):

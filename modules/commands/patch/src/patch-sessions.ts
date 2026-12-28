@@ -4,6 +4,7 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import {value,makeErrorFromException} from '@laoban/errors';
 import {compileSessionQuery,historyTable} from '@laoban/command-history';
 import type {PatchServices,DeliveryHistoryRecord} from './index';
+import type {PreparedTaskHandover} from './task-handover';
 import {batchLabel,readVerificationBatch} from './delivery/verification-batch';
 import {parseManifest} from './delivery/manifest';
 import {legacyNumbers,parsePatchIds} from './patch-ids';
@@ -15,7 +16,7 @@ import type {SessionDataAccess} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
-export function patchSessions(services:ScriptCommandServices & Pick<PatchServices,'patchAccess'> & {readonly sessionData:SessionDataAccess}):Pick<PatchServices,'recordDelivery'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'|'readPlannerEvidence'|'persistLegacyPatchNumbers'>{
+export function patchSessions(services:ScriptCommandServices & Pick<PatchServices,'patchAccess'> & {readonly sessionData:SessionDataAccess}):Pick<PatchServices,'recordDelivery'|'recordTaskHandover'|'recordResolution'|'deliveryHistory'|'verifyPatch'|'readDeliverySessions'|'readPlannerEvidence'|'persistLegacyPatchNumbers'>{
     const snapshot=async(root:string):Promise<GitSnapshot>=>{
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
@@ -77,6 +78,23 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
             reportOutcome(session.finalisation,services.error);
             if(failed)throw failure;
             if(!session.succeeded)throw Error('Delivery session evidence could not be recorded');
+        },
+        recordTaskHandover:async(root,task,action,clock,work)=>{
+            const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
+            const taskIdentity={project:task.project,thread:{id:task.id,title:task.title},action};
+            const git=await snapshot(root);
+            let prepared:PreparedTaskHandover|undefined;
+            const session=reportOutcome(await runSession(store,defaultSessionRecording,
+                {request:{name:'task'},args:[action,task.id],metadata:{command:'task',git,taskHandover:taskIdentity}},undefined,
+                async()=>{
+                    try{prepared=await work();return {commands:value({succeeded:true}),evidence:[]};}
+                    catch(e){return {commands:makeErrorFromException('Task '+action,e),evidence:[]};}
+                },clock,'task-'+action,{completionMetadata:async()=>({git:await snapshot(root),
+                    taskHandover:{...taskIdentity,...(prepared?{archive:prepared.archive}:{})}})}),services.error);
+            reportOutcome(session.finalisation,services.error);
+            reportOutcome(session.commands,services.error);
+            if(!session.succeeded||!prepared)throw Error('Task handover session evidence could not be recorded');
+            return prepared;
         },
         recordResolution:async(root,result,work)=>{
             const action=result.noChange?'no-change':result.ignored?'ignore':'resolve';

@@ -11,7 +11,10 @@ import {compileSessionQuery} from '@laoban/command-history';
 import {presentAttention,presentThreads,presentTaskStatus} from './status-presentation';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification,checkedRevision} from './attention';
 import type {VerificationState} from './attention';
-import {loadTaskInit,taskHandover,taskId} from './task-init';
+import {taskId} from './task-init';
+import type {TaskIdentity} from './task-init';
+import {prepareTaskHandover,restartThread,restartContext,duplicateTaskMessage} from './task-handover';
+import type {PreparedTaskHandover,TaskHandoverAction} from './task-handover';
 import {allocatePatchId,parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
 import {taskPatches,resolutionActivities,resolutionLinks} from './task-activity';
 import type {ResolutionResult,ResolutionActivity,ResolutionLink,TaskPatch} from './task-activity';
@@ -38,7 +41,7 @@ import type {Receipt} from './delivery/receipt';
 import {scope} from './project-scope';
 import type {Scope,ScopeAccess,ScopeServices} from './project-scope';
 import {threadViews,saveThread} from './threads/registry';
-import type {ThreadWriter,ThreadRecord,CheckState} from './threads/registry';
+import type {ThreadWriter,ThreadRecord,CheckState,ThreadView} from './threads/registry';
 import {changeThread} from './threads/lifecycle';
 import {discover} from './inbox/discovery';
 import type {Discovered} from './inbox/discovery';
@@ -94,6 +97,7 @@ export interface PatchServices extends ScopeServices,InboxServices {
     readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession,failureContext?:ScriptInvocationEvidence,forceWorker?:boolean)=>Promise<void>;
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
     readonly copyToClipboard?:ClipboardWriter;
+    readonly recordTaskHandover:(root:string,task:TaskIdentity,action:TaskHandoverAction,clock:()=>Date,work:()=>Promise<PreparedTaskHandover>)=>Promise<PreparedTaskHandover>;
     readonly recordResolution:(root:string,result:ResolutionResult,work:(session:string)=>Promise<void>)=>Promise<void>;
     readonly readDeliverySessions:(root:string,project?:string,gitDirectory?:string)=>Promise<readonly DeliveryHistoryRecord[]>;
     readonly persistLegacyPatchNumbers:(root:string,history:readonly TaskPatch[])=>Promise<void>;
@@ -267,10 +271,10 @@ export interface AttentionItem {
     deliverySession?:string|undefined;checkedRevision?:string|undefined;candidateNumbers?:number[]|undefined;failureScopes?:readonly string[]|undefined;failureIds?:readonly string[]|undefined;
     number?:number|undefined;key?:string|undefined;batch?:VerificationBatch|undefined;investigationResult?:InvestigationAssessment<ResolutionActivity>|undefined;responses?:ResolutionLink[]|undefined;inspectSession?:string|undefined;correction?:CorrectionAssessment|undefined;
 }
-async function attention(s:PatchServices,q:Scope){
+async function attention(s:PatchServices,q:Scope,knownThreads?:ThreadView[]){
     const a=s.patchAccess;
     const [records,threads,receipt,revisionHistory]=await Promise.all([
-        s.readDeliverySessions(q.root,q.project,q.gitDirectory),threadViews(a,q.root,q.gitDirectory),a.readReceipt(q.root,q.gitDirectory).then(parseReceipt),a.revisionHistory?.(q.root,q.head)]);
+        s.readDeliverySessions(q.root,q.project,q.gitDirectory),knownThreads??threadViews(a,q.root,q.gitDirectory),a.readReceipt(q.root,q.gitDirectory).then(parseReceipt),a.revisionHistory?.(q.root,q.head)]);
     const ancestry=revisionHistory&&revisionAncestry(revisionHistory);
     const reachable=ancestry?.ancestors(q.head);
     // A single revision snapshot replaces the per-pair merge-base processes.
@@ -412,14 +416,20 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             const thread=o.id??taskId(title);
             if(!nonblank(title)||!id(thread))throw Error('Invalid task title or ID; use --id with a valid development thread ID');
             const q=await scope(s,o),a=s.patchAccess;
-            if((await threadViews(a,q.root,q.gitDirectory)).some(t=>t.id===thread))throw Error('Thread already exists: '+thread+'; choose a distinct --id');
-            const init=await loadTaskInit(s.configFiles,q.root,s.formats);
-            const {prompt,handover}=await taskHandover(s.configFiles,q.root,init,{project:q.project,id:thread,title});
-            // A failed context acquisition or ZIP must not create a thread.
-            // Archive outside the transaction lock; only registry mutation is serialised.
-            const archive=await s.rebaseArchive(context,q.root,handover);
-            await a.lock(q.root,()=>changeThread(a,q.root,s.output,thread,'start',title,q.gitDirectory),q.gitDirectory);
+            const existing=(await threadViews(a,q.root,q.gitDirectory)).find(t=>t.id===thread);
+            if(existing)throw Error(duplicateTaskMessage(existing));
+            const {archive,prompt}=await prepareTaskHandover(s,context,q,{project:q.project,id:thread,title},'start');
             s.output('Task: '+title+' ('+thread+')\nStarter ZIP: '+archive+'\n\n'+prompt);
+        })});
+    registerCommand(cli,task,{name:'restart',description:'Prepare a fresh AI conversation for an existing development thread',
+        arguments:[{syntax:'<task>',description:'Exact thread ID or unambiguous task title'}],
+        options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
+        action:async([selector]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async context=>{
+            const q=await scope(s,o),threads=await threadViews(s.patchAccess,q.root,q.gitDirectory);
+            const thread=restartThread(threads,selector),view=await attention(s,q,threads);
+            if(view.headMoved)throw Error('HEAD changed while acquiring task history; retry task restart');
+            const {archive,prompt}=await prepareTaskHandover(s,context,q,{project:q.project,id:thread.id,title:thread.title},'restart',restartContext(view,thread));
+            s.output('Restarted task: '+thread.title+' ('+thread.id+')\nRestart ZIP: '+archive+'\n\n'+prompt);
         })});
     registerCommand(cli,task,{name:'status',description:'Overview of active tasks; supply a pattern for detailed task history',
         arguments:[{syntax:'[pattern]',description:'Case-insensitive task title or ID regular expression'}],

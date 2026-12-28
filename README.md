@@ -170,11 +170,17 @@ Review ZIPs include `.laoban/review.json` with the Git revision and working-tree
 ### Receive an AI change delivery
 
 ```powershell
+laoban task start "Workers" --clip
+laoban task restart workers --clip
 laoban patch receive
 laoban patch status
 laoban patch threads
 laoban patch status --all
 ```
+
+`task restart` creates a fresh source and context handover for a new AI conversation
+without creating a new development thread. The task title, ID and previous
+deliveries remain unchanged. Start and restart are recorded as ordinary sessions.
 
 `patch status` shows outstanding deliveries, project verification and handover evidence; `patch threads` groups outstanding work by development thread. `patch status --all` retains the recorded delivery history. Laoban finds incoming delivery ZIPs in the configured Downloads directory,
 checks whether they apply, commits the newest eligible change and advances its
