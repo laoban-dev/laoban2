@@ -234,6 +234,17 @@ same change and attempt require explicit selection. Conflicts do not stop
 independent deliveries; a dirty tree or interrupted transaction may require
 recovery before further integration.
 
+Batch receive separates successful integration and definitive verification
+from outstanding attention and actual failures. A present or subject-only
+match, a closed task found during discovery, or an invalid discovered archive
+requires attention but does not fail independent intake. Deferred or
+inconclusive verification is not counted as verified. The summary reports
+integration and proof separately from attention and failures. Receive
+returns zero when no operation failed, even if attention remains. A rejected
+rebase attempt, failed check, unsafe Git transaction, or failed explicit
+selection retains its nonzero exit code; already requested rebases remain
+quiet. Use task resolve to inspect outstanding actions.
+
 `receive` requires a clean working tree and index, a checked-out branch and no
 Git operation underway. It validates the package and first checks ordinary Git
 applicability against current HEAD. If the patch is not directly applicable and

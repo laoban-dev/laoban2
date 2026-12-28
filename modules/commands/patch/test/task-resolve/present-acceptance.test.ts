@@ -19,7 +19,8 @@ test('present rebase response can be accepted by number without integrating or c
     await f.put('source.txt','changed\n');await f.put('other.txt','also changed\n');
     f.git('add','.');f.git('commit','-qm','manual work with other changes');
     const head=f.sha();
-    const receive=await f.bad('receive');
+    const receive=await f.run('receive');
+    assert.equal(receive.status,0,receive.stderr);
     assert.match(receive.stdout,/PRESENT\s+attempt-2.zip/);
     assert.match(receive.stdout,/Next: laoban task resolve/);
     const view=await linkedStatus(f);

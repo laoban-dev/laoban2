@@ -16,6 +16,9 @@ import {localVerificationBatch} from './local-batch';
 import {captureIntegrationImpact} from '../evidence/integration';
 import {deliveryProgressLabel} from './progress';
 import type {DeliveryProgressTask} from './progress';
+import {batchOutcome} from './batch-outcome';
+import type {DeliveryAttempt} from './batch-outcome';
+import {formatBatchOutcome} from './batch-presentation';
 
 export type VerificationJob={readonly kind:'verify';readonly revision:string;readonly filename?:string;readonly message?:string;readonly task?:DeliveryProgressTask};
 export type RebaseJob={readonly kind:'rebase';readonly revision:string;readonly pkg:Package;readonly problem?:string;readonly conflicts?:readonly string[]};
@@ -43,15 +46,15 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
     const {groups,invalid}=groupArrivals(found,q.project);
     for(const entry of invalid)show(s,[entry],o);
     const scheduled:Promise<void>[]=[];
-    const failures:unknown[]=[];
+    const attempts:DeliveryAttempt[]=[];
     const local=localVerificationBatch();
     let closeIntake!:()=>void;
     const intakeComplete=new Promise<void>(resolve=>{closeIntake=resolve;});
-    let integrated=0,rebased=0,attempted=0,attention=invalid.length>0;
     // Treat a failure before a Git transaction completed as terminal for intake;
     // the recovery receipt/working tree may need human intervention.
     const launch=async(entries:readonly Discovered[])=>{
         const result:DeliveryResult={phase:'integrating'};
+        const attempt:DeliveryAttempt={result};attempts.push(attempt);
         let signal!: (job:AfterTransaction|undefined)=>void;
         const transactionDone=new Promise<AfterTransaction|undefined>(resolve=>{signal=resolve;});
         let transactionFinished=false;
@@ -60,7 +63,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
                 const current={...q,head:await a.head(q.root)};
                 return jobs.receive(current,entries,result,session);
             },q.gitDirectory);
-            transactionFinished=true;
+            attempt.job=job;transactionFinished=true;
             await captureIntegrationImpact(s.impactService,q.root,result,session,context);
             if(job?.kind==='verify'&&o.deferCheck){
                 signal(job);await deferVerification(s,result,session);return;
@@ -72,14 +75,10 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
             }
             signal(job);
             await jobs.finish(job,result,session,q.dispatch?()=>intakeComplete:undefined);
-        }).catch(error=>{failures.push(error);}).finally(()=>{if(!transactionFinished)signal(undefined);});
+        }).catch(error=>{attempt.failure={error};}).finally(()=>signal(attempt.job));
         scheduled.push(done);
         const job=await transactionDone;
-        if(!transactionFinished){attempted++;await done;return false;}
-        if(job)attempted++;
-        if(job?.kind==='attention')attention=true;
-        if(job?.kind==='verify')integrated++;
-        if(job?.kind==='rebase')rebased++;
+        if(!transactionFinished){await done;return false;}
         // Rebase ZIP acquisition is outside the lock, but finish it before
         // this batch changes HEAD again. Local checks start after intake.
         if(job?.kind!=='verify'||o.deferCheck)await done;
@@ -100,14 +99,13 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
             const ok=await launch(entries);
             if(!ok&&(await a.readReceipt(q.root,q.gitDirectory)||await a.status(q.root)))break;
         }
-        if(!attempted&&!attention)s.output('No new deliveries.\n');
-        if(invalid.length)s.output('Next: laoban task resolve\n');
     }finally{
         closeIntake();
         if(!q.dispatch&&!o.deferCheck)await local.verify(async()=>!await a.readReceipt(q.root,q.gitDirectory)&&!await a.status(q.root),
             m=>jobs.verify({kind:'verify',revision:m.revision,filename:m.filename},m.result,m.session),s.output);
         await Promise.all(scheduled);
-        if(attempted>1)s.output('Batch: '+integrated+' integrated, '+rebased+' rebase required, '+failures.length+' unsuccessful delivery session(s).\n');
-        if(failures.length)throw failures[0];
+        const outcome=batchOutcome(attempts,invalid.length);
+        s.output(formatBatchOutcome(outcome));
+        if(outcome.failures.length)throw outcome.failures[0]!.error;
     }
 }

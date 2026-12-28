@@ -199,8 +199,8 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     if(await a.status(q.root))throw Error('Working tree or index is not clean; no delivery applied');
     const decision=decideReceive(await scan(s,q,o,found),o);
     if(decision.notices.length)show(s,decision.notices,o);
-    if(decision.kind==='blocked'){s.output('Next: laoban task resolve\n');throw Error('No eligible delivery');}
-    if(decision.kind==='attention'){s.output('Next: laoban task resolve\n');return {kind:'attention'};}
+    if(decision.kind==='failure'){s.output('Next: laoban task resolve\n');throw Error('No eligible delivery');}
+    if(decision.kind==='attention'){if(o.file)s.output('Next: laoban task resolve\n');return {kind:'attention'};}
     if(decision.kind==='skip'){
         if(o.file)s.output('No new deliveries.\n');
         return;

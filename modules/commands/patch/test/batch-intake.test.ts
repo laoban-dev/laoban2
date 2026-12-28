@@ -84,7 +84,7 @@ for(const dispatch of [false,true])test('deferred batch never starts '+(dispatch
     assert.equal(f.results[0]?.phase,'check deferred');assert.equal(f.results[2]?.phase,'check deferred');
     assert.equal(f.results[0]?.revision,revision(1));assert.equal(f.results[2]?.revision,revision(3));
     assert.ok(f.results.every(r=>r.check===undefined));
-    assert.match(f.output(),/2 integrated, 1 rebase required/);
+    assert.match(f.output(),/2 integrated \(0 verified\), 2 needs attention, 1 failed \(1 rebase required\)/);
 });
 
 for(const move of [false,true])test('local batch checks once after intake; '+(move?'moving HEAD is inconclusive':'all members share final revision proof'),async()=>{
@@ -115,7 +115,7 @@ test('failed worker check waits for intake before handover and later passing wor
     assert.equal(f.results[1]?.check,true);assert.ok(f.results.every(r=>r.headMoved===false));
     assert.ok(f.events.indexOf('archive')>f.events.indexOf('receive:last'));
     assert.match(f.handover(),/Failure report: failure.md/);
-    assert.match(f.output(),/2 integrated, 0 rebase required, 1 unsuccessful/);
+    assert.match(f.output(),/2 integrated \(1 verified\), 1 failed/);
 });
 
 test('a dirty shared local check is inconclusive even when HEAD stays put',async()=>{

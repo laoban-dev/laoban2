@@ -39,7 +39,7 @@ test('batch commits oldest first, skips genuine conflicts, offers exact revision
         const history=await f.ok('status','--all','--json');assert.match(history,/"task": "Remote Workers"/);
     }finally{held.resolve();await receiving;}
     const result=await receiving;assert.notEqual(result.status,0,result.stdout);
-    assert.match(result.stdout,/2 integrated, 1 rebase required/);
+    assert.match(result.stdout,/2 integrated and verified, 1 failed \(1 rebase required\)/);
     assert.match(result.stdout,/Queuing laoban check — Remote Workers — #\d+ \(attempt 1\)/);
     assert.match(result.stdout,/Verification offered — Remote Workers — #\d+ \(attempt 1\) to worker-first\.zip/);
     assert.equal((await status(f)).items.filter(r=>r.state==='check offered').length,0);

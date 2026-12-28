@@ -65,12 +65,17 @@ test('receive distinguishes historical evidence from unresolved diagnosis and bl
     assert.deepEqual(decideReceive(rows,{}),{kind:'skip',notices:[]});
     assert.deepEqual(decideReceive(rows,{full:true}),{kind:'skip',notices:rows});
     assert.deepEqual(decideReceive([rows[2]!],{file:'legacy.zip'}),{kind:'skip',notices:[rows[2]!]});
-    assert.deepEqual(decideReceive([rows[4]!],{file:'wrong.zip'}),{kind:'blocked',notices:[rows[4]!]});
+    assert.deepEqual(decideReceive([rows[4]!],{file:'wrong.zip'}),{kind:'failure',notices:[rows[4]!]});
     const likely:Candidate={path:'likely.zip',state:'likely-applied'};
     assert.deepEqual(decideReceive([...rows,likely],{}),{kind:'attention',notices:[likely]});
-    for(const state of ['present','blocked','invalid','closed-thread','applied'] as const){
+    for(const state of ['blocked','applied','invalid'] as const){
         const blocker:Candidate={path:state+'.zip',state};
-        assert.deepEqual(decideReceive([...rows,blocker],{}),{kind:'blocked',notices:[blocker]});
+        assert.deepEqual(decideReceive([...rows,blocker],{}),{kind:'failure',notices:[blocker]});
+    }
+    for(const state of ['present','closed-thread'] as const){
+        const row:Candidate={path:state+'.zip',state};
+        assert.deepEqual(decideReceive([...rows,row],{}),{kind:'attention',notices:[row]});
+        assert.deepEqual(decideReceive([row],{file:row.path}),{kind:state==='present'?'attention':'failure',notices:[row]});
     }
     for(const state of ['new','conflict'] as const){
         const next:Candidate={path:state+'.zip',state};

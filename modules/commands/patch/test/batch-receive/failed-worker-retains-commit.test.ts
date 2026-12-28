@@ -15,7 +15,7 @@ test('a failed worker check retains its commit and handover without preventing a
     };
     const result=await runCli(f.root,['patch','receive'],{scriptExecutor:executor});
     assert.notEqual(result.status,0,result.stdout);
-    assert.match(result.stdout,/2 integrated, 0 rebase required, 1 unsuccessful/);
+    assert.match(result.stdout,/2 integrated \(1 verified\), 1 failed/);
     assert.match(result.stdout,/AI handover ZIP:/);
     assert.match(f.git('log','-2','--format=%B'),/Change-Id: fails/);
     assert.match(f.git('log','-1','--format=%B'),/Change-Id: passes/);

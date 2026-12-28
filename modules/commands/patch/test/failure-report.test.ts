@@ -41,7 +41,7 @@ test('shared local failure report names all member deliveries and the actual che
     assert.ok(report.includes(f.sha()));
     assert.equal(failed.stdout.match(/^Failure report: /gm)?.length,1);
     assert.equal(failed.stdout.match(/^Running laoban check/gm)?.length,1);
-    assert.match(failed.stdout,/2 integrated, 1 rebase required/);
+    assert.match(failed.stdout,/2 integrated \(0 verified\), 3 failed \(1 rebase required\)/);
     const rows=(await status(f)).items;
     const failures=rows.filter(r=>r.state==='check failed');
     assert.deepEqual(failures.map(r=>r.filename).sort(),['first.zip','second.zip']);

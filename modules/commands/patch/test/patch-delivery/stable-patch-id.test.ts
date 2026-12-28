@@ -26,6 +26,6 @@ test('manual commit is identified by stable patch ID even with a different commi
     assert.equal((await f.ok('receive')).trim(),'No new deliveries.');
     // Once the proof is outside the configured history window, never silently accept uncertainty.
     await f.put('.laoban/config.yaml',JSON.stringify({patches:{directory:f.incoming,gitHistoryDepth:1}}));
-    const uncertain=await f.bad('receive');assert.match(uncertain.stdout,/PRESENT  legacy\.zip/);
+    const uncertain=await f.run('receive');assert.equal(uncertain.status,0,uncertain.stderr);assert.match(uncertain.stdout,/PRESENT  legacy\.zip/);
     assert.match(uncertain.stdout,/Next: laoban task resolve/);assert.doesNotMatch(uncertain.stdout,/No new deliveries/);
 });

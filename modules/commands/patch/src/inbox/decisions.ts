@@ -45,19 +45,23 @@ export function eligibleDeliveries(rows:readonly Candidate[]):Candidate[]{
 }
 /** Intake has three non-integrating outcomes: proven historical work, a
  * diagnosis requiring inspection, or a blocker. Visibility is not eligibility. */
+const attentionRequired=(row:Candidate)=>['present','likely-applied','closed-thread'].includes(row.state);
 const historicalReceive=(row:Candidate)=>['committed','superseded','already-applied','ignored','wrong-project'].includes(row.state);
 export type ReceiveDecision=
     | {kind:'receive';eligible:readonly Candidate[];notices:readonly Candidate[]}
     | {kind:'skip';notices:readonly Candidate[]}
     | {kind:'attention';notices:readonly Candidate[]}
-    | {kind:'blocked';notices:readonly Candidate[]};
+    | {kind:'failure';notices:readonly Candidate[]};
 export function decideReceive(rows:readonly Candidate[],o:{file?:string;full?:boolean}):ReceiveDecision{
     const eligible=eligibleDeliveries(rows);
     const notices=rows.filter(row=>!historicalReceive(row)||o.full||o.file);
     if(eligible.length)return {kind:'receive',eligible,notices:notices.filter(row=>historicalReceive(row)||row.state==='likely-applied')};
-    if(rows.some(row=>!historicalReceive(row)&&row.state!=='likely-applied'))return {kind:'blocked',notices};
-    if(o.file&&!rows.some(row=>row.state!=='wrong-project'))return {kind:'blocked',notices};
-    if(rows.some(row=>row.state==='likely-applied'))return {kind:'attention',notices};
+    if(rows.some(row=>!historicalReceive(row)&&!attentionRequired(row)))return {kind:'failure',notices};
+    // Invalid scan results may also represent a Git inspection failure.
+    // Discovery-only malformed downloads are handled separately by batch intake.
+    // An explicitly selected closed or foreign package cannot fulfil the request.
+    if(o.file&&(!rows.some(row=>row.state!=='wrong-project')||rows.some(row=>row.state==='closed-thread')))return {kind:'failure',notices};
+    if(rows.some(attentionRequired))return {kind:'attention',notices};
     return {kind:'skip',notices};
 }
 
