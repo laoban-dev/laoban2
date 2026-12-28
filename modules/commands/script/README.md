@@ -29,11 +29,13 @@ semantics. Use `--verbose` for the original live output.
 An actual failed `laoban check`, `laoban compile` or `laoban test` writes and prints a compact `laoban-failure-<session>.md` in its existing session directory. Upload this file first when asking an AI to diagnose the failure. It contains the validation invocation identity, Git start/end evidence, failed module reports, failed commands, missing evidence (not invented failures), bounded output tails when no structured details exist, and a reference to the full logs. Successful invocations and planning previews do not create a report. Nested validation invocations use their invocation directory. The original command outcome is unchanged.
 
 All three commands default to a compact console: session, work starting and finishing with elapsed times, observed compilation and test totals,
-bounded warnings, outcome counts and the report path on failure. Failed validation
-also shows bounded module diagnostics, native output tails when structured errors
-are unavailable, a count and examples of missing or incomplete reports (not
-confirmed failures), and session-specific package log commands. Known compile and
-test failures include focused recheck commands. Full producer output and all
+bounded warnings, a short outcome and the report path on failure. Failed validation
+shows up to three failed report previews (project-relative paths, first cause and
+short assertion diff rather than a stack trace), native output tails when structured
+errors are unavailable, and a count and one example of missing or incomplete reports
+(not confirmed failures). A single inspection command points to the package when
+there is one known failed package, or the whole session otherwise. Other test
+outcomes are not counted as failed assertions. Full producer output and all
 original observations remain in the session logs and archived reports. Use `--verbose`
 for the old live output, `--show-command` to see resolved commands, or
 `laoban log --session <id>` from the selected project to inspect all output.

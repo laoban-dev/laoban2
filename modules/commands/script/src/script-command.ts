@@ -89,7 +89,7 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
             }catch(problem){services.error('Could not write '+capture.script+' failure report: '+String(problem)+'\n');}
             if(!options.verbose&&isPublicationScript(capture.script)&&!(capture.session?.invocationId&&isPublicationScript(capture.session.rootCommand)))
                 context.output(renderPublicationNextSteps(capture,hadExecutionSession));
-            if(!options.verbose&&capture.session&&capture.root&&(isPublicationScript(capture.script)?hadExecutionSession:reportWritten)&&
+            if(!options.verbose&&capture.session&&capture.root&&isPublicationScript(capture.script)&&hadExecutionSession&&
                 !(capture.session.invocationId&&isPublicationScript(capture.session.rootCommand)))
                 context.output('Full logs (from '+capture.root+'): laoban log --session '+capture.session.id+'\n');
         }

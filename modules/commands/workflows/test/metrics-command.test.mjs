@@ -47,11 +47,13 @@ test('real make check renders declarative summary from its own session after fai
     assert.equal(plan.nodes[3].action.stopOnError,false);
     const empty=run('check','--dry-run','--json','-m','^a$');assert.equal(empty.status,0,empty.stderr);assert.deepEqual(JSON.parse(empty.stdout).nodes,[]);
     const result=run('check');assert.notEqual(result.status,0,result.stdout);
-    assert.match(result.stderr,/exit code 1/);
-    assert.match(result.stdout,/Observed tests \(1 report\(s\)\): 1 passed, 1 failed, 2 total/);
+    assert.match(result.stderr,/Check FAILED/);
+    assert.match(result.stdout,/Tests: 1 passed, 1 failed \(2 total; 1 observed report\(s\)\)/);
     assert.doesNotMatch(result.stdout,/TOTAL \(1\)\s+test\s+module\s+cumulative/);
     const sessions=await readdir(join(local,'sessions'));const session=sessions.find(s=>s.endsWith('-check'));
     assert.ok(session);assert.ok(result.stdout.includes('Session: '+session));
+    const failure=await readFile(join(local,'sessions',session,'laoban-failure-'+session+'.md'),'utf8');
+    assert.match(failure,/Exit code 1/);assert.match(failure,/intentional failure/);
     assert.doesNotMatch(result.stdout,/modules\/a\/test-results.json|"tests":999/);
     const recorded=JSON.parse(await readFile(join(local,'sessions',session,'result.json'),'utf8'));
     assert.equal(recorded.commandsSucceeded,false);assert.equal(recorded.commands.value.results.at(-1).kind,'success');

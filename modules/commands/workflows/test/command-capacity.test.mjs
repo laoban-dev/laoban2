@@ -273,7 +273,7 @@ process.exitCode=fail?7:0;`);
     const profiles=ok(await store.readProfile()).filter(r=>r.script==='compile'&&r.attribution?.module===null);
     assert.equal(profiles.length,6);
     assert.equal(new Set(profiles.map(r=>r.workspaceStep)).size,1);
-    assert.match(r.stderr,/3 command\(s\) passed, 3 failed, 1 blocked/);
+    assert.match(r.stderr,/Check FAILED — 1 command\(s\) blocked/);
     const reportPath=r.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
     assert.ok(reportPath,r.stdout+r.stderr);
     const failure=await readFile(reportPath,'utf8');

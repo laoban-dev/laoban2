@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createFailureEvidence,renderValidationFailureDetails} from '../src/failure-report';
+import {createFailureEvidence,renderValidationFailureDetails,renderFailureReport,renderValidationObservations} from '../src/failure-report';
 import type {StatusRecord} from '@laoban/session';
 
 const session='2026-12-26-075-publish';
@@ -28,12 +28,7 @@ test('console projects the exact underlying test and compiler causes, not succes
         '  src/index.ts(3,4): error TS2322: Type mismatch',
         'Missing or incomplete reports (not confirmed failures) (1):',
         '  modules/remaining/result.json: report missing (no observation recorded)',
-        'Inspect failing packages:',
-        '  laoban log -p @scope/compile --session '+session,
-        '  laoban log -p @scope/inspect --session '+session,
-        'After correcting the failure, recheck affected packages:',
-        '  laoban test --build --module "^@scope/inspect$"',
-        '  laoban compile --build --module "^@scope/compile$"',
+        'Inspect: laoban log --session '+session,
         ''
     ].join('\n'));
 });
@@ -47,12 +42,41 @@ test('unstructured command tail retains the final error; independent failures an
     }
     const console=renderValidationFailureDetails(e);
     assert.match(console,/Reported failures \(270\)/);
-    assert.match(console,/265 additional entries/);
+    assert.match(console,/267 more/);
     assert.match(console,/Missing or incomplete reports \(not confirmed failures\) \(270\)/);
-    assert.match(console,/267 additional entries/);
+    assert.match(console,/269 more/);
     assert.match(console,/ACTUAL NATIVE ERROR/);
-    assert.doesNotMatch(console,/assertion 269|missing 269|x{701}/);
+    assert.doesNotMatch(console,/assertion 269|missing 269|x{181}/);
     assert.ok(console.length<2500);
+});
+
+test('Windows assertion diff is a short project-relative preview; the persisted report is unchanged',()=>{
+    const e=createFailureEvidence('check');
+    e.root='C:/git/laoban2';
+    e.session={id:session,rootCommand:'check',event:async()=>{}};
+    const diagnostic=['global help and nested command help — C:\\git\\laoban2\\modules\\cli\\test\\cli.test.mjs:14:1',
+        'AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:',
+        '+ actual - expected','  [',"    'git',","+   'impact',","    'module-graph',",'  ]',
+        '    at TestContext.<anonymous> (C:/git/laoban2/modules/cli/test/cli.test.mjs:28:12)'].join('\n');
+    e.status(record('laoban','test',[diagnostic,'another failure']));
+    const console=renderValidationFailureDetails(e);
+    assert.match(console,/modules[\\/]cli[\\/]test[\\/]cli.test.mjs:14:1/);
+    assert.match(console,/AssertionError.*strictly deep-equal/);
+    assert.match(console,/\+   'impact'/);
+    assert.match(console,/More diagnostics in session/);
+    assert.doesNotMatch(console,/C:[/\\]git|TestContext|module-graph|another failure/);
+    assert.match(console,/Inspect: laoban log -p laoban --session /);
+    const full=renderFailureReport(e,Error('failed'),{kind:'unavailable',reason:'test'});
+    assert.match(full,/TestContext/);
+    assert.match(full,/another failure/);
+    assert.match(full,/C:\\git/);
+});
+
+test('observed totals do not equate other tests or failed suites with failed assertions',()=>{
+    const e=createFailureEvidence('check');
+    e.status({...record('a','test',[]),metrics:{tests:10,passed:6,failed:1,skipped:2,todo:1,failedSuites:1}});
+    e.status({...record('b','compile',[],true),metrics:{compileErrors:0}});
+    assert.equal(renderValidationObservations(e),'Compilation: 1/1 observed reports passed.\nTests: 6 passed, 1 failed, 3 other outcomes (10 total; 1 observed report(s)). 1 failed test suite(s).\n');
 });
 
 test('nested publish presents the validation cause before the parent failures and blocks later release steps',async t=>{
@@ -91,7 +115,7 @@ test('nested publish presents the validation cause before the parent failures an
     assert.match(r.stdout,/@fixture\/inspect — test\s+validate-command\.test\.ts:18:4 — expected missing-build-script; actual missing description/);
     assert.doesNotMatch(r.stdout,/IRRELEVANT SUCCESS/);
     assert.match(r.stdout,/Missing or incomplete reports \(not confirmed failures\) \(1\):\s+invalid\/result.json: report incomplete or invalid/);
-    assert.ok(r.stdout.includes('laoban test --build --module "^@fixture/inspect$"'));
+    assert.doesNotMatch(r.stdout,/After correcting the failure/);
     const sessions=join(root,'.laoban','sessions');
     const ids=await readdir(sessions);
     assert.equal(ids.length,1);

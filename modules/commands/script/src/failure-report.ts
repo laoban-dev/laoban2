@@ -162,25 +162,47 @@ export function renderPublicationNextSteps(e:FailureEvidence,hadExecutionSession
     return ['Next steps:',...advice.map(line=>'  '+line)].join('\n')+'\n';
 }
 
-/** Compact console presentation, based only on this invocation. Counts refer
- * to commands, not inferred module outcomes. Compilation and test totals cover observed reports. */
+/** Console status is independent of report counts: missing evidence and
+ * command failures must not be mistaken for successful validation. */
 export function renderValidationSummary(result:RunResult,e:FailureEvidence,firstScript:string|undefined):string {
     const failed=result.results.filter(r=>r.kind==='failed');
-    const passed=result.results.filter(r=>r.kind==='success').length;
     const first=failed[0];
     const detail=first?.kind==='failed'?(isErrors(first.outcome)?first.outcome.errors[0]:'exit code '+(first.outcome.value.kind==='exited'?first.outcome.value.code:'unknown')):undefined;
-    const summary=scriptLabel(e.script)+' '+(result.succeeded&&!e.recording.length?'PASSED':'FAILED')+': '+passed+' command(s) passed, '+failed.length+' failed, '+e.blocked+' blocked'
-        +(e.recording.length?'; '+e.recording.length+' recording/reporting error(s)':'')+'.';
-    const problem=detail??e.recording[0];
-    return summary+(problem?' First '+(detail?'failed command'+(firstScript?' ('+firstScript+')':''):'reporting error')+': '+clean(problem,240).replace(/\n/g,' '):'');
+    const problems=[
+        ...(detail&&!e.failureCount&&!e.commandCount?[(firstScript??'Command')+': '+clean(detail,160).replace(/\n/g,' ')]:[]),
+        ...(e.blocked?[e.blocked+' command(s) blocked']:[]),
+        ...(e.recording.length?[e.recording.length+' recording/reporting error(s)']:[])
+    ];
+    return scriptLabel(e.script)+' '+(result.succeeded&&!e.recording.length?'PASSED':'FAILED')+(problems.length?' — '+problems.join('; '):'');
 }
 export function renderValidationObservations(e:FailureEvidence):string {
     const lines:string[]=[];
-    if(e.compilation.reports)lines.push('Observed compilation ('+e.compilation.reports+' report(s)): '+e.compilation.passed+' passed, '+e.compilation.failed+' failed, '+e.compilation.errors+' compiler error(s).');
-    if(e.tests.reports)lines.push('Observed tests ('+e.tests.reports+' report(s)): '+e.tests.passed+' passed, '+e.tests.failed+' failed, '+e.tests.total+' total.'+(e.tests.failedSuites?' '+e.tests.failedSuites+' failed test suite(s).':''));
+    if(e.compilation.reports)lines.push('Compilation: '+e.compilation.passed+'/'+e.compilation.reports+' observed reports passed'+(e.compilation.errors?', '+e.compilation.errors+' compiler error(s)':'')+'.');
+    if(e.tests.reports){
+        const other=e.tests.total-e.tests.passed-e.tests.failed;
+        lines.push('Tests: '+e.tests.passed+' passed, '+e.tests.failed+' failed'+(other>0?', '+other+' other outcomes':'')+' ('+e.tests.total+' total; '+e.tests.reports+' observed report(s)).'+(e.tests.failedSuites?' '+e.tests.failedSuites+' failed test suite(s).':''));
+    }
     for(const warning of e.warnings)lines.push('Warning: '+warning);
     if(e.warningCount>e.warnings.length)lines.push((e.warningCount-e.warnings.length)+' additional warning(s); see session evidence.');
     return lines.length?lines.join('\n')+'\n':'';
+}
+
+/** Shorten only the project path, leaving external paths and the original report intact. */
+function relativeDiagnostic(text:string,root:string|undefined):string {
+    if(!root)return text;
+    const prefix=root.replace(/\\/g,'/').replace(/\/$/,'')+'/';
+    const escaped=prefix.split('/').map(part=>part.replace(/[.*+?^$\{\}()|[\]\\]/g,'\\$&')).join('[/\\\\]');
+    return text.replace(new RegExp(escaped,/^[A-Za-z]:\//.test(prefix)?'gi':'g'),'');
+}
+
+/** A preview rather than a second diagnostic report. Keep the first cause and
+ * useful assertion diff lines, excluding stack frames and limiting line lengths. */
+function diagnosticPreview(text:string,root:string|undefined):string {
+    const lines=relativeDiagnostic(text,root).split('\n').map(line=>line.trim())
+        .filter(line=>line&&!/^at\s/.test(line));
+    const first=lines.slice(0,2);
+    const diff=lines.slice(2).filter(line=>/^[+-]\s/.test(line)&&!/^\+ actual|^- expected/.test(line)).slice(0,2);
+    return [...first,...(diff.length?diff:lines.slice(2,3))].map(line=>clean(line,180)).join('\n');
 }
 
 /** A bounded projection of the same invocation evidence retained in the report.
@@ -189,29 +211,27 @@ export function renderValidationFailureDetails(e:FailureEvidence):string {
     const lines:string[]=[];
     const section=(title:string,items:readonly string[],total:number,max:number)=>{
         if(!total)return;
-        lines.push(title+' ('+total+'):',...items.slice(0,max).map(text=>'  '+clean(text,1200).replace(/\n/g,'\n  ')));
-        if(total>max)lines.push('  '+(total-max)+' additional entries; see session evidence.');
+        lines.push(title+' ('+total+'):',...items.slice(0,max).map(text=>'  '+text.replace(/\n/g,'\n  ')));
+        if(total>max)lines.push('  '+(total-max)+' more; see session evidence.');
     };
-    const displayed=e.failures.slice(0,5);
-    section('Reported failures',displayed.map(r=>r.target+' — '+r.script+'\n'+
-        (r.errors.length?r.errors.join('\n'):'Report indicates failure without diagnostic details.')),e.failureCount,5);
+    const displayed=e.failures.slice(0,3);
+    section('Reported failures',displayed.map(r=>clean(r.target+' — '+r.script,180)+'\n'+
+        (r.errors.length?diagnosticPreview(r.errors[0]!,e.root):'Report indicates failure without diagnostic details.')+
+        (r.errors.length>1?'\nMore diagnostics in session.':'')),e.failureCount,3);
     const commands=e.commands.filter(r=>!r.structured);
-    // If capture was bounded, do not claim the unretained commands lacked structured evidence.
-    section('Failed commands without structured diagnostics',commands.map(r=>[clean((r.module??'Workspace ('+r.directory+')')+' — '+r.script,200),clean(r.errors.join('\n'),200),
-        ...(r.tail?['Output tail (unstructured):',r.tail.slice(-700)]:[])].join('\n')),commands.length,3);
+    section('Failed commands without structured diagnostics',commands.map(r=>[
+        clean((r.module??'Workspace ('+r.directory+')')+' — '+r.script,180),diagnosticPreview(r.errors[0]??'Command failed',e.root),
+        ...(r.tail?['Output tail (unstructured):',...relativeDiagnostic(r.tail,e.root).split('\n').filter(line=>line.trim()).slice(-2).map(line=>clean(line,180))]:[])
+    ].join('\n')),commands.length,2);
     if(e.commandCount>e.commands.length)lines.push((e.commandCount-e.commands.length)+' additional failed commands; see session evidence.');
-    section('Missing or incomplete reports (not confirmed failures)',e.missing,e.missingCount,3);
-    section('Recording or reporting errors',e.recording,e.recording.length,3);
+    section('Missing or incomplete reports (not confirmed failures)',e.missing.map(s=>clean(relativeDiagnostic(s,e.root),180)),e.missingCount,1);
+    section('Recording or reporting errors',e.recording.map(s=>diagnosticPreview(s,e.root)),e.recording.length,1);
     if(e.session){
-        const packages=[...displayed.map(r=>r.module),...commands.slice(0,3).map(r=>r.module)]
+        const packages=[...displayed.map(r=>r.module),...commands.slice(0,2).map(r=>r.module)]
             .filter((name):name is string=>name!==null);
-        const focused=failureLogCommands(e.session.id,packages).slice(0,-1);
-        if(focused.length)lines.push('Inspect failing packages:',...focused.map(command=>'  '+command));
-        const retry=unique(displayed.flatMap(r=>{
-            if(!r.module||!isValidationScript(r.script)||r.script==='check'||!/^[@A-Za-z0-9][A-Za-z0-9@._/-]*$(?![\s\S])/.test(r.module))return [];
-            return ['laoban '+r.script+' --build --module "^'+r.module.replace(/\./g,'[.]')+'$"'];
-        }));
-        if(retry.length)lines.push('After correcting the failure, recheck affected packages:',...retry.map(command=>'  '+command));
+        const focused=failureLogCommands(e.session.id,packages);
+        if(e.failureCount||e.commandCount||e.recording.length||e.missingCount)
+            lines.push('Inspect: '+(e.failureCount+commands.length===1&&focused.length===2?focused[0]:focused.at(-1)));
     }
     return lines.length?lines.join('\n')+'\n':'';
 }
