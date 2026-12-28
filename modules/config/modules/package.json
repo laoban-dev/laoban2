@@ -6,6 +6,7 @@
     "@laoban/directory-walker": "workspace:*",
     "@laoban/errors": "workspace:*",
     "@laoban/graph": "workspace:*",
+    "@laoban/observability": "workspace:*",
     "@laoban/script-config": "workspace:*",
     "@laoban/template": "workspace:*",
     "@laoban/template-config": "workspace:*"

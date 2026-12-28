@@ -1267,6 +1267,9 @@ importers:
       '@laoban/graph':
         specifier: workspace:*
         version: link:../../utils/graph
+      '@laoban/observability':
+        specifier: workspace:*
+        version: link:../../utils/observability
       '@laoban/script-config':
         specifier: workspace:*
         version: link:../scripts

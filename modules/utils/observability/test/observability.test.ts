@@ -2,7 +2,7 @@ import type {Clock, ExecutionContext} from '../src/index';
 import {
     parseFocus, isFocused, selectFocused, newMemoryOutput, noDebugging, debug, withDebugLogging,
     newInMemoryMetrics, noMetrics, increment, record, withMetrics, summariseSamples, formatMetrics,
-    noProfiling, newInMemoryProfiling, profileToOutput, profileToMetrics, withProfiling, formatProfileSummary,
+    noProfiling, newInMemoryProfiling, profileToOutput, profileToMetrics, withProfiling, withSyncProfiling, formatProfileSummary,
     defaultExecutionContext, withOutput, debugMessage, logMessage
 } from '../src/index';
 import {test} from 'node:test';
@@ -86,6 +86,17 @@ test('profiling observes settled asynchronous success and failure with monotonic
     await withProfiling(fakeClock([10,17]),profileToOutput(write),'render',noop)();
     assert.equal(read(),'render took 7 ns\n');
     assert.equal(profileToMetrics(noMetrics),noProfiling);
+});
+
+test('synchronous profiling preserves values, exceptions and the disabled fast path', () => {
+    const {profiling,snapshot}=newInMemoryProfiling();
+    const clock=fakeClock([10,15,20,29]);
+    const result={value:6},operation=(v:typeof result)=>v;
+    assert.equal(withSyncProfiling(clock,profiling,'value',operation)(result),result);
+    const error=Error('broken');
+    assert.throws(withSyncProfiling(clock,profiling,'error',()=>{throw error}),e=>e===error);
+    assert.deepEqual(snapshot(),new Map([['value',[5]],['error',[9]]]));
+    assert.equal(withSyncProfiling({currentTime:fail,monotonicNanoseconds:fail},noProfiling,'disabled',operation),operation);
 });
 
 test('summaries use cumulative durations in milliseconds, deterministic ties and empty samples', async () => {

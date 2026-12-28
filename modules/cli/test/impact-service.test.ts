@@ -11,6 +11,7 @@ import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import {revisionSnapshot} from '@laoban/module-discovery';
 import {profileGitProcesses} from '@laoban/node-git';
+import {defaultExecutionContext,newInMemoryProfiling} from '@laoban/observability';
 import {nativeImpactService} from '../src/impact-service';
 
 test('historical graphs come from pinned Git trees and use module discovery boundaries',async()=>{
@@ -34,10 +35,12 @@ test('historical graphs come from pinned Git trees and use module discovery boun
         const formats=standardFileFormats(yamlFileFormat);
         const local=createLocalModuleServices(localFileAccess,createLocalWalker(readLocalDirectoryEntries,readLocalTextFile).walkProjectFilesWith,formats);
         const service=nativeImpactService(localFileAccess,formats,local.discoverLocalProject);
+        const {profiling,snapshot}=newInMemoryProfiling();
+        const context={...defaultExecutionContext(()=>{}),profiling:(name:string)=>{assert.equal(name,'impact');return profiling;}};
         const previous=process.env.GIT_TRACE2_EVENT;
         const result=await profileGitProcesses(async env=>{
             process.env.GIT_TRACE2_EVENT=env.GIT_TRACE2_EVENT;
-            try{return await service(root,before,after);}
+            try{return await service(root,before,after,context);}
             finally{if(previous===undefined)delete process.env.GIT_TRACE2_EVENT;else process.env.GIT_TRACE2_EVENT=previous;}
         },profile=>{
             assert.equal(profile.incomplete,0);
@@ -46,6 +49,15 @@ test('historical graphs come from pinned Git trees and use module discovery boun
         });
         assert.deepEqual(result.impact,{kind:'known',value:{changed:['a','b','c'],affected:['a','b','c'],fullValidation:false}});
         assert.equal(result.version,2);
+        const samples=snapshot();
+        assert.equal(samples.get('impact.total')?.length,1);
+        assert.equal(samples.get('impact.discover')?.length,2);
+        assert.equal(samples.get('impact.walk')?.length,2);
+        assert.ok((samples.get('impact.git.blob')?.length??0)>=8);
+        assert.ok((samples.get('impact.parse.yaml')?.length??0)>=8);
+        assert.equal(samples.get('impact.graph.construct')?.length,2);
+        assert.equal(samples.get('impact.graph.ripple')?.length,2);
+        assert.deepEqual(await service(root,before,after),result);
         assert.ok(!('beforeGraph' in result)&&!('afterGraph' in result));
         const working=await service(root,after,{kind:'working-tree'});
         assert.deepEqual(working.impact,{kind:'known',value:{changed:['c','dirty'],affected:['c','dirty'],fullValidation:false}});

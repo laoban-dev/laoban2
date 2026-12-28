@@ -57,6 +57,7 @@ import {deliveryProgressLabel} from './delivery/progress';
 import {verifyCommitted,deliveryFooter} from './delivery/verify-committed';
 import {runDeliveryBatch,deferVerification} from './delivery/batch-intake';
 import type {VerificationJob,AfterTransaction} from './delivery/batch-intake';
+import {registerImpactDiagnostic} from './evidence/impact-diagnostic';
 import {captureIntegrationImpact} from './evidence/integration';
 import type {PlannerEvidence} from './evidence/contract';
 import type {ImpactService,ImpactComparison} from '@laoban/module-discovery';
@@ -243,7 +244,7 @@ async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options
         receive:(current,entries,result,session)=>receive(s,c,current,o,entries,result,session),
         finish:(job,result,session,beforeHandover)=>afterTransaction(s,c,q,job,result,session,o.full,beforeHandover),
         verify:(job,result,session)=>checkCommitted(s,c,q,job,result,session),
-    });
+    },c);
 }
 async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify'|'commit'|'discard',result:DeliveryResult,session?:DeliverySession):Promise<AfterTransaction>{
     const a=s.patchAccess,r=parseReceipt(await a.readReceipt(q.root,q.gitDirectory));
@@ -474,6 +475,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
     const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
     cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
     registerPlannerDiagnostic(cli,root,parent,s,q=>attention(s,q));
+    registerImpactDiagnostic(cli,root,parent,s);
     const threadCommand=registerCommand(cli,parent,{name:'thread',description:'Inspect changes to integration history since the thread last delivered',
         arguments:[{syntax:'<id>',description:'Development thread ID'}],options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([thread]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
@@ -523,7 +525,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                     if(name==='discard'){await transaction();return;}
                     await s.recordDelivery(q.root,name,result,async session=>{
                         const job=await transaction(session);
-                        await captureIntegrationImpact(s.impactService,q.root,result,session);
+                        await captureIntegrationImpact(s.impactService,q.root,result,session,c);
                         if(name==='receive'&&o.deferCheck&&job?.kind==='verify')await deferVerification(s,result,session);
                         else await afterTransaction(s,c,q,job,result,session,o.full);
                     });

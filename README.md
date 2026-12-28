@@ -362,6 +362,37 @@ The timeline reports recorded workspace command start/finish offsets, elapsed
 time, observed module membership and peak concurrent groups. Unlike the
 dependency-chain estimate, it measures overlap directly. See [history commands](modules/commands/history/README.md#workspace-execution-timeline).
 
+### Impact analysis profiling
+
+Use the existing per-invocation profiling context when integrating a delivery:
+
+```powershell
+pnpm laoban patch receive --profile --focus impact
+```
+
+To measure the same production service without integrating anything, resolve two
+immutable revisions. The profile excludes CLI startup and command setup:
+
+```powershell
+$before = git rev-parse HEAD~1
+$after = git rev-parse HEAD
+pnpm laoban patch impact $before $after --profile --focus impact
+```
+
+This read-only diagnostic emits the compact impact receipt and the usual
+profile summary. It never allocates a session or changes a Git revision.
+`impact.total` is elapsed wall time; `impact.acquire` measures the parallel
+acquisition barrier, with before/after modules and changed paths reported
+separately. Historical `impact.discover` includes directory walking (`impact.walk`), descriptor reads
+(`impact.git.blob`) and codec parsing (`impact.parse.yaml` or another registered
+format); the remaining acquisition time includes Git revision/tree setup
+and reader teardown. `impact.compare` includes graph construction and ripple
+calculation, measured separately for both sides. These nested and overlapping
+samples are cumulative, not additive wall time. Working-tree acquisition
+has the outer acquisition timing but does not use the historical read/parse
+instrumentation. Profiling is opt-in and does not change or persist the receipt.
+
+
 ## Profile native integration-test processes
 
 When a test module is slow, inspect the cost of its native Git, Node, pnpm

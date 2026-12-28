@@ -1,3 +1,4 @@
+import type {ExecutionContext} from '@laoban/observability';
 import type {DeliveryResult,DeliverySession,PatchServices,PatchAccess} from '../index';
 import type {Scope} from '../project-scope';
 import type {Package} from './package';
@@ -33,7 +34,7 @@ export async function deferVerification(s:Pick<PatchServices,'output'>,result:De
 /** One intake snapshot, oldest arrival first. Every actual applicability check
  * is repeated against HEAD inside its own transaction. Local checks are batched;
  * committed-revision worker checks can overlap both intake and other checks. */
-export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,found:readonly Discovered[],jobs:BatchJobs){
+export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,found:readonly Discovered[],jobs:BatchJobs,context?:ExecutionContext){
     const a=s.patchAccess;
     const records=await s.readDeliverySessions(q.root,q.project,q.gitDirectory);
     const rebases=rebaseEvidence(records,parseManifest);
@@ -58,7 +59,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
                 return jobs.receive(current,entries,result,session);
             },q.gitDirectory);
             transactionFinished=true;
-            await captureIntegrationImpact(s.impactService,q.root,result,session);
+            await captureIntegrationImpact(s.impactService,q.root,result,session,context);
             if(job?.kind==='verify'&&o.deferCheck){
                 signal(job);await deferVerification(s,result,session);return;
             }

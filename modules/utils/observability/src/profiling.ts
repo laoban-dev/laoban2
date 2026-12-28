@@ -25,6 +25,17 @@ export function withProfiling<A extends unknown[], R>(
         finally { profiling.report(name, clock.monotonicNanoseconds() - start); }
     };
 }
+/** Synchronous counterpart: preserve the operation's return type and timing boundary. */
+export function withSyncProfiling<A extends unknown[], R>(
+    clock: Clock, profiling: Profiling, name: string, operation: (...args: A) => R
+): (...args: A) => R {
+    if (!profiling.enabled) return operation;
+    return (...args) => {
+        const start = clock.monotonicNanoseconds();
+        try { return operation(...args); }
+        finally { profiling.report(name, clock.monotonicNanoseconds() - start); }
+    };
+}
 export function formatProfileSummary(samples: ReadonlyMap<string, readonly number[]>): string {
     const summaries: [string, SampleSummary][] = [];
     for (const [name, values] of samples) {

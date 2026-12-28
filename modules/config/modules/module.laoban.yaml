@@ -8,6 +8,7 @@ links:
 - '@laoban/directory-walker'
 - '@laoban/graph'
 - '@laoban/errors'
+- '@laoban/observability'
 - '@laoban/script-config'
 - '@laoban/template'
 - '@laoban/template-config'

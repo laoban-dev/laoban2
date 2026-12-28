@@ -46,12 +46,15 @@ test('batch owner alone supplies verification evidence; file symptoms ignore shi
 test('capture once after commit, retain the exact parent and evidence in delivery session; failure is non-fatal',async t=>{
     const f=await deliveryFixture(runCli,t);const parent=f.sha();await f.make();
     let calls=0;
-    const service:ImpactService=async(root,before,after)=>{
+    const service:ImpactService=async(root,before,after,observation)=>{
         calls++;assert.equal(root,f.root);assert.deepEqual(before,revisionSnapshot(parent));assert.deepEqual(after,revisionSnapshot(f.sha()));
+        const profile=observation?.profiling('impact');
+        assert.equal(profile?.enabled,true);
+        if(profile?.enabled)profile.report('impact.test',123000);
         throw Error('snapshot unavailable');
     };
-    const receive=await runCli(f.root,['patch','receive'],{impactService:service});
-    assert.equal(receive.status,0,receive.stderr+receive.stdout);assert.equal(calls,1);
+    const receive=await runCli(f.root,['patch','receive','--profile','--focus','impact'],{impactService:service});
+    assert.equal(receive.status,0,receive.stderr+receive.stdout);assert.equal(calls,1);assert.match(receive.stdout,/impact\.test\s+1\s+0\.123/);
     const dir=join(f.root,'.laoban','sessions');
     const names=await readdir(dir);
     const results=await Promise.all(names.filter(n=>n.includes('patch-receive')).map(async n=>JSON.parse(await readFile(join(dir,n,'result.json'),'utf8'))));
@@ -113,4 +116,39 @@ test('compact receipts preserve legacy decisions, exact revisions, and uncertain
     }
     assert.equal(readIntegrationImpact({...impact,version:99},a,b).affected.kind,'missing');
     assert.equal(readIntegrationImpact({before:impact.before,after:impact.after,paths:impact.paths,impact:impact.impact},a,b).affected.kind,'missing');
+});
+
+test('explicit file receive passes the focused impact observation context too',async t=>{
+    const f=await deliveryFixture(runCli,t);const parent=f.sha();const file=await f.make();
+    const service:ImpactService=async(_root,before,after,observation)=>{
+        assert.deepEqual(before,revisionSnapshot(parent));assert.deepEqual(after,revisionSnapshot(f.sha()));
+        const profile=observation?.profiling('impact');
+        if(profile?.enabled)profile.report('impact.explicit',500000);
+        return {version:2,before,after,paths:{kind:'known',value:[]},impact:{kind:'known',value:{changed:[],affected:[],fullValidation:false}}};
+    };
+    const receive=await runCli(f.root,['patch','receive','--file',file,'--defer-check','--profile','--focus','impact'],{impactService:service});
+    assert.equal(receive.status,0,receive.stderr+receive.stdout);
+    assert.match(receive.stdout,/impact\.explicit\s+1\s+0\.500/);
+});
+
+test('read-only impact diagnostic profiles exact revisions and does not create a delivery session',async t=>{
+    const f=await deliveryFixture(runCli,t);const before=f.sha();
+    await f.put('source.txt','changed');f.git('add','.');f.git('commit','-qm','second');
+    const after=f.sha(),status=f.git('status','--porcelain');
+    let calls=0;
+    const service:ImpactService=async(root,previous,next,observation)=>{
+        calls++;assert.equal(root,f.root);assert.deepEqual(previous,revisionSnapshot(before));assert.deepEqual(next,revisionSnapshot(after));
+        const profile=observation?.profiling('impact');
+        if(profile?.enabled)profile.report('impact.diagnostic',2000000);
+        return {version:2,before:previous,after:next,paths:{kind:'known',value:['source.txt']},impact:{kind:'known',value:{changed:[],affected:['a'],fullValidation:true}}};
+    };
+    const result=await runCli(f.root,['patch','impact',before,after,'--profile','--focus','impact'],{impactService:service});
+    assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/"fullValidation": true/);
+    assert.match(result.stdout,/impact\.diagnostic\s+1\s+2\.000/);
+    const unfocused=await runCli(f.root,['patch','impact',before,after,'--profile','--focus','zip'],{impactService:service});
+    assert.equal(unfocused.status,0,unfocused.stderr);assert.doesNotMatch(unfocused.stdout,/impact\.diagnostic/);
+    const invalid=await runCli(f.root,['patch','impact','HEAD',after],{impactService:service});
+    assert.notEqual(invalid.status,0);assert.match(invalid.stderr,/full Git commit SHAs/);
+    assert.equal(calls,2);assert.equal(f.sha(),after);assert.equal(f.git('status','--porcelain'),status);
+    await assert.rejects(readdir(join(f.root,'.laoban','sessions')),{code:'ENOENT'});
 });

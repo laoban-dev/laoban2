@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import {value,valueOrThrow,errors} from '@laoban/errors';
 import {parseModule,ownedModules,createImpactService,revisionSnapshot,moduleImpact,buildModuleGraph,compareImpact} from '../src';
 import type {ProjectSnapshot} from '../src';
+import {newInMemoryProfiling,noProfiling} from '@laoban/observability';
 
 const paths={...path,windowsIsAbsolute:path.win32.isAbsolute};
 const root=path.resolve('fixture'),identity={name:'fixture',description:null,directory:root};
@@ -64,4 +65,39 @@ test('historical graph validation still fails for empty changes or full validati
             assert.match(result.impact.reasons.join(' '),/Duplicate module/);
         }
     }
+});
+
+test('impact profiles acquisition, graph construction and ripple without changing receipts or acquiring twice',async()=>{
+    const {profiling,snapshot}=newInMemoryProfiling();
+    let ticks=0,modules=0,changes=0;
+    const observation={clock:{currentTime:()=>new Date(0),monotonicNanoseconds:()=>++ticks},profiling:(system:string)=>{
+        assert.equal(system,'impact');return profiling;
+    }};
+    const service=createImpactService(paths,{modules:async(_,s)=>{modules++;return value(s===before?old:next);},
+        paths:async()=>{changes++;return value(['a/source.ts']);}});
+    const profiled=await service(root,before,after,observation);
+    assert.equal(modules,2);assert.equal(changes,1);
+    const samples=snapshot();
+    assert.deepEqual([...samples].map(([name,values])=>[name,values.length]).sort(),[
+        ['impact.acquire',1],['impact.acquire.after',1],['impact.acquire.before',1],['impact.acquire.paths',1],['impact.compare',1],
+        ['impact.graph.construct',2],['impact.graph.ripple',2],['impact.total',1]
+    ]);
+    assert.ok([...samples.values()].flat().every(n=>n>0));
+    const disabled={...observation,profiling:()=>noProfiling,clock:{...observation.clock,monotonicNanoseconds:()=>{throw Error('disabled clock');}}};
+    assert.deepEqual(await service(root,before,after,disabled),profiled);
+    assert.deepEqual(snapshot(),samples);
+    assert.equal(modules,4);assert.equal(changes,2);
+});
+
+test('failed acquisition still reports elapsed time but never invents a ripple calculation',async()=>{
+    const {profiling,snapshot}=newInMemoryProfiling();
+    let ticks=0;
+    const observation={clock:{currentTime:()=>new Date(0),monotonicNanoseconds:()=>++ticks},profiling:()=>profiling};
+    const service=createImpactService(paths,{modules:async(_,s)=>{if(s===before)throw Error('missing');return value(next);},paths:async()=>value([])});
+    const result=await service(root,before,after,observation);
+    assert.equal(result.impact.kind,'missing');
+    assert.equal(snapshot().get('impact.acquire.before')?.length,1);
+    assert.equal(snapshot().get('impact.graph.construct')?.length,1);
+    assert.equal(snapshot().has('impact.graph.ripple'),false);
+    assert.equal(snapshot().get('impact.total')?.length,1);
 });
