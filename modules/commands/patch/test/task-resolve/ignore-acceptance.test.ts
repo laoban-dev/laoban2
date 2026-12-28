@@ -24,6 +24,9 @@ test('ignore records acceptance, not verification, and survives another invocati
     const history=await runCli(f.root,['task','status','review']);
     assert.match(history.stdout,/ignored/);
     assert.match(history.stdout,/-task-ignore/);
-    assert.notEqual((await resolve(f,undefined,async()=>{})).status,0);
+    const exhausted=await resolve(f,undefined,async()=>{assert.fail('ignored failure must not prepare another handover');});
+    assert.equal(exhausted.status,0);
+    assert.match(exhausted.stdout,/No outstanding delivery actions/);
+    assert.match(exhausted.stdout,/Inspect failure:/);
     assert.notEqual((await runCli(f.root,['task','ignore',String(row.number)])).status,0);
 });

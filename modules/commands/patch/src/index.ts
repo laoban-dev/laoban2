@@ -16,7 +16,8 @@ import {taskId} from './task-init';
 import type {TaskIdentity} from './task-init';
 import {prepareTaskHandover,restartThread,restartContext,duplicateTaskMessage} from './task-handover';
 import type {PreparedTaskHandover,TaskHandoverAction} from './task-handover';
-import {allocatePatchId,parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
+import {parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
+import {reservePatchId} from './patch-id-allocation';
 import {taskPatches,resolutionActivities} from './task-activity';
 import type {ResolutionResult,ResolutionActivity,ResolutionLink,TaskPatch} from './task-activity';
 import type {InvestigationAssessment} from './planner/investigation-rules';
@@ -79,12 +80,13 @@ export interface PatchAccess extends ScopeAccess,InboxAccess,ThreadWriter {
 }
 export type DeliveryPhase='integrating'|'rebase handover'|'check queued'|'check running'|'check offered'|'check failed — handover'|'check deferred';
 export interface DeliveryResult {
+    ignoredPresent?:true;
     phase?:DeliveryPhase;worker?:string;patchNumber?:number;patchKey?:string;batch?:VerificationBatch;
     parentRevision?:string;impact?:ImpactComparison;verificationScope?:'whole-project';
     filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;workerRevision?:string;workerDispatch?:boolean;
     manifest?:ChangeManifest;archive?:string;subject?:string;message?:string;failureReport?:string;integration?:'direct'|'three-way';
 }
-export type DeliveryAction='receive'|'verify'|'commit';
+export type DeliveryAction='receive'|'verify'|'commit'|'ignore';
 export interface DeliverySession {readonly id:string;readonly rootCommand:string;update?():Promise<void>}
 export interface DeliveryHistoryRecord extends SessionHistoryRecord {readonly liveDelivery?:Record<string,unknown>;readonly active?:boolean}
 export interface PatchServices extends ScopeServices,InboxServices {
@@ -145,17 +147,6 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
     deliveryFooter(s,s.patchAccess.fileName(p.path),p.message);
     throw Error('Patch does not apply; working tree unchanged');
 }
-async function reservePatchId(s:PatchServices,q:Scope,key:string,result:DeliveryResult,session?:DeliverySession){
-    const saved=parsePatchIds(await s.patchAccess.readPatchIds(q.root,q.gitDirectory));
-    const records=await s.readDeliverySessions(q.root,q.project,q.gitDirectory);
-    const history=taskPatches(records.filter(r=>r.session!==session?.id),parseManifest,q.project);
-    const allocated=allocatePatchId(saved,history,records.length,key);
-    // Do not discard the old mapping until all retained assignments are
-    // durably recorded. Retrying a partially migrated registry is harmless.
-    if(!saved||legacyNumbers(saved))await s.persistLegacyPatchNumbers(q.root,history);
-    if(!saved||legacyNumbers(saved)||saved.next!==allocated.counter.next)await s.patchAccess.writePatchIds(q.root,allocated.counter,q.gitDirectory);
-    result.patchNumber=allocated.number;
-}
 /** A fresh receive can migrate even with no eligible ZIP. Status stays read-only. */
 async function migratePatchIds(s:PatchServices,q:Scope){
     const a=s.patchAccess;
@@ -208,7 +199,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     const rows=await scan(s,q,o,found),eligible=eligibleDeliveries(rows);
     const historical=rows.filter(r=>['already-applied','likely-applied'].includes(r.state));
     if(historical.length)show(s,historical,o);
-    if(!eligible.length){const remaining=relevant(rows,o).filter(r=>!['already-applied','likely-applied'].includes(r.state));if(remaining.length||!historical.length)show(s,remaining,o);if(rows.some(r=>!['committed','wrong-project','superseded','already-applied','likely-applied'].includes(r.state))||o.file&&!rows.some(r=>['committed','superseded','already-applied','likely-applied'].includes(r.state)))throw Error('No eligible delivery');return;}
+    if(!eligible.length){const remaining=relevant(rows,o).filter(r=>!['already-applied','likely-applied'].includes(r.state));if(remaining.length||!historical.length)show(s,remaining,o);if(rows.some(r=>!['committed','wrong-project','superseded','already-applied','likely-applied','ignored'].includes(r.state))||o.file&&!rows.some(r=>['committed','superseded','already-applied','likely-applied','ignored'].includes(r.state))){s.output('Next: laoban task resolve\n');throw Error('No eligible delivery');}return;}
     const row=selectDelivery(eligible,o.file)!,p=row.pkg!;
     await reservePatchId(s,q,logicalKey(p.manifest),result,session);
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.message=p.message;result.phase='integrating';
@@ -262,6 +253,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
     s.output('Discarded only the pending delivery; HEAD unchanged\n');
 }
 export interface AttentionItem {
+    manifest?:ChangeManifest|undefined;ignoredPresent?:true;
     thread?:string|undefined;title?:string|undefined;change?:string|undefined;attempt?:number|undefined;filename:string;state:string;
     revision?:string|undefined;session?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;subject?:string|undefined;message?:string|undefined;reason?:string|undefined;
     deliverySession?:string|undefined;checkedRevision?:string|undefined;candidateNumbers?:number[]|undefined;failureScopes?:readonly string[]|undefined;failureIds?:readonly string[]|undefined;
@@ -305,8 +297,8 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         arguments:[{syntax:'[pattern]',description:'Case-insensitive task title or ID regular expression'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'},{flags:'--json',description:'Structured task status and history'},{flags:'--full',description:'Show detailed histories for active tasks'},{flags:'--full-message',description:'Show complete commit messages'},{flags:'--all',description:'Include closed tasks'}],
         action:async([pattern]:[string|undefined],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>showTaskStatus(s,await scope(s,o),pattern,o))});
-    registerCommand(cli,task,{name:'resolve',description:'Prepare AI handover and copy instructions; defaults to the next unrequested investigation',
-        arguments:[{syntax:'[number]',description:'Patch number, session ID, or relative selector -1, -2'}],
+    registerCommand(cli,task,{name:'resolve',description:'Resolve the next outstanding delivery: prepare a handover or explain the next action',
+        arguments:[{syntax:'[number]',description:'Patch number, session ID, thread/change@attempt, or relative selector -1, -2'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([selector]:[string|undefined],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async c=>{
             if(cli.options<GlobalOptions&{clip?:boolean}>(root).clip)throw Error('task resolve already prepares its own clipboard content; omit --clip');
@@ -322,8 +314,8 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
             await s.recordResolution(q.root,result,async()=>{});
             s.output('Recorded no-change investigation for '+[result,...result.additionalTargets??[]].map(r=>'#'+r.number).join(', ')+' ('+requestSession+'). Failure evidence retained; verification unchanged.\nNext: laoban task resolve (advance to another eligible investigation).\n');
         })});
-    registerCommand(cli,task,{name:'ignore',description:'Accept outstanding failures without resolving them',
-        arguments:[{syntax:'<numbers...>',description:'Patch number, comma-separated patch numbers, or exact failure session ID'}],
+    registerCommand(cli,task,{name:'ignore',description:'Accept outstanding failures or already-present deliveries without integrating them',
+        arguments:[{syntax:'<numbers...>',description:'Patch number, comma-separated numbers, exact failure session ID, or thread/change@attempt'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([selectors]:[string[]],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             if(!selectors?.length)throw Error('Supply a patch number or failure session ID');

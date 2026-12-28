@@ -25,7 +25,7 @@ export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThre
         ancestry.contains(x,y):a.isAncestor(q.root,x,y);
     const rebases=rebaseEvidence(records,parseManifest);
     const [candidates,normalised]=await Promise.all([
-        scan(s,q,{},undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined),
+        scan(s,q,{},undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined,records),
         revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records,q.gitDirectory)]);
     const plan=normalised&&revisionHistory?planResolution(normalised,revisionHistory):undefined;
     const commits=new Map(revisionHistory?.commits?.map(c=>[c.revision,c.message]));

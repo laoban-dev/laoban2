@@ -1,12 +1,20 @@
 import type {CorrectionAssessment} from './planner/corrections';
 import {isRequested,isInvestigated,resolutionReceipt} from './attention-receipts';
-import type {PatchServices,AttentionItem} from './index';
+import type {PatchServices,AttentionItem,DeliveryResult} from './index';
 import type {ExecutionContext} from '@laoban/observability';
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {Scope} from './project-scope';
 import type {ResolutionResult,ResolutionTarget,TaskPatch,ResolutionLink} from './task-activity';
-import {itemTask} from './attention-actions';
-import {canResolve,selectFailure,ignoredFailures,nextUnrequestedFailure,investigationMembers,resolutionDecision} from './attention-selection';
+import {itemTask,formatNextAction} from './attention-actions';
+import {canResolve,ignoreDecisions,investigationMembers,resolutionDecision} from './attention-selection';
+import {resolutionAction} from './attention-outcomes';
+import {headAdvice} from './task-overview-model';
+import {formatHeadAdvice} from './task-overview';
+import type {VerificationState} from './attention';
+import {reservePatchId} from './patch-id-allocation';
+import {logicalKey} from './delivery/manifest';
+import {acceptedPresent} from './inbox/present-acceptance';
+import {taskPatches} from './task-activity';
 import type {ResolutionDecision} from './attention-selection';
 import {resolutionContext} from './planner/resolution-handover';
 import {parseManifest,sameLogicalChange,resolutionIdentity} from './delivery/manifest';
@@ -26,6 +34,10 @@ interface AttentionView {
     readonly decision?:ResolutionDecision;
     readonly commits:ReadonlyMap<string,string>;
     readonly normalised:PlannerEvidence|undefined;
+    readonly check?:VerificationState;
+    readonly dirty?:boolean;
+    readonly headMoved?:boolean;
+    readonly session?:string|undefined;
 }
 
 
@@ -34,9 +46,26 @@ async function readEvidence(s:PatchServices,path:string|undefined):Promise<Uint8
     try{return await s.configFiles.inspect(path)==='file'?await s.configFiles.readBytes(path):undefined;}catch{return undefined;}
 }
 export async function ignoreTasks(s:PatchServices,q:Scope,selector:string,view:AttentionView){
-    for(const result of ignoredFailures(view,selector)){
-        await s.recordResolution(q.root,result,async()=>{});
-        s.output('Ignored #'+result.number+' — '+result.filename+' (failure retained in history; verification unchanged).\n');
+    for(const decision of ignoreDecisions(view,selector)){
+        if(decision.kind==='failure'){
+            const result=decision.receipt;
+            await s.recordResolution(q.root,result,async()=>{});
+            s.output('Ignored #'+result.number+' — '+result.filename+' (failure retained in history; verification unchanged).\n');
+        }else{
+            const item=decision.item,manifest=item.manifest!,a=s.patchAccess;
+            await a.lock(q.root,async()=>{
+                if(await a.head(q.root)!==q.head||await a.status(q.root)||await a.readReceipt(q.root,q.gitDirectory))
+                    throw Error('Repository changed or has pending work; run task resolve again');
+                const records=await s.readDeliverySessions(q.root,q.project,q.gitDirectory);
+                if(acceptedPresent(taskPatches(records,parseManifest,q.project),manifest))return;
+                const result:DeliveryResult={};
+                await s.recordDelivery(q.root,'ignore',result,async session=>{
+                    await reservePatchId(s,q,logicalKey(manifest),result,session);
+                    Object.assign(result,{manifest,filename:item.filename,subject:item.subject,message:item.message,ignoredPresent:true});
+                });
+                s.output('Ignored #'+result.patchNumber+' — '+item.filename+' (present evidence retained; no integration or verification recorded).\n');
+            },q.gitDirectory);
+        }
     }
 }
 export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,selector:string|undefined,view:AttentionView){
@@ -49,11 +78,19 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
             s.output('Patch #'+correction.target.number+' already has integrated correction #'+correction.response.number+
                 (correction.proof?' — affected failure verified by '+correction.proof.session:' — awaiting verification of the affected scope')+
                 '. No new resolution requested.\nUse patch status for current actions.\n');
+            if(view.plan?.pendingCorrections.some(targets))s.output('Next: laoban check --all --build\n');
             return;
         }
     }
     const decision=resolutionDecision(view),chosen={...view,decision};
-    const selected=selector===undefined?nextUnrequestedFailure(chosen):selectFailure(chosen,selector);
+    const action=resolutionAction(chosen,decision,selector);
+    if(action.kind==='guide'){
+        const {item,action:next}=action.outcome;
+        s.output((item.number===undefined?'':'#'+item.number+' — ')+itemTask(item)+'\n'+item.filename+' — '+item.state+'\n'+
+            (item.reason?item.reason+'\n':'')+'Next: '+formatNextAction(next)+'\n');
+        return;
+    }
+    const selected=action.kind==='handover'?action.item:undefined;
     if(!selected){
         const prepared=view.items.filter(i=>canResolve(i)&&isRequested(i));
         const investigated=view.items.filter(i=>canResolve(i)&&isInvestigated(i));
@@ -63,6 +100,10 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
                 return;
             }
             if(decision.selectable.length){s.output('No new resolution requests. Inspect outstanding evidence with patch status.\n');return;}
+            if(view.check!==undefined){
+                s.output('No outstanding delivery actions.\n'+formatHeadAdvice(headAdvice({check:view.check,dirty:!!view.dirty,headMoved:!!view.headMoved,session:view.session}))+'\n');
+                return;
+            }
             throw Error('No matching outstanding failed delivery; use patch status to see actions');
         }
         const numbers=(items:readonly AttentionItem[])=>[...new Set(items.map(i=>'#'+i.number))].join(', ');

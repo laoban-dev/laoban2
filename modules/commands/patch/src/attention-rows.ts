@@ -14,7 +14,7 @@ import {describeFailure} from './planner/format-plan';
  * legacy history fallback needs Git when the bulk snapshot is unavailable. */
 export async function deliveryAttention(s:PatchServices,q:Scope,facts:AttentionEvidence):Promise<AttentionItem[]>{
     const a=s.patchAccess;
-    const {threads,records,candidates,rebases,plan,revisionHistory,receipt}=facts;
+    const {threads,records,candidates,rebases,plan,revisionHistory,receipt,history}=facts;
     const items:AttentionItem[]=[];
     const byManifest=(m:ChangeManifest)=>({thread:m.thread.id,title:threads.find(t=>t.id===m.thread.id)?.title??m.thread.title,change:m.change.id,attempt:m.change.attempt});
     const plannedRebases=plan&&new Set([...plan.rebases,...plan.ignoredRebases].map(r=>r.session));
@@ -33,19 +33,25 @@ export async function deliveryAttention(s:PatchServices,q:Scope,facts:AttentionE
             failureReport:typeof live.failureReport==='string'?live.failureReport:undefined});
     }
     for(const c of candidates){
-        if(['committed','superseded','wrong-project','already-applied','applied'].includes(c.state))continue;
+        if(['committed','superseded','wrong-project','already-applied','applied','ignored'].includes(c.state))continue;
         const m=c.manifest;if(m&&active.some(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
         const e=m&&rebases.find(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt);
         items.push({filename:a.fileName(c.path),state:e?.archive?'rebase required':c.state==='new'?'ready':c.state==='conflict'?'rebase required':c.state,
-            ...(m?byManifest(m):{}),subject:c.subject,message:c.pkg?.message,reason:c.reason?.split(/\r?\n/)[0],
+            ...(m?{...byManifest(m),manifest:m}:{}),subject:c.subject,message:c.pkg?.message,reason:c.reason?.split(/\r?\n/)[0],
             ...(e?.archive?{session:e.session,archive:e.archive}:{})});
+    }
+    for(const p of history){
+        const m=p.manifest;
+        if(p.state!=='ignored — present'||!m||history.some(h=>h.key===p.key&&h.manifest&&h.manifest.change.attempt>m.change.attempt)||
+            candidates.some(c=>c.manifest&&sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>m.change.attempt))continue;
+        items.push({...byManifest(m),manifest:m,filename:p.filename,state:'present',ignoredPresent:true,session:p.session,subject:p.subject,message:p.message});
     }
     // A rebase request survives Downloads cleanup. Resolve only by reachable
     // Git trailers or an observed newer attempt, never by matching filenames.
     const seen=new Set<string>();
     for(const r of rebases){
         const m=r.manifest,key=logicalKey(m);if(m.project!==q.project||seen.has(key)||plannedRebases&&!plannedRebases.has(r.session))continue;seen.add(key);
-        if(active.some(c=>sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt)||candidates.some(c=>c.manifest&&sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt&&c.state!=='wrong-project'))continue;
+        if(history.some(p=>p.state==='ignored — present'&&p.manifest&&sameLogicalChange(p.manifest,m)&&p.manifest.change.attempt>=m.change.attempt)||active.some(c=>sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt)||candidates.some(c=>c.manifest&&sameLogicalChange(c.manifest,m)&&c.manifest.change.attempt>=m.change.attempt&&c.state!=='wrong-project'))continue;
         const messages=(revisionHistory?.commits??await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
         if(containsChange(messages,m)||containsSupersession(messages,m))continue;
         items.push({...byManifest(m),filename:r.filename,state:'rebase required',session:r.session,archive:r.archive,subject:r.subject});

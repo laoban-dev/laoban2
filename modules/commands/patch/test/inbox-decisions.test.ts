@@ -50,7 +50,7 @@ test('arrival grouping retains newest attempt and repositions its group at its a
 
 test('merge assessment preserves evidence and exact conflict diagnostic',()=>{
     const base=candidate('a.zip','first');
-    assert.deepEqual(mergeCandidate(base,{kind:'unchanged'},'direct failure'),{...base,state:'present',reason:'Three-way merge produces no change; inspect manually'});
+    assert.deepEqual(mergeCandidate(base,{kind:'unchanged'},'direct failure'),{...base,state:'present',reason:'Three-way merge produces no change'});
     const merged={kind:'merged' as const,patch:new Uint8Array([4]),tree:rev,alreadyPresent:['present.ts']};
     assert.deepEqual(mergeCandidate(base,merged,'direct failure'),{...base,state:'new',merged,alreadyPresent:['present.ts'],reason:'Concurrent changes can be merged automatically'});
     assert.deepEqual(mergeCandidate(base,{kind:'failed',problem:'conflict',conflicts:['broken.ts'],alreadyPresent:['present.ts']},'direct failure'),{

@@ -11,11 +11,12 @@ export {canResolve,attentionQueue,nextUnrequestedFailure,investigationMembers,se
 export function formatNextAction(action:NextAction):string{
     switch(action.kind){
         case 'verify':return 'laoban check --all'+(action.full?' --build':'');
-        case 'inspect-failure':return 'laoban log --failure --session '+action.session+' --clip';
+        case 'inspect-failure':return action.session?'laoban log --failure --session '+action.session+' --clip':'laoban patch plan --full';
+        case 'ignore-present':return 'task ignore '+action.selector;
         case 'resolve':return 'task resolve '+action.number;
         case 'receive':return 'patch receive';
         case 'wait':return 'Wait / check status';
-        case 'reopen':return 'Reopen task';
+        case 'reopen':return action.thread?'task reopen '+action.thread:'Inspect task status';
         case 'none':return '—';
         case 'return-to-conversation':return 'Return to conversation';
         case 'inspect':return action.reason??'Inspect';

@@ -455,6 +455,25 @@ number. Ignoring a failure changes only session evidence, not source or Git.
 Use `laoban task ignore 44,15,53` to accept several failures; all selectors
 are validated before recording individual ignore sessions.
 
+`laoban task resolve` is the everyday entry point. It prepares the next
+unrequested handover when evidence supports one. Otherwise it uses the same
+action decisions as patch/task status to guide the developer: for example,
+receive a reply, inspect a failed check, verify the revision, or explicitly
+accept an already-present delivery. Guidance does not create an investigation
+receipt or copy unrelated evidence to the clipboard.
+
+**Present** means the proposed patch would make no change, but delivery
+metadata does not establish integration. Run `laoban task resolve` for
+the next action. Use `laoban task ignore <number>` to accept that attempt;
+when no number has yet been allocated, use the displayed
+`thread/change@attempt` selector. Acceptance records the manifest, filename
+and patch number in a completed task-ignore session. It is not an integration,
+verification, or correction receipt. Intake skips that attempt and obsolete
+earlier attempts, even if the ZIP has been removed and later downloaded again.
+A newer attempt remains eligible. The full status and delivery history retain
+the acceptance; the project HEAD and verification state are unchanged.
+
+
 **Recently recovered** preserves the failed patch and identifies the verified
 response (`resolved by #69`) or the first available later passing check of a
 reachable revision (`green at #69` or a standalone check session). A descendant

@@ -24,7 +24,7 @@ export function matchLegacySubject(message:string,recent:readonly GitEntry[]):Gi
 export function mergeCandidate(delivery:Omit<Candidate,'state'>,merged:ThreeWayPatch,problem:string):Candidate {
     const evidence=merged.alreadyPresent?.length?{alreadyPresent:merged.alreadyPresent}:{};
     if(merged.kind==='merged')return {...delivery,...evidence,state:'new',merged,reason:'Concurrent changes can be merged automatically'};
-    if(merged.kind==='unchanged')return {...delivery,...evidence,state:'present',reason:'Three-way merge produces no change; inspect manually'};
+    if(merged.kind==='unchanged')return {...delivery,...evidence,state:'present',reason:'Three-way merge produces no change'};
     return {...delivery,...evidence,state:'conflict',conflicts:merged.conflicts,reason:(merged.alreadyPresent?.length?'':problem+'\n')+'Three-way merge: '+merged.problem+
                     (merged.alreadyPresent?.length?'\nAlready present (not conflicts): '+merged.alreadyPresent.join(', '):'')};
 }
@@ -33,11 +33,11 @@ export function preferLatestAttempts(candidates:readonly Candidate[]):Candidate[
     // A rebase supersedes earlier attempts, but never choose between two
     // different packages with the same highest attempt automatically.
     return candidates.map(c=>c.manifest&&['new','conflict'].includes(c.state)&&candidates.some(other=>
-        other.manifest&&sameLogicalChange(c.manifest!,other.manifest)&&other.manifest.change.attempt>c.manifest!.change.attempt&&['new','conflict','present','already-applied','likely-applied'].includes(other.state))
+        other.manifest&&sameLogicalChange(c.manifest!,other.manifest)&&other.manifest.change.attempt>c.manifest!.change.attempt&&['new','conflict','present','already-applied','likely-applied','ignored'].includes(other.state))
         ?{...c,state:'superseded'}:c);
 }
 export function relevant(rows:readonly Candidate[],o:{file?:string;all?:boolean}){
-    return o.file||o.all?rows:rows.filter(r=>!['committed','wrong-project','superseded'].includes(r.state));
+    return o.file||o.all?rows:rows.filter(r=>!['committed','wrong-project','superseded','ignored'].includes(r.state));
 }
 
 export function eligibleDeliveries(rows:readonly Candidate[]):Candidate[]{

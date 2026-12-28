@@ -1,6 +1,6 @@
 import type {AttentionItem} from './index';
 
-export const isIgnored=(i:AttentionItem)=>i.investigationResult?.state==='ignored';
+export const isIgnored=(i:AttentionItem)=>i.ignoredPresent===true||i.investigationResult?.state==='ignored';
 export const isRequested=(i:AttentionItem)=>i.investigationResult?.state==='requested';
 export const isInvestigated=(i:AttentionItem)=>i.investigationResult?.state==='no-change';
 export const isUnrequested=(i:AttentionItem)=>!i.investigationResult||i.investigationResult.state==='unrequested';

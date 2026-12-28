@@ -69,12 +69,12 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
             const git=await snapshot(root);
             let failure:unknown,failed=false;
             const session=reportOutcome(await runSession(store,{...defaultSessionRecording,events:true},
-                {request:{name:'patch'},args:[action],metadata:{command:'patch',git}},undefined,
+                {request:{name:action==='ignore'?'task':'patch'},args:[action],metadata:{command:action==='ignore'?'task':'patch',git}},undefined,
                 async session=>{
                     try{const update=()=>session.event({kind:'delivery-progress',delivery:{...result}});await update();await work({id:session.id,rootCommand:session.rootCommand??'patch-'+action,update});}
                     catch(e){failed=true;failure=e;}
                     return {commands:failed?makeErrorFromException('Patch '+action,failure):value({succeeded:true}),evidence:[]};
-                },undefined,'patch-'+action,{completionMetadata:async()=>({git:await snapshot(root),delivery:result})}),services.error);
+                },undefined,(action==='ignore'?'task-':'patch-')+action,{completionMetadata:async()=>({git:await snapshot(root),delivery:result})}),services.error);
             reportOutcome(session.finalisation,services.error);
             if(failed)throw failure;
             if(!session.succeeded)throw Error('Delivery session evidence could not be recorded');
@@ -140,7 +140,7 @@ export function formatDeliveryHistory(root:string,project:string,records:readonl
             patchCheck:typeof d.patchCheck==='boolean'?d.patchCheck:null,check:typeof d.check==='boolean'?d.check:null,
             headMoved:d.headMoved===true,task:typeof thread?.title==='string'?thread.title:null,thread:typeof thread?.id==='string'?thread.id:null,
             ...(Array.isArray(manifest?.resolves)&&manifest.resolves.length?{resolves:manifest.resolves}:{}),
-            batch:readVerificationBatch(d.batch),phase:r.timedOut?'timed-out':r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
+            batch:readVerificationBatch(d.batch),phase:r.timedOut?'timed-out':d.ignoredPresent===true&&r.succeeded===true?'ignored — present':r.liveDelivery&&typeof d.phase==='string'?d.phase:null,worker:typeof d.worker==='string'?d.worker:null};
     });
     const yesNo=(v:boolean|null)=>v===null?'—':v?'yes':'no';
     if(options.json)return JSON.stringify({root,rows},null,2)+'\n';

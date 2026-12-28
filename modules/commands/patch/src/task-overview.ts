@@ -7,7 +7,7 @@ import {historyTable} from '@laoban/command-history';
 import {formatNextAction,statusLabel} from './attention-actions';
 import {projectTaskOverview,headAdvice} from './task-overview-model';
 import {describeFailure} from './planner/format-plan';
-import type {OverviewResult,OverviewTask,OverviewHead,OverviewAction as ActionDecision,TaskOverviewRow as RowDecision} from './task-overview-model';
+import type {HeadAdvice,OverviewResult,OverviewTask,OverviewHead,OverviewAction as ActionDecision,TaskOverviewRow as RowDecision} from './task-overview-model';
 export type {OverviewTask,OverviewHead} from './task-overview-model';
 export type OverviewAction=Omit<ActionDecision,'next'|'state'|'status'>&{next:string;status:string};
 export type TaskOverviewRow=Omit<RowDecision,'actions'|'result'>&{actions:OverviewAction[];result:string};
@@ -41,15 +41,17 @@ export function formatOverview(model:ReturnType<typeof projectTaskOverview>){
 export const taskOverview=(tasks:readonly OverviewTask[],groups:AttentionOutcomes,plan:ResolutionPlan|undefined,recovered:readonly Recovery[])=>
     formatOverview(projectTaskOverview(tasks,groups,plan,recovered));
 
-export function overviewHead(head:OverviewHead):string{
-    const suffix=head.dirty?' (working tree dirty)':head.headMoved?' (HEAD moved)':'';
-    const advice=headAdvice(head);
-    const next=advice.kind==='moved'?'HEAD changed during inspection; run task status again.':
+export function formatHeadAdvice(advice:HeadAdvice):string{
+    return advice.kind==='moved'?'HEAD changed during inspection; run task status again.':
         advice.kind==='dirty'?'Working tree dirty; inspect changes before verification.':
         advice.kind==='pending'?'Verification unfinished; if no check is running: laoban check --all --build':
         advice.kind==='inspect-session'?'Inspect failure: laoban log --failure --session '+advice.session+' --clip':
         advice.kind==='inspect-plan'?'Inspect failure: laoban patch plan --full':
         advice.kind==='verified'?'Current HEAD verified.':'Verify HEAD: laoban check --all --build';
+}
+export function overviewHead(head:OverviewHead):string{
+    const suffix=head.dirty?' (working tree dirty)':head.headMoved?' (HEAD moved)':'';
+    const next=formatHeadAdvice(headAdvice(head));
     const last=head.lastReceipt;
     return 'Tasks — '+head.project+'\nHEAD '+head.revision.slice(0,12)+' — '+head.check.toUpperCase()+suffix+'\n'+next+'\n'+
         (last?'Latest receipt: #'+last.number+' '+last.task+' — '+last.change+'\n':'');

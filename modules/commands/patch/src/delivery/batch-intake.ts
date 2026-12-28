@@ -6,6 +6,8 @@ import type {Discovered} from '../inbox/discovery';
 import {parseManifest} from './manifest';
 import {parseReceipt} from './receipt';
 import {containsChange,containsSupersession} from './commit-trailers';
+import {acceptedPresent,olderThanAcceptedPresent} from '../inbox/present-acceptance';
+import {taskPatches} from '../task-activity';
 import {rebaseEvidence} from '../attention';
 import {groupArrivals} from '../inbox/decisions';
 import {show} from '../inbox/presentation';
@@ -37,7 +39,7 @@ export async function deferVerification(s:Pick<PatchServices,'output'>,result:De
 export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,found:readonly Discovered[],jobs:BatchJobs,context?:ExecutionContext){
     const a=s.patchAccess;
     const records=await s.readDeliverySessions(q.root,q.project,q.gitDirectory);
-    const rebases=rebaseEvidence(records,parseManifest);
+    const rebases=rebaseEvidence(records,parseManifest),history=taskPatches(records,parseManifest,q.project);
     const {groups,invalid}=groupArrivals(found,q.project);
     for(const entry of invalid)show(s,[entry],o);
     const scheduled:Promise<void>[]=[];
@@ -86,6 +88,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
         if(parseReceipt(await a.readReceipt(q.root,q.gitDirectory))){attempted++;if(!await launch([]))return;}
         for(const entries of groups.values()){
             const m=entries[0]!.pkg!.manifest;
+            if(acceptedPresent(history,m)||olderThanAcceptedPresent(history,m))continue;
             const messages=(await a.history(q.root,m.change.id,m.thread.id)).map(e=>e.message);
             if(containsChange(messages,m)||containsSupersession(messages,m))continue;
             const previous=requestedRebase(rebases,m);

@@ -21,7 +21,7 @@ export interface IntegrationFact extends DeliveryIdentity {
 }
 export interface AdmissionFact extends DeliveryIdentity {
     readonly attempt:number;
-    readonly outcome:'rebase'|'integrated';readonly revision:string|null;
+    readonly outcome:'rebase'|'integrated'|'ignored-present';readonly revision:string|null;
     readonly supersedes:readonly string[];
 }
 export interface FailureIdentity {

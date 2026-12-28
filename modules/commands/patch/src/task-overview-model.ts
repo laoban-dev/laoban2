@@ -34,7 +34,7 @@ const uncertainVerification=(state:string):OverviewResult=>verificationPending(s
 const deliveryLabel=(number:number|undefined,name:string)=>(number===undefined?'':'#'+number+' ')+name;
 const patchLabel=(p:TaskPatch)=>deliveryLabel(p.number,p.filename)+
     (p.manifest&&p.manifest.change.attempt>1?' (attempt '+p.manifest.change.attempt+')':'');
-const latestDelivery=(t:OverviewTask)=>t.history.find(r=>r.session.endsWith('-patch-receive')||r.session.endsWith('-patch-commit'))??t.history[0];
+const latestDelivery=(t:OverviewTask)=>t.history.find(r=>r.session.endsWith('-patch-receive')||r.session.endsWith('-patch-commit')||r.state==='ignored — present')??t.history[0];
 const actionIdentity=(a:OverviewAction,p:TaskPatch)=>(a.deliverySession??a.session)===p.session||!a.session&&a.number===p.number&&a.filename===p.filename;
 export type OverviewNext=NextAction|{kind:'await-verification'}|{kind:'await-conversation'}|{kind:'inspect-unfinished'};
 function overviewAction(outcome:AttentionOutcome):OverviewAction{
@@ -85,7 +85,7 @@ function newRow(t:OverviewTask,actions:OverviewAction[],plan:ResolutionPlan|unde
     const outstanding=actions.filter(a=>a.stage!=='ignored').sort((a,b)=>rank(a)-rank(b)).map(a=>{
         // A later standalone check can refer to the same numbered delivery.
         // Use the recorded name only for presentation, not as check identity.
-        const patch=t.history.find(p=>actionIdentity(a,p))??t.history.find(p=>p.number===a.number);
+        const patch=t.history.find(p=>actionIdentity(a,p))??(a.state==='present'?undefined:t.history.find(p=>p.number===a.number));
         return patch?{...a,filename:patch.filename,delivery:patchLabel(patch),message:patch.message??a.message??patch.subject}:a;
     });
     return {id:t.id,title:t.title,closed:t.thread?.state==='closed',
@@ -107,7 +107,7 @@ export function projectTaskOverview(tasks:readonly OverviewTask[],groups:Attenti
         ignored:groups.ignored.length};
 }
 export type HeadAdvice={kind:'moved'|'dirty'|'pending'|'verified'|'verify'|'inspect-plan'}|{kind:'inspect-session';session:string};
-export function headAdvice(head:OverviewHead):HeadAdvice{
+export function headAdvice(head:Pick<OverviewHead,'check'|'dirty'|'headMoved'|'session'>):HeadAdvice{
     if(head.headMoved)return {kind:'moved'};
     if(head.dirty)return {kind:'dirty'};
     if(head.check==='pending')return {kind:'pending'};

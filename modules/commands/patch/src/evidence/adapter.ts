@@ -28,9 +28,9 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
             integrations.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest?.change.attempt??null,
                 revision,parent,...(patch.started?{started:patch.started}:{}),...(patch.completed?{completed:patch.completed}:{}),...(patch.manifest?.resolves?.length?{resolves:patch.manifest.resolves}:{}),...readIntegrationImpact(d.impact,parent,revision)});
         }
-        if(patch.manifest&&(d.patchCheck===false||revision&&d.patchCheck===true)){
+        if(patch.manifest&&(patch.state==='ignored — present'||d.patchCheck===false||revision&&d.patchCheck===true)){
             admissions.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest.change.attempt,
-                outcome:d.patchCheck===false?'rebase':'integrated',revision,supersedes:patch.manifest.supersedes??[]});
+                outcome:patch.state==='ignored — present'?'ignored-present':d.patchCheck===false?'rebase':'integrated',revision,supersedes:patch.manifest.supersedes??[]});
         }
     }
     const verification=new Map<string,VerificationFact>();

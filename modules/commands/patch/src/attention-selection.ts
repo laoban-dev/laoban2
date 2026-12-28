@@ -4,11 +4,14 @@ import {deliveryArrival,investigationGroupIdentity,commissionQueue} from './plan
 import type {ResolutionPlan} from './planner/resolution-planner';
 import type {InvestigationGroup,InvestigationGroupIdentity} from './planner/investigation-order';
 import type {AttentionItem} from './index';
+import {attemptSelector} from './inbox/present-acceptance';
 import {attentionKey} from './attention-identity';
 import {identifyResponseLinks} from './attention-identification';
 import type {TaskPatch,ResolutionResult,ResolutionLink} from './task-activity';
 
 export const canResolve=(i:AttentionItem)=>!i.correction&&!(i.batch&&i.inspectSession)&&!!i.session&&i.number!==undefined&&['rebase required','check failed','check inconclusive'].includes(i.state);
+export const canIgnorePresent=(i:AttentionItem)=>i.state==='present'&&!!i.manifest;
+export const canIgnore=(i:AttentionItem)=>canResolve(i)||canIgnorePresent(i)||!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed';
 const unrequested=isUnrequested;
 const requestSession=(i:AttentionItem)=>i.investigationResult?.noChange?.noChange?.requestSession??i.investigationResult?.request?.session;
 // Selection uses the already acquired attention view; it does not inspect Git.
@@ -21,7 +24,7 @@ interface FailureSelection {
 }
 function orderedFailures(view:FailureSelection,forIgnore=false):AttentionItem[]{
     const index=new Map(view.history.map((r,i)=>[r.session,i] as const));
-    return view.items.filter(i=>(canResolve(i)||forIgnore&&!!i.batch&&!!i.inspectSession&&!!i.session&&i.number!==undefined&&i.state==='check failed')&&!isIgnored(i)).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
+    return view.items.filter(i=>(forIgnore?canIgnore(i):canResolve(i))&&!isIgnored(i)).sort((x,y)=>(index.get(x.deliverySession??x.session!)??Number.MAX_SAFE_INTEGER)-(index.get(y.deliverySession??y.session!)??Number.MAX_SAFE_INTEGER));
 }
 /** Prepared handovers and completed investigations are not new requests.
  * Explicit selectors still permit a deliberate replay; neither clears failure. */
@@ -40,6 +43,7 @@ export interface ResolutionDecision {
     readonly queue:readonly (readonly AttentionItem[])[];
     readonly scoped:readonly InvestigationGroup[];
     readonly selectable:readonly AttentionItem[];
+    readonly ignorable:readonly AttentionItem[];
     readonly ordered:readonly AttentionItem[];
     readonly responses:ReturnType<typeof identifyResponseLinks>;
     readonly groups:readonly ResolutionGroup[];
@@ -75,7 +79,7 @@ export function decideResolution(view:FailureSelection):ResolutionDecision{
         compare:(a,b)=>rank.get(attentionKey(a))!-rank.get(attentionKey(b))!})(legacy).map(members=>groupResult(members,investigationIdentity(members[0]!))));
     const queue=groups.map(g=>g.members);
     const handovers=new Map(groups.flatMap(group=>group.members.map(i=>[attentionKey(i),group] as const)));
-    return {queue,scoped,selectable,ordered,responses,groups,handovers};
+    return {queue,scoped,selectable,ignorable:orderedFailures(view,true),ordered,responses,groups,handovers};
 }
 export const handoverFor=(decision:ResolutionDecision,item:AttentionItem)=>decision.handovers.get(attentionKey(item));
 export const resolutionDecision=(view:FailureSelection)=>view.decision??decideResolution(view);
@@ -118,33 +122,42 @@ export function investigationMembers(view:FailureSelection,selected:AttentionIte
     return [selected,...decision.ordered.filter(i=>attentionKey(i)!==attentionKey(selected)&&members.has(attentionKey(i)))];
 }
 export function selectFailure(view:FailureSelection,selector:string|undefined,forIgnore=false){
-    const decision=forIgnore?undefined:resolutionDecision(view);
-    const outstanding=decision?.selectable??orderedFailures(view,true);
+    const decision=resolutionDecision(view);
+    const outstanding=forIgnore?decision.ignorable:decision.selectable;
     let selected:AttentionItem|undefined;
-    if(selector===undefined)selected=forIgnore?outstanding[0]:decision?.queue[0]?.[0];
+    if(selector===undefined)selected=forIgnore?outstanding[0]:decision.queue[0]?.[0];
     else if(/^-[1-9]\d*$/.test(selector))selected=outstanding[Number(selector.slice(1))];
     else if(/^[1-9]\d*$/.test(selector)){
         const matches=outstanding.filter(i=>i.number===Number(selector));
         if(matches.length>1)throw Error('Several outstanding sessions share patch #'+selector+'; use a newer attempt or explicit session ID');
         selected=matches[0];
     }else{
-        const matches=outstanding.filter(i=>i.session===selector);
+        const matches=outstanding.filter(i=>i.session===selector||forIgnore&&canIgnorePresent(i)&&attemptSelector(i.manifest!)===selector);
         if(matches.length>1)throw Error('Several candidate deliveries share this check session; select a patch number');
         selected=matches[0];
     }
-    if(!selected)throw Error('No matching outstanding failed delivery'+(selector?' for '+selector:'')+'; use patch status to see actions');
+    if(!selected)throw Error('No matching outstanding '+(forIgnore?'ignorable':'failed')+' delivery'+(selector?' for '+selector:'')+'; use patch status to see actions');
     return selected;
 }
+export type IgnoreDecision={kind:'failure';receipt:ResolutionResult}|{kind:'present';item:AttentionItem};
 /** Validate the entire selection before the caller records any acceptance. */
-export function ignoredFailures(view:FailureSelection,selector:string):ResolutionResult[]{
+export function ignoreDecisions(view:FailureSelection,selector:string):IgnoreDecision[]{
     const values=selector.split(',').map(v=>v.trim());
     if(values.length>1&&values.some(v=>!/^[1-9]\d*$/.test(v)))throw Error('Supply comma-separated positive patch numbers');
     const selected=values.map(v=>selectFailure(view,v,true));
     const sessions=new Set<string>();
     for(const i of selected){
-        const identity=JSON.stringify([i.session,i.key,i.number]);
+        const identity=canIgnorePresent(i)?attemptSelector(i.manifest!):JSON.stringify([i.session,i.key,i.number]);
         if(sessions.has(identity))throw Error('Duplicate patch #'+i.number);
         sessions.add(identity);
     }
-    return selected.map(i=>({targetSession:i.session!,key:i.key!,number:i.number!,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false,ignored:true}));
+    return selected.map(i=>canIgnorePresent(i)?{kind:'present',item:i}:{kind:'failure',
+        receipt:{targetSession:i.session!,key:i.key!,number:i.number!,task:i.thread,title:i.title,filename:i.filename,attempt:i.attempt,revision:i.revision,copied:false,ignored:true}});
+}
+/** Compatibility for failure-only consumers. */
+export function ignoredFailures(view:FailureSelection,selector:string):ResolutionResult[]{
+    return ignoreDecisions(view,selector).map(d=>{
+        if(d.kind==='present')throw Error('Present delivery requires an attempt acceptance receipt');
+        return d.receipt;
+    });
 }

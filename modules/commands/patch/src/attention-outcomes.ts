@@ -1,6 +1,7 @@
 import {isIgnored,isRequested,isInvestigated,isUnrequested} from './attention-receipts';
-import {canResolve,decideResolution,handoverFor} from './attention-selection';
+import {canResolve,canIgnorePresent,decideResolution,handoverFor,selectFailure} from './attention-selection';
 import type {ResolutionDecision} from './attention-selection';
+import {attemptSelector} from './inbox/present-acceptance';
 import {attentionKey} from './attention-identity';
 import type {AttentionItem} from './index';
 import type {ResolutionLink,TaskPatch} from './task-activity';
@@ -10,12 +11,15 @@ export type NextAction=
     | {kind:'verify';full:boolean}
     | {kind:'inspect-failure';session:string|undefined}
     | {kind:'resolve';number:number|undefined}
-    | {kind:'receive'|'wait'|'reopen'|'none'|'return-to-conversation'}
+    | {kind:'ignore-present';selector:string}
+    | {kind:'receive'|'wait'|'none'|'return-to-conversation'}
+    | {kind:'reopen';thread:string|undefined}
     | {kind:'inspect';reason:string|undefined};
 
 export const active=(i:AttentionItem)=>['integrating','rebase handover','check queued','check running','check offered','check failed — handover'].includes(i.state);
 export const unattributed=(i:AttentionItem)=>!!i.inspectSession&&i.filename==='laoban check';
 export function nextActionDecision(i:AttentionItem,decision?:ResolutionDecision,includeResponses=true):NextAction{
+    if(canIgnorePresent(i))return {kind:'ignore-present',selector:i.number===undefined||decision&&decision.ignorable.filter(row=>row.number===i.number).length>1?attemptSelector(i.manifest!):String(i.number)};
     if(i.correction)return {kind:'verify',full:true};
     if(includeResponses&&i.responses?.some(l=>l.state==='received — new'))return {kind:'receive'};
     if(includeResponses&&i.responses?.some(l=>['received — integrating','received — check queued','received — check running','received — check offered'].includes(l.state)))return {kind:'wait'};
@@ -23,9 +27,9 @@ export function nextActionDecision(i:AttentionItem,decision?:ResolutionDecision,
     if(canResolve(i))return decision&&isUnrequested(i)&&!handoverFor(decision,i)?
         {kind:'inspect-failure',session:i.session}:{kind:'resolve',number:(decision?handoverFor(decision,i)?.number:undefined)??i.number};
     if(i.state==='ready'||i.state==='rebase required')return {kind:'receive'};
-    if(['check required','check inconclusive','check pending'].includes(i.state))return {kind:'verify',full:false};
+    if(['check required','check inconclusive','check pending','check deferred'].includes(i.state))return {kind:'verify',full:false};
     if(i.state.startsWith('check ')||i.state==='integrating'||i.state==='rebase handover')return {kind:'wait'};
-    if(i.state==='closed-thread')return {kind:'reopen'};
+    if(i.state==='closed-thread')return {kind:'reopen',thread:i.thread};
     if(i.state.startsWith('interrupted'))return {kind:'receive'};
     return {kind:'inspect',reason:i.reason};
 }
@@ -54,4 +58,27 @@ export function attentionOutcomes(items:readonly AttentionItem[],links:readonly 
         groups[stage].push({item,stage,action,resolves});
     }
     return groups;
+}
+
+export type ResolutionAction={kind:'handover';item:AttentionItem}|{kind:'guide';outcome:AttentionOutcome}|{kind:'none'};
+/** Handovers retain their established chronological order. When there is no
+ * new handover, guide the developer using the same outcomes as status. */
+export function resolutionAction(view:Parameters<typeof selectFailure>[0],decision:ResolutionDecision,selector?:string):ResolutionAction{
+    const outcomes=attentionOutcomes(view.items,view.links??[],[],decision);
+    const guidance=[...outcomes.needsAttention,...outcomes.resolutionReceived,...outcomes.incoming,...outcomes.inProgress]
+        .filter(o=>!isInvestigated(o.item));
+    if(selector!==undefined){
+        const matches=guidance.filter(({item:i})=>String(i.number)===selector||i.session===selector||
+            !!i.manifest&&attemptSelector(i.manifest)===selector);
+        if(matches.length>1)throw Error('Several outstanding deliveries match '+selector+'; select an exact attempt or session');
+        // Explicit replay of an actual failed check/rebase remains available.
+        if(decision.selectable.some(i=>String(i.number)===selector||i.session===selector)||/^-[1-9]\d*$/.test(selector))
+            return {kind:'handover',item:selectFailure(view,selector)};
+        if(matches[0])return {kind:'guide',outcome:matches[0]};
+        return {kind:'handover',item:selectFailure(view,selector)};
+    }
+    const item=decision.queue[0]?.[0];
+    if(item)return {kind:'handover',item};
+    const next=guidance.find(o=>o.action.kind==='ignore-present')??guidance.find(o=>o.action.kind!=='wait')??guidance[0];
+    return next?{kind:'guide',outcome:next}:{kind:'none'};
 }

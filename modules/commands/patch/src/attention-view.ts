@@ -26,7 +26,7 @@ export async function attention(s:PatchServices,q:Scope,knownThreads?:ThreadView
     const currentStatus=stable&&!dirty?current:'inconclusive';
     identifyAttention(items,history,resolutions,plan);
     const rawLinks=await resolutionLinks(history,resolutions,candidates.flatMap(c=>c.manifest&&c.manifest.project===q.project&&
-        !['committed','superseded','wrong-project','already-applied','applied','invalid'].includes(c.state)?
+        !['committed','superseded','wrong-project','already-applied','applied','invalid','ignored'].includes(c.state)?
         [{manifest:c.manifest,filename:a.fileName(c.path),state:c.state}]:[]),evidence,revision=>ancestor(revision,q.head),plan?.corrections);
     const {links,outstanding}=resolveAttention(items,history,rawLinks,plan);
     const decision=decideResolution({items:outstanding,history,links,plan});

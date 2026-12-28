@@ -19,7 +19,7 @@ export function identifyAttention(items:readonly AttentionItem[],history:readonl
         if(row){
             i.number=row.number;i.key=row.key;if(!i.checkedRevision)i.batch??=row.batch;
             const delivery=row.manifest?row:history.find(p=>p.manifest&&p.key===row.key&&p.revision===row.revision)??row;
-            i.deliverySession??=delivery.session;
+            if(i.state!=='present'||i.session)i.deliverySession??=delivery.session;
             if(i.filename==='laoban check'&&!i.inspectSession)i.filename=delivery.filename;
         }
         const scope={targetSession:i.session,key:i.key,number:i.number,

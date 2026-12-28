@@ -15,10 +15,11 @@ export function ignoredDeliveries(investigations:readonly InvestigationFact[]){
 export function outstandingRebases(admissions:readonly AdmissionFact[],ancestry:Ancestry,head:string):AdmissionFact[]{
     const accepted=admissions.filter(a=>a.outcome==='integrated'&&a.revision!==null&&ancestry.contains(a.revision,head));
     const superseded=new Set(accepted.flatMap(a=>a.supersedes));
+    const dismissed=admissions.filter(a=>a.outcome==='ignored-present');
     const latest=new Map<string,AdmissionFact>();
     const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
     for(const a of [...admissions].sort((a,b)=>b.attempt-a.attempt||cmp(b.session,a.session))){
-        if(a.outcome!=='rebase'||latest.has(a.key)||superseded.has(a.key)||accepted.some(i=>i.key===a.key&&i.attempt>=a.attempt))continue;
+        if(a.outcome!=='rebase'||latest.has(a.key)||superseded.has(a.key)||[...accepted,...dismissed].some(i=>i.key===a.key&&i.attempt>=a.attempt))continue;
         latest.set(a.key,a);
     }
     return [...latest.values()].sort((a,b)=>a.number-b.number||cmp(a.key,b.key));
