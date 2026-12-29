@@ -5,7 +5,7 @@ import type {Handover} from './package';
 import {handoverMember} from './package';
 import {subject,deliveryCommitDetails} from './commit-trailers';
 import {reason,errorDetails} from '../diagnostics';
-import {deliveryProgressLabel} from './progress';
+import {deliveryProgressLabel,verificationStart,verificationSuccess,verificationNeedsFooter} from './progress';
 import type {DeliveryProgressTask} from './progress';
 
 interface VerificationServices extends Pick<PatchServices,'output'|'error'|'verifyPatch'|'rebaseArchive'> {
@@ -15,7 +15,7 @@ export const deliveryFooter=(s:Pick<PatchServices,'output'>,filename:string,comm
 
 /** Verify an already committed revision using the live services. */
 export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,q:Scope,
-    job:{revision:string;filename:string;message:string;task?:DeliveryProgressTask},result:DeliveryResult,session:DeliverySession,beforeHandover?:()=>Promise<void>){
+    job:{revision:string;filename:string;message:string;task?:DeliveryProgressTask},result:DeliveryResult,session:DeliverySession,beforeHandover?:()=>Promise<void>,compactReceive=false){
     const a=s.patchAccess,{revision,filename,message}=job;
     let sessionId=session.id;
     result.filename=filename;result.revision=revision;result.subject=subject(message);
@@ -30,7 +30,7 @@ export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,
     const start=await a.head(q.root);
     const label=deliveryProgressLabel(result,job.task);
     const verification=result.batch?'Shared local check ('+result.batch.members.length+' deliveries)':label;
-    s.output((q.dispatch?'Queuing':'Running')+' laoban check — '+verification+'\n'+(result.batch?'':'  Patch: '+filename+'\n')+'  Revision: '+revision+'\n');
+    s.output(verificationStart(result,label,verification,revision,filename,q.dispatch,compactReceive));
     let failure:unknown;
     let failed=false;
     try{
@@ -38,7 +38,7 @@ export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,
         // The worker is offered the integrated revision, not a moving HEAD.
         await s.verifyPatch(c,q.root,id=>{sessionId=id;},session,{delivery:{filename,revision,subject:subject(message),
             ...(result.batch?{batch:result.batch.members}:{}),...(result.manifest?{thread:result.manifest.thread.id,change:result.manifest.change.id,attempt:result.manifest.change.attempt}:{})},deliveryLabel:label,onReport:path=>{result.failureReport=path;},onWorkerDispatch:()=>{result.workerDispatch=true;},
-            onWorkerRevision:sha=>{result.workerRevision=sha;},onWorkerAssigned:async worker=>{result.worker=worker;result.phase='check offered';await session.update?.();s.output('Verification offered — '+label+' to '+worker+'\n');}},q.dispatch);
+            onWorkerRevision:sha=>{result.workerRevision=sha;},onWorkerAssigned:async worker=>{result.worker=worker;result.phase='check offered';await session.update?.();s.output(compactReceive?label+' → '+worker+'\n':'Verification offered — '+label+' to '+worker+'\n');}},q.dispatch);
     }catch(e){failed=true;failure=e;}
     result.check=!failed;
     const end=await a.head(q.root);
@@ -46,7 +46,11 @@ export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,
     result.headMoved=moved;
     await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed',q.gitDirectory);
     if(moved)s.output(result.workerDispatch?'Worker did not return definitive revision evidence.\n':result.batch?'HEAD or working tree changed before/during shared check; result is not proof for a single revision.\n':'HEAD changed before/during check; result is not proof for a single revision.\n');
-    if(!failed){s.output(verification+': check '+(moved?'INCONCLUSIVE':'PASSED')+'.\n');deliveryFooter(s,filename,message);return;}
+    if(!failed){
+        s.output(verificationSuccess(result,verification,moved,compactReceive));
+        if(verificationNeedsFooter(moved,compactReceive))deliveryFooter(s,filename,message);
+        return;
+    }
     result.phase='check failed — handover';await session.update?.();
     s.output(verification+': check FAILED. Commit '+revision+' retained. Fix forward.\n');
     try{

@@ -18,7 +18,7 @@ const pkg=(name:string):Discovered=>({path:name+'.zip',pkg:{path:name+'.zip',pat
 function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:boolean;wrongWorkerRevision?:boolean;failWorker?:boolean;interrupt?:boolean;previousRebase?:boolean}={}){
     const q:Scope={root:'/repo',project:'@test/project',incoming:'/downloads',head:revision(0),dispatch,depth:1,scanLimit:20};
     const found=names.map(pkg).reverse(),events:string[]=[],results:DeliveryResult[]=[],checks:{revision:string;state:CheckState}[]=[];
-    let head=q.head,locked=false,dirty='',output='',handover='';
+    let head=q.head,locked=false,dirty='',output='',handover='',verbose=false;
     const print=(line:string)=>{output+=line;};
     const context=defaultExecutionContext(print);
     const access={
@@ -32,7 +32,7 @@ function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:bo
     const verifyPatch:PatchServices['verifyPatch']=async(_context,_root,onSession,_parent,evidence,worker)=>{
         if(!dispatch)assert.equal(locked,false);assert.equal(worker,dispatch);assert.ok(evidence?.delivery);
         const {filename,revision:checked}=evidence.delivery;
-        assert.match(evidence.deliveryLabel??'',/^Review — #\d+ \(attempt 1\)$/);
+        assert.match(evidence.deliveryLabel??'',/^Review — #\d+$/);
         events.push('check:'+filename);onSession('check-'+filename);
         if(dispatch){evidence.onWorkerDispatch?.();await evidence.onWorkerAssigned?.('worker');evidence.onWorkerRevision?.(options.wrongWorkerRevision?revision(9):checked);}
         if(options.move)head=revision(9);
@@ -55,8 +55,8 @@ function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:bo
         }
     };
     const verify=(job:VerificationJob,result:DeliveryResult,session:DeliverySession,beforeHandover?:()=>Promise<void>)=>
-        verifyCommitted(services,context,q,{revision:job.revision,filename:job.filename!,message:'fix: change'},result,session,beforeHandover);
-    return {q,found,events,results,checks,output:()=>output,handover:()=>handover,run:(deferCheck=false,full=false)=>runDeliveryBatch(services,q,{deferCheck,full},found,{
+        verifyCommitted(services,context,q,{revision:job.revision,filename:job.filename!,message:'fix: change'},result,session,beforeHandover,!verbose);
+    return {q,found,events,results,checks,output:()=>output,handover:()=>handover,run:(deferCheck=false,full=false)=>{verbose=full;return runDeliveryBatch(services,q,{deferCheck,full},found,{
         receive:async(current,entries,result):Promise<AfterTransaction>=>{
             assert.equal(locked,true);assert.equal(current.head,head);
             const entry=entries[0]!,name=entry.pkg!.manifest.change.id;
@@ -73,7 +73,7 @@ function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:bo
             if(job?.kind==='verify')await verify(job,result,session,beforeHandover);
         },
         verify,
-    })};
+    });}};
 }
 
 for(const dispatch of [false,true])test('deferred batch never starts '+(dispatch?'worker':'local')+' verification, including a conflict',async()=>{
@@ -94,9 +94,9 @@ for(const move of [false,true])test('local batch checks once after intake; '+(mo
     assert.deepEqual(f.events.filter(e=>/^(receive|check):/.test(e)),['receive:first','receive:last','check:last.zip']);
     assert.deepEqual(f.checks,[{revision:revision(2),state:'pending'},{revision:revision(2),state:move?'inconclusive':'passed'}]);
     assert.ok(f.results.every(r=>r.check===true&&r.headMoved===move&&r.batch?.revision===revision(2)&&r.batch.members.length===2));
-    assert.match(f.output(),/Verification queued — Review — #1 \(attempt 1\) \(local batch\)/);
-    assert.match(f.output(),/Running laoban check — Shared local check \(2 deliveries\)/);
-    assert.match(f.output(),move?/check INCONCLUSIVE/:/check PASSED/);
+    assert.doesNotMatch(f.output(),/Verification queued|Local batch check includes/);
+    assert.match(f.output(),/2 deliveries committed. Checking together at /);
+    assert.match(f.output(),move?/check INCONCLUSIVE/:/2 integrated and verified/);
     if(move)assert.match(f.output(),/not proof for a single revision/);
 });
 
@@ -131,8 +131,8 @@ for(const wrong of [false,true])test('worker verification uses pinned returned r
     await f.run();
     assert.equal(f.checks.at(-1)?.state,wrong?'inconclusive':'passed');
     assert.equal(f.results[0]?.headMoved,wrong);
-    assert.match(f.output(),/Queuing laoban check — Review — #1 \(attempt 1\)/);
-    assert.match(f.output(),/Verification offered — Review — #1 \(attempt 1\) to worker/);
+    assert.match(f.output(),/Review — #1 — verification queued at /);
+    assert.match(f.output(),/Review — #1 → worker/);
     assert.match(f.output(),wrong?/check INCONCLUSIVE/:/check PASSED/);
 });
 

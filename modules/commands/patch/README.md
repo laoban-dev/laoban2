@@ -279,6 +279,11 @@ an interrupted receipt or dirty tree defers verification until recovery. With
 it offers each committed SHA to the existing environment worker dispatcher
 and immediately continues intake; multiple checks can be outstanding. The
 command waits for all launched checks before returning one aggregate exit status.
+Ordinary receive output names each delivery once, then shows the shared check
+revision or individual worker assignment and outcome. Use `patch receive --full`
+for commit subjects, full SHAs and the shared member list; those details also
+remain in the delivery sessions. Retry attempts and failure handovers remain
+visible in ordinary output.
 No alternative local checkout, dependency installation, or prerequisite validation
 is added. Each delivery has its own session, visible from another terminal with
 `patch status`; `--all` includes completed sessions.

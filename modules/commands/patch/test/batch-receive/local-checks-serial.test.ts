@@ -28,11 +28,19 @@ test('without worker dispatch, all deliveries commit before one shared local che
     }finally{held.resolve();await receiving;}
     const result=await receiving;assert.equal(result.status,0,result.stderr);assert.equal(started.length,1);
     assert.equal(f.sha(),started[0]);assert.match(result.stdout,/2 integrated and verified/);
-    assert.match(result.stdout,/Local batch check includes 2 deliveries:\n  First Task — #\d+ \(attempt 1\) — first\.zip\n  Remote Workers — #\d+ \(attempt 1\) — last\.zip/);
-    const history=JSON.parse(await f.ok('status','--all','--json')) as {rows:{filename:string;revision:string;check:boolean;batch:{revision:string;session:string;members:{filename:string}[]}}[]};
+    assert.match(result.stdout,/Receiving First Task — #\d+ — first\.zip\nReceiving Remote Workers — #\d+ — last\.zip\n2 deliveries committed. Checking together at [a-f0-9]{12}\./);
+    assert.doesNotMatch(result.stdout,/Verification queued|Local batch check includes|Patch:|Commit:|Committed [a-f0-9]{40}|\(attempt 1\)|check PASSED/);
+    assert.equal(result.stdout.match(/first\.zip/g)?.length,1);
+    assert.equal(result.stdout.match(/last\.zip/g)?.length,1);
+    const history=JSON.parse(await f.ok('status','--all','--json')) as {rows:{session:string;filename:string;revision:string;check:boolean;batch:{revision:string;session:string;members:{filename:string}[]}}[]};
     assert.equal(history.rows.length,2);
     assert.ok(history.rows.every(r=>r.check&&r.batch.revision===f.sha()&&r.batch.members.length===2));
     assert.equal(new Set(history.rows.map(r=>r.revision)).size,2);
+    for(const row of history.rows){
+        const recorded=JSON.parse(await readFile(join(f.root,'.laoban','sessions',row.session,'result.json'),'utf8')).completionMetadata.delivery;
+        assert.equal(row.revision.length,40);assert.equal(recorded.revision,row.revision);
+        assert.match(recorded.message,/fix: verified change\n\nExplain purpose/);
+    }
     assert.equal(f.git('rev-parse','laoban/thread/first-task'),f.git('rev-parse','HEAD~1'));
     assert.equal(f.git('rev-parse','laoban/thread/remote-workers'),f.sha());
     assert.match(await f.ok('status'),/shared with #\d+/);

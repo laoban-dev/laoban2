@@ -15,7 +15,7 @@ test('ordinary receive resolves Git metadata location once and avoids a second c
                 treeReads.push(revision);return adapter.commitTree(root,revision);
             }}});
             assert.equal(result.status,0,result.stderr+'\n'+result.stdout);
-            assert.match(result.stdout,/Committed [a-f0-9]+/);
+            assert.match(result.stdout,/Verification deferred.*committed revision retained/);
         }finally{
             if(previous===undefined)delete process.env.GIT_TRACE2_EVENT;else process.env.GIT_TRACE2_EVENT=previous;
         }

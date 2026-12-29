@@ -13,8 +13,8 @@ test('retry recovers exact committed delivery if the thread tag update was inter
     const interrupted=JSON.parse(await f.ok('status','--all','--json')).rows[0];
     assert.equal(interrupted.revision,committed);assert.equal(interrupted.patchCheck,true);assert.equal(interrupted.check,null);
     f.git('tag','-d','laoban/thread');const output=await f.ok('receive');
-    assert.ok(output.includes('Recovering Review — #'+interrupted.number+' (attempt 1)'));
-    assert.ok(output.includes('Running laoban check — Review — #'+interrupted.number+' (attempt 1)'));
+    assert.ok(output.includes('Recovering Review — #'+interrupted.number+' — one-patch.zip'));
+    assert.ok(output.includes('Delivery committed. Checking at '+committed.slice(0,12)));
     assert.equal(f.sha(),committed);assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
     const recovered=JSON.parse(await f.ok('status','--all','--json')).rows[0];
     assert.equal(recovered.number,interrupted.number);

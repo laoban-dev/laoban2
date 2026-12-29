@@ -47,7 +47,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
     for(const entry of invalid)show(s,[entry],o);
     const scheduled:Promise<void>[]=[];
     const attempts:DeliveryAttempt[]=[];
-    const local=localVerificationBatch();
+    const local=localVerificationBatch(o.full);
     let closeIntake!:()=>void;
     const intakeComplete=new Promise<void>(resolve=>{closeIntake=resolve;});
     // Treat a failure before a Git transaction completed as terminal for intake;
@@ -70,7 +70,7 @@ export async function runDeliveryBatch(s:BatchServices,q:Scope,o:BatchOptions,fo
             }
             if(!q.dispatch&&job?.kind==='verify'){
                 const joined=local.join({revision:job.revision,filename:job.filename??result.filename!,result,session});
-                s.output('Verification queued — '+deliveryProgressLabel(result)+' (local batch)\n');
+                if(o.full)s.output('Verification queued — '+deliveryProgressLabel(result)+' (local batch)\n');
                 signal(job);await joined;return;
             }
             signal(job);

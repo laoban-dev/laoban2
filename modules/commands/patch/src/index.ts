@@ -48,7 +48,7 @@ import {relevant,decideReceive,selectDelivery} from './inbox/decisions';
 import {show} from './inbox/presentation';
 import {annotateRequestedRebases} from './inbox/recorded-rebases';
 import {reason} from './diagnostics';
-import {deliveryProgressLabel} from './delivery/progress';
+import {deliveryProgressLabel,deliveryIntakeLine} from './delivery/progress';
 import {verifyCommitted,deliveryFooter} from './delivery/verify-committed';
 import {runDeliveryBatch,deferVerification} from './delivery/batch-intake';
 import type {VerificationJob,AfterTransaction} from './delivery/batch-intake';
@@ -121,15 +121,15 @@ async function verificationFilename(s:PatchServices,q:Scope,commit:string,filena
     }catch{/* An unavailable inbox cannot prevent an ordinary check. */}
     return 'Unknown (original delivery not available)';
 }
-async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:VerificationJob,result:DeliveryResult,session:DeliverySession,beforeHandover?:()=>Promise<void>){
+async function checkCommitted(s:PatchServices,c:ExecutionContext,q:Scope,job:VerificationJob,result:DeliveryResult,session:DeliverySession,beforeHandover?:()=>Promise<void>,compactReceive=false){
     const a=s.patchAccess,{revision}=job;
     const message=job.message??(await a.commitInfo(q.root,revision)).message;
     const filename=await verificationFilename(s,q,message,job.filename);
-    return verifyCommitted(s,c,q,{revision,filename,message,...(job.task?{task:job.task}:{})},result,session,beforeHandover);
+    return verifyCommitted(s,c,q,{revision,filename,message,...(job.task?{task:job.task}:{})},result,session,beforeHandover,compactReceive);
 }
-async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:AfterTransaction,result:DeliveryResult,session:DeliverySession,full=false,beforeHandover?:()=>Promise<void>){
+async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:AfterTransaction,result:DeliveryResult,session:DeliverySession,full=false,beforeHandover?:()=>Promise<void>,compactReceive=false){
     if(!job||job.kind==='attention')return;
-    if(job.kind==='verify')return checkCommitted(s,c,q,job,result,session,beforeHandover);
+    if(job.kind==='verify')return checkCommitted(s,c,q,job,result,session,beforeHandover,compactReceive&&!full);
     result.phase='rebase handover';await session.update?.();
     const {pkg:p,revision,problem,conflicts}=job;
     // Package the live tree after releasing the transaction lock.
@@ -168,7 +168,7 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,re
     const recovering=result.patchNumber===undefined;
     if(recovering)await reservePatchId(s,q,logicalKey(r.manifest),result,session);
     result.filename=a.fileName(r.path);result.manifest=r.manifest;result.subject=subject(r.message);result.message=r.message;
-    if(recovering){await session?.update?.();s.output('Recovering '+deliveryProgressLabel(result)+'\n  Patch: '+result.filename+'\n  Commit: '+result.subject+'\n');}
+    if(recovering){await session?.update?.();s.output(deliveryIntakeLine('Recovering',result,full));}
     const thread=(await threadViews(a,q.root,q.gitDirectory)).find(t=>t.id===r.manifest.thread.id);
     if(thread?.state==='closed')throw Error('Thread is closed; reopen it before recovering the delivery');
     let committed=await a.head(q.root);
@@ -188,7 +188,7 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,re
     await saveThread(a,q.root,record,q.gitDirectory);
     await a.clearReceipt(q.root,q.gitDirectory);
     result.patchCheck=true;
-    s.output('Committed '+committed+'\n');if(full)s.output('Thread: laoban/thread/'+r.manifest.thread.id+'\n');
+    if(full)s.output('Committed '+committed+'\nThread: laoban/thread/'+r.manifest.thread.id+'\n');
     return {kind:'verify',revision:committed,filename:a.fileName(r.path)} as const;
 }
 async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,found:readonly Discovered[],result:DeliveryResult,session?:DeliverySession):Promise<AfterTransaction>{
@@ -209,7 +209,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     await reservePatchId(s,q,logicalKey(p.manifest),result,session);
     result.filename=a.fileName(p.path);result.patchCheck=row.state==='new';result.manifest=p.manifest;result.subject=subject(p.message);result.message=p.message;result.phase='integrating';
     await session?.update?.();
-    s.output('Receiving '+deliveryProgressLabel(result)+'\n  Patch: '+result.filename+'\n  Commit: '+result.subject+'\n');
+    s.output(deliveryIntakeLine('Receiving',result,o.full));
     if(o.full){s.output('File: '+p.path+'\nProject: '+p.manifest.project+'\nThread: '+p.manifest.thread.id+' ('+p.manifest.thread.title+')\nChange: '+p.manifest.change.id+' #'+p.manifest.change.attempt+'\nPackage valid\n');s.output(row.threadState==='unknown'?'New development thread; will register on successful commit\n':'Known active thread\n');}
     if(q.head!==await a.head(q.root)||await a.status(q.root))throw Error('Repository changed during delivery inspection');
     if(row.alreadyPresent?.length){s.output('Already present: '+row.alreadyPresent.length+' file(s).\n');if(o.full)s.output(row.alreadyPresent.join('\n')+'\n');}
@@ -231,8 +231,8 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
 async function receiveBatch(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,found:readonly Discovered[]){
     return runDeliveryBatch(s,q,o,found,{
         receive:(current,entries,result,session)=>receive(s,c,current,o,entries,result,session),
-        finish:(job,result,session,beforeHandover)=>afterTransaction(s,c,q,job,result,session,o.full,beforeHandover),
-        verify:(job,result,session)=>checkCommitted(s,c,q,job,result,session),
+        finish:(job,result,session,beforeHandover)=>afterTransaction(s,c,q,job,result,session,o.full,beforeHandover,true),
+        verify:(job,result,session)=>checkCommitted(s,c,q,job,result,session,undefined,!o.full),
     },c);
 }
 async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify'|'commit'|'discard',result:DeliveryResult,session?:DeliverySession):Promise<AfterTransaction>{
@@ -251,7 +251,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
         return {kind:'verify',revision:q.head,message:info.message,task:{title:matches[0]!.title,...(details?{attempt:details.attempt}:{})},...(matches[0]!.deliveryFile?{filename:matches[0]!.deliveryFile}:{})};
     }
     if(!r)throw Error('No pending delivery');
-    if(action==='commit')return integrate(s,c,q,r,result,false,session);
+    if(action==='commit')return integrate(s,c,q,r,result,true,session);
     await assertPending(s,q,r);
     await a.discard(q.root);
     await a.clearReceipt(q.root,q.gitDirectory);
@@ -397,7 +397,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                         const job=await transaction(session);
                         await captureIntegrationImpact(s.impactService,q.root,result,session,c);
                         if(name==='receive'&&o.deferCheck&&job?.kind==='verify')await deferVerification(s,result,session);
-                        else await afterTransaction(s,c,q,job,result,session,o.full);
+                        else await afterTransaction(s,c,q,job,result,session,o.full,undefined,name==='receive');
                     });
                 }
             })});

@@ -9,9 +9,13 @@ interface Member {
     session:DeliverySession;
 }
 
+function reportMembers(members:readonly Member[],full:boolean,output:(text:string)=>void){
+    if(full)output('Local batch check includes '+members.length+' deliveries:\n'+members.map(m=>'  '+deliveryProgressLabel(m.result)+' — '+m.filename).join('\n')+'\n');
+}
+
 /** Local receive sessions wait for one check after intake, not for each other.
  * Only the final member owns the actual check and failure handover. */
-export function localVerificationBatch(){
+export function localVerificationBatch(full=false){
     const members:Member[]=[];
     const queued:Promise<void>[]=[];
     let release!:()=>void;
@@ -38,7 +42,7 @@ export function localVerificationBatch(){
                 }
                 if(members.length>1){
                     const batch:VerificationBatch={revision:last.revision,session:last.session.id,members:members.map(m=>({revision:m.revision,filename:m.filename,session:m.session.id}))};
-                    output('Local batch check includes '+members.length+' deliveries:\n'+members.map(m=>'  '+deliveryProgressLabel(m.result)+' — '+m.filename).join('\n')+'\n');
+                    reportMembers(members,full,output);
                     for(const m of members){m.result.batch=batch;m.result.phase='check running';await m.session.update?.();}
                 }
                 try{await run(last);}catch(error){failed=true;failure=error;}

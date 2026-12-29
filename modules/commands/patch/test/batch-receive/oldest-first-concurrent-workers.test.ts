@@ -40,14 +40,14 @@ test('batch commits oldest first, skips genuine conflicts, offers exact revision
     }finally{held.resolve();await receiving;}
     const result=await receiving;assert.notEqual(result.status,0,result.stdout);
     assert.match(result.stdout,/2 integrated and verified, 1 failed \(1 rebase required\)/);
-    assert.match(result.stdout,/Queuing laoban check — Remote Workers — #\d+ \(attempt 1\)/);
-    assert.match(result.stdout,/Verification offered — Remote Workers — #\d+ \(attempt 1\) to worker-first\.zip/);
+    assert.match(result.stdout,/Remote Workers — #\d+ — verification queued at /);
+    assert.match(result.stdout,/Remote Workers — #\d+ → worker-first\.zip/);
     assert.equal((await status(f)).items.filter(r=>r.state==='check offered').length,0);
     const count=(await readdir(f.root)).filter(n=>n.startsWith('review-')).length;
     assert.equal((await f.ok('receive')).trim(),'No new deliveries.');
     assert.equal((await readdir(f.root)).filter(n=>n.startsWith('review-')).length,count);
     await f.make('fresh.zip',identity('fresh'),'other.txt','another edit\n');
     const fresh=await f.ok('receive','--defer-check');
-    assert.match(fresh,/Receiving Remote Workers — #\d+ \(attempt 1\)/);
+    assert.match(fresh,/Receiving Remote Workers — #\d+ — fresh\.zip/);
     assert.doesNotMatch(fresh,/conflict.zip|REBASE ALREADY REQUESTED/);
 });

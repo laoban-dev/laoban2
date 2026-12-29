@@ -40,8 +40,7 @@ export async function deliveryFixture(runCli,t,{fail=false,verificationScript}={
 // Verify the check really ran against the integrated revision, independently
 // of console presentation. The child process records its own observed HEAD.
 export async function assertCommittedCheck(f,output,revision=f.sha()){
-    const committed=output.indexOf('Committed '+revision),started=output.indexOf('Running laoban check');
-    assert.ok(committed>=0&&started>committed,output);
+    assert.match(output,new RegExp('Delivery committed\\. Checking at '+revision.slice(0,12)));
     assert.match(output,/Check PASSED/);
     assert.doesNotMatch(output,/DELIVERY-CHECK/);
     const session=output.match(/^Session: ([a-zA-Z0-9_-]+) — checking /m)?.[1];

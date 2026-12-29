@@ -34,7 +34,7 @@ test('local batch waits for all admissions and runs one check at the final revis
     assert.equal(calls,0);
     gate.resolve();await checking.promise;await Promise.all([verifying,a,b]);
     assert.equal(calls,1);
-    assert.deepEqual(events,['1:check queued','2:check queued','Local batch check includes 2 deliveries:\n  Delivery — 1.zip\n  Delivery — 2.zip','1:check running','2:check running']);
+    assert.deepEqual(events,['1:check queued','2:check queued','1:check running','2:check running']);
     assert.equal(first.result.check,true);
     assert.equal(first.result.headMoved,false);
 });
