@@ -15,7 +15,8 @@
     "@laoban/script-config": "workspace:*",
     "@laoban/script-runner": "workspace:*",
     "@laoban/session": "workspace:*",
-    "@laoban/topological-sort": "workspace:*"
+    "@laoban/topological-sort": "workspace:*",
+    "@laoban/validate": "workspace:*"
   },
   "devDependencies": {
     "@laoban/cli-commander": "workspace:*",

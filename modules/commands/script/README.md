@@ -10,6 +10,16 @@ Run its tests with:
 pnpm --filter @laoban/command-script test
 ```
 
+## Report collection
+
+The existing report extractor supplies raw fields to a pure observation
+validator. Status, profile and output are projected only after the complete
+extraction is valid. Missing and incomplete reports retain their distinct
+diagnostics; invalid fields do not produce partial observations. Recording
+and archival remain separate effects. All extractors finish before any raw
+file is archived (even if extraction or recording fails), and a failed copy
+never removes the producer's report.
+
 ## Publication progress
 
 Compact publication timings use the same logical step spans as validation.

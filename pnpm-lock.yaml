@@ -960,6 +960,9 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+      '@laoban/validate':
+        specifier: workspace:*
+        version: link:../../utils/validate
     devDependencies:
       '@laoban/cli-commander':
         specifier: workspace:*

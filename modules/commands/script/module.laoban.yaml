@@ -18,6 +18,7 @@ links:
 - '@laoban/script-runner'
 - '@laoban/session'
 - '@laoban/topological-sort'
+- '@laoban/validate'
 devLinks:
 - '@laoban/cli-commander'
 - '@laoban/directory-walker-local'

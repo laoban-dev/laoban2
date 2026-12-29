@@ -7,6 +7,7 @@ import type {ResultDefinition} from '@laoban/script-config';
 import type {ObservationIdentity,ObservationStore,ObservationClock,StatusRecord} from '@laoban/session';
 import type {FileAccess} from '@laoban/execution';
 import type {ReadTextFile} from '@laoban/filesystem';
+import {reportObservation} from './report-observation';
 export type ReportAccess=FileAccess & {readonly readText:ReadTextFile};
 
 export interface ReportTarget {
@@ -16,7 +17,6 @@ export interface ReportTarget {
     readonly ownerDirectory?:string;
     readonly identity:ObservationIdentity;
 }
-const object=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
 const archiveTarget=async(access:ReportAccess,r:ReportTarget)=>{
     if(!r.definition.archive||!r.archiveRoot)return errors('Missing report archive root or path');
     if(!r.definition.archive.startsWith('.laoban/results/'))return errors('Archive must be beneath .laoban/results');
@@ -47,73 +47,93 @@ export async function prepareReports(access:ReportAccess,reports:readonly Report
         return value(undefined);
     }catch(e){return makeErrorFromException('Prepare reports',e);}
 }
+interface ReportCollection {
+    readonly access:ReportAccess;
+    readonly store:ObservationStore;
+    readonly clock:ObservationClock;
+    readonly sink:OutputSink;
+    readonly commandSucceeded:boolean;
+    readonly evidence:string[];
+    readonly archives:Map<string,ReportTarget>;
+    readonly onStatus:((record:StatusRecord)=>void)|undefined;
+    readonly onIncomplete:((message:string)=>void)|undefined;
+}
+
+async function missingReport(collection:ReportCollection,r:ReportTarget):Promise<void>{
+    const message=describe(r)+': report missing (no observation recorded)';
+    if(!collection.commandSucceeded||!r.definition.optional)collection.onIncomplete?.(message);
+    await send(collection.sink,message+'\n');
+    if(collection.commandSucceeded&&!r.definition.optional)collection.evidence.push(message);
+}
+
+async function incompleteExtraction(collection:ReportCollection,r:ReportTarget,problems:readonly string[],text:string):Promise<void>{
+    const details=problems.map(e=>describe(r)+': '+e);
+    // A failed workspace producer may have interrupted other modules.
+    // Preserve their partial reports, but do not invent observations.
+    collection.onIncomplete?.(describe(r)+': report incomplete or invalid (no observation recorded)');
+    if(collection.commandSucceeded)collection.evidence.push(...details);
+    await send(collection.sink,describe(r)+': '+(collection.commandSucceeded?'report extraction failed':'report incomplete or invalid (no observation recorded)')+
+        '\n'+details.join('\n')+'\n'+(text.length?text+'\n':''));
+}
+
+async function recordReport(collection:ReportCollection,r:ReportTarget,fields:Readonly<Record<string,unknown>>):Promise<void>{
+    const common={...r.identity,schemaVersion:1 as const,finishedAt:collection.clock.currentTime().toISOString()};
+    const observation=reportObservation(fields,common);
+    if(isErrors(observation)){collection.evidence.push(...observation.errors.map(e=>describe(r)+': '+e));return;}
+    const {status,profile,output}=observation.value;
+    if(status){
+        await collection.store.appendStatus(status,r.ownerDirectory);
+        collection.onStatus?.(status);
+    }
+    if(profile)await collection.store.appendProfile(profile,r.ownerDirectory);
+    await send(collection.sink,describe(r)+': '+output);
+    if(status?.succeeded===false&&collection.commandSucceeded)
+        collection.evidence.push(describe(r)+': report indicates failure despite successful command');
+}
+
+async function collectReport(collection:ReportCollection,r:ReportTarget):Promise<void>{
+    const info=await target(collection.access,r.directory,r.definition.file);
+    if(isErrors(info)){collection.evidence.push(...info.errors);return;}
+    if(info.value.kind===undefined)return missingReport(collection,r);
+    if(info.value.kind!=='file'){collection.evidence.push(describe(r)+': expected ordinary file');return;}
+    if(r.definition.archive)collection.archives.set(info.value.path,r);
+    const query=compileReportExtract(r.definition);
+    if(isErrors(query)){collection.evidence.push(...query.errors);return;}
+    const text=await collection.access.readText(info.value.path);
+    const extracted=query.value(text);
+    if(isErrors(extracted))return incompleteExtraction(collection,r,extracted.errors,text);
+    await recordReport(collection,r,extracted.value);
+}
+
+async function archiveReport(access:ReportAccess,path:string,r:ReportTarget):Promise<ErrorsOr<void>>{
+    const source=await target(access,r.directory,r.definition.file);
+    if(isErrors(source))return source;
+    if(source.value.kind!=='file')return errors(describe(r)+': report disappeared before archival');
+    const archive=await archiveTarget(access,r);
+    if(isErrors(archive))return archive;
+    if(archive.value.kind!==undefined)return errors('Archive already exists: '+archive.value.path);
+    for(const directory of archive.value.missingParents)await access.mkdir(directory);
+    await access.copy(path,archive.value.path);
+    await access.remove(path,'file');
+    return value(undefined);
+}
+
 export async function collectReports(access:ReportAccess,store:ObservationStore,clock:ObservationClock,reports:readonly ReportTarget[],
                                      command:ErrorsOr<ExecutionResult>,sink:OutputSink,onStatus?:(record:StatusRecord)=>void,onIncomplete?:(message:string)=>void):Promise<string[]>{
     const evidence:string[]=[];
     const archives=new Map<string,ReportTarget>();
     const commandSucceeded=!isErrors(command)&&(command.value.kind==='completed'||command.value.code===0);
+    const collection:ReportCollection={access,store,clock,sink,commandSucceeded,evidence,archives,onStatus,onIncomplete};
     for(const r of reports){
-        try{
-            const info=await target(access,r.directory,r.definition.file);
-            if(isErrors(info)){evidence.push(...info.errors);continue;}
-            if(info.value.kind===undefined){
-                const message=describe(r)+': report missing (no observation recorded)';
-                if(!commandSucceeded||!r.definition.optional)onIncomplete?.(message);
-                await send(sink,message+'\n');
-                if(commandSucceeded&&!r.definition.optional)evidence.push(message);
-                continue;
-            }
-            if(info.value.kind!=='file'){evidence.push(describe(r)+': expected ordinary file');continue;}
-            if(r.definition.archive)archives.set(info.value.path,r);
-            const query=compileReportExtract(r.definition);
-            if(isErrors(query)){evidence.push(...query.errors);continue;}
-            const text=await access.readText(info.value.path);
-            const extracted=query.value(text);
-            if(isErrors(extracted)){
-                const details=extracted.errors.map(e=>describe(r)+': '+e);
-                // A failed workspace producer may have interrupted other modules.
-                // Preserve their partial reports, but do not invent observations.
-                onIncomplete?.(describe(r)+': report incomplete or invalid (no observation recorded)');
-                if(commandSucceeded)evidence.push(...details);
-                await send(sink,describe(r)+': '+(commandSucceeded?'report extraction failed':'report incomplete or invalid (no observation recorded)')+
-                    '\n'+details.join('\n')+'\n'+(text.length?text+'\n':''));
-                continue;
-            }
-            const {status,errors:problems,profile,metrics,warnings}=extracted.value;
-            const common={...r.identity,schemaVersion:1 as const,finishedAt:clock.currentTime().toISOString()};
-            const validTexts=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(v=>typeof v==='string');
-            const duration=object(profile)&&typeof profile.durationMs==='number'?Math.round(profile.durationMs*1e6):undefined;
-            if(status!==undefined&&typeof status!=='boolean'||problems!==undefined&&!validTexts(problems)||warnings!==undefined&&!validTexts(warnings)||
-                status===true&&Array.isArray(problems)&&problems.length>0||profile!==undefined&&(duration===undefined||duration<0||!Number.isSafeInteger(duration))||
-                metrics!==undefined&&(!object(metrics)||!Object.values(metrics).every(v=>typeof v==='number'&&Number.isFinite(v)))||
-                status===undefined&&(metrics!==undefined||problems!==undefined||warnings!==undefined)){
-                evidence.push(describe(r)+': invalid result observation fields');continue;
-            }
-            if(status!==undefined){
-                const record:StatusRecord={...common,succeeded:status as boolean,exitCode:null,
-                errors:(problems??[]) as string[],warnings:(warnings??[]) as string[],...(metrics===undefined?{}:{metrics:metrics as Record<string,number>})};
-                await store.appendStatus(record,r.ownerDirectory);
-                onStatus?.(record);
-            }
-            if(duration!==undefined)await store.appendProfile({...common,durationNs:duration},r.ownerDirectory);
-            await send(sink,describe(r)+': '+(status===undefined?'':status?'passed ':'failed ')+(duration===undefined?'':(duration/1e6)+'ms ')+
-                (metrics===undefined?'':JSON.stringify(metrics))+'\n'+(Array.isArray(problems)&&problems.length?problems.join('\n')+'\n':''));
-            if(status===false&&commandSucceeded)evidence.push(describe(r)+': report indicates failure despite successful command');
-        }catch(e){evidence.push(...makeErrorFromException(describe(r)+': collect report',e).errors);}
+        try{await collectReport(collection,r);}
+        catch(e){evidence.push(...makeErrorFromException(describe(r)+': collect report',e).errors);}
     }
     // Move after *all* extractors have read the raw file. Copy exclusively
     // then unlink, so a failed copy never destroys the producer's report.
     for(const [path,r] of archives){
         try{
-            const source=await target(access,r.directory,r.definition.file);
-            if(isErrors(source)){evidence.push(...source.errors);continue;}
-            if(source.value.kind!=='file'){evidence.push(describe(r)+': report disappeared before archival');continue;}
-            const archive=await archiveTarget(access,r);
-            if(isErrors(archive)){evidence.push(...archive.errors);continue;}
-            if(archive.value.kind!==undefined){evidence.push('Archive already exists: '+archive.value.path);continue;}
-            for(const directory of archive.value.missingParents)await access.mkdir(directory);
-            await access.copy(path,archive.value.path);
-            await access.remove(path,'file');
+            const result=await archiveReport(access,path,r);
+            if(isErrors(result))evidence.push(...result.errors);
         }catch(e){evidence.push(...makeErrorFromException(describe(r)+': archive report',e).errors);}
     }
     return evidence;
