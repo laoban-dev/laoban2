@@ -74,7 +74,7 @@ function manifestFindings(validation:ValidationResult):MigrationReadiness|undefi
 function pendingGeneration(plan:UpdatePlan):MigrationReadiness|undefined{
     const pending=plan.modules.flatMap(m=>m.files.filter(f=>f.action==='create'||f.action==='replace')
         .map(f=>m.directory==='.'?f.target:m.directory+'/'+f.target)).sort();
-    return pending.length?result('incomplete',['Run laoban update to generate or refresh planned files.'],pending):undefined;
+    return pending.length?result('incomplete',['Run laoban admin update to generate or refresh planned files.'],pending):undefined;
 }
 
 const validPackageManager=(pm:PackageManager)=>!!pm?.declared&&pinnedPnpm.test(pm.declared)&&pm.manifest==='valid'&&pm.workspace==='valid';

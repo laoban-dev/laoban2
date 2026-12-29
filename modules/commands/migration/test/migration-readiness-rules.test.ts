@@ -104,7 +104,7 @@ test('validation groups retain raw findings and win over drift and an invalid ma
 test('pending generation sorts root and module paths and precedes the final actual-package-manager check',()=>{
     const invalid={...ready,packageManager:{...packageManager,declared:'pnpm@latest',manifest:'missing' as const}};
     assert.deepEqual(readinessFromValidation(invalid,drift,passed),outcome('incomplete',
-        ['Run laoban update to generate or refresh planned files.'],['a/package.json','b/z','pnpm-workspace.yaml']));
+        ['Run laoban admin update to generate or refresh planned files.'],['a/package.json','b/z','pnpm-workspace.yaml']));
     const reason=['Review the managed workspace root template; expected an exact pnpm pin and valid root files.'];
     for(const manager of [{...packageManager,declared:'pnpm@latest'},{...packageManager,declared:'npm@1.2.3'},
         {...packageManager,manifest:'invalid' as const},{...packageManager,workspace:'missing' as const}]){

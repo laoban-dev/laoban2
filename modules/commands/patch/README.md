@@ -201,7 +201,7 @@ proof of the whole revision. Historical verification still exists; `patch status
 --all`, `--last N` and `--failed` show the existing delivery session table.
 Use `--json` with either view. A dirty working tree or a moving HEAD is explicitly
 inconclusive. A check failure is project evidence, not attribution of blame to
-a particular patch. Reuse the session ID with `laoban log --session ID` and
+a particular patch. Reuse the session ID with `laoban admin log --session ID` and
 `laoban admin profile --script test --timeline --session ID`.
 
 The old `inbox`, `verify`, `commit` and `discard` commands remain available for

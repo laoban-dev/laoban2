@@ -363,7 +363,7 @@ test('standalone check attention identifies actual candidates, not the last comm
     assert.equal(unknown.length,1);
     assert.equal(unknown[0]?.number,undefined);
     assert.equal(unknown[0]?.thread,undefined);
-    assert.equal(attentionActions(unknown,[]).needsAttention[0]?.nextAction,'laoban log --failure --session check-13 --clip');
+    assert.equal(attentionActions(unknown,[]).needsAttention[0]?.nextAction,'laoban admin log --failure --session check-13 --clip');
     assert.equal(standaloneCheckAttention(check,undefined,patches)[0]?.number,undefined);
     const repeated=planResolution(facts(integrations,[...observations,observed(14,[checks(['A'])])]),history(14));
     assert.equal(standaloneCheckAttention(check,repeated,patches)[0]?.number,12);

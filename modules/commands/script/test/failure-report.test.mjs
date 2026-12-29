@@ -28,9 +28,9 @@ test('failed workspace check has structured errors, missing evidence and no succ
     assert.doesNotMatch(r.stdout+r.stderr,/IRRELEVANT_SUCCESS_LOG|b\/result.json: passed/);
     assert.match(r.stdout,/Reported failures \(1\):\n  a — check\n  precise failure/);
     assert.match(r.stdout,/Missing or incomplete reports \(not confirmed failures\) \(1\):\n  c\/result.json: report missing/);
-    assert.match(r.stdout,/laoban log -p a --session [^\s]+-check/);
+    assert.match(r.stdout,/laoban admin log -p a --session [^\s]+-check/);
     assert.match(r.stderr,/Check FAILED/);
-    assert.doesNotMatch(r.stdout,/Full logs .*laoban log --session/);
+    assert.doesNotMatch(r.stdout,/Full logs .*laoban admin log --session/);
     const log=await readFile(join(root,'.log'),'utf8');
     assert.match(log,/IRRELEVANT_SUCCESS_LOG/);assert.match(log,/precise failure/);
     assert.match(log,/b\/result.json: passed/);assert.match(log,/c\/result.json: report missing/);
@@ -146,10 +146,10 @@ for(const [name,metrics,healthy,failed,summary,successSummary] of [
         assert.match(report,/Missing or incomplete evidence/);assert.match(report,/c\/result.json/);
         for(const [key,value] of Object.entries(metrics))assert.ok(report.includes(key+'='+value));
         assert.ok(r.stdout.includes(summary),r.stdout);assert.ok(r.stderr.includes(label+' FAILED'));
-        assert.doesNotMatch(r.stdout,/Full logs .*laoban log --session/);
+        assert.doesNotMatch(r.stdout,/Full logs .*laoban admin log --session/);
         assert.doesNotMatch(r.stdout+r.stderr,/RAW PRODUCER LOG/);
         assert.match(r.stdout,/SPECIFIC DIAGNOSTIC/);assert.match(r.stdout,/c\/result.json: report missing/);
-        assert.ok(r.stdout.includes('Inspect: laoban log -p a --session '));
+        assert.ok(r.stdout.includes('Inspect: laoban admin log -p a --session '));
         const log=await readFile(join(root,'.log'),'utf8');assert.match(log,/RAW PRODUCER LOG/);assert.match(log,/SPECIFIC DIAGNOSTIC/);assert.match(log,/c\/result.json: report missing/);
         const verbose=await runCli(root,['script',name,'--verbose','--all']);assert.equal(verbose.status,1);
         assert.ok(reportPath(verbose));assert.match(verbose.stdout,/RAW PRODUCER LOG/);assert.match(verbose.stdout,/SPECIFIC DIAGNOSTIC/);

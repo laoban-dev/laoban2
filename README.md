@@ -180,9 +180,9 @@ The root test command runs all workspace Node test suites against source without
 
 ## Diagnosing a failed run
 
-Laoban prints copyable log commands when execution fails. Use `laoban log`
-for the newest session, `laoban log -p @laoban/session` for a particular
-package, or `laoban log --session 002-test` for the newest session matching a
+Laoban prints copyable log commands when execution fails. Use `laoban admin log`
+for the newest session, `laoban admin log -p @laoban/session` for a particular
+package, or `laoban admin log --session 002-test` for the newest session matching a
 partial ID. The global `--clip` option copies the stdout of any command to the clipboard as well as printing it (including partial output on failure). Use `laoban admin sessions` to find earlier runs. See the
 [history commands](modules/commands/history/README.md) for details.
 
@@ -261,7 +261,7 @@ Set `hidden: true` on an internal script to omit it from help; override with
 reads only recursive project configuration, not module descriptors or execution plans. Outside a workspace, built-in help
 remains available; malformed configuration reports why scripts cannot be listed.
 
-Administrative commands `zip`, `init`, `clean`, `debt` and `config` are now
+Administrative commands `zip`, `init`, `clean`, `debt`, `config`, `update` and `log` are now
 listed under `laoban admin --help`. Their former root paths still work but are
 omitted from root help. Use `laoban <script>` or `laoban script <script>` (also
 useful for a script whose name collides with a built-in command).
@@ -591,9 +591,9 @@ bytes with existing files, previews or applies changes, respects ownership and
 initialisation groups, and never deletes obsolete files.
 
 ```sh
-pnpm laoban update --dry-run
-pnpm laoban update --module '^@laoban/errors$' --dry-run --json
-pnpm laoban update
+pnpm laoban admin update --dry-run
+pnpm laoban admin update --module '^@laoban/errors$' --dry-run --json
+pnpm laoban admin update
 ```
 
 As with scripts, updates default to the current module when invoked inside one;
@@ -661,8 +661,8 @@ Each top-level script allocates one session in `.laoban/sessions/` and captures 
 ```powershell
 pnpm run laoban admin init --list
 pnpm run laoban admin init --all --directory examples
-pnpm run laoban update --directory examples/typescript --dry-run
-pnpm run laoban update --directory examples/typescript
+pnpm run laoban admin update --directory examples/typescript --dry-run
+pnpm run laoban admin update --directory examples/typescript
 pnpm --dir examples/typescript install --frozen-lockfile
 pnpm run laoban check --directory examples/typescript
 ```
@@ -722,7 +722,7 @@ path from a module to the owning project root, so the same template works
 at different depths. The authored language is retained for metadata-only
 inspection commands.
 
-Edit the template or module metadata, then run `pnpm laoban update`.
+Edit the template or module metadata, then run `pnpm laoban admin update`.
 Review and commit generated files as well as authored changes: checked-in
 manifests are required to bootstrap `pnpm install` from a fresh clone.
 
@@ -752,15 +752,15 @@ without a release-specific publication tag. Preparation derives the tag in
 `dist/package.json` from the release version when no explicit tag is supplied.
 
 ```powershell
-pnpm laoban update --alpha --dry-run
-pnpm laoban update --alpha
-pnpm laoban update --beta
-pnpm laoban update --rc
-pnpm laoban update --release
-pnpm laoban update --minor --alpha
-pnpm laoban update --patch
-pnpm laoban update --major
-pnpm laoban update --set-version 2.0.0-alpha.10
+pnpm laoban admin update --alpha --dry-run
+pnpm laoban admin update --alpha
+pnpm laoban admin update --beta
+pnpm laoban admin update --rc
+pnpm laoban admin update --release
+pnpm laoban admin update --minor --alpha
+pnpm laoban admin update --patch
+pnpm laoban admin update --major
+pnpm laoban admin update --set-version 2.0.0-alpha.10
 ```
 
 A stage may be selected in any order, including returning to alpha after beta.
@@ -821,7 +821,7 @@ pnpm laoban publish
 pnpm laoban verifyPublish
 ```
 
-Select the version separately (e.g. `pnpm laoban update --alpha`). Publication
+Select the version separately (e.g. `pnpm laoban admin update --alpha`). Publication
 never bumps or resets it. Run from the project checkout on a branch with an
 `origin` remote. The common bundle checks/fetches tags, refuses an existing
 `v${version}`, and invokes the language's full preparation, then stages all

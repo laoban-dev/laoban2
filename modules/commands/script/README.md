@@ -48,7 +48,7 @@ there is one known failed package, or the whole session otherwise. Other test
 outcomes are not counted as failed assertions. Full producer output and all
 original observations remain in the session logs and archived reports. Use `--verbose`
 for the old live output, `--show-command` to see resolved commands, or
-`laoban log --session <id>` from the selected project to inspect all output.
+`laoban admin log --session <id>` from the selected project to inspect all output.
 Each logical script step is timed from its first command starting to its last command finishing, including concurrent producers and report collection. An execution elapsed line measures the full scheduled run, not planning or final session persistence. Start and completion use separate lines so concurrent output and redirected logs remain readable. Partially blocked steps report the measured span and blocked count; entirely blocked steps are not timed.
 Ad-hoc run and other configured scripts retain their usual
 output. Patch verification uses the same check presentation.
@@ -58,7 +58,7 @@ output. Patch verification uses the same check presentation.
 Publication keeps successful quality checks, Git preflight probes, internal dry runs, updates and artifact preparation in the session logs. Failed quiet steps replay their output; nested validation still displays its compact result and failure report. Publication has a root outcome and a single full-session log hint, rather than repeating the invocation diagnostics at each level. Use `--verbose` to restore full output throughout the same workspace session; direct planning and diagnostics commands continue to display their requested output.
 
 Publication failures (including preflight, artifact preparation, upload and cleanup) write the same session-local Markdown evidence even when no validation command ran. Use the root
-`laoban log --failure --session <id> --clip` hint to copy all root and nested reports; use the exact `laoban log --session <id> --path <log>` command in a report to replay only the failed instance. Reports include the configured release version when known and advise inspecting Git and registry state before retrying a possibly partial release. Registry verification is read-only; no automatic retry, rollback or publication is performed.
+`laoban admin log --failure --session <id> --clip` hint to copy all root and nested reports; use the exact `laoban admin log --session <id> --path <log>` command in a report to replay only the failed instance. Reports include the configured release version when known and advise inspecting Git and registry state before retrying a possibly partial release. Registry verification is read-only; no automatic retry, rollback or publication is performed.
 
 The compact root failure output includes the same phase-specific next steps
 as the saved report, including the original-session upload or tag command

@@ -22,7 +22,7 @@ test('resolution guidance is deliberately classified from evidence, not diagnost
         [{state:'check inconclusive'},'verify','laoban check --all'],
         [{state:'check running'},'wait','patch status --full'],
         [{state:'integrating'},'wait','patch status --full'],
-        [{state:'check failed',inspectSession:'check-1'},'inspect-failure','laoban log --failure --session check-1 --clip'],
+        [{state:'check failed',inspectSession:'check-1'},'inspect-failure','laoban admin log --failure --session check-1 --clip'],
         [{state:'blocked'},'inspect-delivery','laoban patch inbox --all'],
     ];
     for(const [fields,kind,command] of rows){

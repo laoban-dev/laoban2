@@ -26,8 +26,8 @@ test('Haskell real recorded invocation: exact plan, per-instance output, append/
     const hard=await run('hard');assert.notEqual(hard.status,0);assert.match(hard.stderr,/exit code 5/);
     const next=(await readdir(sessions)).find(x=>x!==id);
     assert.ok(hard.stderr.includes('Your task failed. To see the logs run:'));
-    assert.ok(hard.stderr.includes('laoban log -p a --session '+next));
-    assert.doesNotMatch(hard.stderr,/laoban log -p [bc] /);
+    assert.ok(hard.stderr.includes('laoban admin log -p a --session '+next));
+    assert.doesNotMatch(hard.stderr,/laoban admin log -p [bc] /);
     const log=await run('log','-p','a','--session',next);
     assert.equal(log.status,0,log.stderr);assert.match(log.stdout,/hard-step-001/);
     const failed=await readJSON(join(sessions,next,'result.json'));assert.equal(failed.commandsSucceeded,false);assert.equal(failed.evidenceSucceeded,true);

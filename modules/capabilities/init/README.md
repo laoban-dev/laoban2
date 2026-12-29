@@ -18,9 +18,9 @@ rule for a different hidden template path). Test it without modifying the demo:
 ```powershell
 pnpm laoban init --demo-root demos --list
 pnpm laoban init --demo-root demos --demo my-demo --directory examples
-pnpm laoban update --directory examples/my-demo --dry-run
-pnpm laoban update --directory examples/my-demo
-pnpm laoban update --directory examples/my-demo --dry-run
+pnpm laoban admin update --directory examples/my-demo --dry-run
+pnpm laoban admin update --directory examples/my-demo
+pnpm laoban admin update --directory examples/my-demo --dry-run
 ```
 
 The last preview should be unchanged. The template input and generated output
@@ -53,7 +53,7 @@ Every built-in demo also includes `.laoban/AI_DELIVERY.md`, the AI change delive
 - Installation assumes a stable filesystem during preflight/writes. A write error can leave a partial installation; no rollback, empty directories, permissions or timestamp preservation is promised.
 - `--list` is read-only. `--nuke` requires both `--force` and explicit `--directory`. It clears all entries (including hidden files, ignored artifacts and Git metadata) in each selected target, retains the target directory, and reinstalls the validated demo. `--all` clears only the selected demo children; unrelated siblings are never removed.
 - Nuke refuses filesystem roots, home or its ancestors, source catalogue overlap in either direction, linked/aliased targets and ancestors, and special entries. Nested links are unlinked rather than followed. Every source and deletion tree is preflighted before the first deletion. No rollback or protection against concurrent filesystem mutation is promised.
-- Managed demo outputs are deliberately absent: run `laoban update` to generate them before installing dependencies or building.
+- Managed demo outputs are deliberately absent: run `laoban admin update` to generate them before installing dependencies or building.
 
 The packaged TypeScript example uses pnpm and contains actual modules and tests. The supplied `config.example.yaml` is optional; Laoban automatically uses the available CPU count without an override.
 

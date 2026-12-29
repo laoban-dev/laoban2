@@ -84,10 +84,10 @@ groups rather than choosing an ambiguous owner.
 ## Updating modules
 
 ```sh
-pnpm laoban update --dry-run
-pnpm laoban update --module '^@laoban/errors$' --dry-run --json
-pnpm laoban update
-pnpm laoban update --all
+pnpm laoban admin update --dry-run
+pnpm laoban admin update --module '^@laoban/errors$' --dry-run --json
+pnpm laoban admin update
+pnpm laoban admin update --all
 ```
 
 From inside a module the default is the current module; otherwise all matching

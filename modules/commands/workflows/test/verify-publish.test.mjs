@@ -48,7 +48,7 @@ test('real npm view checks fresh registry data, records status and honours publi
     assert.match(result.stdout,/3 checked: 1 published, 1 not visible, 1 unknown/);
     assert.match(result.stdout,/Session: /);
     assert.doesNotMatch(result.stdout+result.stderr,/@fixture\/disabled/);
-    assert.doesNotMatch(result.stderr,/laoban log -p/);
+    assert.doesNotMatch(result.stderr,/laoban admin log -p/);
     for(const name of names.slice(0,3))assert.equal(queried.get(name),1);
     assert.equal(queried.has(names[3]),false);
     const status=await runCli(root,['admin','status','--script','verifyPublish','--full','--json']);

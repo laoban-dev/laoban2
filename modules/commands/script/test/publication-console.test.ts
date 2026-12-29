@@ -77,7 +77,7 @@ test('quiet preflight failures are visible and stop the release; nested check fa
     assert.match(markdown,/Exit code 7/);
     assert.match(markdown,/command\(s\) blocked by failed prerequisites/);
     assert.match(markdown,/laoban verifyPublish --version 1[.]2[.]3/);
-    assert.match(failed.stdout,/Copy failure report: laoban log --failure --session /);
+    assert.match(failed.stdout,/Copy failure report: laoban admin log --failure --session /);
     assert.equal(failed.stdout.match(/Full logs \(from /g)?.length,1);
     await writeFile(join(root,'preflight.cjs'),"console.log('PREFLIGHT_PLAN')");
     await writeFile(join(root,'validation.cjs'),"console.error('CHECK_CAUSE');process.exit(8)");
@@ -96,7 +96,7 @@ test('quiet preflight failures are visible and stop the release; nested check fa
     assert.match(await readFile(report,'utf8'),/CHECK_CAUSE/);
     const sessions=await readdir(join(root,'.laoban','sessions'));
     assert.equal(sessions.length,2);
-    const session=sessions.find(id=>consoleText.includes('laoban log --failure --session '+id+' --clip'));
+    const session=sessions.find(id=>consoleText.includes('laoban admin log --failure --session '+id+' --clip'));
     assert.ok(session);
     const replay=spawnSync(process.execPath,[...sourcePreload,resolve(__dirname,'../../../cli/src/index.ts'),'log','--failure','--session',session],{cwd:root,encoding:'utf8',timeout:60000});
     assert.equal(replay.status,0,replay.stderr);
@@ -126,7 +126,7 @@ test('failed upload retains exact command evidence and a read-only recovery path
     assert.match(failed.stdout,/laoban verifyPublish --version 1[.]2[.]3/);
     assert.match(failed.stdout,/Custom or incomplete release plan/);
     assert.doesNotMatch(failed.stdout,/laoban (publishPackages|tagRelease) --build --session/);
-    const hint=markdown.match(/Inspect: laoban log --session ([^ ]+) --path "([^"]+)"/);
+    const hint=markdown.match(/Inspect: laoban admin log --session ([^ ]+) --path "([^"]+)"/);
     assert.ok(hint&&hint[1]&&hint[2],markdown);
     const replay=spawnSync(process.execPath,[...sourcePreload,resolve(__dirname,'../../../cli/src/index.ts'),'log','--session',hint[1],'--path',hint[2]],{cwd:root,encoding:'utf8',timeout:60000});
     assert.equal(replay.status,0,replay.stderr);

@@ -76,10 +76,10 @@ test('a failed check prints the copy command which returns its actual failure re
     const result=await runCli(root,['check','--workers','invalid']);
     assert.notEqual(result.status,0);
     const path=result.stdout.match(/^Failure report: (.+)$/m)?.[1]?.trim();
-    const session=result.stdout.match(/^Copy failure report: laoban log --failure --session (\S+) --clip$/m)?.[1];
+    const session=result.stdout.match(/^Copy failure report: laoban admin log --failure --session (\S+) --clip$/m)?.[1];
     assert.ok(path,result.stdout);assert.ok(session,result.stdout);
     const copied:string[]=[];
-    const logged=await runCli(root,['log','--failure','--session',session,'--clip'],{
+    const logged=await runCli(root,['admin','log','--failure','--session',session,'--clip'],{
         copyToClipboard:async text=>{copied.push(text);}
     });
     assert.equal(logged.status,0,logged.stderr);

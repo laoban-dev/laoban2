@@ -3,8 +3,8 @@
 Requires Node 24 and pnpm. From the initialised directory:
 
 ```powershell
-laoban update --dry-run
-laoban update
+laoban admin update --dry-run
+laoban admin update
 laoban check --build
 pnpm --dir modules/web dev
 ```
@@ -36,7 +36,7 @@ contributions:
     private: false
 ```
 
-Run `laoban update --set-version 0.1.0`, then `laoban preparePublish --build` to
+Run `laoban admin update --set-version 0.1.0`, then `laoban preparePublish --build` to
 inspect the release manifest in dist/package.json. `laoban publish --dry-run`
 previews publication. The development package stays at 0.0.0. The generated
 `.env` has an empty NPM_TOKEN placeholder and is ignored by Git; actual

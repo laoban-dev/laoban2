@@ -45,7 +45,7 @@ const diagnosticLines=(items:readonly string[])=>items.slice(0,8).map(line=>clea
     .concat(items.length>8?['Additional failures omitted; see raw report/log.']:[]);
 const reportText=(r:FailedReport)=>[r.target,r.script,'step '+r.step,r.metrics,...r.errors].filter(Boolean).join('\n');
 const commandText=(r:FailedCommand,session:string|undefined)=>[r.id,'Session log: '+r.log,
-    ...(validObservationSession(session)&&validObservationLogPath(r.log)?['Inspect: laoban log --session '+session+' --path "'+r.log+'"']:[]),
+    ...(validObservationSession(session)&&validObservationLogPath(r.log)?['Inspect: laoban admin log --session '+session+' --path "'+r.log+'"']:[]),
     r.description,...r.errors,
     ...(r.tail.trim()?['Output tail (unstructured):',r.tail]:[])].join('\n');
 /** Invocation-local evidence, never a second observation store or a scan of previous sessions. */
@@ -146,7 +146,7 @@ export function renderFailureReport(e:FailureEvidence,error:unknown,end:GitSnaps
     if(e.blocked)lines.push('',e.blocked+' command(s) blocked by failed prerequisites.');
     if(!e.commands.length&&!e.failures.length&&!e.recording.length)section(scriptLabel(e.script)+' error',exceptionDetails(error));
     if(e.omitted)lines.push('',e.omitted+' additional entries omitted.');
-    lines.push('','Full evidence remains in this session. From the project directory'+(e.root?' ('+e.root+')':'')+', use laoban log --session '+e.session?.id+'.');
+    lines.push('','Full evidence remains in this session. From the project directory'+(e.root?' ('+e.root+')':'')+', use laoban admin log --session '+e.session?.id+'.');
     const report=lines.join('\n')+'\n';
     return report.length<=24000?report:report.slice(0,24000)+'\n\n[Report truncated; consult full session evidence.]\n';
 }

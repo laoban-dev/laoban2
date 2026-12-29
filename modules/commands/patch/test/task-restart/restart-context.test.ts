@@ -53,6 +53,6 @@ test('restart does not invent a scoped resolution absent from the planner queue'
             investigationQueue:[],rebases:[],ignoredRebases:[],unverified:[],historicalSessions:[],recommended:[]}};
     const current=restartContext(view,thread).split('### Current outstanding work for this task')[1];
     assert.match(current??'',/Needs attention: #1/);
-    assert.match(current??'',/laoban log --failure --session/);
+    assert.match(current??'',/laoban admin log --failure --session/);
     assert.doesNotMatch(current??'',/task resolve 1/);
 });

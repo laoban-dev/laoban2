@@ -40,7 +40,7 @@ async function verifyGeneration(inventory:ReadinessEvidence,files:LocalFileAcces
     const {root,modules}=contexts.value;
     const plan=await prepareUpdates(files,{observe:access.observe,write:async()=>{throw Error('Readiness preview is read-only');}},
         [root,...modules],{formats});
-    if(isErrors(plan))return blocked('Resolve managed file generation errors; run laoban update --dry-run for details.');
+    if(isErrors(plan))return blocked('Resolve managed file generation errors; run laoban admin update --dry-run for details.');
     const decision=readinessFromPlan(inventory,plan.value);
     if(decision)return decision;
     const validation=await validateProjectFiles(files.paths,formats,modules,proposedManifestRead(plan.value,access),[standardCompileRule(files.paths)]);
@@ -58,5 +58,5 @@ export async function assessMigrationReadiness(inventory:ReadinessEvidence,files
         const generation=await verifyGeneration(inventory,files,formats,workspace,access);
         return generation??readinessFromDevelopment(await inspectDevelopment(files,inventory.root,formats,inventory.project.current.name));
     }
-    catch{return blocked('Could not verify managed file generation; run laoban update --dry-run for details.');}
+    catch{return blocked('Could not verify managed file generation; run laoban admin update --dry-run for details.');}
 }

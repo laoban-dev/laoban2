@@ -119,7 +119,7 @@ test('log selection errors do not copy, but partially streamed logs are diagnost
     const copied=[],copyToClipboard=async text=>{copied.push(text);};
     const normal=await runCli(root,['log'],{copyToClipboard});
     assert.equal(normal.status,0,normal.stderr);assert.match(normal.stdout,/first 日本語/);assert.match(normal.stdout,/second/);
-    const all=await runCli(root,['log','--clip'],{copyToClipboard});
+    const all=await runCli(root,['admin','log','--clip'],{copyToClipboard});
     assert.equal(all.status,0,all.stderr);assert.equal(all.stdout,normal.stdout);assert.deepEqual(copied,[normal.stdout]);
     const failed=await runCli(root,['log','--clip'],{configFiles,copyToClipboard});
     assert.notEqual(failed.status,0);assert.match(failed.stderr,/cannot read second log/);assert.match(failed.stdout,/first 日本語/);

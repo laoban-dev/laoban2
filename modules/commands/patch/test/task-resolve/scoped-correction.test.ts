@@ -62,7 +62,7 @@ test('an integrated correction for #99 is not requested again; a failed full che
     assert.match(status,/HEAD .* — FAILED/);
     assert.match(status,/Failed scope: test:2 @laoban\/command-migration test\/migration-status.test.mjs/);
     assert.doesNotMatch(status,/Failed scope:.*workspace-inventory/);
-    assert.match(status,new RegExp('laoban log --failure --session '+checkId+' --clip'));
+    assert.match(status,new RegExp('laoban admin log --failure --session '+checkId+' --clip'));
     assert.match(status,/Recently recovered[\s\S]*restore-migrated-test-typecheck.zip[\s\S]*resolved by #/);
     const plan=JSON.parse(await f.ok('plan','--json'));
     assert.equal(plan.plan.failures.length,1);

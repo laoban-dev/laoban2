@@ -98,13 +98,13 @@ actual session. Known failed packages are listed once; a whole-session
 command is always included (even when pnpm cannot attribute a failure).
 
 ```sh
-laoban log
-laoban log -p @laoban/session
-laoban log -p @laoban/session --session 002-test
-laoban log 2026-12-25-002-test
-laoban log -p @laoban/session --session 002-test --clip
-laoban log --failure --session 002-test --clip
-laoban log --session 002-test --path logs/project-example/test-step-002-group-001.log
+laoban admin log
+laoban admin log -p @laoban/session
+laoban admin log -p @laoban/session --session 002-test
+laoban admin log 2026-12-25-002-test
+laoban admin log -p @laoban/session --session 002-test --clip
+laoban admin log --failure --session 002-test --clip
+laoban admin log --session 002-test --path logs/project-example/test-step-002-group-001.log
 ```
 
 Without a session selector, replay the latest recorded session. An exact ID

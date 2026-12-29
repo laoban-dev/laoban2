@@ -28,7 +28,7 @@ test('console projects the exact underlying test and compiler causes, not succes
         '  src/index.ts(3,4): error TS2322: Type mismatch',
         'Missing or incomplete reports (not confirmed failures) (1):',
         '  modules/remaining/result.json: report missing (no observation recorded)',
-        'Inspect: laoban log --session '+session,
+        'Inspect: laoban admin log --session '+session,
         ''
     ].join('\n'));
 });
@@ -65,7 +65,7 @@ test('Windows assertion diff is a short project-relative preview; the persisted 
     assert.match(console,/\+   'impact'/);
     assert.match(console,/More diagnostics in session/);
     assert.doesNotMatch(console,/C:[/\\]git|TestContext|module-graph|another failure/);
-    assert.match(console,/Inspect: laoban log -p laoban --session /);
+    assert.match(console,/Inspect: laoban admin log -p laoban --session /);
     const full=renderFailureReport(e,Error('failed'),{kind:'unavailable',reason:'test'});
     assert.match(full,/TestContext/);
     assert.match(full,/another failure/);
@@ -121,7 +121,7 @@ test('nested publish presents the validation cause before the parent failures an
     assert.equal(ids.length,1);
     const id=ids[0]!;
     assert.ok(id.endsWith('-publish'));
-    assert.ok(r.stdout.includes('laoban log -p @fixture/inspect --session '+id));
+    assert.ok(r.stdout.includes('laoban admin log -p @fixture/inspect --session '+id));
     const invocations=join(sessions,id,'invocations');
     const checks=(await readdir(invocations)).filter(name=>name.endsWith('-check'));
     assert.equal(checks.length,1);

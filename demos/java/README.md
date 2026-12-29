@@ -3,8 +3,8 @@
 Requires JDK 17+ and Maven. From the initialised directory:
 
 ```powershell
-laoban update --dry-run
-laoban update
+laoban admin update --dry-run
+laoban admin update
 laoban check --build
 ```
 

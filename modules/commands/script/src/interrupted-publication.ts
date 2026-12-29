@@ -119,7 +119,7 @@ export async function inspectInterruptedPublication(data:SessionDataAccess,root:
     const matching=!!expected&&expected===current;
     const versionResult=typeof meta?.releaseVersion==='string'?releaseVersion(meta.releaseVersion):undefined;
     const version=versionResult&&'value' in versionResult?versionResult.value:undefined;
-    lines.push(succeeded===false?'Session has a final failure result. Use laoban log --failure --session '+session+' for the recorded diagnosis.':
+    lines.push(succeeded===false?'Session has a final failure result. Use laoban admin log --failure --session '+session+' for the recorded diagnosis.':
         'No final result recorded; the release may have been interrupted.',
         ...(activity.active?['An active marker remains. The process may still be running, or the marker may be stale.']:[]),
         'Before retrying, confirm the original release process and its children have stopped.',
@@ -131,7 +131,7 @@ export async function inspectInterruptedPublication(data:SessionDataAccess,root:
         ...(upload?['Nested upload invocation: '+(upload==='completed'?'completed successfully':'started; successful completion not established')]:[]),
         'Next steps:',...nextSteps(script,journal,source,version,matching,upload),
         ...(version?['Read-only registry check: laoban verifyPublish --version '+version]:[]),
-        'Logs: laoban log --session '+session,
+        'Logs: laoban admin log --session '+session,
         'Inspection only. No release commands were run.');
     return value(lines.join('\n')+'\n');
 }

@@ -63,10 +63,10 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
         registerInitCommands(cli,root,services,parent,hidden);
         registerCleanCommands(cli,root,services,parent,hidden);
         registerInspectCommands(cli,root,services,parent,hidden);
+        registerUpdateCommands(cli,root,services,parent,hidden);
     }
     registerWorkerCommands(cli,root,admin,services,launchWorkerScript);
     registerCleanAdminCommands(cli,root,admin,services);
-    registerUpdateCommands(cli,root,services);
     registerMigrationCommands(cli,root,admin,services);
     registerInspectAdminCommands(cli,root,admin,services);
     const metrics=registerHistoryCommands(cli,root,admin,{sessionData:services.sessionData,configFiles:services.configFiles,loadProject:services.loadProject,list:directory=>services.cleanup.list(directory),

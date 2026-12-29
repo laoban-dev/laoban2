@@ -8,7 +8,7 @@ test('Haskell nuke requires explicit confirmation, invalid demo leaves target in
     const {root,success,run}=await fixture(t);
     const demo=join(root,'catalogue','broken');await mkdir(demo,{recursive:true});await writeFile(join(demo,'README.md'),'invalid');
     const dir=join(root,'examples','myapp');
-    assert.match(await success('init','myapp','--directory','examples'),/Next: run laoban update/);
+    assert.match(await success('init','myapp','--directory','examples'),/Next: run laoban admin update/);
     await writeFile(join(dir,'notes.txt'),'keep');await writeFile(join(dir,'.hidden'),'hidden');
     await success('update','--directory',dir);
     const generated=join(dir,'modules','domain','package.json');

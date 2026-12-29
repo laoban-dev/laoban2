@@ -234,13 +234,13 @@ test('readiness follows the filesystem, including stale generation, missing meta
     await rm(join(f.root,'modules/b/package.json'));
     s=await status();assert.equal(s.readiness.state,'incomplete');
     assert.deepEqual(s.readiness.pendingFiles,['modules/a/package.json','modules/b/package.json']);
-    assert.deepEqual(s.readiness.reasons,['Run laoban update to generate or refresh planned files.']);
+    assert.deepEqual(s.readiness.reasons,['Run laoban admin update to generate or refresh planned files.']);
     await writeFile(deliveryPath,deliveryBytes);
     const report=await success(runCli(f.root,['admin','migration','status','--full']));
     assert.match(report.stdout,/Files awaiting generation: 2/);assert.match(report.stdout,/modules\/b\/package.json/);
     await success(runCli(f.root,['update']));
     await rm(join(f.root,'pnpm-workspace.yaml'));s=await status();
-    assert.equal(s.readiness.state,'incomplete');assert.deepEqual(s.readiness.pendingFiles,['pnpm-workspace.yaml']);assert.match(s.readiness.reasons.join(' '),/laoban update/);
+    assert.equal(s.readiness.state,'incomplete');assert.deepEqual(s.readiness.pendingFiles,['pnpm-workspace.yaml']);assert.match(s.readiness.reasons.join(' '),/laoban admin update/);
     await success(runCli(f.root,['update']));
     await f.put('version.txt','9.9.9');assert.equal((await status()).readiness.state,'blocked');
     await f.put('version.txt','2.3.4');assert.equal((await status()).readiness.state,'ready-for-verification');

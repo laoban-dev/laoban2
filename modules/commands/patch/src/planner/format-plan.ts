@@ -76,7 +76,7 @@ export function renderResolutionPlan(project:string,model:ReturnType<typeof proj
         case 'resolve':lines.push(advice.number===undefined?'Next: laoban task resolve':'Next: laoban task resolve '+advice.number+' (or laoban task resolve)');break;
         case 'retry':lines.push('Next: verify current HEAD (laoban check --all --build).');break;
         case 'wait':lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');break;
-        case 'inspect':lines.push('Next: laoban log --failure --session '+advice.session+' --clip');break;
+        case 'inspect':lines.push('Next: laoban admin log --failure --session '+advice.session+' --clip');break;
         case 'none':lines.push('No recommended actions from recorded evidence.');break;
         case 'unspecified':break;
     }

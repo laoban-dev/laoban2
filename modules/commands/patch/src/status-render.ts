@@ -25,7 +25,7 @@ export function renderPatchStatus(model:ReturnType<typeof projectPatchStatus>,o:
         if(failureSession){
             for(const f of failedScopes)
                 output('Failed scope: '+describeFailure(f)+'\n');
-            output('Failure report: laoban log --failure --session '+failureSession+' --clip\n');
+            output('Failure report: laoban admin log --failure --session '+failureSession+' --clip\n');
         }
         const groups=Object.entries(actions).filter(([stage])=>stage!=='ignored') as [Exclude<keyof typeof actions,'ignored'>,typeof actions.incoming][];
         if(!groups.some(([,rows])=>rows.length))output('No outstanding deliveries\n');

@@ -11,7 +11,7 @@ export {canResolve,attentionQueue,nextUnrequestedFailure,investigationMembers,se
 export function formatNextAction(action:NextAction):string{
     switch(action.kind){
         case 'verify':return 'laoban check --all'+(action.full?' --build':'');
-        case 'inspect-failure':return action.session?'laoban log --failure --session '+action.session+' --clip':'laoban patch plan --full';
+        case 'inspect-failure':return action.session?'laoban admin log --failure --session '+action.session+' --clip':'laoban patch plan --full';
         case 'ignore-present':return 'task ignore '+action.selector;
         case 'resolve':return 'task resolve'+(action.number===undefined?'':' '+action.number);
         case 'receive':return 'patch receive';

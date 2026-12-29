@@ -87,11 +87,11 @@ test('empty session history and no logs never silently fall back to another sess
 test('failure hints pin the session, deduplicate, sort, and exclude unsafe shell arguments',()=>{
     assert.equal(failureLogHints(ids[1],['@laoban/z','@laoban/a','@laoban/z','bad; command']),[
         'Your task failed. To see the logs run:',
-        '   laoban log -p @laoban/a --session '+ids[1],
-        '   laoban log -p @laoban/z --session '+ids[1],
-        '   laoban log --session '+ids[1]
+        '   laoban admin log -p @laoban/a --session '+ids[1],
+        '   laoban admin log -p @laoban/z --session '+ids[1],
+        '   laoban admin log --session '+ids[1]
     ].join('\n'));
-    assert.match(failureLogHints(ids[1],[],true),/^Recording failed.*\n   laoban log --session /);
+    assert.match(failureLogHints(ids[1],[],true),/^Recording failed.*\n   laoban admin log --session /);
 });
 
 test('read failures still stream already displayed log text and report the primary error',async t=>{

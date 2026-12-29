@@ -99,7 +99,7 @@ test('a no-change investigation ends only its exact scoped request, not the outs
     const actions=attentionActions(view.items,[]);
     assert.deepEqual(actions.needsResolution.map(a=>a.number),[17]);
     assert.match(actions.needsAttention[0]!.status,/investigated, no change/);
-    assert.match(actions.needsAttention[0]!.nextAction,/laoban log --failure/);
+    assert.match(actions.needsAttention[0]!.nextAction,/laoban admin log --failure/);
     // New observation, revised checked tree or an expanded scope are new work.
     for(const changed of [
         {...item(red),session:'later-check',failureIds:['compile-a']},

@@ -29,9 +29,10 @@ test('composition root registry reaches explicit, folder and module override cat
     const success=async(...args)=>{const result=await run(...args);assert.equal(result.status,0,result.stderr);return result;};
     await success('admin','templates','--json');
     await success('probe','--dry-run');
-    await success('update','--dry-run');
+    const oldPreview=await success('update','--dry-run');
+    assert.deepEqual(await success('admin','update','--dry-run'),oldPreview);
     await assert.rejects(access(join(root,'a','out')));
-    await success('update');
+    await success('admin','update');
     assert.equal(await readFile(join(root,'a','out'),'utf8'),'!{"source":"base"}');
     assert.equal(await readFile(join(root,'b','out'),'utf8'),'!{"source":"alternate"}');
     const bad=await runCli(root,['update','--dry-run']);
@@ -69,7 +70,7 @@ test('replacing codecs at composition root controls all structured acquisition a
     await run('admin','modules','--json');
     await run('admin','templates','--json');
     await run('probe','--dry-run');
-    await run('update','--patch');
+    await run('admin','update','--patch');
     assert.equal(await readFile(join(root,'a/out.json'),'utf8'),prefixed('@json:',{source:'replacement'}));
     assert.equal(await readFile(join(root,'.laoban/version.yaml'),'utf8'),prefixed('@yaml:',{version:'1.0.1',alpha:0,beta:0,rc:0}));
     await run('update','--dry-run');

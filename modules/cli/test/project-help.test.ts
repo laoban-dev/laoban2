@@ -43,7 +43,7 @@ test('all root help forms show inherited descriptions once, before built-in comm
     assert.doesNotMatch(base.stdout,/declared|availability|Internal step|--focus.*clean, config/);
     const rows=base.stdout.split('Scripts:\n')[1]!.split('\n\n')[0]!.split('\n');
     assert.deepEqual(rows.map(row=>row.trim().replace(/\s{2,}/g,'|')),['check|Inherited check','compile|Local compile','test|TypeScript tests','zip|Custom script named zip']);
-    assert.deepEqual(commandRows(base.stdout),['task','patch','admin','update','log','run']);
+    assert.deepEqual(commandRows(base.stdout),['task','patch','admin','run']);
     for(const args of [['--help'],['-h'],['help']]){
         const other=await runCli(module,args,forbidWorkspace);
         assert.deepEqual(other,base);
@@ -58,8 +58,9 @@ test('admin help exposes moved commands; old and new paths use the same global o
     t.after(()=>rm(root,{recursive:true,force:true}));
     const admin=await runCli(root,['admin','--help']);
     assert.equal(admin.status,0,admin.stderr);
-    assert.deepEqual(commandRows(admin.stdout).slice(0,5),['zip','init','clean','debt','config']);
-    for(const command of ['zip','init','clean','debt','config']){
+    assert.deepEqual(commandRows(admin.stdout).slice(0,6),['zip','init','clean','debt','config','update']);
+    assert.ok(commandRows(admin.stdout).includes('log'));
+    for(const command of ['zip','init','clean','debt','config','update','log']){
         const old=await runCli(root,[command,'--help']);
         const current=await runCli(root,['admin',command,'--help']);
         assert.equal(old.status,0,old.stderr);

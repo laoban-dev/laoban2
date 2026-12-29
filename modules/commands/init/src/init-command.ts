@@ -28,5 +28,5 @@ export async function initCommand(context:ExecutionContext,error:Output,cwd:stri
     const result=report(await (options.nuke?services.nuke(directory,plan,demoRoot):services.install(directory,plan,options.force?'replace':'reject')));
     context.output('Initialised '+(options.all?'all demos':demo)+' in '+result.directory+'\n');
     for(const file of result.files)context.output('  '+file+'\n');
-    context.output('Next: run laoban update in '+(options.all?'each project':'the project')+' to generate managed files, as described in its README.\n');
+    context.output('Next: run laoban admin update in '+(options.all?'each project':'the project')+' to generate managed files, as described in its README.\n');
 }

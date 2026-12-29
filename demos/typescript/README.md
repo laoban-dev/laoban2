@@ -34,8 +34,8 @@ The project description and component descriptions are in
 `.laoban/laoban.yaml` and `.laoban/components.yaml` respectively. Each
 module owns its component membership, template and dependency declarations.
 
-The templates live in `.laoban/templates`. Run `laoban update --dry-run`
-then `laoban update` to generate the managed package.json, tsconfig.json and root pnpm-workspace.yaml
+The templates live in `.laoban/templates`. Run `laoban admin update --dry-run`
+then `laoban admin update` to generate the managed package.json, tsconfig.json and root pnpm-workspace.yaml
 from the templates and module metadata. They are intentionally absent after init. Source and tests are not managed.
 The example intentionally has cross-component dependencies: the application
 belongs to `example`, while the libraries belong to `shared`.
@@ -48,7 +48,7 @@ inspectable but effective resolution rejects the incomplete scripts.
 ## Install, build and test with pnpm
 
 ```powershell
-laoban update
+laoban admin update
 pnpm install --frozen-lockfile
 pnpm -r run build
 pnpm -r run test
@@ -94,7 +94,7 @@ During Laoban development, use the source-based launcher from the Laoban reposit
 
 ```powershell
 pnpm run laoban init --demo typescript --directory examples
-pnpm laoban update --directory examples/typescript
+pnpm laoban admin update --directory examples/typescript
 pnpm --dir examples/typescript install --frozen-lockfile
 pnpm run laoban check --directory examples/typescript
 ```
@@ -123,7 +123,7 @@ contributions:
     private: false
 ```
 
-Run `laoban update --set-version 0.1.0`, then `laoban preparePublish --build` to
+Run `laoban admin update --set-version 0.1.0`, then `laoban preparePublish --build` to
 inspect the release manifest in dist/package.json. `laoban publish --dry-run`
 previews publication. The development package stays at 0.0.0. The generated
 `.env` has an empty NPM_TOKEN placeholder and is ignored by Git; actual

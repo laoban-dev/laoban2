@@ -567,7 +567,7 @@ laoban admin migration convert --dry-run --full
 laoban admin migration templates --dry-run --full
 laoban admin migration convert
 laoban admin migration templates
-laoban update
+laoban admin update
 laoban admin validate
 laoban admin migration status
 ```

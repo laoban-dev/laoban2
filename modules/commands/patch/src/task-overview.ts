@@ -45,7 +45,7 @@ export function formatHeadAdvice(advice:HeadAdvice):string{
     return advice.kind==='moved'?'HEAD changed during inspection; run task status again.':
         advice.kind==='dirty'?'Working tree dirty; run git status --short and review/save changes before verification.':
         advice.kind==='pending'?'Verification unfinished; if no check is running: laoban check --all --build':
-        advice.kind==='inspect-session'?'Inspect failure: laoban log --failure --session '+advice.session+' --clip':
+        advice.kind==='inspect-session'?'Inspect failure: laoban admin log --failure --session '+advice.session+' --clip':
         advice.kind==='inspect-plan'?'Inspect failure: laoban patch plan --full':
         advice.kind==='verified'?'Current HEAD verified.':'Verify HEAD: laoban check --all --build';
 }

@@ -230,7 +230,7 @@ test('authoritative decision retains exact scopes, group order, and legacy fallb
         const stale={items:[changed,legacy],history,plan};
         const result=decideResolution(stale);
         assert.deepEqual(result.queue,[[legacy]]);
-        assert.equal(attentionActions(stale.items,[],history,result).needsAttention[0]?.nextAction,'laoban log --failure --session '+checkSession+' --clip');
+        assert.equal(attentionActions(stale.items,[],history,result).needsAttention[0]?.nextAction,'laoban admin log --failure --session '+checkSession+' --clip');
     }
     assert.deepEqual(decideResolution({items:[legacy],history}).queue,[[legacy]]);
     // A direct legacy row requiring inspection is not an automatic handover,
@@ -239,7 +239,7 @@ test('authoritative decision retains exact scopes, group order, and legacy fallb
     const inspection=decideResolution({items:[inspect],history});
     assert.deepEqual(inspection.queue,[]);
     assert.deepEqual(inspection.selectable,[inspect]);
-    assert.match(attentionActions([inspect],[],history,inspection).needsAttention[0]!.nextAction,/laoban log --failure/);
+    assert.match(attentionActions([inspect],[],history,inspection).needsAttention[0]!.nextAction,/laoban admin log --failure/);
 });
 
 test('exact investigation assessments survive receipt projection without a second decision',()=>{
@@ -284,6 +284,6 @@ test('resolution identities survive copies and keep observations and symptom sco
     assert.deepEqual(json[0]?.[0]?.groupIdentity,json[0]?.[1]?.groupIdentity);
     assert.notDeepEqual(json[0]?.[0]?.groupIdentity,json[1]?.[0]?.groupIdentity);
     for(const changed of [{...selected,checkedRevision:sha(15)},{...selected,failureIds:['other']},{...selected,deliverySession:'other'}]){
-        assert.equal(attentionActions([changed],[],history,decision).needsAttention[0]?.nextAction,'laoban log --failure --session '+checkSession+' --clip');
+        assert.equal(attentionActions([changed],[],history,decision).needsAttention[0]?.nextAction,'laoban admin log --failure --session '+checkSession+' --clip');
     }
 });

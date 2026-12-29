@@ -17,7 +17,7 @@ test('unfinished checks are not claimed to be running, and ambiguous standalone 
     const overview=taskOverview([task],actions,undefined,[]);
     assert.equal(overview.rows[0]?.result,'awaiting verification');
     assert.equal(overview.rows[0]?.actions.length,1);
-    assert.equal(overview.otherActions[0]?.next,'laoban log --failure --session check --clip');
+    assert.equal(overview.otherActions[0]?.next,'laoban admin log --failure --session check --clip');
     const text=formatTaskOverview({project:'@test/project',revision:latest.revision!,check:'pending',dirty:false,headMoved:false},overview,[]);
     assert.match(text,/Verification unfinished; if no check is running: laoban check --all --build/);
     assert.doesNotMatch(text,/check running/);

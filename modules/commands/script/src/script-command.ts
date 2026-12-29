@@ -84,14 +84,14 @@ export async function invokeScript(context:ExecutionContext,services:ScriptComma
                 if(!nestedPublication||isValidationScript(capture.script))context.output('Failure report: '+path+'\n');
                 reportWritten=true;
                 if(!options.verbose&&!nestedPublication){
-                    context.output('Copy failure report: laoban log --failure --session '+capture.session.id+' --clip\n');
+                    context.output('Copy failure report: laoban admin log --failure --session '+capture.session.id+' --clip\n');
                 }
             }catch(problem){services.error('Could not write '+capture.script+' failure report: '+String(problem)+'\n');}
             if(!options.verbose&&isPublicationScript(capture.script)&&!(capture.session?.invocationId&&isPublicationScript(capture.session.rootCommand)))
                 context.output(renderPublicationNextSteps(capture,hadExecutionSession));
             if(!options.verbose&&capture.session&&capture.root&&isPublicationScript(capture.script)&&hadExecutionSession&&
                 !(capture.session.invocationId&&isPublicationScript(capture.session.rootCommand)))
-                context.output('Full logs (from '+capture.root+'): laoban log --session '+capture.session.id+'\n');
+                context.output('Full logs (from '+capture.root+'): laoban admin log --session '+capture.session.id+'\n');
         }
         // Preserve the detailed exception until report persistence succeeds.
         // The Markdown and session retain diagnosis; avoid printing every failed instance.
@@ -381,7 +381,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     if(verification){
         context.output(renderVerificationReport(result,plan,verificationVersion,recorded.session,recordingErrors,options));
         if(!result.succeeded||recordingErrors.length)
-            report(errors('Publication verification incomplete. See laoban log --session '+recorded.session,...recordingErrors));
+            report(errors('Publication verification incomplete. See laoban admin log --session '+recorded.session,...recordingErrors));
         return;
     }
     if(capture){

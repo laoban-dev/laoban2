@@ -52,7 +52,7 @@ export async function checkPublicationRecovery(data:SessionDataAccess,root:strin
     if(!validObservationSession(session))return errors(refused+'invalid release session identifier. No release commands were run.');
     let expected:string|undefined;
     try{expected=await releaseRevision(data,root,session,script);}catch{/* Unavailable evidence cannot authorise recovery. */}
-    if(!expected)return errors(refused+'session '+session+' does not establish a clean release commit. Inspect laoban log --session '+session+'; do not retry against an unverified revision. No release commands were run.');
+    if(!expected)return errors(refused+'session '+session+' does not establish a clean release commit. Inspect laoban admin log --session '+session+'; do not retry against an unverified revision. No release commands were run.');
     const actual=git.kind==='repository'?git.commitSha:null;
     if(actual!==expected)return errors(refused+'HEAD does not match the release commit recorded in session '+session+'.',
         'Expected: '+expected,'Current:  '+(actual??'unavailable'),

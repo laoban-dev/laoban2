@@ -83,7 +83,7 @@ test('mismatch, missing, custom or stale evidence never recommends a specific un
         assert.doesNotMatch(result,/laoban (publishPackages|tagRelease) --build/);
     }
     const failed=await inspect(events,{result:async()=>({schema:1,session:id,completed:'2026-12-28T12:00:00Z',succeeded:false})});
-    assert.match(failed,/laoban log --failure --session/);
+    assert.match(failed,/laoban admin log --failure --session/);
     const complete=await inspect(events,{result:async()=>({schema:1,session:id,completed:'2026-12-28T12:00:00Z',succeeded:true})});
     assert.match(complete,/No interrupted-session recovery is needed/);
     assert.ok(isErrors(await inspectInterruptedPublication(source([],{invocation:async()=>({metadata:{command:'check'}})}),'.',id,git())));
