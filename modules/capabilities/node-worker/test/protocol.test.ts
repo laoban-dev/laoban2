@@ -43,11 +43,17 @@ test('two worker processes, independent registration, immutable JCL, busy reject
     await until(async()=> (await store.state(job.sessionId)).admission?.status==='accepted');
     const busy=await until(async()=> (await store.workers()).find(w=>w.registration.id===a.id&&w.heartbeat.status==='busy'));
     const hb=busy.heartbeat;
+    assert.equal(hb.startedAt,a.view.heartbeat.startedAt);
+    assert.ok(hb.startedAt!==undefined&&hb.acceptedAt!==undefined);
+    assert.ok(hb.acceptedAt>=hb.startedAt&&hb.timestamp>=hb.acceptedAt);
+    assert.equal(a.view.heartbeat.acceptedAt,undefined);
     await store.submit(other);await store.submit(second);
     assert.deepEqual(await awaitJob(store,other,nativeWorkerClock,timing,hb),{status:'rejected',reason:'Worker busy'});
     assert.deepEqual(await awaitJob(store,second,nativeWorkerClock,timing,b.view.heartbeat),{status:'succeeded'});
     await assert.rejects(store.submit(job),{message:'JCL already exists: '+job.sessionId});assert.deepEqual(JSON.parse(await readFile(join(store.jobDirectory(job.sessionId),'jcl.json'),'utf8')),job);
-    await until(async()=> (await store.workers()).some(w=>w.registration.id===a.id&&w.heartbeat.timestamp>hb.timestamp));
+    const later=await until(async()=> (await store.workers()).find(w=>w.registration.id===a.id&&w.heartbeat.timestamp>hb.timestamp));
+    assert.equal(later.heartbeat.startedAt,hb.startedAt);
+    assert.equal(later.heartbeat.acceptedAt,hb.acceptedAt);
     // The heartbeat writer may race the simulated deletion. Retry ENOTEMPTY
     // rather than failing before the republishing behaviour is exercised.
     await rm(join(root,'workers',a.id),{recursive:true,force:true,maxRetries:5,retryDelay:10});

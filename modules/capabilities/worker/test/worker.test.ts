@@ -11,7 +11,7 @@ const unexpected=()=>assert.fail('Unexpected worker store operation');
 const storeWith=(overrides:Partial<WorkerStore>):WorkerStore=>({
     publish:unexpected,workers:unexpected,removeExpired:unexpected,unregister:unexpected,
     requestStop:unexpected,stopRequested:unexpected,submit:unexpected,submitNew:unexpected,offers:unexpected,
-    admit:unexpected,finish:unexpected,state:unexpected,jobDirectory:unexpected,...overrides
+    admit:unexpected,finish:unexpected,state:unexpected,jobDirectory:unexpected,job:unexpected,jobs:unexpected,...overrides
 });
 test('discovery expires only stale registrations and distinguishes expiry boundary',async()=>{
     const removed:[string,number][]=[];

@@ -113,8 +113,13 @@ patch number when known) and show the observed available/busy/stopping pool
 capacity, or the assigned worker and its last heartbeat age.
 
 Run `laoban admin worker list` from another terminal to see capacity, heartbeat
-age, current JCL, script, exact requested revision and elapsed time since
-acceptance (from the acceptance file timestamp). When available, the existing
+age, current JCL, script, exact requested revision, worker uptime, configured
+parallelism and elapsed time since acceptance. Job acceptance time comes from
+the active heartbeat when available (older workers use the acceptance file
+timestamp). Uptime is time since worker registration, not time spent working.
+Durations are wall-clock ages and can include suspension. Unspecified pnpm/Node
+limits are shown as default, and a job's explicit `--workers` overrides its
+local scheduler limit. When available, the existing
 JCL console supplies the last compact validation stage and last output age.
 This is an observation, not a guarantee that the stage is still executing;
 quiet output alone does not imply a stalled worker. Missing evidence is
@@ -122,7 +127,28 @@ reported as unavailable. Expired registrations observed during that list are
 reported then cleaned up as before; this is not a historical worker log.
 `--json` retains the array of live registration/heartbeat records and adds
 per-worker diagnostic fields. No additional worker state or polling service
-is required. Restart workers to pick up application changes.
+is required. Restart workers to pick up application changes. Older registrations
+may not report uptime or concurrency; those values are shown as unknown.
+Worker names are primary in the list; registration IDs remain in `--json`
+and are displayed for ambiguous names.
+
+```powershell
+laoban admin worker log worker3
+laoban admin worker log worker3 --follow
+laoban admin worker log worker3 --jcl 2026-12-28-007
+```
+
+Log replays the selected JCL's existing console output, preserving partial
+lines and streamed UTF-8. It selects the live worker's current job or most
+recent accepted script job when idle. A registration ID can be used instead
+of a name; duplicate live names require the ID. New offers retain the worker
+name in the JCL, so older jobs remain accessible after worker restart;
+historical offers without that name may need their original registration ID.
+`--follow` stays with the selected job until its result, then drains the last
+bytes; it never starts, stops, retries or follows another job. It reports
+missing evidence or an unfinished job with no live owner explicitly. This
+command does not change the console verbosity of the original execution.
+
 Console output is streamed from the JCL; session logs are snapshotted there
 during execution, and complete session evidence and newly appended observations
 are imported into the initiating session after the result. Late evidence stays

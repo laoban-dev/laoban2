@@ -142,9 +142,10 @@ export async function executeWorkerScript(jcl:Jcl,job:string,repository:string,
 }
 
 /** One reader per offer, incremental bytes (including split UTF-8 sequences). */
-export function workerConsole(output:(text:string)=>void){
+export function workerConsole(output:(text:string)=>void,raw=false){
     let offset=0,pending='';const decoder=new TextDecoder();
     const emit=(text:string,final=false)=>{
+        if(raw){if(text)output(text);return;}
         pending+=text;
         for(;;){const newline=pending.indexOf('\n');if(newline<0)break;
             const line=pending.slice(0,newline+1);pending=pending.slice(newline+1);
@@ -164,7 +165,8 @@ export function workerConsole(output:(text:string)=>void){
                     offset+=bytesRead;emit(decoder.decode(buffer.subarray(0,bytesRead),{stream:true}));
                 }
             }finally{await file.close();}
-        }catch(e){if(!missing(e))throw e;}
+            return true;
+        }catch(e){if(!missing(e))throw e;return false;}
     },flush:()=>emit(decoder.decode(),true)};
 }
 

@@ -1,6 +1,5 @@
-import {open,readFile,stat} from 'node:fs/promises';
+import {open,stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {parseJcl} from '@laoban/worker';
 import type {WorkerView,WorkerStore} from '@laoban/worker';
 
 export const ageMs=(now:number,timestamp:number)=>Math.max(0,now-timestamp);
@@ -33,14 +32,23 @@ export async function workerJobDiagnostics(store:WorkerStore,view:WorkerView,now
     const id=view.heartbeat.sessionId;
     if(!id)return undefined;
     const directory=store.jobDirectory(id);
-    const jcl=await optional(async()=>parseJcl(JSON.parse(await readFile(join(directory,'jcl.json'),'utf8'))));
+    const jcl=await optional(()=>store.job(id));
     if(!jcl||jcl.sessionId!==id||jcl.workerId!==view.registration.id)return undefined;
     const state=await optional(()=>store.state(id));
     const accepted=state?.admission?.status==='accepted'?
         await optional(()=>stat(join(directory,'acceptance.json'))):undefined;
     const progress=await optional(()=>consoleProgress(directory,now));
+    const acceptedAt=view.heartbeat.acceptedAt??accepted?.mtimeMs;
     return {project:singleLine(jcl.project),revision:jcl.sha,script:singleLine(jcl.script?.name)??'Git synchronisation',
         deliveryLabel:singleLine(jcl.script?.deliveryLabel),session:jcl.script?.session,
-        admission:state?.admission?.status,result:state?.result?.status,
-        elapsedMs:accepted?ageMs(now,accepted.mtimeMs):undefined,...progress};
+        admission:state?.admission?.status,result:state?.result?.status,workerOverride:workerOverride(jcl.args),
+        elapsedMs:acceptedAt===undefined?undefined:ageMs(now,acceptedAt),...progress};
+}
+
+function workerOverride(args:readonly string[]){
+    const separator=args.indexOf('--');
+    const options=separator<0?args:args.slice(0,separator);
+    const raw=options.find(arg=>arg.startsWith('--workers='))?.slice('--workers='.length);
+    const count=Number(raw);
+    return raw&&/^\d+$/.test(raw)&&Number.isSafeInteger(count)&&count>0?count:undefined;
 }

@@ -6,7 +6,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import type {PathOperations,ReadDirectoryEntries,RenameFile} from '@laoban/filesystem';
 import {parseJcl,validId,validSha,runWorker} from '@laoban/worker';
-import type {Admission,Heartbeat,Jcl,JobResult,WorkerRegistration,WorkerStore,WorkerTiming,WorkerView,JobExecutor,WorkerCapabilities} from '@laoban/worker';
+import type {Admission,Heartbeat,Jcl,JobResult,WorkerRegistration,WorkerStore,WorkerTiming,WorkerView,JobExecutor,WorkerCapabilities,WorkerConcurrency} from '@laoban/worker';
 
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException)?.code==='ENOENT';
 const exists=(e:unknown)=>['EEXIST','ENOTEMPTY'].includes((e as NodeJS.ErrnoException)?.code??'');
@@ -20,6 +20,16 @@ const atomicWriter=(renameLocalFile:RenameFile)=>async(path:string,data:unknown)
     finally{await rm(temp,{force:true});}
 };
 const object=(raw:unknown):raw is Record<string,unknown>=>!!raw&&typeof raw==='object'&&!Array.isArray(raw);
+const finite=(raw:unknown):raw is number=>typeof raw==='number'&&Number.isFinite(raw);
+const positive=(raw:unknown):raw is number=>typeof raw==='number'&&Number.isSafeInteger(raw)&&raw>0;
+function concurrency(raw:unknown):WorkerConcurrency|undefined {
+    if(!object(raw)||!positive(raw.localWorkers))return undefined;
+    const result={localWorkers:raw.localWorkers};
+    for(const key of ['pnpmWorkspaceConcurrency','nodeTestConcurrency','isolatedNodeTestConcurrency'] as const){
+        if(positive(raw[key]))Object.assign(result,{[key]:raw[key]});
+    }
+    return result;
+}
 function heartbeat(raw:unknown):Heartbeat|undefined {
     if(raw===undefined)return undefined;
     if(!object(raw)||typeof raw.timestamp!=='number'||!Number.isFinite(raw.timestamp)||
@@ -30,7 +40,8 @@ function heartbeat(raw:unknown):Heartbeat|undefined {
     const repositories=raw.repositories;
     if(repositories!==undefined&&(!object(repositories)||!Object.entries(repositories).every(([key,sha])=>key.trim()&&validSha(sha))))
         throw Error('Invalid worker repository inventory');
-    return {timestamp:raw.timestamp,status:raw.status,...(typeof raw.sessionId==='string'?{sessionId:raw.sessionId}:{}),...(repositories===undefined?{}:{repositories:repositories as Record<string,string>}),...(raw.execution===true?{execution:true as const}:{})};
+    const limits=concurrency(raw.concurrency);
+    return {timestamp:raw.timestamp,status:raw.status,...(finite(raw.startedAt)?{startedAt:raw.startedAt}:{}),...(finite(raw.acceptedAt)?{acceptedAt:raw.acceptedAt}:{}),...(limits?{concurrency:limits}:{}),...(typeof raw.sessionId==='string'?{sessionId:raw.sessionId}:{}),...(repositories===undefined?{}:{repositories:repositories as Record<string,string>}),...(raw.execution===true?{execution:true as const}:{})};
 }
 function admission(raw:unknown):Admission|undefined {
     if(raw===undefined)return undefined;
@@ -99,6 +110,22 @@ export async function localWorkerStore(root:string,files:WorkerFilesystem,clock=
         const r=result(await read(join(job(name),'result.json')));
         return {...(a?{admission:a}:{}),...(r?{result:r}:{})};
     };
+    const readJob=async(name:string)=>{
+        const raw=await read(join(job(name),'jcl.json'));
+        if(raw===undefined)return undefined;
+        const jcl=parseJcl(raw);
+        if(jcl.sessionId!==name)throw Error('JCL directory does not match session: '+name);
+        return jcl;
+    };
+    const allJobs=async()=>{
+        const list:Jcl[]=[];
+        for(const entry of await readLocalDirectoryEntries(jobs)){
+            if(entry.kind!=='directory'||!validId(entry.name))continue;
+            const jcl=await readJob(entry.name);
+            if(jcl)list.push(jcl);
+        }
+        return list;
+    };
     return {
         async publish(reg,hb){
             const dir=worker(reg.id);
@@ -163,19 +190,14 @@ export async function localWorkerStore(root:string,files:WorkerFilesystem,clock=
         },
         async offers(workerId){
             const pending:Jcl[]=[];
-            for(const entry of await readLocalDirectoryEntries(jobs)){
-                if(entry.kind!=='directory'||!validId(entry.name))continue;
-                const raw=await read(join(job(entry.name),'jcl.json'));
-                if(raw===undefined)continue;
-                const jcl=parseJcl(raw);
-                if(jcl.sessionId!==entry.name)throw Error('JCL directory does not match session: '+entry.name);
+            for(const jcl of await allJobs()){
                 if(jcl.workerId===workerId&&!(await state(jcl.sessionId)).admission)pending.push(jcl);
             }
             return pending;
         },
         admit:async(name,a)=>{if((await state(name)).admission)throw Error('JCL already decided: '+name);await write(join(job(name),'acceptance.json'),a);},
         finish:async(name,r)=>{const s=await state(name);if(s.admission?.status!=='accepted'||s.result)throw Error('JCL is not an unfinished accepted job: '+name);await write(join(job(name),'result.json'),r);},
-        state,jobDirectory:job
+        state,job:readJob,jobs:allJobs,jobDirectory:job
     };
 }
 /** Resolve the shared root once at the native boundary. Configured relative

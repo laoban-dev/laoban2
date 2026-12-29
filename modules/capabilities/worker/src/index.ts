@@ -3,12 +3,21 @@ export interface WorkerRegistration {
     readonly id:string;
     readonly name:string;
 }
+export interface WorkerConcurrency {
+    readonly localWorkers:number;
+    readonly pnpmWorkspaceConcurrency?:number;
+    readonly nodeTestConcurrency?:number;
+    readonly isolatedNodeTestConcurrency?:number;
+}
 export interface Heartbeat {
     readonly timestamp:number;
     readonly status:'idle'|'busy'|'stopping';
     readonly sessionId?:string;
     readonly repositories?:Readonly<Record<string,string>>;
     readonly execution?:true;
+    readonly startedAt?:number;
+    readonly acceptedAt?:number;
+    readonly concurrency?:WorkerConcurrency;
 }
 export interface WorkerView {readonly registration:WorkerRegistration;readonly heartbeat:Heartbeat}
 export type GitTransfer='none'|'full'|'incremental';
@@ -24,6 +33,7 @@ export interface Jcl {
     /** Independent JCL directory ID; the historic wire field is not a Laoban session ID. */
     readonly sessionId:string;
     readonly workerId:string;
+    readonly workerName?:string;
     readonly project:string;
     readonly sha:string;
     readonly args:readonly string[];
@@ -45,6 +55,8 @@ export interface WorkerStore {
     submitNew(jcl:Omit<Jcl,'sessionId'>,writeBundle?:(destination:string)=>Promise<void>):Promise<Jcl>;
     submit(jcl:Jcl,writeBundle?:(destination:string)=>Promise<void>):Promise<void>;
     offers(workerId:string):Promise<readonly Jcl[]>;
+    job(sessionId:string):Promise<Jcl|undefined>;
+    jobs():Promise<readonly Jcl[]>;
     admit(sessionId:string,admission:Admission):Promise<void>;
     finish(sessionId:string,result:JobResult):Promise<void>;
     state(sessionId:string):Promise<JobState>;
@@ -76,7 +88,7 @@ export function parseJcl(raw:unknown):Jcl {
             (j.script===undefined?j.args.length!==0:!j.script||!validScriptName(j.script.name)||!validScriptArguments(j.args,j.script.name)||!validRelativeDirectory(j.script.directory)||
                 !validRelativeDirectory(j.script.workspace)||!validId(j.script.session)||!validScriptName(j.script.rootCommand))))
         throw Error('Invalid JCL: expected sessionId, workerId, project, full Git SHA and arguments');
-    return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync}),...(j.script?{script:j.script}:{})};
+    return {sessionId:j.sessionId,workerId:j.workerId,...(typeof j.workerName==='string'?{workerName:j.workerName}:{}),project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync}),...(j.script?{script:j.script}:{})};
 }
 export const isLive=(heartbeat:Heartbeat,now:number,expiryMs:number)=>heartbeat.timestamp>now-expiryMs;
 export async function discoverWorkerPool(store:WorkerStore,now:number,expiryMs:number) {
@@ -101,18 +113,20 @@ const failure=(e:unknown):JobResult=>({status:'failed',reason:e instanceof Error
 export interface WorkerCapabilities {
     readonly repositories?:()=>Readonly<Record<string,string>>;
     readonly accepts?:(jcl:Jcl)=>boolean;
+    readonly concurrency?:WorkerConcurrency;
     readonly execution?:true;
 }
 /** One serial admission loop, independent of the asynchronous job. Stop drains
  * accepted work; no new work is accepted after stop has been observed. */
 export async function runWorker(store:WorkerStore,registration:WorkerRegistration,timing:WorkerTiming,clock:WorkerClock,
                                 execute?:JobExecutor,stopping:()=>boolean=()=>false,onStart:()=>void=()=>{},capabilities:WorkerCapabilities={}):Promise<void> {
-    type Active={jcl:Jcl;result?:JobResult;done:Promise<void>};
+    type Active={jcl:Jcl;acceptedAt:number;result?:JobResult;done:Promise<void>};
+    const startedAt=clock.now();
     let active:Active|undefined;
     let stopped=false,lastHeartbeat=-Infinity;
     const publish=async()=>{
-        await store.publish(registration,{timestamp:clock.now(),status:stopped?'stopping':active?'busy':'idle',
-            ...(active?{sessionId:active.jcl.sessionId}:{}),
+        await store.publish(registration,{timestamp:clock.now(),startedAt,...(capabilities.concurrency?{concurrency:capabilities.concurrency}:{}),status:stopped?'stopping':active?'busy':'idle',
+            ...(active?{sessionId:active.jcl.sessionId,acceptedAt:active.acceptedAt}:{}),
             ...(capabilities.repositories?{repositories:capabilities.repositories()}: {}),...(capabilities.execution?{execution:true as const}:{})});
         lastHeartbeat=clock.now();
     };
@@ -135,7 +149,7 @@ export async function runWorker(store:WorkerStore,registration:WorkerRegistratio
                     continue;
                 }
                 await store.admit(jcl.sessionId,{status:'accepted'});
-                const job:Active={jcl,done:Promise.resolve()};
+                const job:Active={jcl,acceptedAt:clock.now(),done:Promise.resolve()};
                 active=job;
                 job.done=Promise.resolve().then(()=>execute(jcl,store.jobDirectory(jcl.sessionId))).then(result=>{job.result=result;},e=>{job.result=failure(e);});
                 await publish();

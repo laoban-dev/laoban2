@@ -99,7 +99,7 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
             const {job,result}=await dispatchJob(store,worker.workerClock,config,async(w)=>{
                 const inventory=w.heartbeat.repositories;
                 const plan=await worker.planLocalWorkerBundle(workspace,sha,inventory&&Object.hasOwn(inventory,project)?inventory[project]:undefined);
-                const job=await store.submitNew({workerId:w.registration.id,project,sha,args:scriptArguments(name,args,options),sync:plan.mode,
+                const job=await store.submitNew({workerId:w.registration.id,workerName:w.registration.name,project,sha,args:scriptArguments(name,args,options),sync:plan.mode,
                     script:{name,directory:relative(start),workspace:relative(workspace),session,rootCommand,deliveryLabel:failure?.deliveryLabel}},
                     plan.mode==='none'?undefined:plan.writeBundle);
                 await failure?.onWorkerAssigned?.(w.registration.name);

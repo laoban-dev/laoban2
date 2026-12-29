@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {localWorkerStore} from '@laoban/node-worker';
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
-import {workerList} from '../src/worker-diagnostics';
+import {workerList,formatWorkerDuration} from '../src/worker-diagnostics';
 
 test('worker list reports capacity, current JCL evidence, draining and observed expiry; JSON retains worker views',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-diagnostics-'));
@@ -14,27 +14,31 @@ test('worker list reports capacity, current JCL evidence, draining and observed 
     const store=await localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile});
     const now=Date.now(),sha='a'.repeat(40);
     const publish=(id:string,heartbeat:Parameters<typeof store.publish>[1])=>store.publish({id,name:id},heartbeat);
-    await publish('ready',{timestamp:now-1000,status:'idle',execution:true});
+    await publish('ready',{timestamp:now-1000,status:'idle',execution:true,startedAt:now-34634000,concurrency:{localWorkers:8,pnpmWorkspaceConcurrency:4,nodeTestConcurrency:2}});
     await publish('old',{timestamp:now-50000,status:'idle',execution:true});
     await publish('unknown',{timestamp:now+1000,status:'busy',sessionId:'missing',execution:true});
     await publish('sync-only',{timestamp:now,status:'idle'});
-    const jcl=await store.submitNew({workerId:'draining',project:'example',sha,sync:'none',args:['check'],
+    const jcl=await store.submitNew({workerId:'draining',project:'example',sha,sync:'none',args:['check','--workers=3'],
         script:{name:'check',directory:'.',workspace:'.',session:'test-session',rootCommand:'patch-receive',deliveryLabel:'Example — #255 (attempt 1)'}});
     await store.admit(jcl.sessionId,{status:'accepted'});
     const directory=store.jobDirectory(jcl.sessionId);
     const log=join(directory,'console.log');
     await writeFile(log,'x'.repeat(10000)+'\n    0.00s initEnvironment… 1.00s\n    1.00s test (step 2)…');
     await utimes(log,new Date(now-2000),new Date(now-2000));
-    await utimes(join(directory,'acceptance.json'),new Date(now-10000),new Date(now-10000));
-    await publish('draining',{timestamp:now-3000,status:'stopping',sessionId:jcl.sessionId,execution:true});
+    await utimes(join(directory,'acceptance.json'),new Date(now-34634000),new Date(now-34634000));
+    await publish('draining',{timestamp:now-3000,status:'stopping',sessionId:jcl.sessionId,execution:true,startedAt:now-34634000,acceptedAt:now-10000,concurrency:{localWorkers:8}});
     const first=await workerList(store,now,30000,false);
     assert.match(first,/Pool: 1 available, 1 busy, 1 stopping, 1 without execution capability, 1 expired/);
-    assert.match(first,/old  old  expired heartbeat 50s ago/);
-    assert.match(first,/draining  draining  stopping  heartbeat 3s ago/);
+    assert.match(first,/old  expired heartbeat 50s ago/);
+    assert.match(first,/draining  stopping  heartbeat 3s ago/);
     assert.match(first,/Example — #255 \(attempt 1\) — check example @ a{40}/);
     assert.match(first,/Session: test-session; accepted; elapsed 10s/);
+    assert.match(first,/Uptime: 9h 37m 14s; parallelism: 3 local \/ default pnpm/);
+    assert.match(first,/Uptime: 9h 37m 14s; parallelism: 8 local \/ 4 pnpm \/ 2 node/);
+    assert.match(first,/Uptime: unknown; parallelism: unknown/);
+    assert.equal(formatWorkerDuration(61000),'1m 1s');
     assert.match(first,/Last observed stage: 1\.00s test \(step 2\)…; last console output: 2s ago/);
-    assert.match(first,/unknown  unknown  busy  heartbeat 0s ago[^\n]*\n  Job details unavailable/);
+    assert.match(first,/unknown  busy  heartbeat 0s ago[^\n]*\n[^\n]*\n  Job details unavailable/);
     const rows=JSON.parse(await workerList(store,now,30000,true));
     assert.equal(rows.length,4);
     const draining=rows.find((row:{registration:{id:string}})=>row.registration.id==='draining');
@@ -42,10 +46,14 @@ test('worker list reports capacity, current JCL evidence, draining and observed 
     assert.equal(draining.diagnostics.job.revision,sha);
     assert.equal(draining.diagnostics.job.deliveryLabel,'Example — #255 (attempt 1)');
     assert.equal(draining.diagnostics.heartbeatAgeMs,3000);
-    assert.doesNotMatch(await workerList(store,now,30000,false),/old  old/);
+    assert.doesNotMatch(await workerList(store,now,30000,false),/old  expired/);
+    await publish('draining',{timestamp:now,status:'busy',sessionId:jcl.sessionId,execution:true});
+    assert.match(await workerList(store,now,30000,false),/elapsed 9h 37m 14s/);
+    await writeFile(log,'    34639.57s testSummary…');
+    assert.match(await workerList(store,now,30000,false),/Last observed stage: 9h 37m 19s testSummary…/);
     await rm(log);
     assert.match(await workerList(store,now,30000,false),/Last observed stage: unavailable; last console output: unknown/);
     // A heartbeat must never attribute another registration's JCL to this worker.
     await publish('wrong-owner',{timestamp:now,status:'busy',sessionId:jcl.sessionId,execution:true});
-    assert.match(await workerList(store,now,30000,false),/wrong-owner  wrong-owner  busy[^\n]*\n  Job details unavailable/);
+    assert.match(await workerList(store,now,30000,false),/wrong-owner  busy[^\n]*\n[^\n]*\n  Job details unavailable/);
 });

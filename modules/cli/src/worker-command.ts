@@ -1,3 +1,4 @@
+import {showWorkerLog} from './worker-log';
 import {workerList} from './worker-diagnostics';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
@@ -16,24 +17,25 @@ import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBun
 
 export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
     startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string|undefined,runtime:RuntimeConfig|undefined,launch:WorkerScriptLauncher)=>{
+        const concurrency={localWorkers:runtime?.local.workers??1,
+            ...(runtime?.pnpmWorkspaceConcurrency?{pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency}:{}),
+            ...(runtime?.nodeTestConcurrency?{nodeTestConcurrency:runtime.nodeTestConcurrency}:{}),
+            ...(runtime?.isolatedNodeTestConcurrency?{isolatedNodeTestConcurrency:runtime.isolatedNodeTestConcurrency}:{})};
         const cache=await openWorkerRepositoryCache(workingDirectory,reg.name,{head:workerGitHead,initialise:initialiseWorkerRepository,checkout:checkoutWorkerRepository});
         try{await startLocalWorker(store,reg,config,started,async(jcl,job)=>{
             if(!jcl.script)return cache.synchronize(jcl,job);
             const repo=await cache.prepare(jcl,job);
-            try{return await executeWorkerScript(jcl,job,repo,{localWorkers:runtime?.local.workers??1,
-                ...(runtime?.pnpmWorkspaceConcurrency?{pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency}:{}),
-                ...(runtime?.nodeTestConcurrency?{nodeTestConcurrency:runtime.nodeTestConcurrency}:{}),
-                ...(runtime?.isolatedNodeTestConcurrency?{isolatedNodeTestConcurrency:runtime.isolatedNodeTestConcurrency}:{}),
+            try{return await executeWorkerScript(jcl,job,repo,{...concurrency,
                 session:{...runtime?.session,metadata:true,result:true}},launch,workerGitHead,async()=>{
                     const git=await localGitSnapshot(repo);return git.kind==='repository'&&!git.dirty&&git.commitSha===jcl.sha;
                 });}finally{await cache.refresh(jcl.project,repo);}
-        },{repositories:cache.inventory,execution:true,accepts:jcl=>jcl.sync!==undefined});}
+        },{repositories:cache.inventory,execution:true,concurrency,accepts:jcl=>jcl.sync!==undefined});}
         finally{await cache.release();}
     },
     workerClock:nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle};
 export type WorkerCommandServices=typeof nativeWorkerServices & {readonly defaultWorkers:number};
 type Services=WorkerCommandServices & Pick<InspectCommandServices,'configFiles'|'formats'|'cwd'|'output'|'error'>;
-type Options={directory?:string;name?:string;json?:boolean};
+type Options={directory?:string;name?:string;json?:boolean;follow?:boolean;jcl?:string};
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
     const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
     const options=[{flags:'--directory <path>',description:'Start workspace discovery here'}];
@@ -58,6 +60,14 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
             const {config,store}=await scope(o);
             s.output(await workerList(store,s.workerClock.now(),config.expiryMs,!!o.json));
         })});
+    registerCommand(cli,worker,{name:'log',description:'Replay or follow a worker job console',
+        arguments:[{syntax:'<worker>'}],options:[...options,
+            {flags:'--follow',description:'Follow the selected job until it finishes'},
+            {flags:'--jcl <id>',description:'Select a historical JCL explicitly'}],
+        action:async(args:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
+            const {config,store}=await scope(o);
+            await showWorkerLog(store,s.workerClock,config,args[0],o,s.output);
+        })});
     registerCommand(cli,worker,{name:'sync',description:'Synchronise a worker to the developer repository’s committed HEAD (no command execution)',
         arguments:[{syntax:'<worker-id>'}],options,
         action:async(args:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
@@ -74,7 +84,7 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
             const advertised=worker.heartbeat.repositories;
             if(!advertised)throw Error('Worker does not support Git synchronisation: '+args[0]);
             const plan=await s.planLocalWorkerBundle(directory,sha,Object.hasOwn(advertised,project)?advertised[project]:undefined);
-            const jcl=await store.submitNew({workerId:args[0],project,sha,args:[],sync:plan.mode},
+            const jcl=await store.submitNew({workerId:args[0],workerName:worker.registration.name,project,sha,args:[],sync:plan.mode},
                 plan.mode==='none'?undefined:plan.writeBundle);
             s.output('Synchronising '+project+' at '+sha+' ('+plan.mode+'; '+jcl.sessionId+')\n');
             const result=await awaitJob(store,jcl,s.workerClock,config,worker.heartbeat);
