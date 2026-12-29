@@ -332,12 +332,31 @@ zero. Failed/incomplete acquisition fails gate/ratchet and warns for warning or 
 mode, even when the partial count is within budget.
 
 ```sh
-laoban admin architecture --summary
-laoban admin metrics check --json
-laoban admin metrics ratchet --initial
-laoban admin metrics ratchet --tighten
-laoban admin metrics ratchet --force
+laoban admin quality status
+laoban admin quality status --component '^cli$'
+laoban admin quality status --component '^cli$' --module command-script --top 5
+laoban admin quality status --full --color
+laoban admin quality status --json
+laoban admin quality check --json
+laoban admin quality ratchet --initial
+laoban admin quality ratchet --tighten
+laoban admin quality ratchet --force
 ```
+
+Quality status acquires the existing workspace evidence once, and presents a
+component heat map with gate counts and actual/limit ratchet cells. Use
+`--component` or `--module` (case-sensitive regexes over displayed scope/module
+names) to drill into modules, with absolute sizes, excess cyclomatic complexity
+per 100 functions, and bounded source hotspots. `--full` adds monitored metrics;
+`--color` opts into ANSI colouring (plain text by default, including clipboard).
+A question mark means unavailable measurement, not zero; a dash means not
+applicable. Module counts are observations rather than module ratchet limits.
+The whole workspace determines the verdict and available ratchet improvements,
+even when a presentation filter is applied. Status never writes reports or
+changes ratchet baselines. `--json` returns the structured selected view and
+whole-workspace problems and improvements. The earlier `admin metrics check`
+and `admin metrics ratchet` paths remain compatible; historical metrics stay
+under `admin metrics`.
 
 Initialise after setting `enforcement: ratchet` without `values`. Tighten
 retains improvements only. Force explicitly accepts current values, including

@@ -37,9 +37,11 @@ function table(rows:readonly string[][]):string{
 }
 interface Hotspot {readonly value:number;readonly location:string}
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
+function rankedHotspots(items:readonly Hotspot[],threshold:number,count:number):Hotspot[]{
+    return [...items].filter(x=>x.value>threshold).sort((a,b)=>b.value-a.value||compare(a.location,b.location)).slice(0,count);
+}
 function top(items:readonly Hotspot[],threshold:number,count:number):string{
-    return [...items].filter(x=>x.value>threshold).sort((a,b)=>b.value-a.value||compare(a.location,b.location))
-        .slice(0,count).map(x=>'  '+x.value+'  '+x.location).join('\n')||'  none';
+    return rankedHotspots(items,threshold,count).map(x=>'  '+x.value+'  '+x.location).join('\n')||'  none';
 }
 const fileHotspots=(files:readonly MeasuredFile[],field:'lines'|'ifStatements'|'switchStatements')=>
     files.map(f=>({value:f[field],location:f.file}));
@@ -62,6 +64,10 @@ function hotspots(files:readonly MeasuredFile[],metric:ComplexityMetric):readonl
         'cyclomatic-complexity':()=>[{label:'cyclomatic complexity >'+cyclomaticThreshold+' by function',threshold:cyclomaticThreshold,items:functionHotspots(files,'cyclomaticComplexity')}]
     };
     return lists[metric]();
+}
+export function selectedComplexityHotspots(files:readonly MeasuredFile[],enabled:readonly ComplexityMetric[],count:number){
+    return categories.flatMap(category=>enabled.flatMap(metric=>hotspots(files.filter(f=>f.category===category),metric)
+        .flatMap(list=>rankedHotspots(list.items,list.threshold,count).map(item=>({...item,category,metric,label:list.label})))));
 }
 const formatRate=(n:number|null)=>n===null?'—':n.toFixed(2);
 function rateCells(s:ComplexitySummary,enabled:readonly ComplexityMetric[]):string[]{

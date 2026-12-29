@@ -6,6 +6,8 @@ import {registerDebtCommands} from './debt-command';
 import {architectureCommand} from './architecture-command';
 import type {ArchitectureOptions} from './architecture-report';
 import {qualityCheckCommand,ratchetCommand} from './quality-command';
+import {qualityStatusCommand} from './quality-status';
+import type {QualityStatusOptions} from './quality-status';
 import type {QualityOptions,RatchetOptions} from './quality-command';
 import type {ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
 import {errors} from '@laoban/errors';
@@ -65,6 +67,19 @@ export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:I
     });
 }
 export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:InspectCommandServices):void{
+    const quality=cli.command(admin,'quality');
+    cli.description(quality,'Review and maintain workspace quality');
+    registerCommand(cli,quality,{
+        name:'status',description:'Show component quality and drill down to modules',
+        options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
+            ...listingOptions.filter(o=>o.flags.startsWith('-m,')||o.flags.startsWith('-c,')||o.flags==='--json'),
+            {flags:'--top <count>',description:'Maximum architecture findings and hotspots per metric/category (default 5)'},
+            {flags:'--full',description:'Include monitored source indicators in the matrix'},
+            {flags:'--color',description:'Colour quality cells for terminal viewing'}],
+        action:async(_args:[],options:QualityStatusOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
+            context=>qualityStatusCommand(context,services,options))
+    });
+    registerQualityMetricsCommands(cli,root,quality,services,false);
     registerCommand(cli,admin,{
         name:'validate',description:'Validate project workflow requirements without executing commands',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
@@ -115,9 +130,9 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     });
 }
 
-/** Attach to the existing historical metrics command; its flags/action remain
- * available when no subcommand is supplied. */
-export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,metrics:C,services:InspectCommandServices):void{
+/** Share the quality handlers with hidden compatibility paths on historical
+ * metrics; its flags/action remain available when no subcommand is supplied. */
+export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,metrics:C,services:InspectCommandServices,hidden=true):void{
     const directory={flags:'--directory <directory>',description:'Start workspace discovery here'};
     // Commander consumes shared options on the parent metrics command. Merge
     // those presentation options explicitly and prohibit history selectors:
@@ -129,8 +144,8 @@ export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,met
         return parent as QualityOptions;
     };
     registerCommand(cli,metrics,{
-        name:'check',description:'Measure and enforce configured workspace quality metrics',
-        options:[directory,{flags:'--json',description:'Emit complete structured quality evidence'},
+        name:'check',hidden,description:'Measure and enforce configured workspace quality metrics',
+        options:[directory,...(hidden?[]:listingOptions.filter(o=>o.flags.startsWith('-m,')||o.flags.startsWith('-c,'))),{flags:'--json',description:'Emit complete structured quality evidence'},
             {flags:'--record',description:'Write the result for the calling script to acquire'},
             {flags:'--by <group>',description:'Complexity text grouping: component (default) or module'},
             {flags:'--top <count>',description:'Complexity hotspots per metric (default 5; 0 hides hotspots)'}],
@@ -138,7 +153,7 @@ export function registerQualityMetricsCommands<C>(cli:CliTypeclass<C>,root:C,met
             context=>qualityCheckCommand(context,services,{...parentOptions(true),...options}))
     });
     registerCommand(cli,metrics,{
-        name:'ratchet',description:'Explicitly maintain ratchet baselines in metrics.yaml',
+        name:'ratchet',hidden,description:'Explicitly maintain ratchet baselines in metrics.yaml',
         options:[directory,{flags:'--initial',description:'Initialise uninitialised ratchets'},
             {flags:'--tighten',description:'Keep improvements; never relax a baseline'},
             {flags:'--force',description:'Reset baselines, accepting measured regressions'}],
