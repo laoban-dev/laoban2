@@ -87,3 +87,36 @@ test('start, list and stop use the same default communication root without confi
     assert.equal(stop.status,0,stop.stderr);
     assert.deepEqual(roots,Array(4).fill(join(root,'default-communication')));
 });
+
+test('explicit machine configuration works outside a project; paths resolve beside the file',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-explicit-worker-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const machine=join(root,'machine');
+    await mkdir(machine);
+    await writeFile(join(machine,'worker.yaml'),'localWorkers: 4\nworkers:\n  directory: communication\n  workingDirectory: persistent\n');
+    const config=['--config','machine/worker.yaml'];
+    const overrides:NonNullable<Parameters<typeof runCli>[2]>={
+        workerRegistration:()=>({id:'worker-machine',name:'stable'}),
+        startWorker:async(store,reg,settings,started,workingDirectory,runtime)=>{
+            assert.equal(workingDirectory,join(machine,'persistent'));
+            assert.equal(runtime?.local.workers,4);
+            assert.equal(settings.directory,'communication');
+            await store.publish(reg,{timestamp:Date.now(),status:'idle'});
+            started();
+        },
+        workerCommunicationDirectory:(directory,configured)=>{
+            assert.equal(directory,machine);
+            return workerCommunicationDirectory(directory,configured);
+        }
+    };
+    const start=await runCli(root,['admin','worker','start','--name','stable',...config],overrides);
+    assert.equal(start.status,0,start.stderr);
+    const list=await runCli(root,['admin','worker','list',...config],overrides);
+    assert.equal(list.status,0,list.stderr);assert.match(list.stdout,/stable.*idle/);
+    const stop=await runCli(root,['admin','worker','stop','worker-machine',...config],overrides);
+    assert.equal(stop.status,0,stop.stderr);
+    const missing=await runCli(root,['admin','worker','list','--config','missing.yaml'],overrides);
+    assert.equal(missing.status,1);assert.match(missing.stderr,/runtime configuration not found/);
+    await writeFile(join(machine,'worker.yaml'),'workers: false\n');
+    const invalid=await runCli(root,['admin','worker','list',...config],overrides);
+    assert.equal(invalid.status,1);assert.match(invalid.stderr,/workers/);
+});

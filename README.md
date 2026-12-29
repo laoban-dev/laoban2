@@ -4,6 +4,9 @@ Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries
 
 ## Environment workers
 
+See [managed Windows workers](docs/worker/README.md) for bootstrap, service
+management, diagnostics and rolling release updates.
+
 The shared communication directory defaults to `~/.laoban/worker-communication`
 for the current user; no worker configuration is required. Override it in the
 machine-local `.laoban/config.yaml` (see `.laoban/config.example.yaml`) to share
@@ -24,6 +27,22 @@ run `laoban admin worker list` (or `--json`) and
 requests a graceful shutdown after accepted work. Every process has its own
 registration ID; startup shows its name, registration ID and cache kind.
 Registration expiry does not remove job evidence.
+
+For unattended workers, supply an explicit machine runtime file. No project
+checkout is required to start, list, log or stop a worker in this mode:
+
+```powershell
+laoban admin worker start --name build-1 --config C:/laoban/worker.yaml
+laoban admin worker list --config C:/laoban/worker.yaml
+laoban admin worker stop <worker-id> --config C:/laoban/worker.yaml
+```
+
+The file uses the same settings as `.laoban/config.yaml`. Relative config paths
+are resolved from the caller's directory; relative communication and cache paths
+are resolved from the explicit file's parent. A missing or invalid explicit
+file is an error. Sync still discovers the developer project separately; use
+`--directory` to select it. For a service account, use explicit absolute paths
+and a share accessible to that account (not an interactive mapped drive).
 
 Synchronise an explicitly selected live worker from the developer's local
 repository:
@@ -54,9 +73,15 @@ named workers, `workingDirectory` is local to the worker (defaults to
 `~/.laoban/worker-workspaces`); do not share this directory between machines.
 Private repository paths use short numeric directories (e.g. `w001/p001`)
 with identity metadata beside the checkout. This preserves Windows path space.
-A named cache is exclusively owned while a worker runs. After an abrupt exit,
-remove its reported `.active-...` lock only after confirming that process
-has stopped. Registration cleanup does not remove repository caches or JCLs.
+A named cache is exclusively owned while a worker runs. The lock records
+local OS boot evidence when available. After a reboot, a named worker may
+reclaim its previous lock if the evidence positively identifies an earlier
+boot of the same host. Windows uses the System startup event; Linux uses the
+kernel boot ID. Keep the cache on a local disk. Unavailable or malformed
+evidence, legacy locks and same-boot crashes fail closed: remove the reported
+`.active-...` lock manually only after confirming the worker and its child
+processes have stopped. Heartbeat expiry alone never grants cache ownership.
+Registration cleanup does not remove repository caches or JCLs.
 Stop old workers before upgrading; older hash-named caches are left intact
 and new short caches are populated by full bundles on first use.
 

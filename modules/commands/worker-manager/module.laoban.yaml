@@ -1,0 +1,19 @@
+name: '@laoban/worker-manager'
+description: Independent worker manager application
+language: typescript
+template: typescript
+component: cli
+roles: [composition]
+links:
+- '@laoban/cli-commander'
+- '@laoban/cli-transport'
+- '@laoban/filesystem-local'
+- '@laoban/node-manager'
+- '@laoban/node-service'
+- '@laoban/node-worker'
+publish: true
+
+contributions:
+  package.json:
+    bin:
+      laoban-worker-manager: ./dist/index.js

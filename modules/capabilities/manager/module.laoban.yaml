@@ -1,0 +1,9 @@
+name: '@laoban/manager'
+description: Independent worker management protocol and lifecycle
+language: typescript
+template: typescript
+component: execution
+links:
+- '@laoban/errors'
+- '@laoban/service'
+publish: true

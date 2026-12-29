@@ -279,6 +279,17 @@ importers:
     linkDirectory: false
     publishDirectory: dist
 
+  modules/capabilities/manager:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/service':
+        specifier: workspace:*
+        version: link:../service
+    linkDirectory: false
+    publishDirectory: dist
+
   modules/capabilities/node-execution:
     dependencies:
       '@laoban/errors':
@@ -342,6 +353,37 @@ importers:
       '@laoban/zip-io':
         specifier: workspace:*
         version: link:../zip-io
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/capabilities/node-manager:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/filesystem':
+        specifier: workspace:*
+        version: link:../../utils/filesystem
+      '@laoban/manager':
+        specifier: workspace:*
+        version: link:../manager
+      '@laoban/service':
+        specifier: workspace:*
+        version: link:../service
+      '@laoban/worker':
+        specifier: workspace:*
+        version: link:../worker
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/capabilities/node-service:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
+      '@laoban/service':
+        specifier: workspace:*
+        version: link:../service
     linkDirectory: false
     publishDirectory: dist
 
@@ -413,6 +455,14 @@ importers:
       '@laoban/topological-sort':
         specifier: workspace:*
         version: link:../../utils/topological-sort
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/capabilities/service:
+    dependencies:
+      '@laoban/errors':
+        specifier: workspace:*
+        version: link:../../utils/errors
     linkDirectory: false
     publishDirectory: dist
 
@@ -533,6 +583,12 @@ importers:
       '@laoban/node-init':
         specifier: workspace:*
         version: link:../capabilities/node-init
+      '@laoban/node-manager':
+        specifier: workspace:*
+        version: link:../capabilities/node-manager
+      '@laoban/node-service':
+        specifier: workspace:*
+        version: link:../capabilities/node-service
       '@laoban/node-session':
         specifier: workspace:*
         version: link:../capabilities/node-session
@@ -1060,6 +1116,29 @@ importers:
       yaml:
         specifier: 2.8.2
         version: 2.8.2
+    linkDirectory: false
+    publishDirectory: dist
+
+  modules/commands/worker-manager:
+    dependencies:
+      '@laoban/cli-commander':
+        specifier: workspace:*
+        version: link:../../utils/cli-commander
+      '@laoban/cli-transport':
+        specifier: workspace:*
+        version: link:../../utils/cli-transport
+      '@laoban/filesystem-local':
+        specifier: workspace:*
+        version: link:../../utils/filesystem-local
+      '@laoban/node-manager':
+        specifier: workspace:*
+        version: link:../../capabilities/node-manager
+      '@laoban/node-service':
+        specifier: workspace:*
+        version: link:../../capabilities/node-service
+      '@laoban/node-worker':
+        specifier: workspace:*
+        version: link:../../capabilities/node-worker
     linkDirectory: false
     publishDirectory: dist
 

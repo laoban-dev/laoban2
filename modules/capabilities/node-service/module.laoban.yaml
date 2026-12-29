@@ -1,0 +1,10 @@
+name: '@laoban/node-service'
+description: WinSW Windows service management adapter
+language: typescript
+template: typescript
+component: execution
+roles: [adapter]
+links:
+- '@laoban/errors'
+- '@laoban/service'
+publish: true

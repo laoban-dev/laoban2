@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+import {runCommander,runNodeCli} from '@laoban/cli-commander';
+import {registerCommand} from '@laoban/cli-transport';
+import {loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop} from '@laoban/node-manager';
+import type {Machine} from '@laoban/node-manager';
+
+import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
+import {localWorkerStore} from '@laoban/node-worker';
+import {createWinSwServiceManager} from '@laoban/node-service';
+import type {ManagerAccess} from '@laoban/node-manager';
+const access:ManagerAccess={rename:renameLocalFile,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
+
+runNodeCli(async(args,output)=>{
+    let code=0;
+    const result=await runCommander({name:'laoban-worker-manager',description:'Independent Laoban machine manager'},(cli,root)=>{
+        const config={flags:'--config <path>',description:'Machine configuration',settings:{required:true}};
+        const actions:readonly [string,(m:Machine)=>Promise<void>][]=[
+            ['run-manager',m=>runManager(m,access,text=>output.writeErr(text+'\n'))],
+            ['run-worker',async m=>{code=await runWorkerRelease(m,access);}],
+            ['request-manager-stop',m=>requestManagerStop(m,access)],['request-worker-stop',m=>requestWorkerStop(m,access)],
+            ['start-machine',m=>startMachine(m,access)],['uninstall-machine',m=>uninstallMachine(m,access)]];
+        for(const [name,action] of actions)registerCommand(cli,root,{name,description:name.replace(/-/g,' '),options:[config],
+            action:async(_args:[],o:{config:string})=>action(await loadMachine(o.config))});
+        registerCommand(cli,root,{name:'install-machine',description:'Stage initial release and install both local services',
+            options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
+            action:async(_args:[],o:{config:string;version:string})=>installMachine(await loadMachine(o.config),o.version,access)});
+    },args,output);
+    return result||code;
+});

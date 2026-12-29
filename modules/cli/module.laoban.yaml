@@ -29,13 +29,15 @@ links:
 - '@laoban/node-generation'
 - '@laoban/node-git'
 - '@laoban/node-init'
+- '@laoban/node-manager'
+- '@laoban/node-service'
 - '@laoban/node-session'
 - '@laoban/node-worker'
-- '@laoban/runtime-config'
 - '@laoban/observability'
+- '@laoban/runtime-config'
 - '@laoban/session'
-- '@laoban/yaml-format'
 - '@laoban/worker'
+- '@laoban/yaml-format'
 - '@laoban/zip-io'
 publish: true
 

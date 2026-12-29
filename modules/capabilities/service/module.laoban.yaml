@@ -1,0 +1,8 @@
+name: '@laoban/service'
+description: Technology-independent service lifecycle port
+language: typescript
+template: typescript
+component: execution
+publish: true
+links:
+  - '@laoban/errors'

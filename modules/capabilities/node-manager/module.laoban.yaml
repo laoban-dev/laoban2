@@ -1,0 +1,13 @@
+name: '@laoban/node-manager'
+description: Filesystem and native worker manager adapter
+language: typescript
+template: typescript
+component: execution
+roles: [adapter]
+links:
+- '@laoban/errors'
+- '@laoban/filesystem'
+- '@laoban/manager'
+- '@laoban/service'
+- '@laoban/worker'
+publish: true

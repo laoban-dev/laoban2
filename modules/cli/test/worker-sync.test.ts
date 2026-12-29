@@ -44,13 +44,15 @@ test('native CLI sync: two projects, full/delta/none, persistent and temporary c
         }
         return {path,commit};
     }
+    const machineConfig=join(root,'machine.yaml');
+    await writeFile(machineConfig,JSON.stringify({workers:{directory:'shared',workingDirectory:'private',heartbeatMs:50,pollMs:20,expiryMs:5000}}));
     const a=await project('alpha'),b=await project('beta');
     const first=await a.commit('one'),other=await b.commit('other');
     const store=await nativeWorkerServices.workerStore(communication);
     const idle=async(id?:string)=>until(async()=>(await store.workers()).find(w=>(!id||w.registration.id===id)&&w.heartbeat.status==='idle'));
     async function start(name?:string){
         const child=spawn(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),
-            join(__dirname,'../src/index.ts'),'admin','worker','start','--directory',a.path,...(name===undefined?[]:['--name',name])],
+            join(__dirname,'../src/index.ts'),'admin','worker','start','--config',machineConfig,...(name===undefined?[]:['--name',name])],
             {env:{...process.env,TMPDIR:temporaryParent,TMP:temporaryParent,TEMP:temporaryParent},stdio:['ignore','pipe','pipe']});
         children.push(child);
         let errors='';child.stderr?.on('data',d=>errors+=String(d));
@@ -71,7 +73,9 @@ test('native CLI sync: two projects, full/delta/none, persistent and temporary c
     assert.deepEqual(initial.view.heartbeat.repositories,{});
     async function sync(path:string,sha:string,mode:string,workerId=id){
         await idle(workerId);
-        const result=await runCli(path,['admin','worker','sync',workerId]);
+        const result=path===b.path
+            ?await runCli(root,['admin','worker','sync',workerId,'--config',machineConfig,'--directory',path])
+            :await runCli(path,['admin','worker','sync',workerId]);
         assert.equal(result.status,0,result.stderr);
         assert.ok(result.stdout.includes('('+mode+'; '),result.stdout);
         assert.ok(result.stdout.includes('Synchronised: '+sha),result.stdout);

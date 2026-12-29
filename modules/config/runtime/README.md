@@ -72,3 +72,8 @@ remains separate. The first failing section determines the diagnostic (unknown
 fields in an object are reported together, except for the ordered recording
 flags). Omitted optional settings retain defaults; explicitly invalid settings
 are rejected rather than silently treated as omitted.
+
+Worker administration also accepts `--config <path>` to load an explicit
+machine runtime file without workspace discovery (except that sync still needs
+a developer repository). Relative worker paths are then based on that file's
+parent directory, not the project. Missing explicit files are errors.

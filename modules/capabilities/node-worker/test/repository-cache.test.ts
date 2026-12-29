@@ -74,3 +74,38 @@ test('temporary caches isolate workers, retain projects while running and remove
     assert.ok(bRoot);
     await assert.rejects(readdir(bRoot),{code:'ENOENT'});
 });
+
+const bootA={kind:'linux',host:'build-machine',id:'a'.repeat(8)+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa'} as const;
+const bootB={...bootA,id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'} as const;
+test('named cache recovery requires positive previous-boot evidence and retains repositories',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-boot-cache-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const old=await openWorkerRepositoryCache(root,'stable',git,async()=>bootA);
+    const repo=await old.prepare(job('project','a'),root);
+    // Simulate abrupt power loss: no release. Heartbeats and process IDs do not establish ownership.
+    await assert.rejects(openWorkerRepositoryCache(root,'stable',git,async()=>bootA),/already in use/);
+    await assert.rejects(openWorkerRepositoryCache(root,'stable',git,async()=>undefined),/already in use/);
+    await assert.rejects(openWorkerRepositoryCache(root,'stable',git,async()=>({...bootB,host:'another-host'})),/already in use/);
+    const results=await Promise.allSettled(Array.from({length:5},()=>openWorkerRepositoryCache(root,'stable',git,async()=>bootB)));
+    const winners=results.flatMap(result=>result.status==='fulfilled'?[result.value]:[]);
+    assert.equal(winners.length,1);
+    const winner=winners[0]!;
+    assert.deepEqual(winner.inventory(),{project:'a'.repeat(40)});
+    assert.equal(await winner.prepare(job('project','b'),root),repo);
+    await winner.release();
+    const next=await openWorkerRepositoryCache(root,'stable',git,async()=>bootB);
+    await winner.release();
+    await assert.rejects(openWorkerRepositoryCache(root,'stable',git,async()=>bootB),/already in use/);
+    await next.release();
+});
+test('legacy and malformed lock evidence cannot be reclaimed automatically',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-legacy-lock-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const old=await openWorkerRepositoryCache(root,'stable',git,async()=>undefined);
+    const lock=(await readdir(root)).find(name=>name.startsWith('.active-'));
+    assert.ok(lock);
+    await assert.rejects(openWorkerRepositoryCache(root,'stable',git,async()=>bootB),/already in use/);
+    await writeFile(join(root,lock,'owner.json'),'invalid');
+    await assert.rejects(openWorkerRepositoryCache(root,'stable',git,async()=>bootB),/already in use/);
+    await writeFile(join(root,lock,'owner.json'),JSON.stringify({kind:'linux',host:'build-machine',id:'not-a-boot-id'}));
+    await assert.rejects(openWorkerRepositoryCache(root,'stable',git,async()=>bootB),/already in use/);
+    await old.release();
+});

@@ -1,4 +1,6 @@
-import {createHash} from 'node:crypto';
+import {acquireCacheLock} from './cache-lock';
+import {nativeBootEvidence} from './boot-evidence';
+import type {BootEvidence} from './boot-evidence';
 import {mkdir,mkdtemp,lstat,readFile,writeFile,readdir,rm,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {homedir,tmpdir} from 'node:os';
@@ -42,25 +44,25 @@ async function reserveDirectory(root:string,prefix:string):Promise<string>{
 }
 export const defaultWorkerWorkspace=()=>join(homedir(),'.laoban','worker-workspaces');
 
+async function namedCacheDirectory(root:string,name:string):Promise<string>{
+    const matches:string[]=[];
+    for(const id of await numberedDirectories(root,'w'))
+        if(await readName(join(root,id,'worker.json'))===name)matches.push(id);
+    if(matches.length>1)throw Error('Duplicate worker cache identity: '+name);
+    const workerId=matches[0]??await reserveDirectory(root,'w');
+    const cache=join(root,workerId);
+    if(!matches.length)await writeName(join(cache,'worker.json'),name);
+    return cache;
+}
+
 /** A named worker owns its cache exclusively. Only the lock uses a digest:
  * Git paths have short numeric components and identity metadata outside Git. */
-async function openNamedWorkerRepositoryCache(root:string,name:string,git:WorkerGit){
+async function openNamedWorkerRepositoryCache(root:string,name:string,git:WorkerGit,boot?:BootEvidence){
     if(!name.trim())throw Error('Worker cache name must not be empty');
     await mkdir(root,{recursive:true});
-    const lock=join(root,'.active-'+createHash('sha256').update(name).digest('hex'));
-    try{await mkdir(lock);}catch(e){
-        if((e as NodeJS.ErrnoException)?.code==='EEXIST')throw Error('Worker cache is already in use: '+lock+' (remove this lock only after confirming the worker has stopped)');
-        throw e;
-    }
-    const release=()=>rm(lock,{recursive:true,force:true});
+    const release=await acquireCacheLock(root,name,boot);
     try{
-        const matches:string[]=[];
-        for(const id of await numberedDirectories(root,'w'))
-            if(await readName(join(root,id,'worker.json'))===name)matches.push(id);
-        if(matches.length>1)throw Error('Duplicate worker cache identity: '+name);
-        const workerId=matches[0]??await reserveDirectory(root,'w');
-        const cache=join(root,workerId);
-        if(!matches.length)await writeName(join(cache,'worker.json'),name);
+        const cache=await namedCacheDirectory(root,name);
         const projects=new Map<string,string>(),locations=new Map<string,string>();
         const inventory=()=>Object.fromEntries(projects);
         const refresh=async(project:string,repository:string)=>{
@@ -103,8 +105,8 @@ async function openNamedWorkerRepositoryCache(root:string,name:string,git:Worker
 /** Omitting the cache root gives an unnamed worker an isolated OS temporary
  * directory. Only that newly allocated directory is removed on release;
  * the shared communication root and named caches are never touched. */
-export async function openWorkerRepositoryCache(root:string|undefined,name:string,git:WorkerGit){
-    if(root!==undefined)return openNamedWorkerRepositoryCache(root,name,git);
+export async function openWorkerRepositoryCache(root:string|undefined,name:string,git:WorkerGit,readBoot:()=>Promise<BootEvidence|undefined>=nativeBootEvidence){
+    if(root!==undefined)return openNamedWorkerRepositoryCache(root,name,git,await readBoot());
     const temporary=await mkdtemp(join(tmpdir(),'lw-'));
     const release=()=>rm(temporary,{recursive:true,force:true,maxRetries:3,retryDelay:100});
     try{

@@ -1,3 +1,4 @@
+import {registerWorkerManagement} from './worker-management';
 import {showWorkerLog} from './worker-log';
 import {workerList} from './worker-diagnostics';
 import {registerCommand} from '@laoban/cli-transport';
@@ -11,7 +12,7 @@ import type {InspectCommandServices} from '@laoban/command-inspect';
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
 import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,openWorkerRepositoryCache,executeWorkerScript} from '@laoban/node-worker';
 import type {WorkerScriptLauncher} from '@laoban/node-worker';
-import {awaitJob,discoverWorkers} from '@laoban/worker';
+import {awaitJob,discoverWorkers,validId} from '@laoban/worker';
 import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
 import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
 
@@ -35,20 +36,32 @@ export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(r
     workerClock:nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle};
 export type WorkerCommandServices=typeof nativeWorkerServices & {readonly defaultWorkers:number};
 type Services=WorkerCommandServices & Pick<InspectCommandServices,'configFiles'|'formats'|'cwd'|'output'|'error'>;
-type Options={directory?:string;name?:string;json?:boolean;follow?:boolean;jcl?:string};
+function requireProjectName(config:unknown):string{
+    if(!isDocumentObject(config)||typeof config.name!=='string'||!config.name.trim())
+        throw Error('Expected explicit project name in .laoban/laoban.yaml');
+    return config.name;
+}
+type Options={directory?:string;config?:string;name?:string;registrationId?:string;json?:boolean;follow?:boolean;jcl?:string};
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
-    const worker=cli.command(admin,'worker');cli.description(worker,'Manage environment workers');
-    const options=[{flags:'--directory <path>',description:'Start workspace discovery here'}];
+    const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
+    registerWorkerManagement(cli,worker,s.output);
+    const options=[{flags:'--directory <path>',description:'Start workspace discovery here'},
+        {flags:'--config <path>',description:'Explicit machine runtime configuration (no workspace discovery required)'}];
+    const workspace=async(o:Options)=>reportOutcome(await findWorkspaceRoot(s.configFiles,o.directory??s.cwd()),s.error);
     const scope=async(o:Options)=>{
-        const directory=reportOutcome(await findWorkspaceRoot(s.configFiles,o.directory??s.cwd()),s.error);
-        const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers),s.error),config=runtime.workers;
+        const paths=s.configFiles.paths;
+        const explicit=o.config===undefined?undefined:paths.resolve(s.cwd(),o.config);
+        const directory=explicit===undefined?await workspace(o):paths.dirname(explicit);
+        const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers,explicit),s.error),config=runtime.workers;
         const shared=s.workerCommunicationDirectory(directory,config.directory);
         return {directory,config,runtime,store:await s.workerStore(shared)};
     };
     registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and scripts)',
-        options:[...options,{flags:'--name <name>',description:'Persistent worker name (omit for an automatically named temporary worker)'}],
+        options:[...options,{flags:'--name <name>',description:'Persistent worker name (omit for an automatically named temporary worker)'},{flags:'--registration-id <id>',description:'Explicit unique service-launch registration ID'}],
         action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
-            const {directory,config,store,runtime}=await scope(o),reg=s.workerRegistration(o.name);
+            const {directory,config,store,runtime}=await scope(o);
+            if(o.registrationId!==undefined&&(!validId(o.registrationId)||!o.name))throw Error('A service registration requires a valid ID and explicit name');
+            const reg=o.registrationId===undefined?s.workerRegistration(o.name):{id:o.registrationId,name:o.name!};
             const workingDirectory=o.name===undefined?undefined:
                 config.workingDirectory?s.configFiles.paths.resolve(directory,config.workingDirectory):s.defaultWorkerWorkspace();
             const cacheKind=workingDirectory===undefined?'temporary':'persistent';
@@ -71,13 +84,12 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
     registerCommand(cli,worker,{name:'sync',description:'Synchronise a worker to the developer repository’s committed HEAD (no command execution)',
         arguments:[{syntax:'<worker-id>'}],options,
         action:async(args:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
-            const {directory,config,store}=await scope(o);
+            const {directory:configDirectory,config,store}=await scope(o);
+            const directory=o.config===undefined?configDirectory:await workspace(o);
             const sha=await s.workerGitHead(directory);
             const projectConfig=reportOutcome(decodeDocument(s.configFiles.paths,'.laoban/laoban.yaml',
                 await s.workerGitProjectConfig(directory,sha),s.formats),s.error);
-            if(!isDocumentObject(projectConfig)||typeof projectConfig.name!=='string'||!projectConfig.name.trim())
-                throw Error('Expected explicit project name in .laoban/laoban.yaml');
-            const project=projectConfig.name;
+            const project=requireProjectName(projectConfig);
             const worker=(await discoverWorkers(store,s.workerClock.now(),config.expiryMs)).find(w=>w.registration.id===args[0]);
             if(!worker)throw Error('No live worker: '+args[0]);
             if(worker.heartbeat.status!=='idle')throw Error('Worker is not idle: '+args[0]);

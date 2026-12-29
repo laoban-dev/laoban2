@@ -1,0 +1,60 @@
+import {registerCommand} from '@laoban/cli-transport';
+import type {CliTypeclass} from '@laoban/cli-transport';
+import {loadMachine,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
+import {valueOrThrow} from '@laoban/errors';
+
+import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
+import {localWorkerStore} from '@laoban/node-worker';
+import {createWinSwServiceManager} from '@laoban/node-service';
+import type {ManagerAccess} from '@laoban/node-manager';
+const access:ManagerAccess={rename:renameLocalFile,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
+
+type Options={config:string;management:string;version?:string;key:string;evidenceKey:string;all?:boolean;json?:boolean};
+export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:(text:string)=>void):void{
+    const config={flags:'--config <path>',description:'Manager machine JSON configuration',settings:{required:true}};
+    const management={flags:'--management <path>',description:'Trusted management communication directory',settings:{required:true}};
+    const evidenceKey={flags:'--evidence-key <path>',description:'Trusted manager evidence public key',settings:{required:true}};
+    const key={flags:'--key <path>',description:'Trusted management signing private key',settings:{required:true}};
+    const report=(result:{worker:string;status:string;message:string})=>output(result.worker+' '+result.status+': '+result.message+'\n');
+    registerCommand(cli,worker,{name:'install-service',description:'Install local worker and manager services',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
+        action:async(_args:[],o:Options)=>installMachine(await loadMachine(o.config),o.version!,access)});
+    registerCommand(cli,worker,{name:'uninstall-service',description:'Drain and uninstall both local services',options:[config],
+        action:async(_args:[],o:Options)=>uninstallMachine(await loadMachine(o.config),access)});
+    registerCommand(cli,worker,{name:'service-status',description:'Inspect local service states and installed version',options:[config],
+        action:async(_args:[],o:Options)=>{
+            const m=await loadMachine(o.config),services=machineServices(m,access);
+            output(JSON.stringify({manager:valueOrThrow(await services.manager.status(managerId(m))),worker:valueOrThrow(await services.worker.status(workerId(m))),state:await readState(m)},null,2)+'\n');
+        }});
+    for(const action of ['start','stop','restart'] as const)registerCommand(cli,worker,{name:action+'-service',description:action+' a local managed worker',options:[config,key,evidenceKey],
+        action:async(_args:[],o:Options)=>{
+            const m=await loadMachine(o.config);
+            if(action==='start'){
+                await startMachine(m,access);
+                // Allow a freshly started manager to publish its first heartbeat.
+                for(let i=0;i<20;i++){
+                    if((await filesystemManagerStore(m.management,access.rename,await evidenceCodec(o.evidenceKey)).managers()).some(v=>v.heartbeat.name===m.name&&Date.now()-v.heartbeat.timestamp<10_000))break;
+                    await new Promise(resolve=>setTimeout(resolve,500));
+                }
+            }
+            await requestManagers(m.management,action,m.name,false,undefined,o.key,o.evidenceKey,access.rename,report);
+        }});
+    const manager=cli.command(worker,'manager');cli.description(manager,'Control worker managers through the trusted filesystem pool');
+    registerCommand(cli,manager,{name:'keygen',description:'Generate an Ed25519 management signing keypair',options:[{flags:'--private-key <path>',description:'Private key output',settings:{required:true}},{flags:'--public-key <path>',description:'Public key output',settings:{required:true}}],
+        action:async(_args:[],o:{privateKey:string;publicKey:string})=>generateManagementKeys(o.privateKey,o.publicKey)});
+    registerCommand(cli,manager,{name:'list',description:'List manager heartbeats and latest machine metrics',options:[management,evidenceKey,{flags:'--json',description:'Emit JSON'}],
+        action:async(_args:[],o:Options)=>{
+            const views=await filesystemManagerStore(o.management,access.rename,await evidenceCodec(o.evidenceKey)).managers(),now=Date.now();
+            if(o.json){output(JSON.stringify(views,null,2)+'\n');return;}
+            for(const {heartbeat:h,metrics:m} of views){
+                const age=Math.max(0,Math.floor((now-h.timestamp)/1000));
+                output(h.name+'  '+(age>=30?'expired':'online')+'  manager '+h.managerVersion+'  heartbeat '+age+'s ago'+(h.activeRequest?'  request '+h.activeRequest:'')+'\n');
+                if(m)output('  '+m.workerStatus+'  Laoban '+m.version+'  CPU '+m.cpuPercent.toFixed(0)+'%  memory free '+Math.round(m.freeMemory/1024**2)+' MiB  disk free '+Math.round(m.freeDisk/1024**3)+' GiB  metrics '+Math.max(0,Math.floor((now-m.timestamp)/1000))+'s ago'+(now-m.timestamp>120_000?' (stale)':'')+'\n');
+                if(h.lastError)output('  Error: '+h.lastError+'\n');
+            }
+        }});
+    for(const action of ['start','stop','restart','update','diagnostics'] as const)registerCommand(cli,manager,{
+        name:action,description:action+' one manager or a fleet sequentially',arguments:[{syntax:'[name]'}],
+        options:[management,key,evidenceKey,{flags:'--all',description:'Process all registered managers in order'},
+            ...(action==='update'?[{flags:'--version <version>',description:'Exact Laoban release version',settings:{required:true}}]:[])],
+        action:async(args:[string?],o:Options)=>requestManagers(o.management,action,args[0],!!o.all,o.version,o.key,o.evidenceKey,access.rename,report)});
+}

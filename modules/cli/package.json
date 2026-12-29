@@ -26,6 +26,8 @@
     "@laoban/node-generation": "workspace:*",
     "@laoban/node-git": "workspace:*",
     "@laoban/node-init": "workspace:*",
+    "@laoban/node-manager": "workspace:*",
+    "@laoban/node-service": "workspace:*",
     "@laoban/node-session": "workspace:*",
     "@laoban/node-worker": "workspace:*",
     "@laoban/observability": "workspace:*",
