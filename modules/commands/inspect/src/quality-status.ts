@@ -161,6 +161,12 @@ export function renderQualityStatus(view:Status,color=false):string{
         ...view.hotspots.map(h=>'  '+h.category+'  '+h.label+': '+h.value+'  '+h.location));
     if(view.detail&&view.findings.length)lines.push('','Architecture findings (showing '+view.findings.length+' of '+view.findingCount+'):',
         ...view.findings.map(v=>'  '+v.policy+'/'+v.code+' '+location(v)+' '+v.message));
+    if(!view.detail){
+        const examples=view.components.filter(row=>row.modules>0&&/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(row.name));
+        const example=examples.find(row=>row.name==='cli')??examples[0];
+        lines.push('',example?'Inspect a component: laoban admin quality status --component '+example.name:
+            'Inspect a component with: laoban admin quality status --component <pattern>');
+    }
     return lines.join('\n')+'\n';
 }
 export async function qualityStatusCommand(context:ExecutionContext,services:QualityServices,options:QualityStatusOptions):Promise<void>{

@@ -89,6 +89,11 @@ test('text status has clear unavailable and regression markers, opt-in colour, c
     assert.equal(plain.status,1);assert.match(plain.stdout,/Quality status: FAIL/);
     assert.match(plain.stdout,/1\/0!/);assert.match(plain.stdout,/CC\/100 FN/);
     assert.deepEqual(copied,[plain.stdout]);assert.doesNotMatch(plain.stdout,/\u001b\[/);
+    assert.ok(plain.stdout.endsWith('Inspect a component: laoban admin quality status --component core\n'));
+    const detailText=await status(['--component','core']);
+    assert.doesNotMatch(detailText.stdout,/Inspect a component:/);
+    const json=await status(['--json']);
+    assert.doesNotMatch(json.stdout,/Inspect a component:/);
     const color=await status(['--color']);
     assert.match(color.stdout,/\u001b\[31m/);
     assert.equal(color.stdout.replace(/\u001b\[\d+m/g,''),plain.stdout);
