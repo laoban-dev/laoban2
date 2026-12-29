@@ -30,7 +30,7 @@ markers. The separate local delivery-state access stores records and locks
 exclusively under `.laoban/state/`, independent of Git directory resolution.
 Private merge indexes and temporary conflict files also live there and are
 removed after use. Legacy application files in Git administrative directories
-are ignored, not migrated. Verification format and semantics are unchanged.
+are ignored, not migrated. Obsolete per-revision check summaries are ignored; verification is derived from retained sessions.
 Commit information includes the exact tree and ordered parents with the
 message, avoiding a second process after committing a delivery.
 

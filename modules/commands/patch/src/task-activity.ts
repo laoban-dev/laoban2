@@ -1,3 +1,4 @@
+import {completedDeliveryCheck} from './attention';
 import type {CorrectionAssessment} from './planner/corrections';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {selectSessionHistory} from '@laoban/session';
@@ -35,7 +36,7 @@ export function recordedDelivery(r:DeliveryHistoryRecord):Record<string,unknown>
     const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
     return isDocumentObject(d)?d:undefined;
 }
-const deliveryState=(d:Record<string,unknown>,live:boolean)=>live?str(d.phase)??'integrating':
+const deliveryState=(d:Record<string,unknown>,live:boolean)=>live&&!completedDeliveryCheck(d)?str(d.phase)??'integrating':
     d.patchCheck===false?'rebase required':d.headMoved===true?'check inconclusive':
     d.check===true?'verified':d.check===false?'check failed':d.patchCheck===true?'check pending':'not integrated';
 
@@ -67,7 +68,7 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
     }
     return keyed.map(({r,d,manifest,key})=>({key,number:numbers.get(key)!,session:r.session,filename:d.filename as string,manifest,
         subject:str(d.subject),message:str(d.message),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
-        batch:readVerificationBatch(d.batch),state:r.timedOut?'timed-out':d.ignoredPresent===true&&r.succeeded===true?'ignored — present':deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
+        batch:readVerificationBatch(d.batch),state:r.timedOut&&!completedDeliveryCheck(d)?'timed-out':d.ignoredPresent===true&&r.succeeded===true?'ignored — present':deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
 }
 function readResolutionTarget(d:unknown):ResolutionTarget|undefined{
     if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return;

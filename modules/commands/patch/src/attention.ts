@@ -2,6 +2,7 @@ import {isDocumentObject} from '@laoban/config-discovery';
 import {sessionHistoryRow} from '@laoban/command-history';
 import {selectSessionHistory} from '@laoban/session';
 import type {SessionHistoryRecord} from '@laoban/session';
+import type {DeliveryHistoryRecord} from './index';
 import {readVerificationBatch} from './delivery/verification-batch';
 import type {VerificationBatch} from './delivery/verification-batch';
 import type {ChangeManifest} from './delivery/manifest';
@@ -20,21 +21,32 @@ const delivery=(r:SessionHistoryRecord)=>{
     return isDocumentObject(d)?d:undefined;
 };
 // Session start order is not completion order: parallel checks can finish out of order.
-export function verificationEvidence(records:readonly SessionHistoryRecord[],includePartialPasses=false):Verification[]{
+/** New delivery progress records contain a terminal outcome pinned at check completion. */
+export function completedDeliveryCheck(d:Record<string,unknown>|undefined):string|undefined{
+    return d&&typeof d.check==='boolean'&&typeof d.headMoved==='boolean'&&typeof d.checkCompletedAt==='string'&&
+        Number.isFinite(Date.parse(d.checkCompletedAt))?d.checkCompletedAt:undefined;
+}
+function deliveryVerificationState(d:Record<string,unknown>,validBatch:boolean,checked:string,checkedAt:string|undefined,git:ReturnType<typeof sessionHistoryRow>['gitAtEnd']):VerificationState{
+    if(d.headMoved===true||!validBatch)return 'inconclusive';
+    if(typeof d.check!=='boolean')return 'unverified';
+    if(checkedAt){
+        if(d.workerDispatch===true&&d.workerRevision!==checked)return 'inconclusive';
+    }else if(d.workerRevision!==checked&&git?.kind==='repository'&&(git.dirty||git.commitSha!==checked))return 'inconclusive';
+    return d.check?'passed':'failed';
+}
+export function verificationEvidence(records:readonly DeliveryHistoryRecord[],includePartialPasses=false):Verification[]{
     return selectSessionHistory(records,()=>true,null)
-        .sort((a,b)=>(b.completed??'').localeCompare(a.completed??''))
         .flatMap<Verification>(r=>{
-            if(r.timedOut)return [];
-            const d=delivery(r);
+            const d=delivery(r)??r.liveDelivery;
+            const checkedAt=completedDeliveryCheck(d);
+            if((r.timedOut||!r.completed)&&!checkedAt)return [];
             if(d&&sha(d.revision)&&(typeof d.check==='boolean'||d.patchCheck===true)){
                 const manifest=isDocumentObject(d.manifest)?d.manifest:undefined;
                 const git=sessionHistoryRow(r).gitAtEnd;
                 const batch=readVerificationBatch(d.batch);
                 const validBatch=d.batch===undefined||!!batch?.members.some(m=>m.revision===d.revision&&m.session===r.session);
                 const checked=batch?.revision??d.revision;
-                return [{revision:d.revision,...(batch?{batch}:{}),state:d.headMoved===true||!validBatch?'inconclusive':
-                    typeof d.check!=='boolean'?'unverified':d.workerRevision!==checked&&git?.kind==='repository'&&(git.dirty||git.commitSha!==checked)?'inconclusive':
-                    d.check?'passed':'failed',session:r.session,completed:r.completed,filename:str(d.filename),archive:str(d.archive),failureReport:str(d.failureReport),
+                return [{revision:d.revision,...(batch?{batch}:{}),state:deliveryVerificationState(d,validBatch,checked,checkedAt,git),session:r.session,completed:checkedAt??r.completed,filename:str(d.filename),archive:str(d.archive),failureReport:str(d.failureReport),
                     thread:isDocumentObject(manifest?.thread)?str(manifest.thread.id):undefined,subject:str(d.subject)}];
             }
             // Only an unfiltered, whole-project check with clean, identical Git
@@ -48,7 +60,7 @@ export function verificationEvidence(records:readonly SessionHistoryRecord[],inc
                 row.git?.kind!=='repository'||row.git.dirty||!sha(row.git.commitSha)||row.gitAtEnd?.kind!=='repository'||
                 row.gitAtEnd.dirty||row.gitAtEnd.commitSha!==row.git.commitSha||r.succeeded===null)return [];
             return [{revision:row.git.commitSha,state:r.succeeded?'passed':'failed',session:r.session,completed:r.completed}];
-        });
+        }).sort((a,b)=>(b.completed??'').localeCompare(a.completed??''));
 }
 export function rebaseEvidence(records:readonly SessionHistoryRecord[],parse:(m:unknown)=>ChangeManifest):RebaseEvidence[]{
     return selectSessionHistory(records,()=>true,null).flatMap(r=>{
@@ -61,6 +73,23 @@ export function rebaseEvidence(records:readonly SessionHistoryRecord[],parse:(m:
     }).sort((a,b)=>b.manifest.change.attempt-a.manifest.change.attempt);
 }
 export const checkedRevision=(e:Verification)=>e.batch?.revision??e.revision;
+// An inconclusive result cannot erase definitive proof. Shared verification is
+// authoritative only while its owner session remains available.
+const prefer=(previous:Verification|undefined,e:Verification)=>!previous||
+    (['inconclusive','unverified'].includes(previous.state)&&['passed','failed'].includes(e.state));
+const retainedEvidence=(evidence:readonly Verification[])=>{
+    const owners=new Set(evidence.filter(e=>e.batch&&e.session===e.batch.session).map(e=>e.session));
+    return evidence.filter(e=>!e.batch||owners.has(e.batch.session));
+};
+export function latestSessionVerification(evidence:readonly Verification[]):Map<string,Verification>{
+    const latest=new Map<string,Verification>();
+    for(const e of retainedEvidence(evidence)){
+        if(e.batch&&e.session!==e.batch.session)continue;
+        const revision=checkedRevision(e);
+        if(prefer(latest.get(revision),e))latest.set(revision,e);
+    }
+    return latest;
+}
 export async function unresolvedVerification(evidence:readonly Verification[],head:string,
     isAncestor:(a:string,b:string)=>Promise<boolean>):Promise<{current:VerificationState;rows:Verification[];session?:string|undefined}>{
     const cache=new Map<string,Promise<boolean>>();
@@ -70,21 +99,16 @@ export async function unresolvedVerification(evidence:readonly Verification[],he
         if(!result){result=isAncestor(a,b);cache.set(key,result);}
         return result;
     };
-    // Latest completed evidence per revision. An inconclusive check is not
-    // allowed to erase a definitive result for the same revision.
-    const prefer=(previous:Verification|undefined,e:Verification)=>!previous||
-        (['inconclusive','unverified'].includes(previous.state)&&['passed','failed'].includes(e.state));
-    let current:Verification|undefined;
-    for(const e of evidence)if(checkedRevision(e)===head&&prefer(current,e))current=e;
+    const current=latestSessionVerification(evidence).get(head);
     // A full pass at HEAD covers every reachable delivery. Shared evidence
     // is proof of the actual checked revision, not each intermediate tree.
     if(current?.state==='passed')return {current:'passed',rows:[],session:current.batch?.session??current.session};
     const latest=new Map<string,Verification>();
     const proofs=new Map<string,Verification>();
-    for(const e of evidence){
+    for(const e of retainedEvidence(evidence)){
         if(!await ancestor(checkedRevision(e),head))continue;
         const checked=checkedRevision(e);
-        if(prefer(proofs.get(checked),e))proofs.set(checked,e);
+        if((!e.batch||e.session===e.batch.session)&&prefer(proofs.get(checked),e))proofs.set(checked,e);
         const key=e.revision+'/'+checked;
         if(prefer(latest.get(key),e))latest.set(key,e);
     }

@@ -147,9 +147,9 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     const access=nativeDeliveryAccess(gitProjectRoot);
     let integrated='';
     stage('receive and pinned remote verification');
-    const delivery=await runCli(project,['patch','receive'],{patchAccess:{...access,recordCheck:async(directory,revision,state)=>{
-        await access.recordCheck(directory,revision,state);
-        if(state==='pending'&&!integrated){
+    const delivery=await runCli(project,['patch','receive'],{patchAccess:{...access,tag:async(directory,thread,revision)=>{
+        await access.tag(directory,thread,revision);
+        if(thread==='worker-test'&&!integrated){
             integrated=revision;
             await writeFile(configFile,JSON.stringify({name:'check-project',scripts:{check:{description:'check',script:'global:node -e "process.exit(9)"'}}}));
             git(project,'add','.laoban/laoban.yaml');git(project,'commit','-qm','newer developer change');
@@ -166,7 +166,10 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     const logs=(await readdir(sessionRoot,{recursive:true})).filter(name=>name.endsWith('.log'));
     assert.ok((await Promise.all(logs.map(name=>readFile(join(sessionRoot,name),'utf8')))).some(log=>log.includes('delivered-marker')));
     assert.ok(integrated);assert.notEqual(git(project,'rev-parse','HEAD'),integrated);
-    assert.equal(JSON.parse(await readFile(join(project,'.laoban','state','checks',integrated+'.json'),'utf8')).state,'passed');
+    const result=JSON.parse(await readFile(join(sessionRoot,'result.json'),'utf8'));
+    assert.equal(result.completionMetadata.delivery.check,true);
+    assert.equal(result.completionMetadata.delivery.workerRevision,integrated);
+    assert.equal(result.completionMetadata.delivery.headMoved,false);
     const finalJobs=(await readdir(join(shared,'jcl'))).sort();
     assert.deepEqual((await store.state(finalJobs.at(-1)!)).result,{status:'succeeded',revision:integrated});
     const deliveredJcl=JSON.parse(await readFile(join(shared,'jcl',finalJobs.at(-1)!,'jcl.json'),'utf8'));

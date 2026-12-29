@@ -18,12 +18,6 @@ export const withDeliveryLock=async<T>(lock:string,work:()=>Promise<T>):Promise<
     try{return await work();}finally{await rmdir(lock);}
 };
 
-const revisionPattern='(?:[a-f0-9]{40}|[a-f0-9]{64})';
-const validRevision=new RegExp('^'+revisionPattern+'$');
-export const checkFile=(revision:string)=>{
-    if(!validRevision.test(revision))throw Error('Invalid check revision');
-    return 'checks/'+revision+'.json';
-};
 const stateDirectory=(root:string)=>join(root,'.laoban','state');
 async function ordinaryDirectory(path:string,create=false):Promise<boolean>{
     if(create)await mkdir(path,{recursive:true});

@@ -9,12 +9,12 @@ import {scan} from './inbox/applicability';
 import {revisionAncestry} from './planner/history';
 import {planResolution} from './planner/resolution-planner';
 import {taskPatches,resolutionActivities} from './task-activity';
-import {verificationEvidence,rebaseEvidence,unresolvedVerification} from './attention';
+import {verificationEvidence,rebaseEvidence,unresolvedVerification,latestSessionVerification} from './attention';
 import {projectVerification} from './planner/status-verification';
 
 /** Read each source once. Retain the normalised facts and domain results in
  * one snapshot; neither status nor execution re-acquires them. */
-export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThreads?:ThreadView[]){
+export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThreads?:ThreadView[],options:{file?:string}={}){
     const a=s.patchAccess;
     const [records,threads,receipt,revisionHistory]=await Promise.all([
         s.readDeliverySessions(q.root,q.project,q.gitDirectory),knownThreads??threadViews(a,q.root,q.gitDirectory),a.readReceipt(q.root,q.gitDirectory).then(parseReceipt),a.revisionHistory?.(q.root,q.head)]);
@@ -25,7 +25,7 @@ export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThre
         ancestry.contains(x,y):a.isAncestor(q.root,x,y);
     const rebases=rebaseEvidence(records,parseManifest);
     const [candidates,normalised]=await Promise.all([
-        scan(s,q,{},undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined,records),
+        scan(s,q,options,undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined,records),
         revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records,q.gitDirectory)]);
     const plan=normalised&&revisionHistory?planResolution(normalised,revisionHistory):undefined;
     const commits=new Map(revisionHistory?.commits?.map(c=>[c.revision,c.message]));
@@ -41,15 +41,17 @@ export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThre
         return [[t.id,{...details,filename:t.deliveryFile,number:historyNumbers.get(details.key)}] as const];
     }));
     const evidence=verificationEvidence(records);
-    // Existing thread verification metadata remains useful after session pruning.
-    // Prefer actual session evidence whenever it is available for that revision.
-    for(const t of threads)if(t.check&&t.check.state!=='pending'&&!evidence.some(e=>e.revision===t.check!.revision)){
-        evidence.push({revision:t.check.revision,state:t.check.state,filename:t.deliveryFile,thread:t.id});
-    }
-    const legacyNeeded=!plan||!plan.headSession||evidence.some(e=>!e.session);
-    const legacy=legacyNeeded?await unresolvedVerification(evidence,q.head,ancestor):{current:'unverified' as const,rows:[]};
-    const verification=plan&&normalised?projectVerification(plan,normalised,evidence,legacy):legacy;
+    const legacyLatest=plan?undefined:latestSessionVerification(evidence);
+    const checkedThreads=threads.map(t=>{
+        if(!t.revision)return t;
+        const observed=plan?.verificationAssessment.latest.get(t.revision);
+        const fallback=legacyLatest?.get(t.revision);
+        const state=observed?(observed.outcome==='passed'&&!observed.wholeProject?'unverified':observed.outcome):fallback?.state;
+        return state?{...t,check:{revision:t.revision,state}}:t;
+    });
 
-    return {records,threads,receipt,revisionHistory,ancestor,rebases,candidates,normalised,plan,commits,history,resolutions,threadDeliveries,evidence,verification};
+    const verification=plan?projectVerification(plan,evidence):await unresolvedVerification(evidence,q.head,ancestor);
+
+    return {records,threads:checkedThreads,receipt,revisionHistory,ancestor,rebases,candidates,normalised,plan,commits,history,resolutions,threadDeliveries,evidence,verification};
 }
 export type AttentionEvidence=Awaited<ReturnType<typeof acquireAttentionEvidence>>;

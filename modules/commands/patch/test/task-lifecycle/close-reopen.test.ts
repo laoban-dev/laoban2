@@ -30,10 +30,8 @@ test('task close and reopen share the existing transition, preserve evidence and
     await f.ok('receive','--file',delivered);
     const received=await registry(f),head=f.sha(),tag=f.git('rev-parse','laoban/thread/worker-task');
     const sessions=join(f.root,'.laoban','sessions'),beforeSessions=await readdir(sessions);
-    const checkFile=join(f.root,'.laoban','state','checks',head+'.json'),check=await readFile(checkFile,'utf8');
-    // Lifecycle changes preserve the current effective check, just like the
-    // existing thread command (the registry's cached check may have been pending).
-    const effective={...received,threads:received.threads.map(row=>({...row,check:{revision:head,state:'passed' as const}}))};
+    const checkSession=join(sessions,beforeSessions[0]!,'result.json'),check=await readFile(checkSession,'utf8');
+    const effective=received;
     const next=await f.make('next.zip',{thread,change:{id:'next',attempt:1}},'other.txt','new content\n');
     let r=await task(f,'close','REMOTE WORKERS');assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/Thread worker-task: closed/);
     assert.deepEqual(await registry(f),{...effective,threads:effective.threads.map(row=>({...row,state:'closed'}))});
@@ -42,7 +40,7 @@ test('task close and reopen share the existing transition, preserve evidence and
     assert.equal((await registry(f)).threads[0]?.state,'closed');
     assert.equal(f.sha(),head);assert.equal(f.git('rev-parse','laoban/thread/worker-task'),tag);
     assert.deepEqual(await readdir(sessions),beforeSessions);
-    assert.equal(await readFile(checkFile,'utf8'),check);
+    assert.equal(await readFile(checkSession,'utf8'),check);
     const refused=await f.bad('receive','--file',next);assert.match(refused.stdout+refused.stderr,/closed/i);assert.equal(f.sha(),head);
     const beforeReopenSessions=await readdir(sessions);
     // Existing ID-only command and the new task command operate on the same state.
@@ -56,7 +54,7 @@ test('task close and reopen share the existing transition, preserve evidence and
     assert.deepEqual(await registry(f),effective);
     assert.equal(f.sha(),head);assert.equal(f.git('rev-parse','laoban/thread/worker-task'),tag);
     assert.deepEqual(await readdir(sessions),beforeReopenSessions);
-    assert.equal(await readFile(checkFile,'utf8'),check);
+    assert.equal(await readFile(checkSession,'utf8'),check);
     await f.ok('receive','--file',next);assert.notEqual(f.sha(),head);
 });
 

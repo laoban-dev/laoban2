@@ -7,7 +7,7 @@ export type ThreadAction='start'|'close'|'reopen';
 export function nextThreadRecord(existing:ThreadView|undefined,thread:string,action:ThreadAction,title?:string):ThreadRecord {
     if(action==='start'&&existing)throw Error('Thread already exists; use patch thread reopen if closed');
     if(action!=='start'&&!existing)throw Error('Unknown development thread: '+thread);
-    return {id:thread,title:title??existing?.title??thread,state:action==='close'?'closed':'active',...(existing?.check?{check:existing.check}:{}),...(existing?.deliveryFile?{deliveryFile:existing.deliveryFile}:{})};
+    return {id:thread,title:title??existing?.title??thread,state:action==='close'?'closed':'active',...(existing?.deliveryFile?{deliveryFile:existing.deliveryFile}:{})};
 }
 /** Exact IDs take precedence over literal, case-insensitive titles. */
 export function selectTaskThread(threads:readonly ThreadView[],selector:string):ThreadView{

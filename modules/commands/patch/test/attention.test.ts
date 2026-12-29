@@ -55,6 +55,7 @@ test('shared batch check is proof at its actual checked revision, never at an in
     assert.deepEqual(evidence.map(e=>e.state),['passed','passed']);
     assert.equal((await unresolvedVerification(evidence,a,ancestor)).current,'unverified');
     assert.equal((await unresolvedVerification(evidence,b,ancestor)).current,'passed');
+    assert.equal((await unresolvedVerification(verificationEvidence([session('first',a,true)]),b,ancestor)).current,'unverified');
     const laterFailure=await unresolvedVerification([{revision:b,state:'failed'},...evidence],b,ancestor);
     assert.equal(laterFailure.current,'failed');assert.deepEqual(laterFailure.rows.map(e=>e.revision),[b]);
     const failed=verificationEvidence([session('first',a,false),session('last',b,false)]);

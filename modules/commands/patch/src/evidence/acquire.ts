@@ -34,7 +34,7 @@ export async function acquirePlannerEvidence(services:ScriptCommandServices & {r
         const rows=recordedStatuses(result,session,invocation);
         if(rows!==undefined){observed.push(...rows);legacy.delete(session);}
     };
-    const completed=records.filter(r=>r.completed&&checked.has(r.session));
+    const completed=records.filter(r=>checked.has(r.session));
     const acquire=async(r:DeliveryHistoryRecord)=>{
         legacy.add(r.session);
         try{

@@ -404,8 +404,8 @@ The existing `patch thread close <id>` and `patch thread reopen <id>`
 commands remain supported with their exact-ID syntax.
 
 An unknown thread is announced and registered upon successful commit. Existing
-thread tags are recognised as active until explicitly closed. Thread state and
-check outcomes live in worktree-local Laoban state; tags remain lightweight,
+thread tags are recognised as active until explicitly closed. Thread identity and lifecycle live in worktree-local Laoban state; check
+outcomes come only from retained sessions. Tags remain lightweight,
 mutable local markers. `thread <id>` shows commits and the file diff summary since
 that thread's last delivery. No branches or pushes are created.
 
@@ -430,7 +430,6 @@ rollback of arbitrary human edits.
 | `threads.json` | Task identity, title, lifecycle and latest delivery references |
 | `patch-ids.json` | Durable patch-number counter (or legacy map before existing event migration) |
 | `delivery.json` | Pending recovery receipt, present only during an incomplete integration |
-| `checks/<revision>.json` | The existing per-revision verification record |
 | `delivery.lock/` | Transient integration lock, held across the same transaction as before |
 
 Laoban creates a local ignore file so existing projects do not need a tracked
@@ -442,6 +441,26 @@ worktree-local scope as the old records.
 Laoban does not read, migrate or write application state in Git's administrative
 directory. Temporary private merge indexes also live under `.laoban/state/`
 and are removed after use. Git operation markers and tags remain Git-owned.
+
+### Verification is session evidence
+
+The existing delivery-progress event records the completed check outcome,
+actual check completion timestamp (injected clock), revision stability and
+worker revision before preparing any handover or finalising the delivery.
+A timed-out delivery with a recorded terminal check therefore retains that
+check; an unfinished check without terminal evidence is not a pass or failure.
+Local checks require a clean, stable revision; worker checks use their pinned
+returned revision. A shared check is attributed only to its actual owner.
+
+The planner derives current and outstanding verification from session facts;
+thread and inbox views consume that projection. Task lifecycle operations need
+only task identity and lifecycle. The registry's old `check` field is ignored
+on read and omitted on subsequent writes, and both old Git-directory and
+relocated per-revision check summary files are ignored. They
+were not independent evidence and cannot prove a verification after its
+session disappears. If cleanup deletes the relevant sessions, the answer is
+unverified until a new check supplies evidence. Task identities, latest
+delivery names, numbering and recovery receipts survive cleanup.
 
 ## Package contract (version 1)
 

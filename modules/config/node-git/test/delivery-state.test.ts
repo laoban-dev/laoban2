@@ -25,20 +25,16 @@ test('legacy files and locks are ignored, even when corrupt; all records use loc
     const names=['laoban-threads.json','laoban-patch-ids.json','laoban-delivery.json','laoban-check-'+revision+'.json','laoban-check-'+other+'.json'];
     for(const name of names)await writeFile(join(f.legacy,name),'not JSON');
     await mkdir(join(f.legacy,'laoban-delivery.lock'));
-    assert.deepEqual(await Promise.all([a.readThreads(f.root,location.gitDirectory),b.readPatchIds(f.root,location.gitDirectory),a.readReceipt(f.root),a.verificationState(f.root,revision)]),[undefined,undefined,undefined,undefined]);
+    assert.deepEqual(await Promise.all([a.readThreads(f.root,location.gitDirectory),b.readPatchIds(f.root,location.gitDirectory),a.readReceipt(f.root)]),[undefined,undefined,undefined]);
     await gone(f.state);
     await a.lock(f.root,async()=>{
         await a.writeThreads(f.root,{version:1,threads:[]});
         await a.writePatchIds(f.root,{version:1,next:202});
         await a.writeReceipt(f.root,{version:1,path:'pending.zip'});
-        await a.recordCheck(f.root,revision,'failed');
-        await a.recordCheck(f.root,other,'pending');
     });
     assert.deepEqual(await b.readThreads(f.root),{version:1,threads:[]});
     assert.deepEqual(await b.readPatchIds(f.root),{version:1,next:202});
     assert.deepEqual(await b.readReceipt(f.root),{version:1,path:'pending.zip'});
-    assert.equal(await b.verificationState(f.root,revision),'failed');
-    assert.equal(await b.verificationState(f.root,other),'pending');
     await a.clearReceipt(f.root);
     assert.equal(await b.readReceipt(f.root),undefined);
     for(const name of names)assert.equal(await readFile(join(f.legacy,name),'utf8'),'not JSON');

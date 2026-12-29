@@ -2,7 +2,7 @@ import {execute,gitAt,gitInputAt} from './git-process';
 import {lstat,readFile,readdir,writeFile,rm,mkdtemp,realpath} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join,resolve,isAbsolute,basename} from 'node:path';
-import {deliveryState,checkFile,stateRoot} from './delivery-state';
+import {deliveryState,stateRoot} from './delivery-state';
 const missing=(e:unknown)=>(e as {code?:string}).code==='ENOENT';
 const limit=64*1024*1024;
 async function ordinaryBytes(file:string):Promise<Uint8Array>{
@@ -285,13 +285,6 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
             return {kind:'merged',patch:checked.bytes,tree:merged,...evidence};
         }finally{await rm(dir,{recursive:true,force:true});}
     };
-    // Retain the existing per-revision verification record, independent of mutable tags.
-    const verificationState=async(root:string,revision:string,_gitDirectory?:string):Promise<'pending'|'passed'|'failed'|'inconclusive'|undefined>=>{
-        const value=await localState.read(root,checkFile(revision)) as {state?:unknown}|undefined;
-        const state=value?.state;
-        return state==='pending'||state==='passed'||state==='failed'||state==='inconclusive'?state:undefined;
-    };
-    const recordCheck=(root:string,revision:string,state:'pending'|'passed'|'failed'|'inconclusive',_gitDirectory?:string)=>localState.write(root,checkFile(revision),{revision,state});
     return {
         root,repository,fileName:basename,
         defaultDirectory:()=>join(homedir(),'Downloads'),
@@ -315,7 +308,7 @@ export function nativeDeliveryAccess(root:(directory:string)=>Promise<string>){
                 return dated.sort((a,b)=>b.modified-a.modified||(a.path<b.path?-1:a.path>b.path?1:0)).slice(0,scanLimit).map(e=>e.path);
             }catch(e){if(missing(e))return [];throw e;}
         },
-        head,status,tree,idle,recordCheck,verificationState,
+        head,status,tree,idle,
         isAncestor:async(root:string,ancestor:string,descendant:string)=>{
             try{await git(root,'merge-base','--is-ancestor',ancestor,descendant);return true;}
             catch(e){

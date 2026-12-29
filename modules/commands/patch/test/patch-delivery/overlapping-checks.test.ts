@@ -52,8 +52,8 @@ test('a second delivery commits and verifies while the first check is blocked; o
         assert.equal(rows.length,2);
         assert.equal(rows[0]!.revision,revision2);assert.equal(rows[0]!.check,true);assert.equal(rows[0]!.headMoved,false);
         assert.equal(rows[1].revision,revision1);assert.equal(rows[1].check,false);assert.equal(rows[1].headMoved,true);
-        assert.equal(JSON.parse(await readFile(join(f.root,'.laoban','state','checks',revision1+'.json'),'utf8')).state,'inconclusive');
-        assert.equal(JSON.parse(await readFile(join(f.root,'.laoban','state','checks',revision2+'.json'),'utf8')).state,'passed');
+        await assert.rejects(access(join(f.root,'.laoban','state','checks')),{code:'ENOENT'});
+
         assert.equal(f.git('worktree','list','--porcelain').split('worktree ').length-1,1);
     }finally{await writeFile(join(f.temp,'release'),'');await first;}
 });

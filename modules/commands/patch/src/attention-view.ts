@@ -18,8 +18,7 @@ export async function attention(s:PatchServices,q:Scope,knownThreads?:ThreadView
     const {threads,history,resolutions,plan,candidates,evidence,ancestor,verification,threadDeliveries,commits,normalised}=facts;
     const deliveries=await deliveryAttention(s,q,facts);
     const items=await verificationAttention(s,q,facts,deliveries);
-    const headThread=threads.find(t=>t.check?.revision===q.head);
-    const current:VerificationState=verification.current==='unverified'?(headThread?.check?.state??'unverified'):verification.current;
+    const current:VerificationState=verification.current;
     // The view is only a snapshot. Never call a changed HEAD green.
     const dirty=!!await a.status(q.root);
     const stable=await a.head(q.root)===q.head;

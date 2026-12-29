@@ -28,5 +28,5 @@ test('concurrent receives wait briefly for the actual Git transaction and refres
     // A fast second commit can make the first check inconclusive.
     assert.equal(threads.find(x=>x.id==='other')!.check.state,'passed');
     assert.equal(threads.find(x=>x.id==='review')!.check.state,
-        r1.stdout.includes('HEAD changed before/during check')?'inconclusive':'passed');
+        r1.stdout.includes('result is not proof for a single revision')?'inconclusive':'passed');
 });

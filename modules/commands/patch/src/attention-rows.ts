@@ -6,7 +6,7 @@ import type {ChangeManifest} from './delivery/manifest';
 import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
 import {sha,positive} from './delivery/validation';
 import {subject,containsChange,containsSupersession,commitTrailers} from './delivery/commit-trailers';
-import {checkedRevision} from './attention';
+import {checkedRevision,completedDeliveryCheck} from './attention';
 import {checkAttention} from './planner/check-attention';
 import {describeFailure} from './planner/format-plan';
 
@@ -21,7 +21,7 @@ export async function deliveryAttention(s:PatchServices,q:Scope,facts:AttentionE
     const active:{manifest:ChangeManifest;session:string}[]=[];
     for(const record of records){
         const live=record.liveDelivery;
-        if(record.timedOut||!live||typeof live.filename!=='string')continue;
+        if(record.timedOut||!live||typeof live.filename!=='string'||completedDeliveryCheck(live))continue;
         let m:ChangeManifest|undefined;
         try{m=parseManifest(live.manifest);}catch{/* recovery can predate a manifest */}
         if(m&&m.project!==q.project)continue;

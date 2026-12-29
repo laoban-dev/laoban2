@@ -105,7 +105,9 @@ test('normal check can change a tracked file without a hidden checkout or rollba
     const f=await fixture(t,{verificationScript:()=>`require('node:fs').writeFileSync('other.txt','normal check modification');`});
     await f.make();
     const result=await f.ok('receive');
-    assert.match(result,/check PASSED/);
+    assert.match(result,/Check PASSED/);
+    assert.match(result,/check INCONCLUSIVE/);
+    assert.match(result,/Working tree changed/);
     assert.equal(await readFile(join(f.root,'other.txt'),'utf8'),'normal check modification');
     assert.match(f.git('status','--porcelain'),/other.txt/);
     assert.match(f.git('log','-1','--format=%B'),/Change-Id: first/);

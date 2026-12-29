@@ -38,6 +38,7 @@ test('batch owner alone supplies verification evidence; file symptoms ignore shi
     const last=session('last',{filename:'b.zip',manifest:{...manifest,change:{id:'second',attempt:1}},revision:b,patchCheck:true,check:false,batch});
     const result=normalisePlannerEvidence([first,last],[record],'@test/project',new Map([['last',b]]));
     assert.equal(result.verification.length,1);assert.equal(result.verification[0]?.revision,b);
+    assert.equal(normalisePlannerEvidence([first],[],'@test/project').verification.length,0);
     assert.equal(result.verification[0]?.wholeProject,true);
     assert.equal(normalisePlannerEvidence([first,last],[record],'@test/project',new Map([['last',a]])).verification[0]?.wholeProject,false);
     assert.equal(failureIdentity(record,record.errors[0]!,0).id,failureIdentity({...record,session:'another'},'case — test/a.test.ts:25:8\nDifferent',0).id);
@@ -151,4 +152,28 @@ test('read-only impact diagnostic profiles exact revisions and does not create a
     assert.notEqual(invalid.status,0);assert.match(invalid.stderr,/full Git commit SHAs/);
     assert.equal(calls,2);assert.equal(f.sha(),after);assert.equal(f.git('status','--porcelain'),status);
     await assert.rejects(readdir(join(f.root,'.laoban','sessions')),{code:'ENOENT'});
+});
+
+test('terminal check progress is evidence even when handover is unfinished or times out',()=>{
+    const verifiedAt='2026-12-26T00:00:30.000Z';
+    const base=session('interrupted',{filename:'a.zip',manifest,revision:b,patchCheck:true});
+    const live:DeliveryHistoryRecord={...base,completed:null,completionMetadata:undefined,active:true,
+        liveDelivery:{filename:'a.zip',manifest,revision:b,patchCheck:true,phase:'check failed — handover',
+            check:false,headMoved:false,checkCompletedAt:verifiedAt,verificationScope:'whole-project'}};
+    for(const record of [live,{...live,timedOut:true as const,active:false}]){
+        const result=normalisePlannerEvidence([record],[],'@test/project').verification[0];
+        assert.equal(result?.outcome,'failed');
+        assert.equal(result?.revision,b);
+        assert.equal(result?.wholeProject,true);
+        assert.equal(result?.completed,verifiedAt);
+    }
+    const moved={...live,liveDelivery:{...live.liveDelivery,headMoved:true}};
+    assert.equal(normalisePlannerEvidence([moved],[],'@test/project').verification[0]?.outcome,'inconclusive');
+    const notPinned={...live,liveDelivery:{...live.liveDelivery,workerDispatch:true,workerRevision:c}};
+    assert.equal(normalisePlannerEvidence([notPinned],[],'@test/project').verification[0]?.outcome,'inconclusive');
+    const incomplete={...live,liveDelivery:{...live.liveDelivery,checkCompletedAt:undefined},timedOut:true as const};
+    assert.equal(normalisePlannerEvidence([incomplete],[],'@test/project').verification[0]?.outcome,'unverified');
+    const finished={...base,completionMetadata:{delivery:{...live.liveDelivery,check:true},
+        git:{kind:'repository',commitSha:c,commitMessage:'later',dirty:false,changedFiles:[]}}};
+    assert.equal(normalisePlannerEvidence([finished],[],'@test/project').verification[0]?.outcome,'passed');
 });

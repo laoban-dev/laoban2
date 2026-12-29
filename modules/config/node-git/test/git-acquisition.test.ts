@@ -144,9 +144,6 @@ test('one scoped Git location supplies fresh metadata, lock and commit evidence 
                 assert.deepEqual(await access.readPatchIds(root,gitDirectory),{next:2});
                 await access.writeThreads(root,{threads:[]},gitDirectory);
                 assert.deepEqual(await access.readThreads(root,gitDirectory),{threads:[]});
-                await access.recordCheck(root,revision,'pending',gitDirectory);
-                await access.recordCheck(root,revision,'passed',gitDirectory);
-                assert.equal(await access.verificationState(root,revision,gitDirectory),'passed');
                 assert.equal((await access.commitInfo(root,revision)).tree,expectedTree);
             },gitDirectory);
             assert.ok(!(await readdir(join(root,'.laoban','state'))).includes('delivery.lock'));

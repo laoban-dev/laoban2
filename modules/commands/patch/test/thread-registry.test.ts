@@ -5,7 +5,7 @@ import type {ThreadRegistry,ThreadRecord,ThreadReader,ThreadWriter} from '../src
 import {changeThread,nextThreadRecord} from '../src/threads/lifecycle';
 
 const revision='a'.repeat(40);
-const record:ThreadRecord={id:'zeta',title:'Zeta',state:'closed',deliveryFile:'last.zip',check:{revision,state:'pending'}};
+const record:ThreadRecord={id:'zeta',title:'Zeta',state:'closed',deliveryFile:'last.zip'};
 const registry:ThreadRegistry={version:1,threads:[record]};
 
 test('thread registry validation distinguishes absent, invalid, duplicate and invalid verification records',()=>{
@@ -15,7 +15,7 @@ test('thread registry validation distinguishes absent, invalid, duplicate and in
     for(const threads of [[record,record],[{...record,id:'../bad'}],[{...record,deliveryFile:''}],[{...record,extra:true}]]){
         assert.throws(()=>parseThreads({version:1,threads}),{message:'Invalid local development-thread record'});
     }
-    assert.throws(()=>parseThreads({version:1,threads:[{...record,check:{revision,state:'green'}}]}),{message:'Invalid thread verification record'});
+    assert.deepEqual(parseThreads({version:1,threads:[{...record,check:{revision,state:'passed'}}]}),registry);
 });
 
 test('registry overrides tag metadata but preserves its revision and sorts tag-only threads',()=>{
@@ -25,18 +25,16 @@ test('registry overrides tag metadata but preserves its revision and sorts tag-o
     ]);
 });
 
-test('thread view overlays current verification without rewriting the registry',async()=>{
-    const checks:string[]=[];
+test('thread view ignores obsolete verification state without rewriting the registry',async()=>{
+    const old={version:1,threads:[{...record,check:{revision,state:'passed'}}]};
     const reader:ThreadReader={
-        readThreads:async()=>registry,threads:async()=>['zeta\t'+revision,'alpha\t'+revision],
-        verificationState:async(_root,r)=>{checks.push(r);return 'passed';}
+        readThreads:async()=>old,threads:async()=>['zeta\t'+revision,'alpha\t'+revision]
     };
     assert.deepEqual(await threadViews(reader,'root'),[
         {id:'alpha',title:'alpha',state:'active',revision},
-        {...record,revision,check:{revision,state:'passed'}}
+        {...record,revision}
     ]);
-    assert.deepEqual(checks,[revision]);
-    assert.equal(record.check?.state,'pending');
+    assert.equal(old.threads[0]!.check.state,'passed');
 });
 
 test('thread transitions retain delivery metadata and reject unknown or duplicate threads',()=>{
@@ -52,7 +50,7 @@ test('lifecycle validates before repository access and never writes on refusal',
     const written:ThreadRegistry[]=[],output:string[]=[];
     const access:ThreadReader&ThreadWriter={
         readThreads:async()=>{reads++;return registry;},threads:async()=>[],
-        verificationState:async()=>undefined,writeThreads:async(_root,r)=>{written.push(r);}
+        writeThreads:async(_root,r)=>{written.push(r);}
     };
     const emit=(text:string)=>{output.push(text);};
     await assert.rejects(changeThread(access,'root',emit,'../bad','start'),{message:'Invalid development thread ID or title'});

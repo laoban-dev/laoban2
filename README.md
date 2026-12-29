@@ -271,11 +271,16 @@ Both accept an exact thread ID or an unambiguous task title and preserve
 existing commits, history and verification evidence.
 
 Durable local task and delivery state lives in `.laoban/state/`: the thread
-registry, patch-number counter, pending receipt, and per-revision check records.
+registry, patch-number counter and pending receipt.
 It is not configuration, source or disposable cache. Laoban reads and writes
 application state exclusively under `.laoban/state/`; legacy application files
 in Git administrative directories are ignored. Both forms of `laoban admin clean`
 preserve this directory; source review archives exclude it. Git tags remain in Git.
+
+Verification is derived only from retained sessions, including a terminal check
+progress event recorded before handover. Former per-revision check files and
+registry check summaries are ignored; if session evidence is deleted,
+verification becomes unknown until another check establishes it.
 
 ## CLI and observations
 

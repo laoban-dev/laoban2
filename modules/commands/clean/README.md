@@ -9,8 +9,8 @@ workspace. The directory may be absent; its contents are never interpreted.
 Dry-run previews cache removal and leaves the tree untouched. Existing
 preflight and linked-path protections apply. Cache cleanup does not change the
 session retention policy or touch a child workspace's cache. Both modes
-preserve durable `.laoban/state/` (tasks, patch numbering, recovery receipts
-and verification records).
+preserve durable `.laoban/state/` (tasks, patch numbering and recovery receipts). Verification is unknown if cleanup
+removes its supporting session evidence.
 
 Run its tests with:
 

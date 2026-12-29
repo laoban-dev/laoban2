@@ -37,7 +37,8 @@ import type {Receipt} from './delivery/receipt';
 import {scope} from './project-scope';
 import type {Scope,ScopeAccess,ScopeServices} from './project-scope';
 import {threadViews,saveThread} from './threads/registry';
-import type {ThreadWriter,ThreadRecord,CheckState} from './threads/registry';
+import {acquireAttentionEvidence} from './attention-evidence';
+import type {ThreadWriter,ThreadRecord} from './threads/registry';
 import {changeThread} from './threads/lifecycle';
 import {readTaskList,formatTaskList} from './threads/task-list';
 import {discover} from './inbox/discovery';
@@ -73,7 +74,6 @@ export interface PatchAccess extends ScopeAccess,InboxAccess,ThreadWriter {
     readPatchIds(root:string,gitDirectory?:string):Promise<unknown>;writePatchIds(root:string,registry:unknown,gitDirectory?:string):Promise<void>;
     writeReceipt(root:string,receipt:Receipt,gitDirectory?:string):Promise<void>;clearReceipt(root:string,gitDirectory?:string):Promise<void>;
     lock<T>(root:string,work:()=>Promise<T>,gitDirectory?:string):Promise<T>;
-    recordCheck(root:string,revision:string,state:CheckState,gitDirectory?:string):Promise<void>;
     isAncestor(root:string,ancestor:string,descendant:string):Promise<boolean>;
     revisionHistory?(root:string,sha:string):Promise<RevisionHistory>;
     commitInfo(root:string,sha:string):Promise<{tree:string;parents:readonly string[];message:string}>;
@@ -85,7 +85,7 @@ export interface DeliveryResult {
     ignoredPresent?:true;
     phase?:DeliveryPhase;worker?:string;patchNumber?:number;patchKey?:string;batch?:VerificationBatch;
     parentRevision?:string;impact?:ImpactComparison;verificationScope?:'whole-project';
-    filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;headMoved?:boolean;workerRevision?:string;workerDispatch?:boolean;
+    filename?:string;revision?:string;patchCheck?:boolean;check?:boolean;checkCompletedAt?:string;headMoved?:boolean;workerRevision?:string;workerDispatch?:boolean;
     manifest?:ChangeManifest;archive?:string;subject?:string;message?:string;failureReport?:string;integration?:'direct'|'three-way';
 }
 export type DeliveryAction='receive'|'verify'|'commit'|'ignore';
@@ -186,7 +186,7 @@ async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,re
     if(info.tree!==r.tree||await a.tree(q.root)!==r.tree||await a.status(q.root))throw Error('Commit completed at '+committed+' but workspace/index changed; inspect before advancing thread');
     result.revision=committed;result.parentRevision=r.head;
     await a.tag(q.root,r.manifest.thread.id,committed);
-    const record:ThreadRecord={id:r.manifest.thread.id,title:thread?.title===thread?.id?r.manifest.thread.title:thread?.title??r.manifest.thread.title,state:'active',deliveryFile:a.fileName(r.path),check:{revision:committed,state:'pending'}};
+    const record:ThreadRecord={id:r.manifest.thread.id,title:thread?.title===thread?.id?r.manifest.thread.title:thread?.title??r.manifest.thread.title,state:'active',deliveryFile:a.fileName(r.path)};
     await saveThread(a,q.root,record,q.gitDirectory);
     await a.clearReceipt(q.root,q.gitDirectory);
     result.patchCheck=true;
@@ -241,7 +241,7 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
     const a=s.patchAccess,r=parseReceipt(await a.readReceipt(q.root,q.gitDirectory));
     if(action==='verify'){
         if(r)throw Error('Interrupted delivery pending; recover with patch receive before checking');
-        const matches=(await threadViews(a,q.root,q.gitDirectory)).filter(t=>t.revision===q.head&&t.check?.revision===q.head);
+        const matches=(await threadViews(a,q.root,q.gitDirectory)).filter(t=>t.revision===q.head);
         if(matches.length!==1)throw Error('HEAD is not a uniquely identified delivery revision; run laoban check');
         const info=await a.commitInfo(q.root,q.head),details=deliveryCommitDetails(info.message);
         if(details){
@@ -377,10 +377,12 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                 const q=await scope(s,o);
                 if(name==='status'){if(o.all||o.failed)s.output(await s.deliveryHistory(q.root,o,q.project,q.gitDirectory));else await showAttention(s,q,o);}
                 else if(name==='inbox'){
-                    const candidates=relevant(await scan(s,q,o),o);
-                    const rebases=candidates.some(r=>r.manifest&&['new','conflict'].includes(r.state))?rebaseEvidence(await s.readDeliverySessions(q.root,q.project,q.gitDirectory),parseManifest):[];
-                    const rows=annotateRequestedRebases(candidates,rebases),r=parseReceipt(await s.patchAccess.readReceipt(q.root,q.gitDirectory));
-                    const checks=(await threadViews(s.patchAccess,q.root,q.gitDirectory)).filter(t=>t.check?.revision===q.head).map(t=>({thread:t.id,...t.check!}));
+                    const threads=await threadViews(s.patchAccess,q.root,q.gitDirectory);
+                    const facts=threads.some(t=>t.revision===q.head)?await acquireAttentionEvidence(s,q,threads,o):undefined;
+                    const candidates=relevant(facts?.candidates??await scan(s,q,o),o);
+                    const rebases=facts?.rebases??(candidates.some(r=>r.manifest&&['new','conflict'].includes(r.state))?rebaseEvidence(await s.readDeliverySessions(q.root,q.project,q.gitDirectory),parseManifest):[]);
+                    const rows=annotateRequestedRebases(candidates,rebases),r=facts?facts.receipt:parseReceipt(await s.patchAccess.readReceipt(q.root,q.gitDirectory));
+                    const checks=(facts?.threads??threads).filter(t=>t.revision===q.head).map(t=>({thread:t.id,revision:q.head,state:t.check?.state??'unverified'}));
                     if(o.json)s.output(JSON.stringify({project:q.project,revision:q.head,pending:r?{manifest:r.manifest,path:r.path,phase:r.phase}:null,checks,deliveries:rows.map(({pkg,merged,...row})=>({...row,...(merged?{integration:'three-way'}:{})}))},null,2)+'\n');
                     else {show(s,rows,o);if(r)s.output('Pending: '+r.manifest.thread.id+'/'+r.manifest.change.id+' ('+r.phase+')\n');for(const check of checks)s.output('HEAD check: '+check.state.toUpperCase()+' ('+check.thread+')\n');}
                 }else if(name==='threads'){await showThreads(s,q,o);}

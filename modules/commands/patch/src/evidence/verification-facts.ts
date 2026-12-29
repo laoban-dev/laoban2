@@ -7,7 +7,7 @@ import {recordedDelivery} from '../task-activity';
 import type {TaskPatch} from '../task-activity';
 import {parseManifest} from '../delivery/manifest';
 import {sha} from '../delivery/validation';
-import {checkedRevision,verificationEvidence} from '../attention';
+import {checkedRevision,verificationEvidence,completedDeliveryCheck} from '../attention';
 import type {Verification,VerificationState} from '../attention';
 import {checkObservations} from './check-observations';
 import type {CheckFact,DeliveryIdentity,IntegrationFact,TaskIdentity,VerificationFact} from './contract';
@@ -51,7 +51,7 @@ function pinnedRevision(delivery:Readonly<Record<string,unknown>>|undefined,owne
     if(delivery.headMoved!==false)return false;
     if(delivery.workerDispatch===true)return delivery.workerRevision===revision;
     const completion=isDocumentObject(owner?.completionMetadata)?owner.completionMetadata.git:undefined;
-    return cleanRevision(completion)===revision;
+    return !!completedDeliveryCheck(delivery)||cleanRevision(completion)===revision;
 }
 
 const definitive=(outcome:VerificationState):boolean=>outcome==='passed'||outcome==='failed';
@@ -91,7 +91,7 @@ function verificationFact(s:VerificationSources,v:Verification,session:string,re
     const outcome=verificationOutcome({state:v.state,pinned,finalised:!!(owner?.completed||owner?.timedOut)});
     const identity=deliveryIdentity(s.patchBySession.get(session),revision,s.taskByKey);
     return {session,revision,...(identity?{delivery:identity}:{}),...(v.batch?{batch:v.batch}:{}),
-        completed:owner?.completed??null,outcome,wholeProject:wholeProjectCoverage(s,session,revision,pinned,delivery),
+        completed:v.completed??owner?.completed??null,outcome,wholeProject:wholeProjectCoverage(s,session,revision,pinned,delivery),
         checks:observedChecks(s,session,outcome)};
 }
 

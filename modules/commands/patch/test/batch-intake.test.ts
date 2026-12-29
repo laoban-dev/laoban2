@@ -6,7 +6,7 @@ import type {AfterTransaction,VerificationJob} from '../src/delivery/batch-intak
 import type {DeliveryHistoryRecord,DeliveryResult,DeliverySession,PatchServices} from '../src';
 import type {Scope} from '../src/project-scope';
 import type {Discovered} from '../src/inbox/discovery';
-import type {CheckState} from '../src/threads/registry';
+import type {VerificationState} from '../src/attention';
 import {defaultExecutionContext} from '@laoban/observability';
 
 const revision=(n:number)=>String(n).repeat(40);
@@ -17,7 +17,7 @@ const pkg=(name:string):Discovered=>({path:name+'.zip',pkg:{path:name+'.zip',pat
  * not implement Git, patch application, or history traversal. */
 function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:boolean;wrongWorkerRevision?:boolean;failWorker?:boolean;interrupt?:boolean;previousRebase?:boolean}={}){
     const q:Scope={root:'/repo',project:'@test/project',incoming:'/downloads',head:revision(0),dispatch,depth:1,scanLimit:20};
-    const found=names.map(pkg).reverse(),events:string[]=[],results:DeliveryResult[]=[],checks:{revision:string;state:CheckState}[]=[];
+    const found=names.map(pkg).reverse(),events:string[]=[],results:DeliveryResult[]=[],checks:{revision:string;state:VerificationState}[]=[];
     let head=q.head,locked=false,dirty='',output='',handover='',verbose=false;
     const print=(line:string)=>{output+=line;};
     const context=defaultExecutionContext(print);
@@ -27,7 +27,6 @@ function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:bo
             try{return await work();}finally{locked=false;events.push('unlock');}
         },
         head:async()=>head,history:async()=>[],readReceipt:async()=>undefined,status:async()=>dirty,fileName:(path:string)=>path,
-        recordCheck:async(_root:string,rev:string,state:CheckState)=>{checks.push({revision:rev,state});},
     };
     const verifyPatch:PatchServices['verifyPatch']=async(_context,_root,onSession,_parent,evidence,worker)=>{
         if(!dispatch)assert.equal(locked,false);assert.equal(worker,dispatch);assert.ok(evidence?.delivery);
@@ -51,7 +50,13 @@ function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:bo
         }]:[],
         recordDelivery:async(_root:string,_action:string,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>{
             results.push(result);
-            await work({id:'session-'+results.length,rootCommand:'patch-receive',update:async()=>{events.push('phase:'+result.phase);}});
+            await work({id:'session-'+results.length,rootCommand:'patch-receive',update:async()=>{
+                events.push('phase:'+result.phase);
+                if(result.verificationScope&&result.revision){
+                    const state=result.checkCompletedAt?(result.headMoved?'inconclusive':result.check?'passed':'failed'):'pending';
+                    if(!checks.some(c=>c.revision===result.revision&&c.state===state))checks.push({revision:result.revision,state});
+                }
+            }});
         }
     };
     const verify=(job:VerificationJob,result:DeliveryResult,session:DeliverySession,beforeHandover?:()=>Promise<void>)=>

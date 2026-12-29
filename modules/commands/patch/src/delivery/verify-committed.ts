@@ -9,7 +9,7 @@ import {deliveryProgressLabel,verificationStart,verificationSuccess,verification
 import type {DeliveryProgressTask} from './progress';
 
 interface VerificationServices extends Pick<PatchServices,'output'|'error'|'verifyPatch'|'rebaseArchive'> {
-    patchAccess:Pick<PatchAccess,'recordCheck'|'head'|'status'>;
+    patchAccess:Pick<PatchAccess,'head'|'status'>;
 }
 export const deliveryFooter=(s:Pick<PatchServices,'output'>,filename:string,commit:string)=>s.output('Patch: '+filename+'\nCommit: '+subject(commit)+'\n');
 
@@ -26,8 +26,7 @@ export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,
         }
     }
     result.phase=q.dispatch?'check queued':'check running';result.verificationScope='whole-project';await session.update?.();
-    await a.recordCheck(q.root,revision,'pending',q.gitDirectory);
-    const start=await a.head(q.root);
+    const start=await a.head(q.root),startDirty=!!await a.status(q.root);
     const label=deliveryProgressLabel(result,job.task);
     const verification=result.batch?'Shared local check ('+result.batch.members.length+' deliveries)':label;
     s.output(verificationStart(result,label,verification,revision,filename,q.dispatch,compactReceive));
@@ -42,10 +41,13 @@ export async function verifyCommitted(s:VerificationServices,c:ExecutionContext,
     }catch(e){failed=true;failure=e;}
     result.check=!failed;
     const end=await a.head(q.root);
-    const moved=result.workerDispatch?result.workerRevision!==revision:start!==revision||end!==revision||!!result.batch&&!!await a.status(q.root);
+    const headChanged=start!==revision||end!==revision;
+    const moved=result.workerDispatch?result.workerRevision!==revision:headChanged||startDirty||!!await a.status(q.root);
     result.headMoved=moved;
-    await a.recordCheck(q.root,revision,moved?'inconclusive':failed?'failed':'passed',q.gitDirectory);
-    if(moved)s.output(result.workerDispatch?'Worker did not return definitive revision evidence.\n':result.batch?'HEAD or working tree changed before/during shared check; result is not proof for a single revision.\n':'HEAD changed before/during check; result is not proof for a single revision.\n');
+    result.checkCompletedAt=c.clock.currentTime().toISOString();
+    // The check is finished even if the surrounding delivery or handover is interrupted.
+    await session.update?.();
+    if(moved)s.output(result.workerDispatch?'Worker did not return definitive revision evidence.\n':(headChanged?'HEAD changed':'Working tree changed')+' before/during '+(result.batch?'shared check':'check')+'; result is not proof for a single revision.\n');
     if(!failed){
         s.output(verificationSuccess(result,verification,moved,compactReceive));
         if(verificationNeedsFooter(moved,compactReceive))deliveryFooter(s,filename,message);
