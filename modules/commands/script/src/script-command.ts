@@ -1,20 +1,16 @@
 import {errors,isErrors,isValue,value} from '@laoban/errors';
-import {resolveProjectDirectory,findWorkspaceRoot} from '@laoban/config-discovery';
-import {compileSelection,currentModuleDirectory,matchesOwnedModule,moduleDirectoryAbsolute,normalPath,moduleImpact,ownedModules} from '@laoban/module-discovery';
-import type {ModuleImpact,ModulePredicate} from '@laoban/module-discovery';
-import {candidateGraph,compareCandidates,expandWorkspaceRequest,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,resolveInvocationIntent,profileDurationKey,occurrence} from '@laoban/script-runner';
+import {findWorkspaceRoot} from '@laoban/config-discovery';
+import {moduleDirectoryAbsolute,normalPath} from '@laoban/module-discovery';
+import {candidateGraph,compareCandidates,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,occurrence} from '@laoban/script-runner';
 import {validationIdentity} from './validation-identity';
-import type {Candidate,ScriptRequest,Expansion,CompositionOptions,CommandVisitor} from '@laoban/script-runner';
+import type {Candidate,ScriptRequest,CommandVisitor} from '@laoban/script-runner';
 import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
-import {parseWorkerOverride,loadRuntimeConfig,selectWorkers} from '@laoban/runtime-config';
 import {dispatch} from '@laoban/execution';
-import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,failingModuleScripts,moduleProfileEstimates,defaultSessionRecording} from '@laoban/session';
+import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,defaultSessionRecording} from '@laoban/session';
 import type {Session,StatusRecord,OperationProfile} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
-import type {SelectionOptions} from '@laoban/module-discovery';
-import type {ListingPresentationOptions} from '@laoban/command-support';
 import type {ScriptCommandServices,ScriptInvocationEvidence} from './index';
 import {prepareReports,collectReports} from './script-results';
 import type {ReportTarget} from './script-results';
@@ -27,21 +23,20 @@ import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
 import {runWithValidationProgress} from './validation-progress';
 import {publicationLifecycle} from './publication-lifecycle';
-import {checkPublicationRecovery,isRecoveryScript} from './publication-recovery';
+import {checkPublicationRecovery} from './publication-recovery';
 import {inspectInterruptedPublication} from './interrupted-publication';
-import {releaseVersion} from '@laoban/script-config';
+import {compileInvocationRequest,recoveryInspectionSession} from './invocation-request';
+import type {ScriptOptions} from './invocation-request';
+import {acquireWorkspacePreparation} from './workspace-preparation';
+import {prepareScriptExpansion} from './script-expansion';
+export type {ScriptOptions} from './invocation-request';
 
-export interface ScriptOptions extends SelectionOptions,ListingPresentationOptions {
-    local?:boolean;worker?:boolean;runtimeConfig?:string;all?:boolean;dryRun?:boolean;full?:boolean;plan?:string;generationalPlan?:boolean;reduction?:boolean;showCommand?:boolean;verbose?:boolean;workers?:string;make?:boolean;build?:boolean;failing?:boolean;linksOrder?:string;version?:string;session?:string;recover?:boolean;
-}
 export async function invokeScript(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,failureContext?:ScriptInvocationEvidence):Promise<void>{
     if(options.recover){
         const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
-        if(!('name' in request)||request.name!=='publish'||!options.session||args.length||
-            options.dryRun||options.plan!==undefined||options.generationalPlan||options.worker||options.json||options.full||options.failing)
-            report(errors('Use laoban publish --recover --session <original-session-id> for read-only recovery inspection.'));
+        const session=report(recoveryInspectionSession(request,args,options));
         const root=report(await findWorkspaceRoot(services.configFiles,options.directory??services.cwd()));
-        context.output(report(await inspectInterruptedPublication(services.sessionData,root,options.session!,await validationSnapshot(services,root))));
+        context.output(report(await inspectInterruptedPublication(services.sessionData,root,session,await validationSnapshot(services,root))));
         return;
     }
     const inherited=services.inheritedSession?.();
@@ -106,129 +101,14 @@ async function validationSnapshot(services:ScriptCommandServices,root:string):Pr
 async function invokeScriptInternal(context:ExecutionContext,services:ScriptCommandServices,request:ScriptRequest,args:readonly string[],options:ScriptOptions,onSession?:(id:string)=>void,capture?:FailureEvidence):Promise<void>{
     const paths=services.configFiles.paths;
     const report=<T>(result:import('@laoban/errors').ErrorsOr<T>)=>reportOutcome(result,services.error);
-    if(options.plan!==undefined&&!['expanded','normalised','normalized'].includes(options.plan))report(errors('Expected --plan expanded or normalised'));
-    if([options.dryRun,options.plan!==undefined,options.generationalPlan].filter(Boolean).length>1)report(errors('Choose one planning mode'));
-    const recoveryScript='name' in request&&isRecoveryScript(request.name)?request.name:undefined;
-    if(options.session!==undefined&&!recoveryScript)report(errors('--session is only for publishPackages or tagRelease recovery'));
-    const verification='name' in request&&request.name==='verifyPublish';
+    const invocation=report(compileInvocationRequest(request,args,options));
+    const {intent,recoveryScript,verification}=invocation;
     const compactValidation=!!capture&&isValidationScript(capture.script)&&!options.verbose;
-    const requestedVersion=verification&&args[0]!==undefined?report(releaseVersion(args[0])):undefined;
-    if(options.full&&!options.dryRun&&!verification)report(errors('--full requires --dry-run'));
-    if(options.json&&!options.plan&&!options.generationalPlan&&!options.dryRun&&!verification)report(errors('--json requires a planning mode'));
-    const intent=report(resolveInvocationIntent(options));
-    if(intent.mode==='failing'&&!('name' in request))report(errors('--failing requires a named script'));
-    const override=report(parseWorkerOverride(options.workers));
-    const selection=report(compileSelection(options));
-    const start=report(await resolveProjectDirectory(services.configFiles,options.directory??services.cwd()));
     const observed=<T>(label:string,action:()=>Promise<import('@laoban/errors').ErrorsOr<T>>,success:(r:import('@laoban/errors').ErrorsOr<T>)=>boolean=isValue)=>
         withProfiling(context.clock,context.profiling('scripts'),label,withMetrics(context.metrics('scripts'),label,success,action))();
-    const workspace=report(await observed('scripts.load',()=>services.loadWorkspace(start)));
-    const verificationVersion=requestedVersion??workspace.projects[0].identity.version;
-    if(capture){
-        capture.root=workspace.root;capture.project=workspace.projects.map(p=>p.identity.name).join(', ');capture.selection=JSON.stringify(options);
-        if(isPublicationScript(capture.script)&&verificationVersion!==undefined&&workspace.projects.every(p=>p.identity.version===verificationVersion)){
-            const version=releaseVersion(verificationVersion);
-            if(isValue(version))capture.releaseVersion=version.value;
-        }
-    }
-    const current=options.all?undefined:currentModuleDirectory(paths,start,workspace);
-    const members=workspace.projects.flatMap(p=>ownedModules(p.key,p.identity,p.modules));
-    const matches:ModulePredicate=(identity,module)=>matchesOwnedModule(selection,identity,module)&&
-        (!current||paths.relative(current,moduleDirectoryAbsolute(paths,identity,module))==='');
-    const selected=members.filter(m=>matches(m.project,m.module));
-    let impact:ModuleImpact;
-    if(intent.mode==='failing'){
-        impact={changed:null,affected:[],reason:'latest failed status'};
-    }else{
-        const snapshot=intent.mode==='build'?{kind:'all' as const,reason:'--build'}
-            :report(await observed('scripts.git-changes',async()=>value(await services.changes?.(workspace.root)??{kind:'all' as const,reason:'No change source'})));
-        const impactResult=moduleImpact(paths,workspace.root,members,snapshot);
-        // Ordinary scripts should not become unusable because unrelated module
-        // links are invalid. Fail open to full validation, not to an empty plan.
-        impact=report(isErrors(impactResult)?moduleImpact(paths,workspace.root,members,{kind:'all',reason:impactResult.errors.join('; ')}):impactResult);
-        debugMessage(context,'scripts',()=>impact.fullValidation
-            ? 'Impact: Full validation ('+impact.reason+'); '+impact.affected.length+' workspace modules required'+
-                (impact.changed===null?'':'; '+impact.changed.length+' directly changed')
-            : 'Impact: '+impact.reason+'; '+(impact.changed?.length??0)+' directly changed, '+impact.affected.length+' affected');
-    }
-    const runtime=report(await observed('scripts.runtime-config',()=>loadRuntimeConfig(services.configFiles,workspace.root,services.formats,services.defaultWorkers,options.runtimeConfig?paths.resolve(services.cwd(),options.runtimeConfig):undefined)));
-    const {count:workers,source}=selectWorkers(runtime,override);
-    const origin={cli:'--workers',config:'.laoban/config.yaml','cpu-default':'CPU default'}[source];
-    debugMessage(context,'scripts',()=> 'Maximum local workers: '+workers+' ('+origin+')');
-    const runtimeVariables={localWorkers:workers,pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency??null,
-        nodeTestConcurrency:runtime.nodeTestConcurrency??null,isolatedNodeTestConcurrency:runtime.isolatedNodeTestConcurrency??null};
-    debugMessage(context,'scripts',()=> 'pnpm workspace concurrency: '+(runtime.pnpmWorkspaceConcurrency??'native default'));
-    debugMessage(context,'scripts',()=> 'Node test concurrency: '+(runtime.nodeTestConcurrency??'native default'));
-    debugMessage(context,'scripts',()=> 'Profile-isolated Node test concurrency: '+(runtime.isolatedNodeTestConcurrency??runtime.nodeTestConcurrency??'native default'));
-    // The native adapter may report the complete command selection universe.
-    // No package-manager syntax, probing or guessing in the planner.
-    const workspaceSelectionDirectories=new Map<string,readonly string[]>();
-    if(selected.length>1&&services.workspaceSelectionDirectories)for(const project of workspace.projects){
-        try{
-            const directories=await services.workspaceSelectionDirectories(project.identity.directory);
-            if(directories!==undefined){
-                workspaceSelectionDirectories.set(project.identity.directory,directories);
-                debugMessage(context,'scripts',()=> 'Native workspace selection inventory: '+directories.length+' directories');
-            }
-        }catch{debugMessage(context,'scripts',()=> 'Native workspace inventory unavailable; using inclusion selection');}
-    }
-    const expand=(predicate:ModulePredicate,knowledge:ModuleImpact,profileDurations?:ReadonlyMap<string,number>)=>expandWorkspaceRequest(workspace,request,args,predicate,
-        {paths,platform:services.platform(),...(services.executors.commandCapacity?{commandCapacity:services.executors.commandCapacity}:{}),sameScriptData:services.sameScriptData,intent,runtime:runtimeVariables,workspaceSelectionDirectories,impactedModules:new Set(knowledge.affected),
-            changedModules:knowledge.changed===null?null:new Set(knowledge.changed),...(profileDurations?{profileDurations}:{})} satisfies CompositionOptions);
-    let expanded:Expansion;
-    let finalPredicate=matches;
-    if(intent.mode==='failing'){
-        if(!selected.length)report(errors('No selected modules'));
-        const statuses=report(await observed('scripts.read-status',()=>services.observationSource(paths.join(workspace.root,'.laoban')).readStatus()));
-        const failed=new Map<string,Set<string>>();
-        for(const key of failingModuleScripts(statuses)){
-            if(!selected.some(m=>m.project.name===key.project&&m.module.name===key.module))continue;
-            const scripts=failed.get(key.module)??new Set<string>();scripts.add(key.script);failed.set(key.module,scripts);
-        }
-        const retry=new Set<string>();
-        if(failed.size){
-            // Discover the current effective leaf scripts, including guarded and
-            // templated references, using the same planner. No commands are run.
-            // A standalone test success must clear a failure recorded by check.
-            const probe=report(await observed('scripts.failure-scope',async()=>expand(
-                (project,module)=>matches(project,module)&&failed.has(module.name),
-                {...impact,affected:[...failed.keys()]})));
-            for(const candidate of probe.candidates){
-                if(candidate.action.kind!=='ready')continue;
-                const leaf=candidate.path.at(-1)?.script??candidate.rootScript;
-                for(const module of candidate.target.module===null?candidate.members:[candidate.target.module])
-                    if(failed.get(module)?.has(leaf))retry.add(module);
-            }
-        }
-        impact={...impact,affected:[...retry].sort()};
-        debugMessage(context,'scripts',()=> 'Impact: latest failed status; '+retry.size+' failing modules selected');
-        finalPredicate=(project,module)=>matches(project,module)&&retry.has(module.name);
-        expanded=retry.size?report(await observed('scripts.expand',async()=>expand(finalPredicate,impact)))
-            :{candidates:[],edges:[]};
-    }else expanded=report(await observed('scripts.expand',async()=>expand(matches,impact)));
-    // Profile history is optional planning knowledge, never a requirement for
-    // execution. Read only when the effective, ready plan opts in.
-    if(expanded.candidates.some(c=>c.profilePartition&&c.action.kind==='ready')){
-        const durations=new Map<string,number>();
-        try{
-            const history=await observed('scripts.read-profile',()=>services.observationSource(paths.join(workspace.root,'.laoban')).readProfile());
-            if(isErrors(history))debugMessage(context,'scripts',()=> 'Profile partition unavailable: '+history.errors.join('; '));
-            else for(const estimate of moduleProfileEstimates(history.value)){
-                if(selected.some(m=>m.project.name===estimate.project&&m.module.name===estimate.module))
-                    durations.set(profileDurationKey(estimate.module,estimate.script,estimate.step),estimate.durationMs);
-            }
-        }catch(e){debugMessage(context,'scripts',()=> 'Profile partition unavailable: '+String(e));}
-        if(durations.size){
-            expanded=report(await observed('scripts.profile-partition',async()=>expand(finalPredicate,impact,durations)));
-            debugMessage(context,'scripts',()=> 'Profile-guided workspace commands: '+expanded.candidates.filter(c=>c.profilePartition&&c.action.kind==='ready').length);
-        }
-    }
-    // Older user-owned verification bundles may ignore script arguments.
-    // Never label a lookup for the current version as a historical lookup.
-    if(requestedVersion!==undefined&&expanded.candidates.some(c=>c.action.kind==='ready'&&
-        (c.action.executor!=='npm-verify'||!c.action.command.startsWith('npm view "'+c.target.module+'@'+requestedVersion+'" _id '))))
-        report(errors('verifyPublish --version requires the updated npm-verify publication bundle (use args0 with the current version as its default). No registry queries were made.'));
-    debugMessage(context,'scripts',()=> 'Expanded '+expanded.candidates.length+' candidates');
+    const prepared=await acquireWorkspacePreparation(context,services,observed,invocation,options,capture);
+    const {start,workspace,verificationVersion,members,runtime,workers,runtimeVariables}=prepared;
+    const {expanded,impact}=await prepareScriptExpansion(context,services,observed,request,args,invocation,prepared);
     const displayDirectory=(path:string)=>{const rel=paths.relative(workspace.root,path);return normalPath(paths,paths.isAbsolute(rel)?path:rel||'.');};
     const show=(candidate:Candidate)=>candidate.action.kind==='ready'
         ? displayDirectory(candidate.action.directory)+'> '+commandText(candidate.action)

@@ -10,6 +10,18 @@ Run its tests with:
 pnpm --filter @laoban/command-script test
 ```
 
+## Invocation preparation
+
+The command compiles request-only rules before acquiring workspace knowledge.
+`invocation-request.ts` retains diagnostic precedence and reuses the intent,
+worker and selector compilers. `workspace-preparation.ts` acquires selected
+modules, impact, runtime and optional native inventory in order. It records
+preflight context before later acquisitions can fail.
+`script-expansion.ts` expands the effective plan, probes ready leaf scripts
+for failure retries, and reads optional profile history only when the ready
+plan opts in. These stages retain the shared planner and do not allocate
+execution sessions or dispatch commands.
+
 ## Report collection
 
 The existing report extractor supplies raw fields to a pure observation
