@@ -6,6 +6,14 @@ Registers `log`, `admin status`, `admin profile`, `admin metrics` and `admin ses
 
 Run locally with `pnpm --filter @laoban/command-history test` (no dist required).
 
+## Query validation
+
+The pure query compiler in `src/history-query.ts` uses ordered validation
+rules for mode compatibility, followed by the shared selector compiler and
+scalar parameter validation. The CLI retains the first mode or parameter
+diagnostic and all selector regex diagnostics; it never acquires history
+before validation succeeds.
+
 ## Elapsed-time profiles
 
 `admin profile` summarises actual measured durations per directory, script

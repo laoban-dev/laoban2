@@ -1,14 +1,13 @@
 import {findWorkspaceRoot} from '@laoban/config-discovery';
 import type {LocalFileAccess} from '@laoban/config-discovery';
-import {compileSelection,matchesSelectionFields,normalPath} from '@laoban/module-discovery';
-import type {ModuleSelection,SelectionOptions} from '@laoban/module-discovery';
+import {matchesSelectionFields,normalPath} from '@laoban/module-discovery';
+import type {ModuleSelection} from '@laoban/module-discovery';
 import {errors,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import {statusHistory,profileHistory,recentHistory,failedHistory,statusColumns,statusRows,sampleStatus,successfulProfiles,profileRows,
-    validObservationSession,latestMetricSession,metricRows,metricTotals} from '@laoban/session';
+    latestMetricSession,metricRows,metricTotals} from '@laoban/session';
 import type {Observation,ObservationSource,StatusRecord,ProfileRecord,ProfileSort,HistorySeries,HistorySample,SessionLogPaths,SessionDataAccess} from '@laoban/session';
-import type {ListingPresentationOptions} from '@laoban/command-support';
 import {reportOutcome} from '@laoban/command-support';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {readSessionGit} from './session-git';
@@ -20,52 +19,12 @@ import {renderOperationProfile} from './operation-profile';
 import {historyTable,formatHistoryDuration} from './history-format';
 import {renderMetricTables} from './metrics-format';
 import {compareQualityHistory,renderQualityComparison} from './quality-comparison';
+import {compileHistoryQuery} from './history-query';
+import type {HistoryOptions,HistoryDetail} from './history-query';
+export {compileHistoryQuery} from './history-query';
+export type {HistoryOptions,HistoryDetail,HistoryQuery} from './history-query';
 export {historyTable,formatHistoryDuration} from './history-format';
 
-export interface HistoryOptions extends SelectionOptions,ListingPresentationOptions {
-    readonly script?:string;
-    readonly invocation?:string;
-    readonly session?:string;
-    readonly full?:boolean;
-    readonly criticalPath?:boolean;
-    readonly timeline?:boolean;
-    readonly operation?:string;
-    readonly failed?:boolean;
-    readonly last?:string;
-    readonly successful?:boolean;
-    readonly sort?:string;
-    readonly compare?:boolean;
-    readonly against?:string;
-}
-export type HistoryDetail='status'|'profile'|'metrics';
-export interface HistoryQuery {readonly selection:ModuleSelection;readonly count:number;readonly order:ProfileSort}
-export function compileHistoryQuery(detail:HistoryDetail,options:HistoryOptions):ErrorsOr<HistoryQuery>{
-    if(options.operation!==undefined&&(detail!=='profile'||options.operation!=='git'||options.timeline||options.criticalPath||
-        options.last!==undefined||options.sort!==undefined||options.successful||
-        options.module!==undefined||options.component!==undefined||options.project!==undefined))
-        return errors('--operation git supports --script, --session, --invocation, --folder, --full and --json; it cannot attribute workspace commands to individual modules');
-    if(options.timeline&&(detail!=='profile'||options.criticalPath||options.last!==undefined||options.sort!==undefined||
-        options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined))
-        return errors('--timeline requires complete workspace intervals; use --script, --session, --invocation, --successful or --full (not --critical-path, --last, --sort or module selectors)');
-    if(options.criticalPath&&(detail!=='profile'||options.full||options.last!==undefined||options.sort!==undefined||
-        options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined))
-        return errors('--critical-path requires an unfiltered module graph; use --script, --session, --invocation or --successful (not --full, --last, --sort or module selectors)');
-    if(options.against!==undefined&&(!options.compare||!validObservationSession(options.against)))
-        return errors('--against needs --compare and a valid earlier session identifier');
-    if(options.compare&&(detail!=='metrics'||options.script!==undefined&&!['qualityCheck','releasePreflight'].includes(options.script)||
-        options.module!==undefined||options.component!==undefined||options.project!==undefined||options.folder!==undefined||options.invocation!==undefined))
-        return errors('--compare requires whole-workspace quality history; use --script qualityCheck or releasePreflight and optionally --session / --against');
-    const selection=compileSelection(options);
-    if('errors' in selection)return selection;
-    if(options.session!==undefined&&!validObservationSession(options.session))return errors('Invalid session identifier');
-    const count=detail==='profile'&&options.last!==undefined?Number(options.last):10;
-    if(detail==='profile'&&options.last!==undefined&&(!/^\d+$/.test(options.last)||!Number.isSafeInteger(count)||count<=0))
-        return errors('Expected a positive integer for --last');
-    const order=detail==='profile'?(options.sort??'directory'):'directory';
-    if(order!=='directory'&&order!=='last'&&order!=='mean'&&order!=='min'&&order!=='max')
-        return errors('Expected directory, last, mean, min or max for --sort');
-    return value({selection:selection.value,count,order});
-}
 /** Select against recorded facts only. Folder is actual working directory;
  * ownership is authored attribution, never inferred from folder. */
 export function selectObservations<T extends Observation>(options:HistoryOptions,selection:ModuleSelection,records:readonly T[]):ErrorsOr<readonly T[]>{

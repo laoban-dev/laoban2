@@ -11,7 +11,8 @@
     "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",
     "@laoban/session": "workspace:*",
-    "@laoban/topological-sort": "workspace:*"
+    "@laoban/topological-sort": "workspace:*",
+    "@laoban/validate": "workspace:*"
   },
   "devDependencies": {
     "@laoban/directory-walker-local": "workspace:*",
