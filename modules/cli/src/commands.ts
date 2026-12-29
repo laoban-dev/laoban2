@@ -53,7 +53,7 @@ export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCom
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
-    cli.option(root,'--clip','Also copy stdout to the system clipboard');
+    cli.option(root,'--clip','Copy output to clipboard');
     registerPatchCommands(cli,root,{...services,...patchSessions(services)});
     const admin=cli.command(root,'admin');
     cli.description(admin,'Inspect and maintain Laoban projects');

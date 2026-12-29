@@ -5,6 +5,7 @@ parents: [bundles/common, bundles/react]
 scripts:
   initEnvironment:
     description: Install project dependencies
+    hidden: true
     script: global:pnpm --dir modules/web install
   compile:
     requiresInit: true

@@ -4,7 +4,7 @@ Port of the Haskell pure script configuration model. Parsing, local validation, 
 
 ## Authoring and canonical fragments
 
-Scripts can be strings, lists or objects with `description`, `requiresInit`, `script` and default step options. Steps are strings or objects with `command`, optional `name`, `dependsOn` and overrides.
+Scripts can be strings, lists or objects with `description`, `requiresInit`, `hidden`, `script` and default step options. Steps are strings or objects with `command`, optional `name`, `dependsOn` and overrides.
 
 ```yaml
 scripts:
@@ -19,7 +19,13 @@ scripts:
 
 A language contribution may supply compile steps while a common fragment supplies the description. Keep module-specific ordering policies in the relevant language implementation; an unpartitioned native workspace compile does not use linksOrder. `parseScriptFragments` rejects unknown fields, invalid types, blank required text and invalid scope. `validateScriptFragments` checks local duplicate step names, commands and compiled guards without requiring completeness or resolving prerequisite names.
 
-`mergeScriptFragments` has identity `{}` and is associative: step lists append in order; descriptions, `requiresInit` and individual defaults use last-present precedence. False, explicit null guard values and empty prerequisite lists are not treated as absence. Steps themselves are complete authored entries, not merged by name.
+`mergeScriptFragments` has identity `{}` and is associative: step lists append in order; descriptions, `requiresInit`, `hidden` and individual defaults use last-present precedence. False, explicit null guard values and empty prerequisite lists are not treated as absence. Steps themselves are complete authored entries, not merged by name.
+
+Set `hidden: true` on an internal script to omit it from root help. It
+defaults to visible; a later contribution can explicitly restore visibility
+with `hidden: false`. This is catalogue metadata only: all scripts remain
+available to direct invocation, script references and administrative inspection.
+It is not carried into resolved executable script definitions.
 
 ## Effective scripts
 

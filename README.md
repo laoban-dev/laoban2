@@ -230,9 +230,9 @@ preserve this directory; source review archives exclude it. Git tags remain in G
 
 `laoban`, `laoban --help` and `laoban help` list the nearest project's declared
 scripts with their inherited descriptions, followed by the main commands.
-The list includes guarded declarations: applicability still depends on the
-module and invocation. Help reads only recursive project configuration, not
-module descriptors or execution plans. Outside a workspace, built-in help
+Set `hidden: true` on an internal script to omit it from help; override with
+`hidden: false` in a later contribution. All scripts remain callable. Help
+reads only recursive project configuration, not module descriptors or execution plans. Outside a workspace, built-in help
 remains available; malformed configuration reports why scripts cannot be listed.
 
 Administrative commands `zip`, `init`, `clean`, `debt` and `config` are now

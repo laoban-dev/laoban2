@@ -1,6 +1,7 @@
 import {isErrorsException,makeErrorFromException} from '@laoban/errors';
 import type {CliTypeclass,LauncherOutput} from '@laoban/cli-transport';
 import {runCommander} from './cli.commander';
+import type {RootHelpDetails} from './cli.commander';
 
 /** One stdout tee for a whole application invocation. Command contributors and
  * their test compositions use precisely the same parser and output boundary. */
@@ -8,10 +9,10 @@ export async function runCommandApplication<S extends {readonly copyToClipboard?
     args:readonly string[],output:LauncherOutput,
     createServices:(output:LauncherOutput['writeOut'],error:LauncherOutput['writeErr'],scriptOutput:LauncherOutput['writeBytes'])=>S,
     register:<C>(cli:CliTypeclass<C>,root:C,services:S)=>void,
-    rootHelp?:(services:S)=>Promise<string>
+    rootHelp?:(services:S)=>Promise<RootHelpDetails>
 ):Promise<number>{
     let enabled=()=>false;
-    let describeRootHelp=async()=>'';
+    let describeRootHelp:()=>Promise<RootHelpDetails>=async()=>({});
     let copyToClipboard:((text:string)=>Promise<void>)|undefined;
     const chunks:Uint8Array[]=[];
     const encoder=new TextEncoder();
@@ -27,7 +28,7 @@ export async function runCommandApplication<S extends {readonly copyToClipboard?
     };
     let code:number;
     try{
-        code=await runCommander({name:'laoban',description:'Manage multi-module projects (Laoban 2)'},(cli,root)=>{
+        code=await runCommander({name:'laoban',description:'Laoban 2'},(cli,root)=>{
             const services=createServices(writeOut,output.writeErr,writeBytes);
             enabled=()=>cli.options<{clip?:boolean}>(root).clip===true;
             copyToClipboard=services.copyToClipboard;

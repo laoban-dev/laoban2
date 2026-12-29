@@ -32,7 +32,7 @@ export interface HistoryCommandServices {
 /** Register only the historical inspection commands, without the application or native services. */
 export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:HistoryCommandServices):C{
     registerCommand(cli,root,{
-        name:'log',description:'Replay recorded logs from the latest or a matching session',
+        name:'log',description:'Inspect session logs',
         arguments:[{syntax:'[session]',description:'Exact session ID or substring (default: latest)'}],
         options:[
             {flags:'-p, --package <name>',description:'Exact package name (including shared producer logs)'},

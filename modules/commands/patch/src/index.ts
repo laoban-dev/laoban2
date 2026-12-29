@@ -276,7 +276,7 @@ async function showTaskStatus(s:PatchServices,q:Scope,pattern:string|undefined,o
     await presentTaskStatus(await attention(s,q),pattern,o,s.output);
 }
 export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServices){
-    const task=cli.command(root,'task');cli.description(task,'Start, inspect and resolve AI-assisted development tasks');
+    const task=cli.command(root,'task');cli.description(task,'Manage development tasks');
     registerCommand(cli,task,{name:'start',description:'Create a development thread and an AI starter review ZIP',
         arguments:[{syntax:'<title>',description:'Human-readable task title'}],
         options:[{flags:'--id <id>',description:'Explicit development thread ID (default: derived from title)'},{flags:'--directory <path>',description:'Directory within the target Git project'}],
@@ -342,7 +342,7 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
                 await a.lock(q.root,()=>changeThread(a,q.root,s.output,selector,action,undefined,q.gitDirectory,'id-or-title'),q.gitDirectory);
             })});
     }
-    const parent=cli.command(root,'patch');cli.description(parent,'Receive AI deliveries, see outstanding work and manage development threads');
+    const parent=cli.command(root,'patch');cli.description(parent,'Receive and manage AI deliveries');
     cli.helpAfter(parent,'\nEveryday: patch receive, patch status, patch threads.\nAdvanced recovery and compatibility commands are documented in the patch README.\nUse patch status --all for delivery history.');
     registerPlannerDiagnostic(cli,root,parent,s,q=>attention(s,q));
     registerImpactDiagnostic(cli,root,parent,s);

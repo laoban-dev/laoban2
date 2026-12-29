@@ -16,6 +16,7 @@ scripts:
 
   qualityCheck:
     description: Measure and enforce workspace quality metrics
+    hidden: true
     script: &qualityMetricStep
       name: Check quality metrics
       command: 'global:${releaseCli} admin metrics check --record'
@@ -35,7 +36,7 @@ scripts:
   # Publication is a whole-project operation. Nested invocations deliberately
   # use --build, regardless of the outer invocation's make selection.
   publish:
-    description: Verify, commit, publish and tag the current project version
+    description: Verify, commit, publish and tag
     script:
       - script:releasePreflight
       - name: Prepare release
@@ -52,6 +53,7 @@ scripts:
 
   releasePreflight:
     description: Check the release repository and tag before any publication
+    hidden: true
     script:
       - *qualityMetricStep
       # The explicit git dir refuses an init example inside another repository.
@@ -73,6 +75,7 @@ scripts:
 
   commitRelease:
     description: Commit and push the validated source
+    hidden: true
     script:
       - name: Stage release changes
         command: 'global:git add -A'
@@ -86,6 +89,7 @@ scripts:
 
   tagRelease:
     description: Tag and push a successfully published version
+    hidden: true
     script:
       - name: Create release tag
         command: 'global:git tag -a v${version} -m "Release ${version}"'

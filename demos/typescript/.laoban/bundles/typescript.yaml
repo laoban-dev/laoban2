@@ -23,6 +23,7 @@ variables:
 scripts:
   initEnvironment:
     description: Install project dependencies
+    hidden: true
     script: global:pnpm install
 
   compile:
@@ -98,6 +99,7 @@ scripts:
 
   preparePublish:
     description: Update, install, compile, test and prepare release artifacts
+    hidden: true
     script:
       - name: Update managed files
         command: 'global:${releaseCli} update'
@@ -112,6 +114,7 @@ scripts:
 
   publishPackages:
     description: Upload prepared packages in dependency order
+    hidden: true
     script:
       - name: Check release Git state
         command: npm-publish:validate-git
@@ -124,7 +127,7 @@ scripts:
         linksOrder: true
 
   verifyPublish:
-    description: Confirm each published release version is visible in the registry
+    description: Verify published packages
     script:
       command: 'npm-verify:npm view "${moduleName}@${args0|defaultFrom("version")}" _id --json --prefer-online --registry=https://registry.npmjs.org/ --fetch-retries=0 --fetch-timeout=10000'
       status: true
@@ -132,6 +135,7 @@ scripts:
 
   cleanupRelease:
     description: Remove compiled artifacts after successful publication
+    hidden: true
     script:
       name: Remove release artifacts
       command: file:rmDir(dist)

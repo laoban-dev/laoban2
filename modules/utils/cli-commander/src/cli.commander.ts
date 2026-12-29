@@ -29,23 +29,39 @@ export const commanderCli: CliTypeclass<Command> = {
     options<Options extends object>(command: Command): Options {return command.opts() as Options}
 }
 
+export interface HelpEntry {readonly term:string;readonly description:string}
+export interface HelpSection {readonly title:string;readonly entries:readonly HelpEntry[]}
+export interface RootHelpDetails {readonly heading?:string;readonly sections?:readonly HelpSection[]}
+
+/** Render the same registered commands and options, without duplicating their descriptions. */
+function compactRootHelp(root:Command,details:RootHelpDetails):string {
+    const helper=root.createHelp();
+    const commands=helper.visibleCommands(root).filter(command=>root.commands.includes(command))
+        .map(command=>({term:command.name(),description:helper.subcommandDescription(command)}));
+    const options=helper.visibleOptions(root).map(option=>({term:helper.optionTerm(option),description:helper.optionDescription(option)}));
+    const sections=[...(details.sections??[]),{title:'Commands',entries:commands},{title:'Options',entries:options}].filter(section=>section.entries.length);
+    const width=Math.max(0,...sections.flatMap(section=>section.entries.map(entry=>entry.term.length)));
+    const blocks=sections.map(section=>[section.title+':',...section.entries.map(entry=>'  '+entry.term.padEnd(width)+'  '+entry.description)].join('\n'));
+    return [details.heading??root.description(),'Usage: '+root.name()+' <command> [options]',...blocks].join('\n\n')+'\n';
+}
+
 /** Executable boundary: only this adapter constructs, configures and parses Commander. */
 export async function runCommander(
     definition: {name: string; description: string},
     register: <C>(cli: CliTypeclass<C>, root: C) => void,
     args: readonly string[],
     output: {writeOut: (text: string) => void; writeErr: (text: string) => void},
-    rootHelp?: () => Promise<string>
+    rootHelp?: () => Promise<RootHelpDetails>
 ): Promise<number> {
-    let rootHelpOutput: string[] | undefined;
+    let compactHelpRequested=false;
     const root = new Command().name(definition.name).description(definition.description)
         .exitOverride().allowExcessArguments(false).configureHelp({showGlobalOptions: true})
-        .configureOutput({...output, writeOut: text => rootHelpOutput ? rootHelpOutput.push(text) : output.writeOut(text)});
+        .configureOutput({...output, writeOut: text => {if(!compactHelpRequested)output.writeOut(text);}});
     register(commanderCli, root);
-    // Commander renders help synchronously. Buffer only requested root stdout
-    // help so its optional asynchronous catalogue is acquired exactly once.
+    // Commander renders help synchronously. Replace only requested root stdout
+    // help; nested help and diagnostic output retain native formatting.
     if(rootHelp) root.on('beforeHelp', (event: {error: boolean}) => {
-        if(!event.error) rootHelpOutput = [];
+        if(!event.error) compactHelpRequested=true;
     });
     let code = 0;
     try {
@@ -55,6 +71,6 @@ export async function runCommander(
         if (!(error instanceof CommanderError)) throw error;
         code = error.exitCode;
     }
-    if(rootHelpOutput) output.writeOut(await rootHelp!() + rootHelpOutput.join(''));
+    if(compactHelpRequested) output.writeOut(compactRootHelp(root,await rootHelp!()));
     return code;
 }

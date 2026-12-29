@@ -19,7 +19,7 @@ export type ReportExtraction = {readonly extractor:"grep";readonly extract:GrepS
 export type FileResultDefinition = {readonly scope:Scope|"modules";readonly file:string;readonly clean?:{readonly file:string};readonly archive?:string;readonly optional?:boolean} & ReportExtraction
 export type ResultDefinition = {readonly scope:Scope;readonly source:"execution"} | FileResultDefinition
 export interface StepFragment {readonly result?:readonly ResultDefinition[];readonly command:string;readonly name?:string;readonly dependsOn?:readonly string[];readonly options:StepOptions}
-export interface ScriptFragment {readonly description?:string;readonly requiresInit?:boolean;readonly defaults:StepOptions;readonly steps:readonly StepFragment[]}
+export interface ScriptFragment {readonly description?:string;readonly hidden?:boolean;readonly requiresInit?:boolean;readonly defaults:StepOptions;readonly steps:readonly StepFragment[]}
 export type ScriptFragments=Readonly<Record<string,ScriptFragment>>
 export const mergeScriptFragments=(a:ScriptFragments,b:ScriptFragments):ScriptFragments=>
     Object.fromEntries([...new Set([...Object.keys(a),...Object.keys(b)])].map(name=>{
@@ -144,10 +144,11 @@ function step(v:JsonValue,path:string):StepFragment {
 function steps(v:JsonValue,path:string):StepFragment[]{return (Array.isArray(v)?v:[v]).map((s,i)=>step(s,path+'['+i+']'))}
 function script(v:JsonValue,path:string):ScriptFragment {
     if(typeof v==='string'||Array.isArray(v))return {steps:steps(v,path),defaults:{}}
-    const o=object(v,path);rejectUnknown(o,['description','script','requiresInit',...optionKeys],path)
+    const o=object(v,path);rejectUnknown(o,['description','script','requiresInit','hidden',...optionKeys],path)
     const description=optional(o,'description',path,nonempty)
-    const requiresInit=optional(o,'requiresInit',path,(v,p)=>typeof v==='boolean'?v:fail(p,'expected boolean'))
-    return {defaults:options(o,path),steps:optional(o,'script',path,steps)??[],...(description===undefined?{}:{description}),...(requiresInit===undefined?{}:{requiresInit})}
+    const booleanValue=(v:JsonValue,p:string)=>typeof v==='boolean'?v:fail(p,'expected boolean');
+    const requiresInit=optional(o,'requiresInit',path,booleanValue),hidden=optional(o,'hidden',path,booleanValue)
+    return {defaults:options(o,path),steps:optional(o,'script',path,steps)??[],...(description===undefined?{}:{description}),...(requiresInit===undefined?{}:{requiresInit}),...(hidden===undefined?{}:{hidden})}
 }
 export function parseScriptFragments(source:string,v:JsonValue):ErrorsOr<ScriptFragments>{
     return parsed(()=>Object.fromEntries(Object.entries(object(v,source+'.scripts')).map(([name,entry])=>

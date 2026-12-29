@@ -13,14 +13,15 @@ const workspace=async(root:string)=>{
     await mkdir(config,{recursive:true});
     await mkdir(module,{recursive:true});
     await writeFile(join(config,'shared.yaml'),JSON.stringify({scripts:{
-        compile:{description:'Original compile',script:'global:echo compile'},
+        compile:{description:'Original compile',hidden:true,script:'global:echo compile'},
+        internal:{description:'Internal step',hidden:true,script:'global:echo internal'},
         check:{description:'Inherited check',script:'global:echo check'}
     }}));
     await writeFile(join(config,'language.yaml'),JSON.stringify({inheritedBy:{value:'${language}',equals:'typescript'},scripts:{
         compile:{script:'global:echo extra'}, test:{description:'TypeScript tests',script:'global:echo test'}
     }}));
     await writeFile(join(config,'laoban.yaml'),JSON.stringify({name:'polish-project',parents:['shared','language'],scripts:{
-        compile:{description:'Local compile'}, zip:{description:'Custom script named zip',script:'global:echo custom'}
+        compile:{description:'Local compile',hidden:false}, zip:{description:'Custom script named zip',script:'global:echo custom'}
     }}));
     return module;
 };
@@ -38,10 +39,11 @@ test('all root help forms show inherited descriptions once, before built-in comm
     const base=await runCli(root,[],forbidWorkspace);
     assert.equal(base.status,0,base.stderr);
     assert.equal(base.stderr,'');
-    assert.match(base.stdout,/Project: polish-project/);
-    const rows=base.stdout.split('Scripts (declared; availability may depend on module):\n')[1]!.split('\n\n')[0]!.split('\n');
+    assert.ok(base.stdout.startsWith('Laoban 2 — polish-project\n\nUsage: laoban <command> [options]\n\nScripts:\n'));
+    assert.doesNotMatch(base.stdout,/declared|availability|Internal step|--focus.*clean, config/);
+    const rows=base.stdout.split('Scripts:\n')[1]!.split('\n\n')[0]!.split('\n');
     assert.deepEqual(rows.map(row=>row.trim().replace(/\s{2,}/g,'|')),['check|Inherited check','compile|Local compile','test|TypeScript tests','zip|Custom script named zip']);
-    assert.deepEqual(commandRows(base.stdout),['task','patch','admin','update','log','run','help']);
+    assert.deepEqual(commandRows(base.stdout),['task','patch','admin','update','log','run']);
     for(const args of [['--help'],['-h'],['help']]){
         const other=await runCli(module,args,forbidWorkspace);
         assert.deepEqual(other,base);
@@ -76,12 +78,17 @@ test('admin help exposes moved commands; old and new paths use the same global o
 test('no project and invalid project leave built-in help available; nested help and invocations never discover the catalogue',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-polish-'));
     t.after(()=>rm(root,{recursive:true,force:true}));
-    const outside=await runCli(root,[]);
-    assert.equal(outside.status,0);assert.equal(outside.stderr,'');assert.match(outside.stdout,/Usage: laoban/);
-    assert.doesNotMatch(outside.stdout,/Project:|Scripts \(declared/);
+    // A Windows temporary directory may sit below the user's .laoban state.
+    // Reproduce that layout on every platform, independently of the host.
     await mkdir(join(root,'.laoban'));
+    const child=join(root,'temp');
+    await mkdir(child);
+    const outside=await runCli(child,[]);
+    assert.equal(outside.status,0);assert.equal(outside.stderr,'');assert.match(outside.stdout,/Usage: laoban/);
+    assert.doesNotMatch(outside.stdout,/Project:|Scripts:/);
+    assert.deepEqual(await runCli(child,['--help']),outside);
     await writeFile(join(root,'.laoban','laoban.yaml'),'parents: [missing]');
-    const broken=await runCli(root,['--help']);
+    const broken=await runCli(child,['--help']);
     assert.equal(broken.status,0);assert.equal(broken.stdout,outside.stdout);
     assert.match(broken.stderr,/Cannot list project scripts: .*missing/);
     const calls:string[]=[];
@@ -107,4 +114,25 @@ test('new admin paths preserve nested inspection and read-only command outcomes'
         assert.equal(old.status,0,old.stderr);
         assert.deepEqual(moved,old,args.join(' '));
     }
+});
+
+test('hidden scripts remain inspectable and executable, including composed references',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-polish-hidden-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const module=await workspace(root);
+    await writeFile(join(module,'module.laoban.yaml'),JSON.stringify({name:'probe'}));
+    await writeFile(join(root,'.laoban','laoban.yaml'),JSON.stringify({name:'polish-project',parents:['shared'],scripts:{
+        check:{script:'script:internal'}
+    }}));
+    const help=await runCli(root,[]);
+    assert.equal(help.status,0,help.stderr);
+    assert.doesNotMatch(help.stdout,/Internal step|Original compile/);
+    for(const args of [['internal','--dry-run'],['script','internal','--dry-run'],['check','--dry-run']]){
+        const result=await runCli(root,args);
+        assert.equal(result.status,0,result.stderr);
+        assert.match(result.stdout,/echo internal/);
+    }
+    const inspection=await runCli(root,['admin','scripts','--json']);
+    assert.equal(inspection.status,0,inspection.stderr);
+    assert.match(inspection.stdout,/"internal"/);
 });

@@ -31,7 +31,7 @@ export async function runWithObservability<R>(options: GlobalOptions, output: Ou
 
 export const observationOptions = [
         {flags: '--metrics', description: 'Display metrics'},
-        {flags: '--profile', description: 'Display profiling summary'},
+        {flags: '--profile', description: 'Display profiling'},
         {flags: '--debug', description: 'Display debugging'},
-        {flags: '--focus <systems>', description: 'Comma-separated observation systems (' + Object.keys(observationSystems).join(', ') + '; default: all)'}
+        {flags: '--focus <systems>', description: 'Select observation systems (see admin systems)'}
     ];
