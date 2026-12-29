@@ -32,3 +32,19 @@ test('pending or inconclusive checks are not verified; actual failures remain fa
     assert.equal(deliveryOutcome(recordingFailed),'failure');
     assert.equal(batchOutcome([recordingFailed],0).verified,0);
 });
+
+test('single definitive deliveries retain their own final output; attention still gives advice',()=>{
+    const rebase:DeliveryAttempt={job:{kind:'rebase',revision:'commit',pkg:{
+        path:'rebase.zip',patch:new Uint8Array(),message:'fix: rebase',
+        manifest:{version:1,project:'@test/project',baseRevision:null,baseSnapshot:'review.zip',
+            thread:{id:'review',title:'Review'},change:{id:'first',attempt:1}}
+    }},result:{},failure:{error:new Error('conflict')}};
+    for(const attempt of [success,failure,rebase]){
+        const result=batchOutcome([skipped,attempt],0);
+        assert.equal(formatBatchOutcome(result),'');
+        assert.equal(result.failures.length,attempt.failure?1:0);
+    }
+    assert.equal(formatBatchOutcome(batchOutcome([attention],0)),'Batch: 1 needs attention.\nNext: laoban task resolve\n');
+    assert.equal(formatBatchOutcome(batchOutcome([failure,attention],0)),
+        'Batch: 1 integrated (0 verified), 1 needs attention, 1 failed.\nNext: laoban task resolve\n');
+});
