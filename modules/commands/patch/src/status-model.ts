@@ -2,8 +2,8 @@ import type {AttentionView,AttentionItem} from './index';
 import {resolutionDecision,canResolve} from './attention-selection';
 import type {ResolutionDecision} from './attention-selection';
 import {attentionOutcomes,active,nextActionDecision} from './attention-outcomes';
-import type {NextAction} from './attention-outcomes';
-import {isIgnored,isRequested} from './attention-receipts';
+import type {NextAction,AttentionOutcomes} from './attention-outcomes';
+import {isIgnored,isRequested,awaitingReceipt} from './attention-receipts';
 import {recentRecoveries} from './recent-recoveries';
 import type {Recovery} from './recent-recoveries';
 
@@ -14,6 +14,13 @@ export function detailOutcome(item:AttentionItem,decision:ResolutionDecision){
     const action:NextAction=isIgnored(item)?{kind:'none'}:nextActionDecision(item,decision);
     return {item,action};
 }
+/** Only rearrange the text projection, never the resolution queue or JSON. */
+export function receiptGroups(outcomes:AttentionOutcomes):AttentionOutcomes{
+    return {...outcomes,
+        incoming:[...outcomes.incoming,...outcomes.needsAttention.filter(o=>awaitingReceipt(o.item))],
+        needsAttention:outcomes.needsAttention.filter(o=>!awaitingReceipt(o.item))};
+}
+
 export function projectPatchStatus(snapshot:AttentionView,recovered:readonly Recovery[],limit:number,full=false){
     const {threads,history,resolutions,evidence,ancestor,plan,threadDeliveries,commits:_commits,normalised,decision:_decision,...view}=snapshot;
     const decision=resolutionDecision(snapshot);
@@ -26,8 +33,8 @@ export function projectPatchStatus(snapshot:AttentionView,recovered:readonly Rec
     const visibleRecent=recent.filter(r=>!recoveredKeys.has(r.key));
     const groups=full?[
         ['Ignored',view.items.filter(i=>isIgnored(i))],
-        ['Needs your attention',view.items.filter(i=>!isIgnored(i)&&(!isRequested(i)||!!i.responses?.length)&&i.state!=='ready'&&!active(i))],
-        ['Incoming',view.items.filter(i=>i.state==='ready')],
+        ['Not received',view.items.filter(i=>!isIgnored(i)&&(!isRequested(i)||!!i.responses?.length)&&awaitingReceipt(i))],
+        ['Needs your attention',view.items.filter(i=>!isIgnored(i)&&(!isRequested(i)||!!i.responses?.length)&&!awaitingReceipt(i)&&!active(i))],
         ['In progress',view.items.filter(i=>active(i))],
         ['Resolution requested (clipboard prepared)',view.items.filter(i=>!isIgnored(i)&&isRequested(i)&&!i.responses?.length)]
     ] as const:[];

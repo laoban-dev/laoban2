@@ -1,5 +1,9 @@
 import type {AttentionItem} from './index';
 
+/** These are inbox admissions, not verification or interrupted integrations.
+ * A number may identify a previous attempt, so do not infer receipt from it. */
+export const awaitingReceipt=(item:AttentionItem)=>['ready','blocked','closed-thread','invalid'].includes(item.state);
+
 export const isIgnored=(i:AttentionItem)=>i.ignoredPresent===true||i.investigationResult?.state==='ignored';
 export const isRequested=(i:AttentionItem)=>i.investigationResult?.state==='requested';
 export const isInvestigated=(i:AttentionItem)=>i.investigationResult?.state==='no-change';

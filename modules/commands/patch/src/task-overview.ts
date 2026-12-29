@@ -4,42 +4,42 @@ import type {Recovery} from './recent-recoveries';
 import {recoveryStatus} from './recent-recoveries';
 import {subject} from './delivery/commit-trailers';
 import {historyTable} from '@laoban/command-history';
-import {formatNextAction,statusLabel} from './attention-actions';
+import {formatNextAction,statusLabel,receiptStatus} from './attention-actions';
 import {projectTaskOverview,headAdvice} from './task-overview-model';
 import {describeFailure} from './planner/format-plan';
 import type {HeadAdvice,OverviewResult,OverviewTask,OverviewHead,OverviewAction as ActionDecision,TaskOverviewRow as RowDecision} from './task-overview-model';
 export type {OverviewTask,OverviewHead} from './task-overview-model';
 export type OverviewAction=Omit<ActionDecision,'next'|'state'|'status'>&{next:string;status:string};
 export type TaskOverviewRow=Omit<RowDecision,'actions'|'result'>&{actions:OverviewAction[];result:string};
-export function formatResult(result:OverviewResult):string{
+export function formatResult(result:OverviewResult,receiptLabels=false):string{
     switch(result.kind){
         case 'state':return result.state;
-        case 'attention':return statusLabel(result.item);
+        case 'attention':return receiptLabels?receiptStatus(result.item,statusLabel(result.item)):statusLabel(result.item);
         case 'recovered':return recoveryStatus(result.recovery);
         case 'resolved':return 'failure resolved by #'+result.number;
         case 'correction':return 'correction #'+result.number+' integrated — verify scope';
         case 'verified-scopes':return 'scope verified for '+result.numbers.map(n=>'#'+n).join(', ');
-        case 'ignored':return 'ignored — '+formatResult(result.result);
-        case 'ready':return 'ready to receive';
+        case 'ignored':return 'ignored — '+formatResult(result.result,receiptLabels);
+        case 'ready':return receiptLabels?'Not received — ready':'ready to receive';
         case 'recorded-pass':return 'recorded pass';
         case 'recorded-failure':return 'recorded failure';
         case 'unknown':return 'verification unknown';
         case 'no-delivery':return 'no delivery yet';
         case 'awaiting':return 'awaiting verification';
-        case 'response-ready':return 'response ready to receive';
+        case 'response-ready':return receiptLabels?'Not received — response ready':'response ready to receive';
         case 'verified':return 'verified';
         case 'historical-failure':return 'historical failure';
     }
 }
-const overviewAction=({state:_state,...a}:ActionDecision):OverviewAction=>({...a,status:formatResult(a.status),next:
+const overviewAction=({state:_state,...a}:ActionDecision,receiptLabels:boolean):OverviewAction=>({...a,status:formatResult(a.status,receiptLabels),next:
     a.next.kind==='await-conversation'?'Paste handover'+(a.number===undefined?'':' #'+a.number)+' / await response':
     a.next.kind==='await-verification'?'Verify when ready (see HEAD)':
     a.next.kind==='inspect-unfinished'?'Inspect unfinished receive: patch status --full':formatNextAction(a.next)});
-export function formatOverview(model:ReturnType<typeof projectTaskOverview>){
-    return {...model,rows:model.rows.map(r=>({...r,result:formatResult(r.result),actions:r.actions.map(overviewAction)})),failedScopes:model.failedScopes.map(describeFailure),otherActions:model.otherActions.map(overviewAction)};
+export function formatOverview(model:ReturnType<typeof projectTaskOverview>,receiptLabels=false){
+    return {...model,rows:model.rows.map(r=>({...r,result:formatResult(r.result,receiptLabels),actions:r.actions.map(a=>overviewAction(a,receiptLabels))})),failedScopes:model.failedScopes.map(describeFailure),otherActions:model.otherActions.map(a=>overviewAction(a,receiptLabels))};
 }
 export const taskOverview=(tasks:readonly OverviewTask[],groups:AttentionOutcomes,plan:ResolutionPlan|undefined,recovered:readonly Recovery[])=>
-    formatOverview(projectTaskOverview(tasks,groups,plan,recovered));
+    formatOverview(projectTaskOverview(tasks,groups,plan,recovered),true);
 
 export function formatHeadAdvice(advice:HeadAdvice):string{
     return advice.kind==='moved'?'HEAD changed during inspection; run task status again.':

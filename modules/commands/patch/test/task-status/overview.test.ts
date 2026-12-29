@@ -34,7 +34,7 @@ test('default task status shows all active conversations, latest outcomes and ne
     assert.match(overview,/Speeding up test.*green\.zip.*verified.*No outstanding action/);
     assert.match(overview,/Tasks and Patchs.*pending\.zip.*awaiting verification.*Verify when ready/);
     assert.match(overview,/Idle task.*no delivery yet/);
-    assert.match(overview,/Incoming task.*incoming\.zip.*ready to receive.*patch receive/);
+    assert.match(overview,/Incoming task.*incoming\.zip.*Not received — ready.*patch receive/);
     assert.doesNotMatch(overview,/Closed task|Delivery history|check running/);
     const result=JSON.parse(await task('--json')) as {overview:{rows:TaskOverviewRow[]};tasks:{id:string}[]};
     assert.deepEqual(result.tasks.map(t=>t.id).sort(),['idle','incoming','rebase','speed','tasks']);

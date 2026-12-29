@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {rm} from 'node:fs/promises';
 import {state,statusRow} from '../../test-support/attention-support';
 
-test('status table identifies each dirty-tree blocker without changing Git or duplicating the diagnostic',async t=>{
+test('status table identifies each unreceived delivery and its dirty-tree blocker without changing Git',async t=>{
     const f=await deliveryFixture(runCli,t),head=f.sha();
     await f.make('one.zip');
     await f.make('two.zip',{change:{id:'second',attempt:1}},'other.txt');
@@ -15,9 +15,14 @@ test('status table identifies each dirty-tree blocker without changing Git or du
             const output=await f.ok('status');
             assert.match(output,/^HEAD .* INCONCLUSIVE \(working tree dirty\)$/m);
             for(const name of ['one.zip','two.zip']){
-                assert.match(statusRow(output,name),/\s+blocked\s+git status --short$/);
+                assert.match(statusRow(output,name),/\s+Not received — working tree or index dirty\s+git status --short$/);
             }
+            assert.match(output,/^Not received$/m);
+            assert.doesNotMatch(output,/^Needs attention$/m);
             assert.equal(output.split("git status --short").length-1,2);
+            const full=await f.ok('status','--full');
+            assert.match(full,/^Not received$/m);
+            assert.match(statusRow(full,'one.zip'),/Not received — working tree or index dirty/);
         }
         const json=await state(f);
         assert.equal(json.dirty,true);
@@ -42,7 +47,7 @@ test('status table identifies each dirty-tree blocker without changing Git or du
     await assertBlocked();
     await rm(f.root+'/untracked.txt');
     const clean=await f.ok('status');
-    for(const name of ['one.zip','two.zip'])assert.match(statusRow(clean,name),/\s+ready\s+patch receive$/);
+    for(const name of ['one.zip','two.zip'])assert.match(statusRow(clean,name),/\s+Not received — ready\s+patch receive$/);
     assert.doesNotMatch(clean,/Working tree or index is not clean/);
     assert.equal(f.git('status','--porcelain'),'');
 });

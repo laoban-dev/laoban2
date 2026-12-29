@@ -15,7 +15,8 @@ test('status table distinguishes an interrupted receipt from a dirty working tre
     const reason='An interrupted delivery is pending; use patch receive to recover';
     const table=await f.ok('status');
     assert.match(statusRow(table,'interrupted.zip'),/interrupted — receive to recover/);
-    assert.ok(statusRow(table,'waiting.zip').endsWith('patch receive'));
+    assert.match(statusRow(table,'waiting.zip'),/Not received — interrupted delivery pending\s+patch receive$/);
+    assert.doesNotMatch(statusRow(table,'interrupted.zip'),/Not received/);
     assert.doesNotMatch(table,/git status --short/);
     const guidance=await runCli(f.root,['task','resolve'],{copyToClipboard:async()=>assert.fail('must not request handover')});
     assert.equal(guidance.status,0,guidance.stderr);

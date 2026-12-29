@@ -2,7 +2,7 @@ import {resolutionQueue} from './attention-selection';
 import {isIgnored,isRequested,attentionItemJson} from './attention-receipts';
 import type {Output} from '@laoban/observability';
 import {historyTable} from '@laoban/command-history';
-import {formatAttentionActions,actionHeadings,itemTask,formatNextAction} from './attention-actions';
+import {formatAttentionActions,actionHeadings,itemTask,formatNextAction,statusLabel,receiptStatus} from './attention-actions';
 import {resolutionSummary} from './task-activity';
 import type {ResolutionLink} from './task-activity';
 import {recoveryStatus} from './recent-recoveries';
@@ -10,6 +10,7 @@ import {describeFailure} from './planner/format-plan';
 import {formatOverview,formatTaskOverview,messageRows,compactPatchName} from './task-overview';
 import {batchLabel} from './delivery/verification-batch';
 import type {projectPatchStatus,projectThreads,projectTaskStatus} from './status-model';
+import {receiptGroups} from './status-model';
 import type {ResolutionDecision} from './attention-selection';
 import type {Recovery} from './recent-recoveries';
 import type {projectTaskOverview} from './task-overview-model';
@@ -18,8 +19,7 @@ export interface StatusOptions {json?:boolean;all?:boolean;full?:boolean;fullMes
 
 export function renderPatchStatus(model:ReturnType<typeof projectPatchStatus>,o:StatusOptions,output:Output){
     const {view,history,decision,outcomes,recent,visibleRecovered,visibleRecent,fullGroups,failedScopes,failureSession}=model;
-    const actions=formatAttentionActions(outcomes,history);
-    if(o.json){output(JSON.stringify({...view,items:view.items.map(attentionItemJson),resolutionQueue:resolutionQueue(decision),recent,recovered:visibleRecovered,actions},null,2)+'\n');return;}
+    if(o.json){output(JSON.stringify({...view,items:view.items.map(attentionItemJson),resolutionQueue:resolutionQueue(decision),recent,recovered:visibleRecovered,actions:formatAttentionActions(outcomes,history)},null,2)+'\n');return;}
     output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
     if(!o.full){
         if(failureSession){
@@ -27,11 +27,12 @@ export function renderPatchStatus(model:ReturnType<typeof projectPatchStatus>,o:
                 output('Failed scope: '+describeFailure(f)+'\n');
             output('Failure report: laoban admin log --failure --session '+failureSession+' --clip\n');
         }
+        const actions=formatAttentionActions(receiptGroups(outcomes),history,item=>receiptStatus(item,statusLabel(item)));
         const groups=Object.entries(actions).filter(([stage])=>stage!=='ignored') as [Exclude<keyof typeof actions,'ignored'>,typeof actions.incoming][];
         if(!groups.some(([,rows])=>rows.length))output('No outstanding deliveries\n');
         for(const [stage,rows] of groups){
             if(!rows.length)continue;
-            output('\n'+actionHeadings[stage]+'\n');
+            output('\n'+(stage==='incoming'?'Not received':actionHeadings[stage])+'\n');
             output(historyTable([['PATCH FILE','#','TASK','COMMIT MESSAGE','STATUS','NEXT ACTION'],...rows.flatMap(i=>messageRows([
                 compactPatchName(i.filename),String(i.number??'—')+(i.resolves.length?' (for '+i.resolves.map(n=>'#'+n).join(', ')+')':''),i.task,i.status,i.nextAction],3,history.find(p=>p.session===(i.deliverySession??i.session))?.message??i.message??i.subject,o.fullMessage))]));
         }
@@ -47,7 +48,7 @@ export function renderPatchStatus(model:ReturnType<typeof projectPatchStatus>,o:
         if(!rows.length)continue;
         output('\n'+title+'\n');
         output(historyTable([['PATCH FILE','#','TASK','COMMIT MESSAGE','STATUS','NEXT ACTION'],...details.flatMap(({item:i,action})=>messageRows([
-            i.filename,String(i.number??'—'),itemTask(i),i.responses?.length?i.state+' — '+resolutionSummary(i.responses):i.state,formatNextAction(action)],3,history.find(p=>p.session===(i.deliverySession??i.session))?.message??i.message??i.subject,o.fullMessage))]));
+            i.filename,String(i.number??'—'),itemTask(i),receiptStatus(i,i.state)+(i.responses?.length?' — '+resolutionSummary(i.responses):''),formatNextAction(action)],3,history.find(p=>p.session===(i.deliverySession??i.session))?.message??i.message??i.subject,o.fullMessage))]));
         if(o.full)for(const i of rows){
             output('  '+i.filename+(i.revision?' @ '+i.revision:'')+(i.session?' ('+i.session+')':'')+'\n');
             if(i.reason)output('  Reason: '+i.reason+'\n');
@@ -78,7 +79,7 @@ export function renderTaskStatus(model:ReturnType<typeof projectTaskStatus>,over
     const {rows,head,details}=model;
     if(pattern!==undefined&&!rows.length){output('No matching development tasks.\n');return;}
     if(overview){
-        const formatted=formatOverview(overview);
+        const formatted=formatOverview(overview,!o.json);
         if(o.json){output(JSON.stringify({head,overview:formatted,resolutionQueue:resolutionQueue(decision),recovered:recovered.slice(0,5),tasks:rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)}))},null,2)+'\n');return;}
         output(formatTaskOverview(head,formatted,recovered,o.fullMessage));return;
     }
@@ -87,7 +88,7 @@ export function renderTaskStatus(model:ReturnType<typeof projectTaskStatus>,over
     for(const t of details){
         output('\nTask: '+t.title+' ('+t.id+')\n');
         if(t.attention.length)output(historyTable([['#','PATCH FILE','COMMIT MESSAGE','STATUS','NEXT ACTION'],...t.actions.flatMap(({item:i,action})=>messageRows([
-            String(i.number??'—'),i.filename,isIgnored(i)?'ignored — '+i.state:i.responses?.length?i.state+' — '+resolutionSummary(i.responses):isRequested(i)?'resolution requested — '+i.state:i.state,formatNextAction(action)],2,t.history.find(r=>r.session===i.session)?.message??i.subject,o.fullMessage))]));
+            String(i.number??'—'),i.filename,isIgnored(i)?'ignored — '+i.state:i.responses?.length?receiptStatus(i,i.state)+' — '+resolutionSummary(i.responses):isRequested(i)?'resolution requested — '+receiptStatus(i,i.state):receiptStatus(i,i.state),formatNextAction(action)],2,t.history.find(r=>r.session===i.session)?.message??i.subject,o.fullMessage))]));
         if(t.history.length)output('\nDelivery history\n'+historyTable([['#','ATTEMPT','PATCH FILE','COMMIT MESSAGE','RESULT','COMMIT','SESSION'],...t.history.flatMap(r=>messageRows([
             String(r.number),String(r.manifest?.change.attempt??'—'),r.filename,r.state+(r.batch?' ('+batchLabel(r.batch,r.session)+')':''),r.revision?.slice(0,12)??'—',r.session],3,r.message??r.subject,o.fullMessage))]));
         else output('No recorded deliveries.\n');

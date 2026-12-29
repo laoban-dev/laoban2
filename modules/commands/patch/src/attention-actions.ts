@@ -31,6 +31,21 @@ export const itemTask=(i:AttentionItem)=>unattributed(i)?'Unattributed':i.title?
 export const statusLabel=(i:AttentionItem)=>i.correction?'correction #'+i.correction.response.number+' integrated — verify scope':
     i.state+(i.investigationResult?.noChange?' — investigated, no change':i.checkedRevision?' — candidate':'');
 
+/** State the receipt blocker using the already acquired admission evidence. */
+export function receiptStatus(item:AttentionItem,other:string):string{
+    switch(item.state){
+        case 'ready':return 'Not received — ready';
+        case 'blocked':
+            if(item.blocker?.kind==='dirty-workspace')return 'Not received — working tree or index dirty';
+            if(item.blocker?.kind==='pending-delivery')return 'Not received — interrupted delivery pending';
+            return 'Not received — '+(item.reason??'blocked');
+        case 'rebase required':return 'Not received — rebase required';
+        case 'closed-thread':return 'Not received — thread closed';
+        case 'invalid':return 'Not received — invalid delivery';
+        default:return other;
+    }
+}
+
 export interface AttentionAction {
     filename:string;number?:number|undefined;task:string;taskId?:string|undefined;session?:string|undefined;deliverySession?:string|undefined;status:string;subject?:string|undefined;message?:string|undefined;nextAction:string;resolves:number[];
 }
@@ -39,12 +54,12 @@ export const actionHeadings:Readonly<Record<AttentionStage,string>>={
     incoming:'Incoming',inProgress:'In progress',needsAttention:'Needs attention',ignored:'Ignored'
 };
 /** Compatibility projection: retain the existing JSON/table fields. */
-export function formatAttentionActions(outcomes:AttentionOutcomes,history:readonly TaskPatch[]=[]):Record<AttentionStage,AttentionAction[]>{
+export function formatAttentionActions(outcomes:AttentionOutcomes,history:readonly TaskPatch[]=[],label:(item:AttentionItem)=>string=statusLabel):Record<AttentionStage,AttentionAction[]>{
     const numbers=new Map(history.map(p=>[p.session,p.number] as const));
     const groups:Record<AttentionStage,AttentionAction[]>={needsResolution:[],resolutionRequested:[],resolutionReceived:[],incoming:[],inProgress:[],needsAttention:[],ignored:[]};
     for(const stage of Object.keys(outcomes) as AttentionStage[])for(const {item:i,action,resolves} of outcomes[stage]){
         groups[stage].push({filename:i.filename,number:i.number,task:itemTask(i),taskId:unattributed(i)?undefined:i.thread,session:i.session,deliverySession:i.deliverySession,subject:i.subject,message:i.message,
-            status:statusLabel(i)+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves:[...resolves],nextAction:formatNextAction(action)});
+            status:label(i)+(i.batch?' ('+batchLabel(i.batch,i.session??'',numbers)+')':''),resolves:[...resolves],nextAction:formatNextAction(action)});
     }
     return groups;
 }

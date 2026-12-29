@@ -97,3 +97,16 @@ test('task outcome and recovery provenance remain available before formatting',(
     assert.deepEqual(ongoing.rows[0]?.result,{kind:'awaiting'});
     assert.equal(formatOverview(ongoing).rows[0]?.result,'awaiting verification');
 });
+
+test('unreceived retry keeps its own filename and message even with an earlier receipt number and session',()=>{
+    const actions=attentionOutcomes([{
+        thread:task.id,filename:'retry.zip',message:'fix: retry',number:latest.number,deliverySession:latest.session,
+        state:'blocked',blocker:{kind:'dirty-workspace',changes:[' M file.ts']}
+    }],[]);
+    const overview=taskOverview([task],actions,undefined,[]);
+    const row=overview.rows[0]?.actions[0];
+    assert.equal(row?.delivery,'#15 retry.zip');
+    assert.equal(row?.message,'fix: retry');
+    assert.equal(row?.status,'Not received — working tree or index dirty');
+    assert.equal(row?.next,'git status --short');
+});

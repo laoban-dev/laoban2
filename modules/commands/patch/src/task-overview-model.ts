@@ -1,6 +1,7 @@
 import type {AttentionItem} from './index';
 import type {AttentionStage,AttentionOutcomes,AttentionOutcome,NextAction} from './attention-outcomes';
 import {unattributed} from './attention-outcomes';
+import {awaitingReceipt} from './attention-receipts';
 import type {VerificationState} from './attention';
 import type {ResolutionPlan} from './planner/resolution-planner';
 import type {ResolutionLink,TaskPatch} from './task-activity';
@@ -39,7 +40,7 @@ const actionIdentity=(a:OverviewAction,p:TaskPatch)=>(a.deliverySession??a.sessi
 export type OverviewNext=NextAction|{kind:'await-verification'}|{kind:'await-conversation'}|{kind:'inspect-unfinished'};
 function overviewAction(outcome:AttentionOutcome):OverviewAction{
     const {stage,item:a,action}=outcome;
-    const status:OverviewResult=a.correction||a.investigationResult?.noChange||a.checkedRevision?{kind:'attention',item:a}:uncertainVerification(a.state);
+    const status:OverviewResult=a.correction||a.investigationResult?.noChange||a.checkedRevision||awaitingReceipt(a)||a.state==='rebase required'?{kind:'attention',item:a}:uncertainVerification(a.state);
     const next:OverviewNext=stage==='ignored'?{kind:'none'}:stage==='resolutionRequested'?{kind:'await-conversation'}:
         status.kind==='awaiting'||action.kind==='verify'?{kind:'await-verification'}:
         action.kind==='wait'?{kind:'inspect-unfinished'}:action;
@@ -83,6 +84,9 @@ function newRow(t:OverviewTask,actions:OverviewAction[],plan:ResolutionPlan|unde
         return fallback>=0?fallback:Number.MAX_SAFE_INTEGER;
     };
     const outstanding=actions.filter(a=>a.stage!=='ignored').sort((a,b)=>rank(a)-rank(b)).map(a=>{
+        // A new attempt can inherit an earlier receipt number/session. Its
+        // actual inbox filename and message must not be replaced by history.
+        if(a.status.kind==='attention'&&awaitingReceipt(a.status.item))return a;
         // A later standalone check can refer to the same numbered delivery.
         // Use the recorded name only for presentation, not as check identity.
         const patch=t.history.find(p=>actionIdentity(a,p))??(a.state==='present'?undefined:t.history.find(p=>p.number===a.number));

@@ -46,7 +46,7 @@ test('task overview, details, history filters and messages use the same acquired
     assert.match(overview,/Rebase task.*conflict\.zip.*rebase required.*task resolve 1/);
     assert.match(overview,/Speeding up test.*green\.zip.*recorded pass.*No outstanding action/);
     assert.match(overview,/Tasks and Patchs.*pending\.zip.*awaiting verification.*Verify when ready/);
-    assert.match(overview,/Idle task.*no delivery yet/);assert.match(overview,/Incoming task.*incoming\.zip.*ready to receive.*patch receive/);
+    assert.match(overview,/Idle task.*no delivery yet/);assert.match(overview,/Incoming task.*incoming\.zip.*Not received — ready.*patch receive/);
     assert.doesNotMatch(overview,/Closed task|Delivery history|check running/);
     const result=JSON.parse(await tasks(view,undefined,{json:true})) as {overview:{rows:TaskOverviewRow[]};tasks:{id:string}[]};
     assert.deepEqual(result.tasks.map(t=>t.id).sort(),['idle','incoming','rebase','speed','tasks']);
@@ -74,7 +74,7 @@ test('incoming, blocked and retained thread rows display from evidence',async()=
     const view=snapshot();
     view.items=[{filename:'ready.zip',thread:'review',title:'Review',state:'ready',subject:'fix: verified change'}];
     assert.match(await attention(view),/^PATCH FILE\s+#\s+TASK\s+COMMIT MESSAGE\s+STATUS\s+NEXT ACTION$/m);
-    assert.match(await attention(view),/^ready\.zip\s+—\s+Review\s+fix: verified change\s+ready\s+patch receive$/m);
+    assert.match(await attention(view),/^ready\.zip\s+—\s+Review\s+fix: verified change\s+Not received — ready\s+patch receive$/m);
     const threads=JSON.parse(await render(out=>presentThreads(view,{json:true},out))) as {id:string;state:string;summary:string}[];
     assert.equal(threads.find(t=>t.id==='review')?.state,'incoming');
     assert.equal(threads.find(t=>t.id==='review')?.summary,'ready');
@@ -83,7 +83,7 @@ test('incoming, blocked and retained thread rows display from evidence',async()=
     view.items=['one.zip','two.zip'].map(filename=>({filename,state:'blocked',reason,blocker:{kind:'dirty-workspace',changes:[' M source.ts']}}));
     view.dirty=true;view.check='inconclusive';
     const text=await attention(view);assert.match(text,/^HEAD .* INCONCLUSIVE \(working tree dirty\)$/m);
-    for(const name of ['one.zip','two.zip'])assert.match(text,new RegExp(name.replace('.','\\.')+'.*blocked\\s+git status --short'));
+    for(const name of ['one.zip','two.zip'])assert.match(text,new RegExp(name.replace('.','\\.')+'.*Not received — working tree or index dirty\\s+git status --short'));
     assert.equal(text.split("git status --short").length-1,2);
     const conflict={...item(red),archive:'handover.zip',reason:'Conflict in source.txt'};
     view.items=[conflict];
@@ -122,4 +122,62 @@ test('scoped failures remain outstanding despite later green evidence; investiga
     assert.match(await tasks(view,'speed'),/no change — investigated scope/);
     view.items=[];
     assert.equal(JSON.parse(await attention(view,{json:true})).recovered.length,1);
+});
+
+test('receipt presentation separates unreceived files from verification, preserves corrective attempt numbers and JSON',async()=>{
+    const view=snapshot();
+    view.items=[
+        item(pending),item(red),
+        {filename:'retry.zip',state:'ready',number:1},
+        {filename:'blocked.zip',state:'blocked',blocker:{kind:'dirty-workspace',changes:[' M a.ts']}},
+        {filename:'closed.zip',state:'closed-thread',thread:'closed'},
+        {filename:'broken.zip',state:'invalid',reason:'Malformed manifest'},
+        {filename:'interrupted.zip',state:'interrupted — receive to recover'},
+        {filename:'present.zip',state:'present'}
+    ];
+    for(const full of [false,true]){
+        const text=await attention(view,{full});
+        const notReceived=text.split('\nNot received\n')[1]!.split('\n\n')[0]!;
+        assert.match(notReceived,/retry\.zip\s+1.*Not received — ready\s+patch receive/);
+        assert.match(notReceived,/blocked\.zip.*Not received — working tree or index dirty\s+git status --short/);
+        assert.match(notReceived,/closed\.zip.*Not received — thread closed\s+task reopen closed/);
+        assert.match(notReceived,/broken\.zip.*Not received — invalid delivery\s+Replace invalid ZIP; patch receive/);
+        assert.doesNotMatch(notReceived,/pending\.zip|interrupted\.zip|present\.zip/);
+        assert.match(text,/conflict\.zip.*Not received — rebase required/);
+        assert.match(text,/pending\.zip.*check pending/);
+        assert.match(text,/interrupted\.zip.*interrupted — receive to recover/);
+    }
+    const json=JSON.parse(await attention(view,{json:true}));
+    assert.equal(json.actions.incoming[0].status,'ready');
+    assert.ok(json.actions.needsAttention.some((row:{filename:string;status:string})=>row.filename==='blocked.zip'&&row.status==='blocked'));
+    assert.equal(json.items.find((row:AttentionItem)=>row.filename==='blocked.zip').blocker.kind,'dirty-workspace');
+});
+
+test('task status overview and details share receipt labels without relabelling verification',async()=>{
+    const view=snapshot();
+    view.dirty=true;view.check='inconclusive';
+    view.items=[item(pending),item(red),
+        {thread:'tasks',filename:'blocked.zip',state:'blocked',blocker:{kind:'dirty-workspace',changes:[' M source.ts']}},
+        {thread:'tasks',filename:'waiting.zip',state:'blocked',blocker:{kind:'pending-delivery'}},
+        {thread:'tasks',filename:'ready.zip',state:'ready'},
+        {thread:'tasks',filename:'bad.zip',state:'invalid'},
+        {thread:'closed',filename:'closed.zip',state:'closed-thread'},
+        {filename:'unattributed.zip',state:'invalid'}
+    ];
+    for(const options of [{},{full:true}]){
+        const text=await tasks(view,undefined,options);
+        assert.match(text,/blocked\.zip.*Not received — working tree or index dirty.*git status --short/);
+        assert.match(text,/waiting\.zip.*Not received — interrupted delivery pending.*patch receive/);
+        assert.match(text,/ready\.zip.*Not received — ready.*patch receive/);
+        assert.match(text,/bad\.zip.*Not received — invalid delivery.*Replace invalid ZIP/);
+        assert.match(text,/closed\.zip.*Not received — thread closed.*task reopen closed/);
+        assert.match(text,/conflict\.zip.*Not received — rebase required/);
+        assert.match(text,/pending\.zip.*(?:awaiting verification|check pending)/);
+    }
+    assert.match(await tasks(view,undefined),/unattributed\.zip.*Not received — invalid delivery/);
+    assert.match(await tasks(view,'tasks'),/blocked\.zip.*Not received — working tree or index dirty/);
+    const data=JSON.parse(await tasks(view,undefined,{json:true}));
+    const actions=data.overview.rows.find((row:TaskOverviewRow)=>row.id==='tasks').actions;
+    assert.equal(actions.find((a:{filename:string})=>a.filename==='blocked.zip').status,'blocked');
+    assert.equal(actions.find((a:{filename:string})=>a.filename==='ready.zip').status,'ready');
 });
