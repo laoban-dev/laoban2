@@ -19,7 +19,7 @@ export interface CleanCommandServices {
 
 export function registerCleanCommands<C>(cli:CliTypeclass<C>,root:C,services:CleanCommandServices,parent:C=root,hidden=false):void{
     registerCommand(cli,parent,{
-        name:'clean',hidden,description:'Remove caches and retain recent Laoban history, or remove all history and results (preserving durable state)',
+        name:'clean',hidden,description:'Clean Laoban caches and history',
         options:[
             {flags:'--directory <path>',description:'Start workspace discovery here'},
             {flags:'-d, --dry-run',description:'List removals without changing files'},
@@ -33,7 +33,7 @@ export function registerCleanCommands<C>(cli:CliTypeclass<C>,root:C,services:Cle
 }
 export function registerCleanAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:CleanCommandServices):void{
     registerCommand(cli,admin,{
-        name:'clean-empty',description:'Preview directories without visible content (including hidden content in deleted trees)',
+        name:'clean-empty',description:'Find empty directories (optionally remove them)',
         options:[
             {flags:'--directory <path>',description:'Scan starting here (default: current directory)'},
             {flags:'--all',description:'Include Git-ignored directories'},

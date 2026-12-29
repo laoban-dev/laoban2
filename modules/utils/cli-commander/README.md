@@ -24,6 +24,6 @@ Portable contributions use the same typeclass with no Commander import. Use `par
 
 Run source tests: `pnpm --filter '@laoban/cli-commander' test`.
 
-`runCommander` takes a portable registration function, user argv and injected output/error sinks. It shows help for empty argv, translates native parser/help exits to a numeric status, and propagates application errors. No Commander object escapes to the application command definitions.
+`runCommander` takes a portable registration function, user argv and injected output/error sinks. It shows help for empty argv and actionless command groups with no subcommand, on stdout with exit status zero. Executable command groups retain their actions, and invalid syntax remains an error. It translates other native parser/help exits to a numeric status and propagates application errors. Grouped help uses registered visible command descriptions and the same compact renderer as Laoban root help. No Commander object escapes to the application command definitions.
 
 `runNodeCli` connects the portable launcher output channels and arguments to the native process, and maps its outcome to the exit code. `localCwd` supplies the process working directory.

@@ -18,7 +18,7 @@ export interface ZipCommandServices {
 
 export function registerZipCommands<C>(cli:CliTypeclass<C>,root:C,services:ZipCommandServices,parent:C=root,hidden=false):void{
     registerCommand(cli, parent, {
-        name: 'zip', hidden, description: 'Archive selected files in the enclosing Git working tree',
+        name: 'zip', hidden, description: 'Package project source',
         options: [{flags: '--directory <path>', description: 'Directory within the Git working tree'}],
         action: async (_args: [], options: {directory?: string}) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>

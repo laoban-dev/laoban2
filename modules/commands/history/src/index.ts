@@ -32,7 +32,7 @@ export interface HistoryCommandServices {
 /** Register only the historical inspection commands, without the application or native services. */
 export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:HistoryCommandServices):C{
     for(const [parent,hidden] of [[admin,false],[root,true]] as const)registerCommand(cli,parent,{
-        name:'log',hidden,description:'Inspect session logs',
+        name:'log',hidden,description:'Replay recorded logs',
         arguments:[{syntax:'[session]',description:'Exact session ID or substring (default: latest)'}],
         options:[
             {flags:'-p, --package <name>',description:'Exact package name (including shared producer logs)'},
@@ -47,7 +47,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
     let metricsCommand:C;
     for (const name of ['status','profile','metrics'] as const){
         const command=registerCommand(cli,admin,{
-        name,description:name==='status'?'Inspect latest recorded execution status':name==='profile'?'Inspect historical execution durations':'Summarise recorded numeric metrics and timings',
+        name,description:name==='status'?'Review execution outcomes':name==='profile'?'Analyse execution times':'Inspect historical measurements',
         options:[...listingOptions.map(option=>option.flags.startsWith('--folder')?
             {...option,description:'Select by recorded working directory (case-sensitive regex)'}:option),
             {flags:'--script <name>',description:'Exact leaf script name'},
@@ -72,7 +72,7 @@ export function registerHistoryCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,se
         if(name==='metrics')metricsCommand=command;
     }
     registerCommand(cli,admin,{
-        name:'sessions',description:'List recorded session history (latest 10 by default)',
+        name:'sessions',description:'List previous runs',
         options:[
             {flags:'--directory <directory>',description:'Start workspace discovery here'},
             {flags:'--last <count>',description:'Maximum matching sessions (default: 10)'},

@@ -72,6 +72,9 @@ test('missing and rejected actions fail rather than being silently skipped', asy
 test('records help, strict argument policy and repeatable option definitions', () => {
     const root = memoryCommand('application');
     const build = memoryCli.command(root, 'build');
+    const groups=[{title:'Work',commands:['build']}];
+    assert.equal(memoryCli.helpGroups(root,groups),root);
+    assert.deepEqual(root.helpGroups,groups);
     memoryCli.helpAfter(build, 'Example: build --with a.yaml');
     memoryCli.rejectExcessArguments(build);
     memoryCli.option(build, '--with <file>', 'Extra graph', { repeatable: true, defaultValue: [] });

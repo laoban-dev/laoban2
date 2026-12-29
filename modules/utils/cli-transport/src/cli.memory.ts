@@ -1,4 +1,4 @@
-import type {CliAction, CliArgumentValue, CliOptionSettings, CliTypeclass} from './cli'
+import type {CliAction, CliArgumentValue, CliHelpGroup, CliOptionSettings, CliTypeclass} from './cli'
 import {copyOptionDefault, validateCommandNames} from './cli'
 
 /** A recording instance, not a parser. Tests supply already parsed values. */
@@ -8,6 +8,7 @@ export interface MemoryCommand {
     description?: string
     hidden?: boolean
     rejectExcess?: boolean
+    helpGroups?: readonly CliHelpGroup[]
     readonly helpAfter: string[]
     readonly children: MemoryCommand[]
     readonly arguments: {syntax: string; description?: string; defaultValue?: string}[]
@@ -39,6 +40,7 @@ export const memoryCli: CliTypeclass<MemoryCommand> = {
         command.handler = (args, options) => handler(args as Args, options as Options)
         return command
     },
+    helpGroups(command, groups) {command.helpGroups = groups; return command},
     helpAfter(command, text) {command.helpAfter.push(text); return command},
     rejectExcessArguments(command) {command.rejectExcess = true; return command},
     options<Options extends object>(command: MemoryCommand): Options {return command.parsedOptions as Options}

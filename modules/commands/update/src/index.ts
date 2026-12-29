@@ -22,7 +22,7 @@ export interface UpdateCommandServices {
 
 export function registerUpdateCommands<C>(cli:CliTypeclass<C>,root:C,services:UpdateCommandServices,parent:C=root,hidden=false):void{
     registerCommand(cli,parent,{
-        name:'update',hidden,description:'Update managed files from templates',
+        name:'update',hidden,description:'Regenerate managed files',
         options:[...listingOptions,{flags:'-a, --all',description:'Select across the workspace even from inside a module'},
             {flags:'-d, --dry-run',description:'Preview changes without writing files'},{flags:'--dryRun',description:'Alias for --dry-run'},
             {flags:'--patch',description:'Increment the release patch version'},

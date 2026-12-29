@@ -8,6 +8,11 @@ The concrete [Commander instance](../cli-commander/README.md) lives separately. 
 
 Repeatable options, supplementary help and excess-argument rejection preserve existing CLI syntax; the recording instance records these policies without parsing.
 
+Use `cli.helpGroups(command, groups)` to arrange a parent command's help into
+named sections. Each section names its registered children in display order;
+it does not register commands or change their invocation paths. Hidden commands
+remain hidden and visible unassigned commands remain discoverable.
+
 ## Option normalisation
 
 `optionalValue` converts supplied values, `defaultedValue` supplies an absence-only default, and `normaliseOptions<Raw, Result>` composes field projections into a typed request, omitting undefined results. These are pure transport-independent functions, not validators. Keep domain defaults and contextual validation with the command or application.

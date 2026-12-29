@@ -48,7 +48,7 @@ export interface InspectCommandServices {
 export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:InspectCommandServices,parent:C=root,hidden=false):void{
     registerDebtCommands(cli, root, services,parent,hidden);
     const config = cli.command(parent, 'config', [], hidden);
-    cli.description(config, 'Inspect recursive configuration contributions');
+    cli.description(config, 'Inspect inherited configuration');
     const configOptions = [
         {flags:'--directory <directory>', description:'Start discovery in this directory'},
         {flags:'--file <file>', description:'Root file relative to start (default: nearest .laoban/laoban.yaml)'},
@@ -68,7 +68,7 @@ export function registerInspectCommands<C>(cli:CliTypeclass<C>,root:C,services:I
 }
 export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:InspectCommandServices):void{
     const quality=cli.command(admin,'quality');
-    cli.description(quality,'Review and maintain workspace quality');
+    cli.description(quality,'Review quality and manage ratchets');
     registerCommand(cli,quality,{
         name:'status',description:'Show component quality and drill down to modules',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
@@ -81,14 +81,14 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     });
     registerQualityMetricsCommands(cli,root,quality,services,false);
     registerCommand(cli,admin,{
-        name:'validate',description:'Validate project workflow requirements without executing commands',
+        name:'validate',description:'Validate project workflows',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
             {flags:'--full',description:'Show individual findings'},{flags:'--json',description:'Emit structured validation findings'}],
         action:async(_args:[],options:ValidateOptions)=>runWithObservability(cli.options<GlobalOptions>(root),services.output,
             context=>validateCommand(context,services,options))
     });
     registerCommand(cli, admin, {
-        name:'architecture', description:'Check enabled workspace architecture policies',
+        name:'architecture', description:'Inspect architectural violations',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
             {flags:'--by <group>',description:'Group the text report by component (default), module or defect'},
             {flags:'--summary',description:'Show counts without individual findings'},
@@ -98,21 +98,21 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
                 architectureCommand(context,services,options))
     });
     for (const name of ['modules', 'components'] as const) registerCommand(cli, admin, {
-        name, description: name === 'modules' ? "List the project's modules by component" : "List the project's components and module counts",
+        name, description: name === 'modules' ? "List modules" : "List architectural components",
         options: listingOptions,
         action: async (_args: [], options: ListingOptions) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 listModules(context, services.error, services.loadProject, services.cwd, name, options))
     });
     registerCommand(cli, admin, {
-        name: 'module-graph', description: 'Inspect module dependencies and cycles across the workspace',
+        name: 'module-graph', description: 'Show module dependencies',
         options: [...listingOptions, {flags: '--no-reduction', description: 'Keep redundant dependency edges for diagnostics (default: transitive reduction)'}],
         action: async (_args: [], options: ModuleGraphOptions) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 inspectModuleGraph(services.configFiles.paths,context, services.error, services.loadProject, services.cwd, options))
     });
     for (const name of ['variables', 'scripts'] as const) registerCommand(cli, admin, {
-        name, description: name === 'variables' ? 'Show each selected module’s evaluation variables' : 'Inspect resolved script definitions for each selected module',
+        name, description: name === 'variables' ? 'Inspect resolved variables' : 'Inspect resolved scripts',
         options: [...listingOptions.map(option => option.flags === '--json'
             ? {...option, description: 'Emit JSON rather than indented YAML'} : option),
             ...(name === 'variables' ? [{flags: '--full', description: 'Show the complete evaluation dictionary'}] : [])],
@@ -121,7 +121,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
                 inspectModuleKnowledge(services.configFiles.paths,context, services.error, services.loadWorkspace, services.cwd, name, options, services.formats))
     });
     registerCommand(cli, admin, {
-        name:'templates', description:'Inspect named templates and effective inheritance',
+        name:'templates', description:'Inspect file templates',
         options:[{flags:'--directory <directory>',description:'Start workspace discovery here'},
             {flags:'--json',description:'Emit JSON instead of YAML'}],
         action:async(_args:[],options:{directory?:string;json?:boolean})=>

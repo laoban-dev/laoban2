@@ -13,6 +13,12 @@ export interface CliOptionSettings {
 export type CliAction<Args extends readonly CliArgumentValue[], Options extends object> =
     (args: Args, options: Options) => void | Promise<void>
 
+/** Display order for command help, using registered names and descriptions. */
+export interface CliHelpGroup {
+    readonly title: string
+    readonly commands: readonly string[]
+}
+
 /** C is opaque to contributors. Registration is synchronous and modifies the supplied command;
  * only command() creates a child. Actions may be asynchronous.
  * Root creation, parsing, help, error display and process exit belong to the host. */
@@ -22,6 +28,7 @@ export interface CliTypeclass<C> {
     argument(command: C, syntax: string, description?: string, defaultValue?: string): C
     option(command: C, flags: string, description?: string, settings?: CliOptionSettings): C
     action<Args extends readonly CliArgumentValue[], Options extends object>(command: C, handler: CliAction<Args, Options>): C
+    helpGroups(command: C, groups: readonly CliHelpGroup[]): C
     helpAfter(command: C, text: string): C
     rejectExcessArguments(command: C): C
     options<Options extends object>(command: C): Options

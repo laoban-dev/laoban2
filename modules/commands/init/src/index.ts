@@ -15,7 +15,7 @@ export interface InitCommandServices {
 
 export function registerInitCommands<C>(cli:CliTypeclass<C>,root:C,services:InitCommandServices,parent:C=root,hidden=false):void{
     registerCommand(cli,parent,{
-        name:'init',hidden,description:'Initialise a project from a packaged or local demo',
+        name:'init',hidden,description:'Create a project',
         arguments:[{syntax:'[name]',description:'Project directory name (default: demo name); . uses the parent itself'}],
         options:[
             {flags:'--directory <path>',description:'Parent directory (default: current directory)'},

@@ -71,7 +71,7 @@ async function debtCommand(context: ExecutionContext, services: InspectCommandSe
 }
 export function registerDebtCommands<C>(cli: CliTypeclass<C>, root: C, services: InspectCommandServices, parent:C=root, hidden=false): void {
     const debt = registerCommand(cli, parent, {
-        name: 'debt', hidden, description: 'Review known qualitative technical debt',
+        name: 'debt', hidden, description: 'Review known technical debt',
         options: [{flags:'-d, --directory <directory>', description:'Start workspace discovery here'},
             {flags:'--component <name>', description:'Select a declared component'},
             {flags:'--type <name>', description:'Select a debt type'},

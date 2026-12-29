@@ -37,7 +37,7 @@ export type WorkerCommandServices=typeof nativeWorkerServices & {readonly defaul
 type Services=WorkerCommandServices & Pick<InspectCommandServices,'configFiles'|'formats'|'cwd'|'output'|'error'>;
 type Options={directory?:string;name?:string;json?:boolean;follow?:boolean;jcl?:string};
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
-    const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
+    const worker=cli.command(admin,'worker');cli.description(worker,'Manage environment workers');
     const options=[{flags:'--directory <path>',description:'Start workspace discovery here'}];
     const scope=async(o:Options)=>{
         const directory=reportOutcome(await findWorkspaceRoot(s.configFiles,o.directory??s.cwd()),s.error);

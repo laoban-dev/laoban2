@@ -75,7 +75,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
         ...(services.inheritedSession?{inheritedSession:services.inheritedSession}:{})});
     registerQualityMetricsCommands(cli,root,metrics,services);
     registerCommand(cli, admin, {
-        name: 'systems', description: 'List available observation systems',
+        name: 'systems', description: 'List observation systems',
         action: async () => {
             // Validate global options consistently, even for this read-only command.
             await runWithObservability(cli.options<GlobalOptions>(root), services.output, async context => {
@@ -84,6 +84,13 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
             });
         }
     });
+    cli.helpGroups(admin,[
+        {title:'Project maintenance',commands:['init','migration','update','clean','clean-empty','zip']},
+        {title:'Project knowledge',commands:['config','components','modules','module-graph','variables','scripts','templates']},
+        {title:'Quality',commands:['quality','architecture','debt','validate']},
+        {title:'Execution history',commands:['log','status','sessions','profile','metrics']},
+        {title:'Infrastructure',commands:['worker','systems']}
+    ]);
     registerScriptCommands(cli,root,services);
 }
 

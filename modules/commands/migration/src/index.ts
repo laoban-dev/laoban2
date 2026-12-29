@@ -52,7 +52,7 @@ export const nativeMigrationServices=(configFiles:LocalFileAccess,loadWorkspace:
 
 export function registerMigrationCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,services:MigrationCommandServices):void{
     const migration=cli.command(admin,'migration');
-    cli.description(migration,'Inspect and convert Laoban 1 to Laoban 2 projects');
+    cli.description(migration,'Migrate an existing project from Laoban 1');
     registerCommand(cli,migration,{
         name:'all',description:'Plan and migrate all V1 metadata, templates, pnpm workspace and generated files',
         options:[{flags:'-d, --directory <directory>',description:'Start project discovery here'},
