@@ -32,6 +32,17 @@ laoban --help
 The installation command assumes a Laoban 2 release is available to you from
 your npm registry.
 
+### Onboard an existing project with AI
+
+[Onboard an existing project](onboarding.html) in three reviewable deliveries:
+establish the build and templates, describe the architecture, then assess
+quality and technical debt. The existing build system remains authoritative.
+
+```sh
+laoban admin onboard status
+laoban admin onboard start --clip
+```
+
 ### Working in a project already using Laoban
 
 Open the project checkout and run `laoban` to see its configured scripts. Run
@@ -60,15 +71,11 @@ nor creates a Git repository.
 
 ### Adding Laoban to an existing project
 
-Start by committing or backing up the existing project. Keep its normal build
-and test commands. Introduce a `.laoban/laoban.yaml` configuration and module
-descriptors (`module.laoban.yaml`) alongside the existing files, then describe
-one shared convention as a template. Preview updates before agreeing which
-files Laoban will own. Existing source and unmanaged build files should remain
-developer-owned until you deliberately adopt them.
-
-A guided adoption process for a project without Laoban is still to be documented;
-do not use the Laoban 1 migration command as a general importer.
+[Adding Laoban to an existing project](adopting-laoban.html) walks through
+adopting an existing workspace incrementally: describe its modules, reuse
+its build and test commands, and bring shared files under template management
+one at a time. No package manager migration or repository reorganisation is
+required.
 
 ### Migrating from Laoban 1
 
@@ -101,6 +108,6 @@ Laoban, including AI contributors. They describe the libraries, their contracts
 and how the implementation fits together. This site is for people using Laoban
 in their own projects.
 
-These pages cover the current initial Laoban 2 CLI; more detailed adoption,
+These pages cover the current initial Laoban 2 CLI; more detailed
 template, quality and worker guides will follow. Use the installed CLI help for
 the commands supported by your release.

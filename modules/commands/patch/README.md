@@ -7,6 +7,47 @@ are integrated into the current checked-out branch before quality verification. 
 lightweight tags under `laoban/thread/` identify the last successfully delivered
 commit of each thread. They are mutable, not release tags; Laoban does not push them.
 
+## Onboard an existing repository
+
+```sh
+laoban admin onboard status --json
+laoban admin onboard start --clip
+laoban admin onboard remove --dry-run
+```
+
+The onboarding command family is composed with the ordinary patch services.
+The pure inventory/ignore rules are in `onboard-model.ts`; acquisition is
+through `OnboardAccess` and existing configuration ports. The native Git
+adapter supplies tracked/nonignored source paths, exact-path staging and
+compare-and-delete of thread tags. Nested projects and linked ancestors
+are excluded. The status view reports candidates, not inferred module graphs.
+
+Start requires an idle, clean Git repository with an existing HEAD and no
+Laoban project metadata. It derives identity from the root package manifest
+or repository name, obtains the existing packaged task-init and delivery
+guide, creates only the root seed and keep/ignore rules, stages those exact
+files and commits. It then calls the existing task handover with a
+revision-derived onboarding thread ID (a later onboarding after removal
+does not reuse old delivery identities). If the archive fails after the
+commit, retry against that unchanged bootstrap. A registered thread uses
+ordinary task restart, which appends the specialised onboarding instructions
+again. The prompt requests separate project setup, components and debt
+deliveries, with a fresh review archive after each received stage.
+No separate onboarding registry or check bypass exists: use
+`patch receive --defer-check` and `patch verify`.
+
+Remove plans the known metadata with the existing checked removal port,
+refuses active sessions, pending deliveries, nonordinary metadata and a
+dirty tree, and removes only the local Laoban namespace and thread tags.
+It does not remove generated native files, independently managed nested
+projects, exported archives or Git history, nor does it commit removal.
+Like operational cleanup it requires that no other Laoban/Git writers are
+running; the delivery lock itself belongs to the tree being removed.
+
+The native CLI onboarding integration tests exercise initial acquisition,
+bootstrap/clipboard/review identity, deferred and ordinary receives, task
+restart, preview/removal, refusal and archive failure recovery.
+
 ## Start a development task
 
 ```powershell

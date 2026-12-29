@@ -65,7 +65,7 @@ test('admin help exposes moved commands; old and new paths use the same global o
     assert.equal(admin.stderr,'');
     assert.equal(admin.stdout.split('\n')[0],'Usage: laoban admin <command> [options]');
     const groups=[
-        ['Project maintenance',['init','migration','update','clean','clean-empty','zip']],
+        ['Project maintenance',['init','onboard','migration','update','clean','clean-empty','zip']],
         ['Project knowledge',['config','components','modules','module-graph','variables','scripts','templates']],
         ['Quality',['quality','architecture','debt','validate']],
         ['Execution history',['log','status','sessions','profile','metrics']],

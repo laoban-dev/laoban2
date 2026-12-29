@@ -4,6 +4,9 @@ import type {Scope} from './project-scope';
 import type {ThreadView} from './threads/registry';
 import type {TaskIdentity} from './task-init';
 import {loadTaskInit,taskHandover} from './task-init';
+import {onboardingPrompt} from './onboard-prompt';
+import {onboardTitle} from './onboard-model';
+import {onboardingReference} from './onboard-access';
 import {changeThread} from './threads/lifecycle';
 import {attentionActions,actionHeadings} from './attention-actions';
 import type {AttentionStage} from './attention-actions';
@@ -78,10 +81,13 @@ export async function prepareTaskHandover(s:PatchServices,context:ExecutionConte
     const a=s.patchAccess;
     return s.recordTaskHandover(q.root,task,action,context.clock.currentTime,async()=>{
         const init=await loadTaskInit(s.configFiles,q.root,s.formats);
-        const {prompt,handover}=await taskHandover(s.configFiles,q.root,init,task,extra);
+        const onboarding=task.title===onboardTitle&&/^onboarding-[a-f0-9]{12}$/.test(task.id);
+        const guidance=onboarding?[onboardingPrompt,extra].filter(Boolean).join('\n\n'):extra;
+        const {prompt,handover}=await taskHandover(s.configFiles,q.root,init,task,guidance);
         // Source capture stays outside the registry transaction lock.
         if(action==='restart'&&await a.head(q.root)!==q.head)throw Error('HEAD changed while preparing the handover; retry task restart');
-        const archive=await s.rebaseArchive(context,q.root,handover);
+        const reference=onboarding&&s.onboard?await onboardingReference(s.onboard):[];
+        const archive=await s.rebaseArchive(context,q.root,{...handover,members:[...handover.members,...reference]});
         if(action==='start')await a.lock(q.root,()=>changeThread(a,q.root,s.output,task.id,'start',task.title,q.gitDirectory),q.gitDirectory);
         else if(await a.head(q.root)!==q.head)throw Error('HEAD changed while preparing the handover; retry task restart');
         return {archive,prompt};

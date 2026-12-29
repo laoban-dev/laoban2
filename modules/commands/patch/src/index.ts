@@ -57,6 +57,7 @@ import {captureIntegrationImpact} from './evidence/integration';
 import type {PlannerEvidence} from './evidence/contract';
 import type {ImpactService,ImpactComparison} from '@laoban/module-discovery';
 import type {VerificationBatch} from './delivery/verification-batch';
+import type {OnboardAccess} from './onboard-access';
 
 export {parseManifest} from './delivery/manifest';
 export type {ChangeManifest} from './delivery/manifest';
@@ -92,6 +93,7 @@ export interface DeliverySession {readonly id:string;readonly rootCommand:string
 export interface DeliveryHistoryRecord extends SessionHistoryRecord {readonly liveDelivery?:Record<string,unknown>;readonly active?:boolean}
 export interface PatchServices extends ScopeServices,InboxServices {
     readonly patchAccess:PatchAccess;readonly output:Output;
+    readonly onboard?:OnboardAccess;
     readonly impactService?:ImpactService;
     readonly verifyPatch:(context:ExecutionContext,root:string,onSession:(id:string)=>void,parentSession:DeliverySession,failureContext?:ScriptInvocationEvidence,forceWorker?:boolean)=>Promise<void>;
     readonly recordDelivery:(root:string,action:DeliveryAction,result:DeliveryResult,work:(session:DeliverySession)=>Promise<void>)=>Promise<void>;
@@ -410,3 +412,6 @@ import {registerPlannerDiagnostic} from './planner/diagnostic';
 import type {RevisionHistory} from './planner/history';
 
 export {compactDeliveryHistoryRecord} from './evidence/impact-record';
+
+export {registerOnboardCommands} from './onboard-command';
+export type {OnboardAccess,OnboardServices} from './onboard-command';

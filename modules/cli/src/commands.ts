@@ -35,13 +35,13 @@ import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalFileRevision,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit,nativeInitServices} from '@laoban/node-init';
-import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess,profileGitProcesses} from '@laoban/node-git';
+import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess,profileGitProcesses,nativeOnboardGit} from '@laoban/node-git';
 import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive,archiveContainsMember} from '@laoban/zip-io';
 import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput,localSessionHistorySnapshotStore} from '@laoban/node-session';
-import {registerPatchCommands,patchSessions,compactDeliveryHistoryRecord} from '@laoban/command-patch';
-import type {PatchServices} from '@laoban/command-patch';
+import {registerPatchCommands,patchSessions,compactDeliveryHistoryRecord,registerOnboardCommands} from '@laoban/command-patch';
+import type {PatchServices,OnboardAccess} from '@laoban/command-patch';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
@@ -49,14 +49,16 @@ import {filesystemSessionData,withIncompleteSessionTimeout} from '@laoban/sessio
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCommandServices & CleanCommandServices &
-    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'|'impactService'> & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter};
+    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'|'impactService'> & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter;readonly onboard:OnboardAccess};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
     cli.option(root,'--clip','Copy output to clipboard');
-    registerPatchCommands(cli,root,{...services,...patchSessions(services)});
+    const patches={...services,...patchSessions(services)};
+    registerPatchCommands(cli,root,patches);
     const admin=cli.command(root,'admin');
     cli.description(admin,'Inspect and maintain Laoban projects');
+    registerOnboardCommands(cli,root,admin,patches);
     // Register the same handlers in admin and retain the previous paths invisibly.
     for(const [parent,hidden] of [[admin,false],[root,true]] as const){
         registerZipCommands(cli,root,services,parent,hidden);
@@ -85,7 +87,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
         }
     });
     cli.helpGroups(admin,[
-        {title:'Project maintenance',commands:['init','migration','update','clean','clean-empty','zip']},
+        {title:'Project maintenance',commands:['init','onboard','migration','update','clean','clean-empty','zip']},
         {title:'Project knowledge',commands:['config','components','modules','module-graph','variables','scripts','templates']},
         {title:'Quality',commands:['quality','architecture','debt','validate']},
         {title:'Execution history',commands:['log','status','sessions','profile','metrics']},
@@ -133,6 +135,9 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         ...nativeZipServices(walkProjectFilesWith,gitProjectRoot,localFiles,zipWriter,localGitSnapshot),init:nativeInitServices(init),...inspect,
         ...nativeMigrationServices(localFileAccess,loadWorkspace,formats,nativePathOperations,executors.syntax),
         completionAccess:nativeRemovalAccess(cleanup),
+        onboard:{...nativeOnboardGit,...nativeRemovalAccess(cleanup),resources:()=>init.defaultDemoSource().loadDemo('typescript'),
+            createConfig:(root,path,bytes)=>localMigrationAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries).create('.',path,bytes),
+            createText:createLocalTextFile,replaceText:replaceLocalTextFile},
         migrationWorkflowSource:()=>init.defaultDemoSource().loadDemo('typescript'),
         loadProposedMigrationWorkspace:(root,files)=>{
             if(!files.readDirectoryEntries)throw Error('Proposed workspace requires directory listings');

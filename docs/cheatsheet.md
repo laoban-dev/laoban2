@@ -128,7 +128,23 @@ These publication examples assume the standard npm-oriented workflows. Set the
 version separately; publication does not automatically bump it. Review Git
 status, credentials and registry settings before publishing.
 
+## Onboarding an existing project
+
+| Command | Purpose |
+| --- | --- |
+| `laoban admin onboard status` | Inspect build candidates and existing metadata |
+| `laoban admin onboard start --clip` | Commit minimal configuration and prepare the AI starter ZIP |
+| `laoban patch receive --defer-check` | Receive a delivery without starting verification |
+| `laoban patch verify` | Verify the integrated revision |
+| `laoban task restart "Onboarding" --clip` | Prepare fresh context for the next stage |
+| `laoban admin onboard remove --dry-run` | Preview removing Laoban metadata |
+| `laoban admin onboard remove` | Remove metadata, retaining native build files and source |
+
+See the [onboarding guide](onboarding.html) for the three stages and safety rules.
+
 ## Migration
+
+For a project without Laoban, see [Adding Laoban to an existing project](adopting-laoban.html).
 
 For an existing **Laoban 1** project:
 
