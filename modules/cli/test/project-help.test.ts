@@ -39,7 +39,7 @@ test('all root help forms show inherited descriptions once, before built-in comm
     const base=await runCli(root,[],forbidWorkspace);
     assert.equal(base.status,0,base.stderr);
     assert.equal(base.stderr,'');
-    assert.ok(base.stdout.startsWith('Laoban 2 — polish-project\n\nUsage: laoban <command> [options]\n\nScripts:\n'));
+    assert.ok(base.stdout.startsWith('Usage: laoban <command> [options]\n\nScripts:\n'));
     assert.doesNotMatch(base.stdout,/declared|availability|Internal step|--focus.*clean, config/);
     const rows=base.stdout.split('Scripts:\n')[1]!.split('\n\n')[0]!.split('\n');
     assert.deepEqual(rows.map(row=>row.trim().replace(/\s{2,}/g,'|')),['check|Inherited check','compile|Local compile','test|TypeScript tests','zip|Custom script named zip']);
@@ -85,7 +85,7 @@ test('no project and invalid project leave built-in help available; nested help 
     const child=join(root,'temp');
     await mkdir(child);
     const outside=await runCli(child,[]);
-    assert.equal(outside.status,0);assert.equal(outside.stderr,'');assert.match(outside.stdout,/Usage: laoban/);
+    assert.equal(outside.status,0);assert.equal(outside.stderr,'');assert.ok(outside.stdout.startsWith('Usage: laoban <command> [options]\n'));
     assert.doesNotMatch(outside.stdout,/Project:|Scripts:/);
     assert.deepEqual(await runCli(child,['--help']),outside);
     await writeFile(join(root,'.laoban','laoban.yaml'),'parents: [missing]');

@@ -31,7 +31,7 @@ export const commanderCli: CliTypeclass<Command> = {
 
 export interface HelpEntry {readonly term:string;readonly description:string}
 export interface HelpSection {readonly title:string;readonly entries:readonly HelpEntry[]}
-export interface RootHelpDetails {readonly heading?:string;readonly sections?:readonly HelpSection[]}
+export interface RootHelpDetails {readonly sections?:readonly HelpSection[]}
 
 /** Render the same registered commands and options, without duplicating their descriptions. */
 function compactRootHelp(root:Command,details:RootHelpDetails):string {
@@ -42,7 +42,7 @@ function compactRootHelp(root:Command,details:RootHelpDetails):string {
     const sections=[...(details.sections??[]),{title:'Commands',entries:commands},{title:'Options',entries:options}].filter(section=>section.entries.length);
     const width=Math.max(0,...sections.flatMap(section=>section.entries.map(entry=>entry.term.length)));
     const blocks=sections.map(section=>[section.title+':',...section.entries.map(entry=>'  '+entry.term.padEnd(width)+'  '+entry.description)].join('\n'));
-    return [details.heading??root.description(),'Usage: '+root.name()+' <command> [options]',...blocks].join('\n\n')+'\n';
+    return ['Usage: '+root.name()+' <command> [options]',...blocks].join('\n\n')+'\n';
 }
 
 /** Executable boundary: only this adapter constructs, configures and parses Commander. */
