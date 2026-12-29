@@ -32,6 +32,15 @@ execution, keeping command ownership distinct from report ownership and
 reusing the existing validation definition digest. Dispatch, recording and
 report collection remain in their existing effectful boundaries.
 
+## Command execution
+
+`command-execution.ts` owns a single recorded instance: mandatory log
+admission, report preflight, profiled dispatch, command observations and
+report collection. It reuses the session recorder and report handlers.
+Producer output tails exclude report diagnostics; structured report failures
+suppress redundant tails. Recording evidence remains separate from command
+outcomes, and scheduling and session lifecycle remain with the caller.
+
 ## Report collection
 
 The existing report extractor supplies raw fields to a pure observation

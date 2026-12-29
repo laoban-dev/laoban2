@@ -1,16 +1,15 @@
 import {errors,isErrors,isValue,value} from '@laoban/errors';
 import {findWorkspaceRoot} from '@laoban/config-discovery';
 import {normalPath} from '@laoban/module-discovery';
-import {candidateGraph,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,occurrence} from '@laoban/script-runner';
+import {candidateGraph,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers} from '@laoban/script-runner';
 import type {Candidate,ScriptRequest,CommandVisitor} from '@laoban/script-runner';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
-import {dispatch} from '@laoban/execution';
-import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,defaultSessionRecording} from '@laoban/session';
-import type {StatusRecord,OperationProfile} from '@laoban/session';
+import {createInstanceRecorder,runSession,defaultSessionRecording} from '@laoban/session';
+import type {StatusRecord} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {ScriptCommandServices,ScriptInvocationEvidence} from './index';
-import {prepareReports,collectReports} from './script-results';
+import {runCommandInstance} from './command-execution';
 import {reportOutcome,failureLogHints} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
@@ -174,42 +173,15 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
             const visit:CommandVisitor=async(candidate,_signal,task)=>{
                 if(compactValidation&&options.showCommand)context.output(show(candidate)+'\n');
                 else if(verification&&options.showCommand)services.error(show(candidate)+'\n');
-                const observations:string[]=[];
-                let tail='';const tailDecoder=capture?new TextDecoder():undefined;
-                let structured=false;
                 const check=capture?.script==='check';
                 const {identity,reports,ownerDirectory}=observationTargets({paths,root:workspace.root,members,
                     fallbackProject:workspace.projects[0].identity,displayDirectory,session,check,
                     digest:check?services.checkDefinitionDigest:undefined},candidate,logPath(candidate));
-                const result=await recorder.run(session,{id:identity.instance,path:logPath(candidate),directory:candidate.action.directory,
-                    exclusive:task.exclusive,quiet:!options.verbose&&candidate.action.quiet===true,...(options.showCommand&&!compact?{header:show(candidate)+'\n'}:{})},
-                    async sink=>{
-                        const prepared=await prepareReports(services.cleanup,reports);
-                        if(isErrors(prepared))return prepared;
-                        let operations:OperationProfile|undefined;
-                        const gitProfile=context.profiling('git');
-                        const execute=(env:Readonly<Record<string,string>>={})=>dispatch(services.executors,candidate.action.executor,
-                            {...candidate.action,env:{...sessionEnvironment(session,canonicalRoot,identity.instance,options.verbose),...env}},capture?async chunk=>{
-                                tail=(tail+tailDecoder!.decode(chunk.content,{stream:true})).slice(-2400);await sink(chunk);
-                            }:sink);
-                        const observed=await observeExecution(history,context.clock,candidate.action.status||!!candidate.action.results?.some(r=>'source' in r),
-                            candidate.target.scope==='workspace'?{...identity,workspaceStep:occurrence(candidate)}:identity,
-                            ()=>gitProfile.enabled&&services.profileGitProcesses?services.profileGitProcesses(execute,profile=>{
-                                operations=profile;
-                                for(const [name,samples] of Object.entries(profile.samples))for(const ns of samples)gitProfile.report(name,ns);
-                                if(profile.incomplete)services.error('Git process profile incomplete ('+profile.incomplete+' trace issue(s))\n');
-                            }):execute(),
-                            ownerDirectory,()=>operations);
-                        observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{
-                            if(!status.succeeded&&status.attribution?.module)failedPackages.add(status.attribution.module);
-                            if(capture){capture.status(status);if(!status.succeeded)structured ||= status.errors.length>0;}
-                        },capture?message=>capture.incomplete(message):undefined));
-                        return observed.command;
-                    });
-                if(capture&&(isErrors(result.command)||result.command.value.kind==='exited'&&result.command.value.code!==0)){
-                    capture.command(candidate.id,identity.logPath,show(candidate),isErrors(result.command)?result.command.errors:['Exit code '+(result.command.value.kind==='exited'?result.command.value.code:'unknown')],structured?'':tail+tailDecoder!.decode(),identity.attribution.module,structured,identity.script,identity.directory);
-                }
-                evidence.set(candidate.id,[...result.evidence,...observations]);
+                const result=await runCommandInstance({context,services,history,session,canonicalRoot,verbose:options.verbose,recorder,capture,failedPackages},
+                    candidate,{identity,reports,ownerDirectory},{id:identity.instance,path:logPath(candidate),directory:candidate.action.directory,
+                        exclusive:task.exclusive,quiet:!options.verbose&&candidate.action.quiet===true,...(options.showCommand&&!compact?{header:show(candidate)+'\n'}:{})},
+                    ()=>show(candidate));
+                evidence.set(candidate.id,result.evidence);
                 return result.command;
             };
             const publicationName='name' in request&&isPublicationScript(request.name)&&!options.verbose?request.name:undefined;
