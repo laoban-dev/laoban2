@@ -546,6 +546,12 @@ This is read-only. It does not start a session, acquire the integration lock,
 run checks, request a rebase or commission an investigation. The JSON output
 includes the normalised session evidence as well as the recommended actions.
 
+Integration and admission are independent read-only projections of the ordered
+task history. Integration requires a valid recorded revision and explicitly
+successful patch application; admission also describes rebase and ignored-present
+outcomes. Legacy manifestless integrations retain their recorded identity and
+impact where available, without inventing a manifest or an admission.
+
 A candidate is a lead, not proof of causation. The planner compares observations
 on reachable revisions, uses recorded impact where available and widens the
 candidate set when history, dependency graphs or coverage are uncertain.

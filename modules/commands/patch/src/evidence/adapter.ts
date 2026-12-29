@@ -6,9 +6,9 @@ import {taskPatches,recordedDelivery,resolutionActivities} from '../task-activit
 import {parseManifest} from '../delivery/manifest';
 import {sha} from '../delivery/validation';
 import {checkedRevision,verificationEvidence} from '../attention';
-import {readIntegrationImpact} from './impact-record';
+import {normaliseDeliveryFacts} from './delivery-facts';
 import {checkObservations} from './check-observations';
-import type {PlannerEvidence,IntegrationFact,AdmissionFact,VerificationFact,CheckFact} from './contract';
+import type {PlannerEvidence,VerificationFact,CheckFact} from './contract';
 
 /** Existing session records are the authority; do not invent graphs for old
  * deliveries. Details of a shared check belong only to its actual owner. */
@@ -17,22 +17,7 @@ export function normalisePlannerEvidence(records:readonly DeliveryHistoryRecord[
     const bySession=new Map(records.map(r=>[r.session,r])),patches=taskPatches(records,parseManifest,project);
     const taskByKey=new Map(patches.flatMap(p=>p.manifest?[[p.key,p.manifest.thread] as const]:[]));
     const patchBySession=new Map(patches.map(p=>[p.session,p]));
-    const integrations:IntegrationFact[]=[],admissions:AdmissionFact[]=[];
-    for(const patch of patches){
-        const raw=bySession.get(patch.session),d=raw&&recordedDelivery(raw);
-        if(!d)continue;
-        const revision=sha(patch.revision)?patch.revision:null,parent=sha(d.parentRevision)?d.parentRevision:null;
-        const title=patch.manifest?.thread??taskByKey.get(patch.key);
-        const task=title?{task:title}:{};
-        if(revision&&d.patchCheck===true){
-            integrations.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest?.change.attempt??null,
-                revision,parent,...(patch.started?{started:patch.started}:{}),...(patch.completed?{completed:patch.completed}:{}),...(patch.manifest?.resolves?.length?{resolves:patch.manifest.resolves}:{}),...readIntegrationImpact(d.impact,parent,revision)});
-        }
-        if(patch.manifest&&(patch.state==='ignored — present'||d.patchCheck===false||revision&&d.patchCheck===true)){
-            admissions.push({...task,session:patch.session,key:patch.key,number:patch.number,attempt:patch.manifest.change.attempt,
-                outcome:patch.state==='ignored — present'?'ignored-present':d.patchCheck===false?'rebase':'integrated',revision,supersedes:patch.manifest.supersedes??[]});
-        }
-    }
+    const {integrations,admissions}=normaliseDeliveryFacts(patches,bySession,taskByKey);
     const verification=new Map<string,VerificationFact>();
     const allowed=records.filter(r=>{
         const d=recordedDelivery(r);
