@@ -552,6 +552,13 @@ successful patch application; admission also describes rebase and ignored-presen
 outcomes. Legacy manifestless integrations retain their recorded identity and
 impact where available, without inventing a manifest or an admission.
 
+Verification projects only the owning session’s evidence. Ordered outcome
+rules distinguish pinned pass/fail, inconclusive results and unfinished
+checks; an explicit coverage observation takes precedence over recorded
+receipt scope. Active standalone observations and unfinished integrations
+retain their existing replacement and fallback order. Investigation receipts
+are projected independently without inferring proof of a correction.
+
 A candidate is a lead, not proof of causation. The planner compares observations
 on reachable revisions, uses recorded impact where available and widens the
 candidate set when history, dependency graphs or coverage are uncertain.
