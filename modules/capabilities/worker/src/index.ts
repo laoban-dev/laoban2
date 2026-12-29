@@ -18,6 +18,7 @@ export interface ScriptInvocation {
     readonly workspace:string;
     readonly session:string;
     readonly rootCommand:string;
+    readonly deliveryLabel?:string|undefined;
 }
 export interface Jcl {
     /** Independent JCL directory ID; the historic wire field is not a Laoban session ID. */
@@ -78,11 +79,23 @@ export function parseJcl(raw:unknown):Jcl {
     return {sessionId:j.sessionId,workerId:j.workerId,project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync}),...(j.script?{script:j.script}:{})};
 }
 export const isLive=(heartbeat:Heartbeat,now:number,expiryMs:number)=>heartbeat.timestamp>now-expiryMs;
-export async function discoverWorkers(store:WorkerStore,now:number,expiryMs:number):Promise<readonly WorkerView[]> {
+export async function discoverWorkerPool(store:WorkerStore,now:number,expiryMs:number) {
     const views=await store.workers();
     const live=views.filter(v=>isLive(v.heartbeat,now,expiryMs));
-    for(const v of views)if(!isLive(v.heartbeat,now,expiryMs))await store.removeExpired(v.registration.id,now-expiryMs);
-    return live;
+    const expired=views.filter(v=>!isLive(v.heartbeat,now,expiryMs));
+    for(const v of expired)await store.removeExpired(v.registration.id,now-expiryMs);
+    return {live,expired};
+}
+export async function discoverWorkers(store:WorkerStore,now:number,expiryMs:number):Promise<readonly WorkerView[]> {
+    return (await discoverWorkerPool(store,now,expiryMs)).live;
+}
+export const availableWorker=(v:WorkerView)=>v.heartbeat.execution===true&&v.heartbeat.status==='idle';
+export function workerPoolSummary(live:readonly WorkerView[],expired:readonly WorkerView[]):string {
+    const available=live.filter(availableWorker).length;
+    const busy=live.filter(v=>v.heartbeat.execution&&v.heartbeat.status==='busy').length;
+    const stopping=live.filter(v=>v.heartbeat.status==='stopping').length;
+    const other=live.length-available-busy-stopping;
+    return available+' available, '+busy+' busy, '+stopping+' stopping, '+other+' without execution capability, '+expired.length+' expired';
 }
 const failure=(e:unknown):JobResult=>({status:'failed',reason:e instanceof Error?e.message:String(e)});
 export interface WorkerCapabilities {
@@ -138,10 +151,10 @@ export async function runWorker(store:WorkerStore,registration:WorkerRegistratio
 /** Poll an individual offer. No reoffer/retry in this phase. A missing
  * registration is tolerated until the last observed heartbeat expires. */
 export async function awaitJob(store:WorkerStore,jcl:Jcl,clock:WorkerClock,timing:WorkerTiming,
-                               initial:Heartbeat,onPoll:()=>void|Promise<void>=()=>{}):Promise<JobResult|{readonly status:'rejected';readonly reason:string}> {
+                               initial:Heartbeat,onPoll:(heartbeat:Heartbeat)=>void|Promise<void>=()=>{}):Promise<JobResult|{readonly status:'rejected';readonly reason:string}> {
     let last=initial;
     for(;;){
-        await onPoll();
+        await onPoll(last);
         const state=await store.state(jcl.sessionId);
         if(state.admission?.status==='rejected')return state.admission;
         if(state.admission?.status==='accepted'&&state.result)return state.result;
@@ -166,14 +179,14 @@ export async function dispatchJob(store:WorkerStore,clock:WorkerClock,timing:Wor
     let cursor='',nextReport=clock.now();
     const report=(message:string)=>{if(clock.now()>=nextReport){waiting(message);nextReport=clock.now()+20000;}};
     for(;;){
-        const idle=(await discoverWorkers(store,clock.now(),timing.expiryMs))
-            .filter(w=>w.heartbeat.execution&&w.heartbeat.status==='idle').sort((a,b)=>a.registration.id.localeCompare(b.registration.id));
+        const pool=await discoverWorkerPool(store,clock.now(),timing.expiryMs);
+        const idle=pool.live.filter(availableWorker).sort((a,b)=>a.registration.id.localeCompare(b.registration.id));
         const worker=idle.find(w=>w.registration.id>cursor)??idle[0];
-        if(!worker){report('Waiting for an available environment worker');await clock.sleep(timing.pollMs);continue;}
+        if(!worker){report('Waiting for an available environment worker ('+workerPoolSummary(pool.live,pool.expired)+')');await clock.sleep(timing.pollMs);continue;}
         cursor=worker.registration.id;
         const job=await offer(worker);
-        const result=await awaitJob(store,job,clock,timing,worker.heartbeat,async()=>{
-            await poll(job);report('Waiting for worker '+worker.registration.name+' ('+job.sessionId+')');
+        const result=await awaitJob(store,job,clock,timing,worker.heartbeat,async heartbeat=>{
+            await poll(job);report('Waiting for worker '+worker.registration.name+' ('+job.sessionId+'; last heartbeat '+Math.floor(Math.max(0,clock.now()-heartbeat.timestamp)/1000)+'s ago)');
         });
         await poll(job);
         if(result.status!=='rejected')return {job,result};

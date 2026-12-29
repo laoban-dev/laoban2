@@ -196,3 +196,4 @@ export async function startLocalWorker(store:WorkerStore,reg:WorkerRegistration,
 export * from './repository-cache';
 
 export * from './script-execution';
+export * from './diagnostics';

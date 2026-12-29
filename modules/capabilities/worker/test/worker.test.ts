@@ -64,3 +64,27 @@ test('script JCL round-trips arbitrary names and template arguments; rejects rou
     ])assert.throws(()=>parseJcl(bad),/Invalid JCL/);
     assert.deepEqual(parseJcl({...job,sync:'none',args:[]}),{...job,sync:'none',args:[]});
 });
+
+test('queue reports actual pool capacity and retains the existing wait/offer behaviour',async()=>{
+    let now=0;
+    const messages:string[]=[];
+    const clock:WorkerClock={now:()=>now,sleep:async ms=>{now+=ms;}};
+    const execution=(id:string,status:Heartbeat['status'],timestamp=now):WorkerView=>({
+        registration:{id,name:id},heartbeat:{timestamp,status,execution:true}
+    });
+    const removed:string[]=[];
+    const store=storeWith({
+        workers:async()=>now===0?[execution('busy','busy'),execution('stopping','stopping'),
+            worker('sync-only',now),execution('expired','idle',-10)]:[execution('ready','idle')],
+        removeExpired:async id=>{removed.push(id);},
+        state:async()=>({admission:{status:'accepted'},result:{status:'succeeded',revision:job.sha}})
+    });
+    const offers:string[]=[];
+    const result=await dispatchJob(store,clock,timing,async w=>{
+        offers.push(w.registration.id);return {...job,workerId:w.registration.id};
+    },async()=>{},message=>messages.push(message));
+    assert.deepEqual(offers,['ready']);
+    assert.deepEqual(removed,['expired']);
+    assert.deepEqual(messages,['Waiting for an available environment worker (0 available, 1 busy, 1 stopping, 1 without execution capability, 1 expired)']);
+    assert.equal(result.result.revision,job.sha);
+});

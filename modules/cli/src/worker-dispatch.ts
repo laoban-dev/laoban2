@@ -100,12 +100,12 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
                 const inventory=w.heartbeat.repositories;
                 const plan=await worker.planLocalWorkerBundle(workspace,sha,inventory&&Object.hasOwn(inventory,project)?inventory[project]:undefined);
                 const job=await store.submitNew({workerId:w.registration.id,project,sha,args:scriptArguments(name,args,options),sync:plan.mode,
-                    script:{name,directory:relative(start),workspace:relative(workspace),session,rootCommand}},
+                    script:{name,directory:relative(start),workspace:relative(workspace),session,rootCommand,deliveryLabel:failure?.deliveryLabel}},
                     plan.mode==='none'?undefined:plan.writeBundle);
                 await failure?.onWorkerAssigned?.(w.registration.name);
                 context.output('Offered '+name+' '+sha+' to '+w.registration.name+' ('+plan.mode+'; '+job.sessionId+')\n');
                 return job;
-            },poll,message=>context.output(message+'\n'));
+            },poll,message=>context.output((failure?.deliveryLabel??name)+' — '+message+'\n'));
             consoles.get(job.sessionId)?.flush();
             const reportPath=await importWorkerEvidence(store.jobDirectory(job.sessionId),marker,session);
             if(reportPath){failure?.onReport?.(reportPath);context.output('Failure report: '+reportPath+'\n');}

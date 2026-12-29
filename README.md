@@ -108,6 +108,21 @@ machine-local configuration.
 An explicit rejection permits another offer; an ambiguous or accepted offer
 whose heartbeat expires fails without reassignment or local fallback. With no
 available worker the initiator waits and prints a message every 20 seconds.
+Waiting messages identify the script or delivery (including its allocated
+patch number when known) and show the observed available/busy/stopping pool
+capacity, or the assigned worker and its last heartbeat age.
+
+Run `laoban admin worker list` from another terminal to see capacity, heartbeat
+age, current JCL, script, exact requested revision and elapsed time since
+acceptance (from the acceptance file timestamp). When available, the existing
+JCL console supplies the last compact validation stage and last output age.
+This is an observation, not a guarantee that the stage is still executing;
+quiet output alone does not imply a stalled worker. Missing evidence is
+reported as unavailable. Expired registrations observed during that list are
+reported then cleaned up as before; this is not a historical worker log.
+`--json` retains the array of live registration/heartbeat records and adds
+per-worker diagnostic fields. No additional worker state or polling service
+is required. Restart workers to pick up application changes.
 Console output is streamed from the JCL; session logs are snapshotted there
 during execution, and complete session evidence and newly appended observations
 are imported into the initiating session after the result. Late evidence stays

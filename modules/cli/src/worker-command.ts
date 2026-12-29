@@ -1,3 +1,4 @@
+import {workerList} from './worker-diagnostics';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {reportOutcome,runWithObservability} from '@laoban/command-support';
@@ -55,8 +56,7 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
         options:[...options,{flags:'--json',description:'Emit JSON'}],
         action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             const {config,store}=await scope(o);
-            const views=await discoverWorkers(store,s.workerClock.now(),config.expiryMs);
-            s.output(o.json?JSON.stringify(views,null,2)+'\n':views.length?views.map(v=>v.registration.id+'  '+v.registration.name+'  '+v.heartbeat.status+(v.heartbeat.sessionId?'  '+v.heartbeat.sessionId:'')).join('\n')+'\n':'No live workers\n');
+            s.output(await workerList(store,s.workerClock.now(),config.expiryMs,!!o.json));
         })});
     registerCommand(cli,worker,{name:'sync',description:'Synchronise a worker to the developer repository’s committed HEAD (no command execution)',
         arguments:[{syntax:'<worker-id>'}],options,

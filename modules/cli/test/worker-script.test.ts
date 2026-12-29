@@ -159,6 +159,7 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     // The current ordinary check defaults to compact output. Its complete
     // command output is retained in the initiating delivery session.
     assert.match(delivery.stdout,/Worker check passed/);
+    assert.match(delivery.stdout,/Worker test — #\d+ \(attempt 1\) — Waiting for worker .*last heartbeat/);
     const deliverySession=(await readdir(join(marker,'sessions'))).find(id=>id.endsWith('-patch-receive'));
     assert.ok(deliverySession);
     const sessionRoot=join(marker,'sessions',deliverySession);
@@ -168,6 +169,8 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     assert.equal(JSON.parse(await readFile(join(project,'.laoban','state','checks',integrated+'.json'),'utf8')).state,'passed');
     const finalJobs=(await readdir(join(shared,'jcl'))).sort();
     assert.deepEqual((await store.state(finalJobs.at(-1)!)).result,{status:'succeeded',revision:integrated});
+    const deliveredJcl=JSON.parse(await readFile(join(shared,'jcl',finalJobs.at(-1)!,'jcl.json'),'utf8'));
+    assert.match(deliveredJcl.script.deliveryLabel,/^Worker test — #\d+ \(attempt 1\)$/);
     // Generic scripts may change their own checkout; changes are not copied
     // back, and success must not be confused with unchanged-source proof.
     stage('commit final check');

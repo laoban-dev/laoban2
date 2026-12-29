@@ -32,6 +32,7 @@ function intake(dispatch:boolean,names:string[],options:{move?:boolean;dirty?:bo
     const verifyPatch:PatchServices['verifyPatch']=async(_context,_root,onSession,_parent,evidence,worker)=>{
         if(!dispatch)assert.equal(locked,false);assert.equal(worker,dispatch);assert.ok(evidence?.delivery);
         const {filename,revision:checked}=evidence.delivery;
+        assert.match(evidence.deliveryLabel??'',/^Review — #\d+ \(attempt 1\)$/);
         events.push('check:'+filename);onSession('check-'+filename);
         if(dispatch){evidence.onWorkerDispatch?.();await evidence.onWorkerAssigned?.('worker');evidence.onWorkerRevision?.(options.wrongWorkerRevision?revision(9):checked);}
         if(options.move)head=revision(9);
