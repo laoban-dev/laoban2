@@ -39,7 +39,7 @@ function unverifiedLines(rows:readonly UnverifiedDelivery[],full:boolean):string
 export function formatResolutionPlan(project:string,plan:ResolutionPlan,full=false,decision?:ResolutionDecision):string{
     return renderResolutionPlan(project,projectPlan(plan,decision),full);
 }
-export function renderResolutionPlan(project:string,model:ReturnType<typeof projectPlan>,full=false):string{
+export function renderResolutionPlan(project:string,model:ReturnType<typeof projectPlan>,full=false,recommendation=''):string{
     const {plan,actionable,commissioned,insufficient,historical,ignored,currentUnattributed,legacy,queue,advice,operational}=model;
     const lines=['Resolution plan — '+project,'HEAD '+(full?plan.head:plan.head.slice(0,12))+' — '+plan.headVerification.toUpperCase()];
     if(plan.rebases.length)lines.push('', 'Rebase required ('+plan.rebases.length+')',...plan.rebases.map(r=>'  '+deliveryName(r)+(full?' ('+r.session+')':'')));
@@ -72,7 +72,8 @@ export function renderResolutionPlan(project:string,model:ReturnType<typeof proj
     if(currentUnattributed.length)lines.push('Current failed scope:',...currentUnattributed.slice(0,full?currentUnattributed.length:3).map(f=>'  '+describeFailure(f)));
     if(plan.ignoredRebases.length||ignored)lines.push('Ignored: '+plan.ignoredRebases.length+' rebase(s), '+ignored+' failure group(s) (evidence retained).');
     if(legacy.length)lines.push('', 'Other resolution handovers',...legacy.map(g=>'  #'+g[0]!.number+' '+(g[0]!.title??g[0]!.thread??'Unknown task')+' — '+g[0]!.state));
-    switch(advice.kind){
+    if(recommendation)lines.push(recommendation.trimEnd());
+    else switch(advice.kind){
         case 'resolve':lines.push(advice.number===undefined?'Next: laoban task resolve':'Next: laoban task resolve '+advice.number+' (or laoban task resolve)');break;
         case 'retry':lines.push('Next: verify current HEAD (laoban check --all --build).');break;
         case 'wait':lines.push('Verification pending; no completed result recorded. Verify when ready (laoban check --all --build).');break;

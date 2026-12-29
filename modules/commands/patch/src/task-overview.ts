@@ -49,9 +49,9 @@ export function formatHeadAdvice(advice:HeadAdvice):string{
         advice.kind==='inspect-plan'?'Inspect failure: laoban patch plan --full':
         advice.kind==='verified'?'Current HEAD verified.':'Verify HEAD: laoban check --all --build';
 }
-export function overviewHead(head:OverviewHead):string{
+export function overviewHead(head:OverviewHead,recommendation=''):string{
     const suffix=head.dirty?' (working tree dirty)':head.headMoved?' (HEAD moved)':'';
-    const next=formatHeadAdvice(headAdvice(head));
+    const next=head.check==='failed'&&recommendation?recommendation.trimEnd():formatHeadAdvice(headAdvice(head));
     const last=head.lastReceipt;
     return 'Tasks — '+head.project+'\nHEAD '+head.revision.slice(0,12)+' — '+head.check.toUpperCase()+suffix+'\n'+next+'\n'+
         (last?'Latest receipt: #'+last.number+' '+last.task+' — '+last.change+'\n':'');
@@ -86,8 +86,8 @@ function taskTableRows(rows:readonly TaskOverviewRow[],fullMessage:boolean):stri
             messageRows([title,compactPatchName(r.latest),r.result,'No outstanding action'],2,r.message,fullMessage);
     });
 }
-export function formatTaskOverview(head:OverviewHead,overview:ReturnType<typeof taskOverview>,recovered:readonly Recovery[],fullMessage=false):string{
-    const lines=[overviewHead(head)];
+export function formatTaskOverview(head:OverviewHead,overview:ReturnType<typeof taskOverview>,recovered:readonly Recovery[],fullMessage=false,recommendation=''):string{
+    const lines=[overviewHead(head,recommendation),head.check==='failed'?'':recommendation];
     if(head.check==='failed'&&overview.failedScopes.length)lines.push('Failed scope: '+overview.failedScopes.slice(0,3).join('; ')+'\n');
     if(!overview.rows.length)lines.push('No active development tasks.\n');
     else lines.push(historyTable([['TASK','PATCH FILE','COMMIT MESSAGE','RESULT','NEXT ACTION'],...taskTableRows(overview.rows,fullMessage)]));

@@ -514,12 +514,16 @@ number. Ignoring a failure changes only session evidence, not source or Git.
 Use `laoban task ignore 44,15,53` to accept several failures; all selectors
 are validated before recording individual ignore sessions.
 
-`laoban task resolve` is the everyday entry point. It prepares the next
-unrequested handover when evidence supports one. Otherwise it uses the same
-action decisions as patch/task status to guide the developer: for example,
-receive a reply, inspect a failed check, verify the revision, or explicitly
-accept an already-present delivery. Guidance does not create an investigation
-receipt or copy unrelated evidence to the clipboard.
+`laoban task resolve` is the everyday entry point. A linked correction for
+a current failed scope takes priority over an older pending verification or
+another investigation. Its actual admission blocker or in-progress state
+remains visible. Without a correction, investigate or inspect the current
+failed scope before other handovers, outstanding rebases, verification and
+ordinary new deliveries. Order within a handover priority is preserved.
+Explicit selectors still permit deliberate replay. On a failed HEAD,
+`patch status` and `task status` highlight the same next action; the JSON
+`recommendedAction` is also available from `patch plan`. Guidance does not
+create an investigation receipt or copy unrelated evidence to the clipboard.
 
 **Present** means the proposed patch would make no change, but delivery
 metadata does not establish integration. Run `laoban task resolve` for
@@ -898,8 +902,11 @@ still replay a prior handover.
 resolve, so inbox replies and legacy actions are included. Its JSON
 `resolutionQueue` is the ordered actionable handover list, also available
 in `patch status --json` and default `task status --json`. The plan's
-`investigationQueue` contains the scoped subset; failure attribution and
-historical evidence remain unchanged. Legacy direct delivery failures may
+`investigationQueue` contains the scoped subset; neither queue includes
+non-handover guidance. The separate `recommendedAction` contains the next
+operational action, which may be to receive an answer rather than commission
+another investigation. Failure attribution and historical evidence remain
+unchanged. Legacy direct delivery failures may
 still have a handover despite missing attribution evidence; the diagnostic
 retains that warning and shows the same command as status.
 

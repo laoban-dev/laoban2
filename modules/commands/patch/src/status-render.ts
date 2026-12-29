@@ -14,13 +14,15 @@ import {receiptGroups} from './status-model';
 import type {ResolutionDecision} from './attention-selection';
 import type {Recovery} from './recent-recoveries';
 import type {projectTaskOverview} from './task-overview-model';
+import {formatRecommendation} from './resolution-recommendation';
 
 export interface StatusOptions {json?:boolean;all?:boolean;full?:boolean;fullMessage?:boolean}
 
 export function renderPatchStatus(model:ReturnType<typeof projectPatchStatus>,o:StatusOptions,output:Output){
-    const {view,history,decision,outcomes,recent,visibleRecovered,visibleRecent,fullGroups,failedScopes,failureSession}=model;
-    if(o.json){output(JSON.stringify({...view,items:view.items.map(attentionItemJson),resolutionQueue:resolutionQueue(decision),recent,recovered:visibleRecovered,actions:formatAttentionActions(outcomes,history)},null,2)+'\n');return;}
+    const {view,history,decision,outcomes,recent,visibleRecovered,visibleRecent,fullGroups,failedScopes,failureSession,next}=model;
+    if(o.json){output(JSON.stringify({...view,items:view.items.map(attentionItemJson),resolutionQueue:resolutionQueue(decision),recommendedAction:next,recent,recovered:visibleRecovered,actions:formatAttentionActions(outcomes,history)},null,2)+'\n');return;}
     output('HEAD '+view.revision.slice(0,12)+' — '+view.check.toUpperCase()+(view.dirty?' (working tree dirty)':view.headMoved?' (HEAD moved)':'')+'\n');
+    if(view.check==='failed'&&next)output(formatRecommendation(next));
     if(!o.full){
         if(failureSession){
             for(const f of failedScopes)
@@ -76,14 +78,15 @@ export function renderThreads(rows:ReturnType<typeof projectThreads>,o:StatusOpt
     }
 }
 export function renderTaskStatus(model:ReturnType<typeof projectTaskStatus>,overview:ReturnType<typeof projectTaskOverview>|undefined,recovered:readonly Recovery[],decision:ResolutionDecision,pattern:string|undefined,o:StatusOptions,output:Output){
-    const {rows,head,details}=model;
+    const {rows,head,details,next}=model;
     if(pattern!==undefined&&!rows.length){output('No matching development tasks.\n');return;}
     if(overview){
         const formatted=formatOverview(overview,!o.json);
-        if(o.json){output(JSON.stringify({head,overview:formatted,resolutionQueue:resolutionQueue(decision),recovered:recovered.slice(0,5),tasks:rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)}))},null,2)+'\n');return;}
-        output(formatTaskOverview(head,formatted,recovered,o.fullMessage));return;
+        if(o.json){output(JSON.stringify({head,overview:formatted,resolutionQueue:resolutionQueue(decision),recommendedAction:next,recovered:recovered.slice(0,5),tasks:rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)}))},null,2)+'\n');return;}
+        output(formatTaskOverview(head,formatted,recovered,o.fullMessage,head.check==='failed'?formatRecommendation(next):''));return;
     }
-    if(o.json){output(JSON.stringify({tasks:rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)}))},null,2)+'\n');return;}
+    if(o.json){output(JSON.stringify({recommendedAction:next,tasks:rows.map(r=>({...r,attention:r.attention.map(attentionItemJson)}))},null,2)+'\n');return;}
+    if(head.check==='failed'&&next)output(formatRecommendation(next));
     if(!rows.length){output('No active development tasks.\n');return;}
     for(const t of details){
         output('\nTask: '+t.title+' ('+t.id+')\n');

@@ -3,6 +3,7 @@ import {canResolve,canCommissionShared,canIgnorePresent,decideResolution,handove
 import type {ResolutionDecision} from './attention-selection';
 import {attemptSelector} from './inbox/present-acceptance';
 import {attentionKey} from './attention-identity';
+import {currentFailureScope} from './planner/current-failure';
 import type {AttentionItem} from './index';
 import type {ResolutionLink,TaskPatch} from './task-activity';
 
@@ -66,9 +67,41 @@ export function attentionOutcomes(items:readonly AttentionItem[],links:readonly 
 }
 
 export type ResolutionAction={kind:'handover';item:AttentionItem}|{kind:'guide';outcome:AttentionOutcome}|{kind:'none'};
-/** Handovers retain their established chronological order. When there is no
- * new handover, guide the developer using the same outcomes as status. */
-export function resolutionAction(view:Parameters<typeof selectFailure>[0],decision:ResolutionDecision,selector?:string):ResolutionAction{
+type ResolutionView=Parameters<typeof selectFailure>[0]&{check?:string;session?:string|undefined};
+const guide=(outcome:AttentionOutcome):ResolutionAction=>({kind:'guide',outcome});
+const handover=(item:AttentionItem):ResolutionAction=>({kind:'handover',item});
+
+/** Prioritise corrections for the current failed scope, not merely the most
+ * recent receipt. Preserve the planner's ordering within each priority. */
+function automaticAction(view:ResolutionView,decision:ResolutionDecision,outcomes:AttentionOutcomes,guidance:readonly AttentionOutcome[]):ResolutionAction{
+    const {item:current,reference}=currentFailureScope(view.plan,view.check==='failed'?view.session:undefined);
+    const responses=new Set(decision.responses.linked.filter(l=>l.target?current(l.target):reference(l.link.target)).map(l=>attentionKey(l.response)));
+    const ready=guidance.find(o=>responses.has(attentionKey(o.item))&&o.action.kind==='receive');
+    if(ready)return guide(ready);
+    const queued=decision.queue.map(group=>group[0]!);
+    const correction=guidance.find(o=>responses.has(attentionKey(o.item))&&o.action.kind!=='verify');
+    if(correction)return guide(correction);
+    const candidate=decision.queue.find(group=>group.some(i=>current(i)||responses.has(attentionKey(i))))?.[0];
+    if(candidate)return handover(candidate);
+    const investigation=guidance.find(o=>current(o.item)&&o.action.kind==='inspect-failure');
+    if(investigation)return guide(investigation);
+    if(queued[0])return handover(queued[0]);
+    const next=guidance.find(o=>o.action.kind==='ignore-present'||o.action.kind==='clean-workspace'||o.action.kind==='recover-delivery')??
+        outcomes.resolutionReceived.find(o=>o.action.kind==='receive')??
+        guidance.find(o=>o.action.kind==='verify')??guidance.find(o=>o.action.kind!=='wait')??guidance[0];
+    // A known failing HEAD is not made green by re-running an older pending
+    // check. If the current investigation is commissioned, show its state.
+    if(next?.action.kind==='verify'){
+        const awaiting=[...outcomes.resolutionRequested,...outcomes.needsAttention].find(o=>current(o.item));
+        if(awaiting)return guide(awaiting);
+        if(view.check==='failed'||view.plan?.headVerification==='failed')return {kind:'none'};
+    }
+    return next?guide(next):{kind:'none'};
+}
+
+/** Explicit selections still support deliberate replay; automatic resolution
+ * and status consume exactly the same recommendation. */
+export function resolutionAction(view:ResolutionView,decision:ResolutionDecision,selector?:string):ResolutionAction{
     const outcomes=attentionOutcomes(view.items,view.links??[],[],decision);
     const guidance=[...outcomes.needsAttention,...outcomes.resolutionReceived,...outcomes.incoming,...outcomes.inProgress]
         .filter(o=>!isInvestigated(o.item));
@@ -82,8 +115,5 @@ export function resolutionAction(view:Parameters<typeof selectFailure>[0],decisi
         if(matches[0])return {kind:'guide',outcome:matches[0]};
         return {kind:'handover',item:selectFailure(view,selector)};
     }
-    const item=decision.queue[0]?.[0];
-    if(item)return {kind:'handover',item};
-    const next=guidance.find(o=>o.action.kind==='ignore-present')??guidance.find(o=>o.action.kind!=='wait')??guidance[0];
-    return next?{kind:'guide',outcome:next}:{kind:'none'};
+    return automaticAction(view,decision,outcomes,guidance);
 }

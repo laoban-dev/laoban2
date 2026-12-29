@@ -8,6 +8,8 @@ import {scope} from '../project-scope';
 import {operationalPlan,resolutionDecision,resolutionQueue} from '../attention-selection';
 import {renderResolutionPlan} from './format-plan';
 import {projectPlan} from './plan-outcomes';
+import {resolutionAction} from '../attention-outcomes';
+import {recommendation,formatRecommendation} from '../resolution-recommendation';
 
 /** Read the same operational snapshot as status and resolve. No session
  * allocation, archive, lock or write. */
@@ -20,10 +22,11 @@ export function registerPlannerDiagnostic<C>(cli:CliTypeclass<C>,root:C,parent:C
             const view=await inspect(q);
             if(!view.plan||!view.normalised)throw Error('Planner evidence acquisition unavailable');
             const decision=resolutionDecision(view),plan=operationalPlan(view.plan,decision);
+            const next=recommendation(resolutionAction(view,decision));
             if(options.json){
                 const {outstanding,recovered}=plan.verificationAssessment;
                 const report={...plan,verificationAssessment:{outstanding,recovered}};
-                services.output(JSON.stringify({project:q.project,plan:report,evidence:view.normalised,resolutionQueue:resolutionQueue(decision)},null,2)+'\n');return;}
-            services.output(renderResolutionPlan(q.project,projectPlan(plan,decision),options.full));
+                services.output(JSON.stringify({project:q.project,plan:report,evidence:view.normalised,resolutionQueue:resolutionQueue(decision),recommendedAction:next},null,2)+'\n');return;}
+            services.output(renderResolutionPlan(q.project,projectPlan(plan,decision),options.full,formatRecommendation(next)));
         })});
 }

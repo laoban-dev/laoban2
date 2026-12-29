@@ -196,8 +196,8 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
     const decision=resolutionDecision(view),chosen={...view,decision};
     const action=resolutionAction(chosen,decision,selector);
     if(action.kind==='guide'){
-        const {item,action:next}=action.outcome;
-        s.output((item.number===undefined?'':'#'+item.number+' — ')+itemTask(item)+'\n'+item.filename+' — '+item.state+'\n'+
+        const {item,action:next,resolves}=action.outcome;
+        s.output((item.number===undefined?'':'#'+item.number+' — ')+itemTask(item)+'\n'+item.filename+' — '+item.state+(resolves.length?' (correction for '+resolves.map(n=>'#'+n).join(', ')+')':'')+'\n'+
             (item.reason?item.reason+'\n':'')+formatResolutionGuidance(next));
         return;
     }

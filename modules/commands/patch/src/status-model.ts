@@ -1,11 +1,12 @@
 import type {AttentionView,AttentionItem} from './index';
 import {resolutionDecision,canResolve} from './attention-selection';
 import type {ResolutionDecision} from './attention-selection';
-import {attentionOutcomes,active,nextActionDecision} from './attention-outcomes';
+import {attentionOutcomes,active,nextActionDecision,resolutionAction} from './attention-outcomes';
 import type {NextAction,AttentionOutcomes} from './attention-outcomes';
 import {isIgnored,isRequested,awaitingReceipt} from './attention-receipts';
 import {recentRecoveries} from './recent-recoveries';
 import type {Recovery} from './recent-recoveries';
+import {recommendation} from './resolution-recommendation';
 
 export const acquireRecoveries=(view:AttentionView)=>recentRecoveries(view.history,view.evidence,view.links,view.revision,view.ancestor,view.history.length,view.plan?.verificationAssessment);
 export const visibleRecoveries=(items:readonly AttentionItem[],recovered:readonly Recovery[])=>recovered.filter(r=>
@@ -40,7 +41,7 @@ export function projectPatchStatus(snapshot:AttentionView,recovered:readonly Rec
     ] as const:[];
     const fullGroups=groups.map(([title,items])=>({title,rows:items.map(item=>detailOutcome(item,decision))}));
     const failedScopes=plan?.headVerification==='failed'&&view.session?plan.failures.filter(f=>f.failure.stable&&f.observedSessions.includes(view.session!)).slice(0,3):[];
-    return {view,history,decision,outcomes,recent,visibleRecovered,visibleRecent,fullGroups,failedScopes,
+    return {view,history,decision,outcomes,next:recommendation(resolutionAction(snapshot,decision)),recent,visibleRecovered,visibleRecent,fullGroups,failedScopes,
         failureSession:plan?.headVerification==='failed'?view.session:undefined};
 }
 
@@ -80,5 +81,5 @@ export function projectTasks(view:AttentionView,pattern:string|undefined,all=fal
 
 export function projectTaskStatus(view:AttentionView,pattern:string|undefined,all:boolean,decision:ResolutionDecision,detail=false){
     const {rows,head}=projectTasks(view,pattern,all);
-    return {rows,head,details:detail?rows.map(row=>({...row,actions:row.attention.map(i=>detailOutcome(i,decision))})):[]};
+    return {rows,head,next:pattern===undefined?recommendation(resolutionAction(view,decision)):undefined,details:detail?rows.map(row=>({...row,actions:row.attention.map(i=>detailOutcome(i,decision))})):[]};
 }
