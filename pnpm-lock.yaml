@@ -427,6 +427,9 @@ importers:
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
+      '@laoban/validate':
+        specifier: workspace:*
+        version: link:../../utils/validate
     devDependencies:
       '@laoban/filesystem-local':
         specifier: workspace:*

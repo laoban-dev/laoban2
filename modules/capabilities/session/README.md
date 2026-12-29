@@ -189,6 +189,11 @@ pnpm --filter '@laoban/session' test
 
 ## Durable status and profile observations
 
+Both JSON decoders share ordered, pure validation of observation identity and
+optional evidence fields before constructing a typed observation. The first
+invalid common field retains its historical diagnostic; status outcomes and
+profile intervals are validated only after common identity succeeds.
+
 The schema-1 record format and dispatch decorator are ported from the Haskell
 session library. `ObservationStore` appends typed records; `ObservationSource`
 reads and validates them independently. Neither port knows about scheduling

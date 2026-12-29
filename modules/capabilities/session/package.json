@@ -4,7 +4,8 @@
   "dependencies": {
     "@laoban/errors": "workspace:*",
     "@laoban/execution": "workspace:*",
-    "@laoban/filesystem": "workspace:*"
+    "@laoban/filesystem": "workspace:*",
+    "@laoban/validate": "workspace:*"
   },
   "devDependencies": {
     "@laoban/filesystem-local": "workspace:*"

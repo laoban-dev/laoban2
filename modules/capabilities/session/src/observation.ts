@@ -2,6 +2,8 @@
 import {errors,value,isErrors,makeErrorFromException} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ExecutionResult} from '@laoban/execution';
+import {combineValidators} from '@laoban/validate';
+import type {Validator} from '@laoban/validate';
 
 export interface ObservationAttribution {
     readonly project:string;
@@ -110,26 +112,61 @@ const texts=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(text);
 export const validObservationLogPath=(x:unknown):x is string=>typeof x==='string'&&/^logs\/(?:module|project)-[A-Za-z0-9@._~%-]+\/[A-Za-z0-9@._~%-]+[.]log$(?![\s\S])/.test(x)&&!x.split('/')[1]!.endsWith('.');
 export const validObservationSession=(x:unknown):x is string=>typeof x==='string'&&/^[0-9][A-Za-z0-9_-]{0,99}$/.test(x);
 const nullableText=(x:unknown):x is string|null=>x===null||text(x);
-const validAttribution=(x:unknown):x is ObservationAttribution=>object(x)&&text(x.project)&&
+type RawObservation=Readonly<Record<string,unknown>>;
+type LegacyAttribution=Pick<ObservationAttribution,'project'>&Partial<Omit<ObservationAttribution,'project'>>;
+type ValidatedObservation=Omit<Observation,'attribution'>&{readonly attribution?:LegacyAttribution|null};
+
+const validAttribution=(x:unknown):boolean=>object(x)&&text(x.project)&&
     (x.module===undefined||nullableText(x.module))&&(x.component===undefined||nullableText(x.component));
+const validStep=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=1;
+const validFinishedAt=(x:unknown)=>text(x)&&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(x)&&Number.isFinite(Date.parse(x))&&
+    new Date(x).toISOString().slice(0,19)===x.slice(0,19);
+const validIdentity=(r:RawObservation)=>validObservationSession(r.session)&&text(r.instance)&&text(r.invocation)&&
+    text(r.script)&&validStep(r.step)&&text(r.directory)&&validFinishedAt(r.finishedAt);
+const validInvocationId=(x:unknown)=>text(x)&&/^\d+-[A-Za-z0-9_-]+$/.test(x);
+const validCheckDefinition=(x:unknown)=>text(x)&&/^v[12]:[a-f0-9]{64}$/.test(x);
+const validWorkspaceStep=(r:RawObservation)=>text(r.workspaceStep)&&!!r.workspaceStep&&
+    object(r.attribution)&&r.attribution.module===null&&r.reportSource===undefined;
+const validReportSource=(x:unknown)=>object(x)&&text(x.instance)&&text(x.project)&&
+    nullableText(x.module)&&text(x.file)&&(x.archive===undefined||text(x.archive));
+
+const observationRule=(valid:(r:RawObservation)=>boolean,message:string):Validator<RawObservation>=>
+    ()=>r=>valid(r)?[]:[message];
+const optionalObservationField=(field:keyof Observation,valid:(value:unknown)=>boolean,message:string)=>
+    observationRule(r=>r[field]===undefined||valid(r[field]),message);
+
+// Preserve the decoder's diagnostic priority. In particular a workspace step
+// requires explicit project ownership and cannot also be a module report.
+const commonRules=combineValidators(
+    observationRule(validIdentity,'Invalid observation identity or finishedAt'),
+    optionalObservationField('invocationId',validInvocationId,'Invalid observation invocation ID'),
+    observationRule(r=>r.workspaceStep===undefined||validWorkspaceStep(r),'Invalid workspace step identity'),
+    optionalObservationField('checkDefinition',validCheckDefinition,'Invalid check definition identity'),
+    optionalObservationField('command',text,'Invalid observation command'),
+    optionalObservationField('logPath',validObservationLogPath,'Invalid observation log path'),
+    observationRule(r=>r.attribution==null||validAttribution(r.attribution),'Invalid observation attribution'),
+    optionalObservationField('reportSource',validReportSource,'Invalid report source')
+)('observation');
+
+/** Project the validated fields only; legacy attribution omissions become null.
+ * Report source is retained as recorded, including any extra fields. */
+function observationFromValidated(r:ValidatedObservation):Observation{
+    const {session,instance,invocation,script,step,directory,finishedAt,attribution,command,checkDefinition,workspaceStep,invocationId,logPath,reportSource}=r;
+    return {...(command===undefined?{}:{command}),...(checkDefinition===undefined?{}:{checkDefinition}),
+        ...(workspaceStep===undefined?{}:{workspaceStep}),...(invocationId===undefined?{}:{invocationId}),
+        ...(logPath===undefined?{}:{logPath}),...(reportSource===undefined?{}:{reportSource}),
+        schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
+        ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})};
+}
+
 function decodeCommon(input:unknown):ErrorsOr<Observation>{
     if(!object(input))return errors('Expected observation object');
     if(input.schemaVersion!==1)return errors('Unsupported observation schemaVersion '+String(input.schemaVersion));
-    const {session,instance,invocation,invocationId,script,step,directory,finishedAt,attribution,reportSource,logPath,workspaceStep,checkDefinition,command}=input;
-    if(!validObservationSession(session)||!text(instance)||!text(invocation)||!text(script)||typeof step!=='number'||
-        !Number.isSafeInteger(step)||step<1||!text(directory)||!text(finishedAt)||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(finishedAt)||!Number.isFinite(Date.parse(finishedAt))||new Date(finishedAt).toISOString().slice(0,19)!==finishedAt.slice(0,19))
-        return errors('Invalid observation identity or finishedAt');
-    if(invocationId!==undefined&&(!text(invocationId)||!/^\d+-[A-Za-z0-9_-]+$/.test(invocationId)))return errors('Invalid observation invocation ID');
-    if(workspaceStep!==undefined&&(!text(workspaceStep)||!workspaceStep||!object(attribution)||attribution.module!==null||reportSource!==undefined))
-        return errors('Invalid workspace step identity');
-    if(checkDefinition!==undefined&&(!text(checkDefinition)||!/^v[12]:[a-f0-9]{64}$/.test(checkDefinition)))return errors('Invalid check definition identity');
-    if(command!==undefined&&!text(command))return errors('Invalid observation command');
-    if(logPath!==undefined&&!validObservationLogPath(logPath))return errors('Invalid observation log path');
-    if(attribution!=null&&!validAttribution(attribution))return errors('Invalid observation attribution');
-    if(reportSource!==undefined&&(!object(reportSource)||!text(reportSource.instance)||!text(reportSource.project)||!nullableText(reportSource.module)||!text(reportSource.file)||(reportSource.archive!==undefined&&!text(reportSource.archive))))return errors('Invalid report source');
-    return value({...(command===undefined?{}:{command}),...(checkDefinition===undefined?{}:{checkDefinition}),...(workspaceStep===undefined?{}:{workspaceStep:workspaceStep as string}),...(invocationId===undefined?{}:{invocationId:invocationId as string}),...(logPath===undefined?{}:{logPath:logPath as string}),...(reportSource===undefined?{}:{reportSource:reportSource as NonNullable<ObservationIdentity['reportSource']>}),schemaVersion:1,session,instance,invocation,script,step,directory,finishedAt,
-        ...(attribution==null?{}:{attribution:{project:attribution.project,module:attribution.module??null,component:attribution.component??null}})});
+    const first=commonRules(input)[0];
+    if(first!==undefined)return errors(first);
+    // All fields of this shape are established by the schema and rules above.
+    return value(observationFromValidated(input as RawObservation&ValidatedObservation));
 }
 export function decodeStatus(input:unknown):ErrorsOr<StatusRecord>{
     const decoded=decodeCommon(input);if(isErrors(decoded))return decoded;
