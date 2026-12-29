@@ -41,10 +41,10 @@ function requireProjectName(config:unknown):string{
         throw Error('Expected explicit project name in .laoban/laoban.yaml');
     return config.name;
 }
-type Options={directory?:string;config?:string;name?:string;registrationId?:string;json?:boolean;follow?:boolean;jcl?:string};
+type Options={directory?:string;config?:string;name?:string;registrationId?:string;cacheDirectory?:string;json?:boolean;follow?:boolean;jcl?:string};
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
     const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
-    registerWorkerManagement(cli,worker,s.output);
+    registerWorkerManagement(cli,worker,s.output,s.error);
     const options=[{flags:'--directory <path>',description:'Start workspace discovery here'},
         {flags:'--config <path>',description:'Explicit machine runtime configuration (no workspace discovery required)'}];
     const workspace=async(o:Options)=>reportOutcome(await findWorkspaceRoot(s.configFiles,o.directory??s.cwd()),s.error);
@@ -57,12 +57,13 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
         return {directory,config,runtime,store:await s.workerStore(shared)};
     };
     registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and scripts)',
-        options:[...options,{flags:'--name <name>',description:'Persistent worker name (omit for an automatically named temporary worker)'},{flags:'--registration-id <id>',description:'Explicit unique service-launch registration ID'}],
+        options:[...options,{flags:'--name <name>',description:'Persistent worker name (omit for an automatically named temporary worker)'},{flags:'--registration-id <id>',description:'Explicit unique service-launch registration ID'},{flags:'--cache-directory <path>',description:'Explicit managed worker cache generation'}],
         action:async(_args:[],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
             const {directory,config,store,runtime}=await scope(o);
             if(o.registrationId!==undefined&&(!validId(o.registrationId)||!o.name))throw Error('A service registration requires a valid ID and explicit name');
             const reg=o.registrationId===undefined?s.workerRegistration(o.name):{id:o.registrationId,name:o.name!};
-            const workingDirectory=o.name===undefined?undefined:
+            if(o.cacheDirectory!==undefined&&!o.registrationId)throw Error('An explicit cache generation requires a service registration');
+            const workingDirectory=o.cacheDirectory!==undefined?s.configFiles.paths.resolve(directory,o.cacheDirectory):o.name===undefined?undefined:
                 config.workingDirectory?s.configFiles.paths.resolve(directory,config.workingDirectory):s.defaultWorkerWorkspace();
             const cacheKind=workingDirectory===undefined?'temporary':'persistent';
             await s.startWorker(store,reg,config,()=>s.output('Worker '+reg.name+' registered (ID: '+reg.id+'; '+cacheKind+' cache; Git synchronisation and scripts)\n'),workingDirectory,runtime,launch);

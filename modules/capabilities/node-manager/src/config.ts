@@ -42,7 +42,8 @@ export async function readState(m:Machine):Promise<ManagerState>{
     const s=await readJson<ManagerState>(statePath(m));
     if(!s||!validVersion(s.version)||typeof s.desiredRunning!=='boolean'||
         (s.pending&&(!validVersion(s.pending.previous)||!validVersion(s.pending.target)||typeof s.pending.wasRunning!=='boolean'||
-            ![s.pending.previous,s.pending.target].includes(s.version))))throw Error('Invalid or missing manager state');
+            ![s.pending.previous,s.pending.target].includes(s.version)||
+            (s.pending.phase!==undefined&&(s.pending.phase!=='rollback-restored'||s.version!==s.pending.previous)))))throw Error('Invalid or missing manager state');
     return s;
 }
 export const saveState=(m:Machine,s:ManagerState,rename:RenameFile)=>writeJson(statePath(m),s,rename);

@@ -1,4 +1,4 @@
-import {mkdir,readFile,writeFile,rm,lstat,readdir} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rm,lstat,readdir,link} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {dirname,join} from 'node:path';
 import type {RenameFile} from '@laoban/filesystem';
@@ -19,4 +19,17 @@ export async function writeJson(path:string,data:unknown,rename:RenameFile):Prom
 export async function dirs(path:string):Promise<string[]>{
     try{return (await readdir(path,{withFileTypes:true})).filter(e=>e.isDirectory()).map(e=>e.name).sort();}
     catch(e){if(missing(e))return [];throw e;}
+}
+
+/** Local NTFS/POSIX journal: publish a complete immutable file without replacing another writer. */
+export async function writeLocalOnce(path:string,data:unknown):Promise<void>{
+    const temp=path+'.'+randomUUID()+'.tmp';
+    try{
+        await writeFile(temp,JSON.stringify(data)+'\n',{flag:'wx'});
+        try{await link(temp,path);}
+        catch(e){
+            if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;
+            if(JSON.stringify(await readJson(path))!==JSON.stringify(data))throw Error('Conflicting management result: '+path);
+        }
+    }finally{await rm(temp,{force:true});}
 }

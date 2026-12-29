@@ -22,7 +22,7 @@ export function definition(m:Machine,manager:boolean):ServiceDefinition{
     const process=(command:string)=>({executable:m.node,args:[m.managerEntry,command,'--config',m.config],workingDirectory:m.root});
     return {id:manager?managerId(m):workerId(m),displayName:(manager?'Laoban manager ':'Laoban worker ')+m.name,
         process:process(manager?'run-manager':'run-worker'),gracefulStop:process(manager?'request-manager-stop':'request-worker-stop'),
-        startup:manager?'automatic':'manual',restartOnFailure:{delayMs:30_000},stopTimeoutMs:30*60_000};
+        startup:manager?'automatic':'manual',...(manager?{restartOnFailure:{delayMs:30_000}}:{}),stopTimeoutMs:30*60_000};
 }
 async function install(services:ServiceManager,d:ServiceDefinition){
     if(valueOrThrow(await services.status(d.id))==='absent')valueOrThrow(await services.install(d));
@@ -31,7 +31,7 @@ export async function installMachine(m:Machine,version:string,access:ManagerAcce
     if(!validVersion(version))throw Error('Expected exact Laoban version');
     await mkdir(runDirectory(m),{recursive:true});
     if(await readJson(statePath(m))===undefined){await stageRelease(m,version,access.rename);await saveState(m,{version,desiredRunning:true},access.rename);}
-    else await readState(m); // never overwrite an existing active version
+    else await stageRelease(m,(await readState(m)).version,access.rename); // verify or repair the selected release, never overwrite the pointer
     const services=machineServices(m,access);
     await install(services.worker,definition(m,false));await install(services.manager,definition(m,true));
 }

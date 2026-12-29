@@ -32,19 +32,19 @@ test('duplicate request admission and lost shared result never repeat privileged
     assert.deepEqual(await f.store.requests('worker1'),[r]);
     let executed=0;
     const execute=async()=>{executed++;return 'updated';};
-    const first=await handleRequest(f.store,f.journal,r,execute);
+    const first=await handleRequest(f.store,f.journal,r,execute,()=>1000);
     assert.equal(first.status,'succeeded');assert.equal(executed,1);
     const shared=join(f.root,'shared','managers','worker1','requests',r.id,'result.json');
     await rm(shared);
-    assert.deepEqual(await handleRequest(f.store,f.journal,r,execute),first);
+    assert.deepEqual(await handleRequest(f.store,f.journal,r,execute,()=>1000),first);
     assert.equal(executed,1);assert.deepEqual(await f.store.requests('worker1'),[]);
     assert.deepEqual(JSON.parse(await readFile(shared,'utf8')),first);
 });
 test('manager restart after persisted admission records ambiguous failure rather than reexecution',async t=>{
     const f=await fixture(t),r=await f.request();
     await f.store.submit(r);assert.equal(await f.journal.claim(r),true);
-    const result=await handleRequest(f.store,f.journal,r,async()=>{assert.fail('must not execute twice');});
-    assert.equal(result.status,'failed');assert.match(result.message,/interrupted/);
+    const result=await handleRequest(f.store,f.journal,r,async()=>{assert.fail('must not execute twice');},()=>1000);
+    assert.equal(result.status,'unknown');assert.match(result.message,/interrupted/);
 });
 test('six-manager rolling operation waits for each result before offering the next and stops at failure',async t=>{
     const f=await fixture(t),requests=await Promise.all(Array.from({length:6},(_,i)=>f.request('worker'+(i+1))));
@@ -96,7 +96,7 @@ test('signed manager evidence rejects forgery, cross-worker copying and unsigned
     const path=join(root,'managers','worker1','heartbeat.json');
     const e=JSON.parse(await readFile(path,'utf8'));
     await writeFile(path,JSON.stringify({...e,value:{...heartbeat,timestamp:2000}}));
-    await assert.rejects(reader.managers(),/Unauthenticated manager evidence/);
+    assert.deepEqual(await reader.managers(),[]);
     await writer.publish(heartbeat);
     const r=await f.request();
     await reader.submit(r);
@@ -105,4 +105,62 @@ test('signed manager evidence rejects forgery, cross-worker copying and unsigned
     assert.deepEqual(await reader.result(r.worker,r.id),result);
     await writeFile(join(root,'managers',r.worker,'requests',r.id,'result.json'),JSON.stringify(result));
     await assert.rejects(reader.result(r.worker,r.id),/Unauthenticated manager evidence/);
+});
+
+test('corrupt request and result files do not poison other requests; diagnostics retain errors',async t=>{
+    const f=await fixture(t),issues:string[]=[];
+    const store=filesystemManagerStore(join(f.root,'shared'),rename,undefined,issue=>issues.push(issue));
+    const bad=await f.request(),badResult=await f.request(),good=await f.request();
+    for(const r of [bad,badResult,good])await store.submit(r);
+    const base=join(f.root,'shared','managers','worker1','requests');
+    await writeFile(join(base,bad.id,'request.json'),'{');
+    await writeFile(join(base,badResult.id,'result.json'),'{');
+    assert.deepEqual(await store.requests('worker1'),[good]);
+    assert.equal(issues.length,2);
+    assert.match(await readFile(join(base,bad.id,'request.json'),'utf8'),/\{/);
+});
+test('one broken manager does not hide another authenticated heartbeat',async t=>{
+    const f=await fixture(t),issues:string[]=[];
+    const root=join(f.root,'signed');
+    const writer=filesystemManagerStore(root,rename,await evidenceCodec(f.privateKey,true));
+    const reader=filesystemManagerStore(root,rename,await evidenceCodec(f.publicKey),e=>issues.push(e));
+    for(const name of ['worker1','worker2'])await writer.publish({name,timestamp:1000,managerVersion:'1.0.0'});
+    await writeFile(join(root,'managers','worker1','heartbeat.json'),'{');
+    await writeFile(join(root,'managers','worker2','metrics.json'),'{');
+    assert.deepEqual((await reader.managers()).map(v=>v.heartbeat.name),['worker2']);
+    assert.match(issues.join(' '),/worker1 heartbeat/);assert.match(issues.join(' '),/worker2 metrics/);
+});
+test('expired offer does not execute and terminal local receipt cannot be overwritten',async t=>{
+    const f=await fixture(t),r=await f.request();
+    await f.store.submit(r);
+    const result=await handleRequest(f.store,f.journal,r,async()=>assert.fail('expired'),()=>1000+60*60_000);
+    assert.equal(result.status,'expired');assert.equal(await f.store.admission(r.worker,r.id),undefined);
+    await assert.rejects(f.journal.finish({...result,status:'succeeded'}),/Conflicting management result/);
+    assert.deepEqual(await f.journal.result(r.id),result);
+    await rm(join(f.root,'shared','managers',r.worker,'requests',r.id,'result.json'));
+    assert.deepEqual(await handleRequest(f.store,f.journal,r,async()=>assert.fail('replayed'),()=>1000+2*60*60_000),result);
+});
+test('admission is visible before effects and expiry during publication prevents effects',async t=>{
+    const f=await fixture(t),r=await f.request();await f.store.submit(r);
+    let now=1000;
+    const store={...f.store,admit:async(a:import('@laoban/manager').ManagerAdmission)=>{
+        await f.store.admit(a);now+=60*60_000;
+    }};
+    const result=await handleRequest(store,f.journal,r,async()=>assert.fail('expired during publication'),()=>now);
+    assert.equal(result.status,'expired');assert.deepEqual(await store.admission(r.worker,r.id),{worker:r.worker,id:r.id,acceptedAt:1000});
+});
+test('rolling requests are signed at individual offer time, not at fleet start',async t=>{
+    const f=await fixture(t);
+    for(const name of ['worker1','worker2'])await f.store.publish({name,timestamp:1000,managerVersion:'1.0.0'});
+    let now=1000;const issued:number[]=[];
+    const offers=['worker1','worker2'].map(worker=>async()=>{
+        issued.push(now);return signManagementRequest({id:randomUUID(),worker,action:'stop',issuedAt:now},f.privateKey);
+    });
+    await rollingRequests(f.store,offers,()=>now,async()=>{
+        now+=500;
+        for(const name of ['worker1','worker2'])for(const r of await f.store.requests(name)){
+            await f.store.finish({id:r.id,worker:r.worker,status:'succeeded',message:'done'});
+        }
+    },10000,()=>{});
+    assert.deepEqual(issued,[1000,1500]);
 });

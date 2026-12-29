@@ -63,7 +63,7 @@ WinSW 2.12 x64 executable (or pass `-WinSwPath` for a trusted local copy).
   -WinSwSha256 '<verified-64-hex-digest>'
 ```
 
-The bootstrap installs missing Node/Git using winget, requires Node 24+,
+The bootstrap installs missing Node/Git using winget, requires Node 24.7+,
 installs npm packages with scripts disabled and exact versions, installs
 pnpm into the machine tools directory, verifies the WinSW binary digest,
 writes explicit machine configuration and protects the local installation
@@ -87,7 +87,7 @@ $pool = '\\devpc\worker-management'
 $key = 'C:/keys/control-private.pem'
 $evidence = 'C:/keys/evidence-public.pem'
 laoban admin worker manager list --management $pool --evidence-key $evidence
-laoban admin worker manager diagnostics worker1 --management $pool --key $key --evidence-key $evidence
+laoban admin worker manager diagnostics worker1 --management $pool --evidence-key $evidence
 laoban admin worker manager stop worker1 --management $pool --key $key --evidence-key $evidence
 laoban admin worker manager start worker1 --management $pool --key $key --evidence-key $evidence
 laoban admin worker manager restart worker1 --management $pool --key $key --evidence-key $evidence
@@ -97,7 +97,16 @@ laoban admin worker manager update --all --version '<published-version>' --manag
 All selected managers must be live before a fleet operation starts. The next
 request is offered only after the previous result is positively verified,
 so an ambiguous timeout or failed upgrade stops the rolling operation.
-A request can be inspected in its retained directory by ID. The manager
+A request can be inspected in its retained directory by ID: signed
+`acceptance.json` records admission, `result.json` records an immutable
+success, failure, expiration or unknown outcome. Requests are signed only
+when offered and expire one hour after signing; a timed-out admitted
+request remains ambiguous and is never automatically retried. Keep machine
+clocks synchronized. Corrupt records are reported and isolated, not deleted;
+fleet-wide commands fail preflight if a manager cannot be authenticated.
+Read-only diagnostics use the last signed heartbeat and metrics snapshots,
+including pending rollback, without submitting a privileged command. Inspect
+timestamps for staleness. No control private key is needed for diagnostics. The manager
 writes its heartbeat every two seconds and latest machine metrics every
 minute; telemetry failures are reported locally and retried without
 blocking worker execution. Metrics include CPU utilisation, logical cores,
@@ -113,9 +122,22 @@ rollback is blocked by an ambiguous service stop, the transaction remains
 pending, and no further worker starts are attempted until recovery is safe.
 A deliberately stopped worker stays stopped; a staged version is not
 startup-verified until its next start. The manager never deletes versions,
-JCL evidence or caches. It never force-kills on heartbeat expiry. A same-boot
-abrupt exit may retain the named cache lock; follow the existing conservative
-manual cache recovery instructions instead of deleting a potentially live lock.
+JCL evidence or caches. It never force-kills on heartbeat expiry. The manager is the sole worker restart controller for fresh installations;
+Windows restarts the manager itself. For older installed definitions,
+uninstall and archive the retained worker service deployment before
+reinstalling to remove the old SCM worker recovery policy. The manager
+reconciles both desired running and desired stopped states. It confirms
+registration even for an update to the currently installed version.
+
+When a managed launcher witnesses the nonzero exit of a child previously
+verified as registered, the next launch uses a fresh isolated cache generation
+under worker-run. The old checkout and lock remain untouched because child
+processes might still be using them. A clean stop retains the selected cache.
+If a launcher dies without witnessing the child exit or the child never
+registered, recovery remains conservative; do not remove the lock without
+confirming that the worker and its descendants stopped. Named unmanaged
+workers retain the original previous-boot-only recovery rules. Managed cache
+generation recovery requires a Laoban release supporting --cache-directory.
 
 ## Local administration and troubleshooting
 
@@ -133,7 +155,11 @@ Uninstall stops the manager before draining/uninstalling the worker and
 retains files and logs. Consult the two WinSW log directories under
 `services/service-laoban-{manager,worker}-<name>/logs`, the local state and
 receipts, manager heartbeat/metrics and the existing worker console logs.
-Do not run duplicate foreground manager processes for the same machine.
+The local manager ownership lock excludes duplicate foreground or service
+invocations. It can recover on a positively identified later boot or when
+the recorded manager PID is conclusively absent on the same boot; ambiguous
+or malformed evidence fails closed. The lock is machine-local, not a
+distributed lease: assign a unique worker name to each PC.
 Manager self-update is intentionally not an ordinary remote management command:
 an administrator may uninstall and archive the retained service deployments,
 replace the pinned manager installation/configuration, then reinstall using

@@ -4,13 +4,13 @@ import {loadMachine,installMachine,startMachine,uninstallMachine,machineServices
 import {valueOrThrow} from '@laoban/errors';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
-import {localWorkerStore} from '@laoban/node-worker';
+import {localWorkerStore,acquireManagerOwnership} from '@laoban/node-worker';
 import {createWinSwServiceManager} from '@laoban/node-service';
 import type {ManagerAccess} from '@laoban/node-manager';
-const access:ManagerAccess={rename:renameLocalFile,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
+const access:ManagerAccess={rename:renameLocalFile,acquireOwnership:acquireManagerOwnership,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
 
 type Options={config:string;management:string;version?:string;key:string;evidenceKey:string;all?:boolean;json?:boolean};
-export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:(text:string)=>void):void{
+export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:(text:string)=>void,error:(text:string)=>void):void{
     const config={flags:'--config <path>',description:'Manager machine JSON configuration',settings:{required:true}};
     const management={flags:'--management <path>',description:'Trusted management communication directory',settings:{required:true}};
     const evidenceKey={flags:'--evidence-key <path>',description:'Trusted manager evidence public key',settings:{required:true}};
@@ -43,7 +43,9 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
         action:async(_args:[],o:{privateKey:string;publicKey:string})=>generateManagementKeys(o.privateKey,o.publicKey)});
     registerCommand(cli,manager,{name:'list',description:'List manager heartbeats and latest machine metrics',options:[management,evidenceKey,{flags:'--json',description:'Emit JSON'}],
         action:async(_args:[],o:Options)=>{
-            const views=await filesystemManagerStore(o.management,access.rename,await evidenceCodec(o.evidenceKey)).managers(),now=Date.now();
+            const issues:string[]=[];
+            const views=await filesystemManagerStore(o.management,access.rename,await evidenceCodec(o.evidenceKey),issue=>issues.push(issue)).managers(),now=Date.now();
+            for(const issue of issues)error('Warning: '+issue+'\n');
             if(o.json){output(JSON.stringify(views,null,2)+'\n');return;}
             for(const {heartbeat:h,metrics:m} of views){
                 const age=Math.max(0,Math.floor((now-h.timestamp)/1000));
@@ -52,7 +54,17 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
                 if(h.lastError)output('  Error: '+h.lastError+'\n');
             }
         }});
-    for(const action of ['start','stop','restart','update','diagnostics'] as const)registerCommand(cli,manager,{
+    registerCommand(cli,manager,{name:'diagnostics',description:'Inspect signed manager snapshots without submitting a request',arguments:[{syntax:'[name]'}],
+        options:[management,evidenceKey,{flags:'--key <path>',description:'Deprecated; read-only diagnostics do not require a signing key'},{flags:'--all',description:'Inspect all managers'}],
+        action:async(args:[string?],o:Options)=>{
+            if(!!o.all===!!args[0])throw Error('Choose one manager name or --all');
+            const issues:string[]=[];
+            const views=await filesystemManagerStore(o.management,access.rename,await evidenceCodec(o.evidenceKey),issue=>issues.push(issue)).managers();
+            const selected=o.all?views:views.filter(v=>v.heartbeat.name===args[0]);
+            output(JSON.stringify({managers:selected,issues,observedAt:Date.now()},null,2)+'\n');
+            if(!selected.length)throw Error('No matching authenticated manager evidence');
+        }});
+    for(const action of ['start','stop','restart','update'] as const)registerCommand(cli,manager,{
         name:action,description:action+' one manager or a fleet sequentially',arguments:[{syntax:'[name]'}],
         options:[management,key,evidenceKey,{flags:'--all',description:'Process all registered managers in order'},
             ...(action==='update'?[{flags:'--version <version>',description:'Exact Laoban release version',settings:{required:true}}]:[])],

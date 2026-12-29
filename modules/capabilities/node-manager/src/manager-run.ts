@@ -34,7 +34,11 @@ export async function requestManagerStop(m:Machine,access:ManagerAccess):Promise
 /** Telemetry is independent of the serial management loop. Failed share writes
  * are retried on the next tick and cannot block local recovery. */
 export async function runManager(m:Machine,access:ManagerAccess,report:(message:string)=>void):Promise<void>{
-    const store=filesystemManagerStore(m.management,access.rename,await evidenceCodec(m.evidencePrivateKey,true)),journal=localRequestJournal(join(m.root,'receipts'),access.rename);
+    const release=await access.acquireOwnership(join(m.root,'manager-ownership'),m.name);
+    try{await runOwnedManager(m,access,report);}finally{await release();}
+}
+async function runOwnedManager(m:Machine,access:ManagerAccess,report:(message:string)=>void):Promise<void>{
+    const store=filesystemManagerStore(m.management,access.rename,await evidenceCodec(m.evidencePrivateKey,true),report),journal=localRequestJournal(join(m.root,'receipts'),access.rename);
     const worker=workerLifecycle(m,access),run={id:randomUUID(),pid:process.pid};
     await writeJson(runFile(m),run,access.rename);
     let active:string|undefined,lastError:string|undefined,restarts=0,done=false,nextMonitor=0,previousCpu=cpuTimes();
@@ -50,7 +54,7 @@ export async function runManager(m:Machine,access:ManagerAccess,report:(message:
         previousCpu=now;
         const disk=await statfs(m.root),state=await readState(m);
         const snapshot:MachineMetrics={timestamp:Date.now(),logicalCores:availableParallelism(),cpuPercent,totalMemory:totalmem(),freeMemory:freemem(),
-            freeDisk:disk.bavail*disk.bsize,workerStatus:await worker.status(),version:state.version,desiredRunning:state.desiredRunning,restarts,...(lastError?{lastError}:{})};
+            freeDisk:disk.bavail*disk.bsize,workerStatus:await worker.status(),version:state.version,desiredRunning:state.desiredRunning,restarts,...(state.pending?{pendingUpdate:{previous:state.pending.previous,target:state.pending.target}}:{}),...(lastError?{lastError}:{})};
         await store.publishMetrics(m.name,snapshot);
     };
     function background(task:()=>Promise<void>,interval:number){
@@ -61,23 +65,27 @@ export async function runManager(m:Machine,access:ManagerAccess,report:(message:
     }
     const stopHeartbeat=background(heartbeat,2000),stopMetrics=background(metrics,60_000);
     const stopRequested=async()=>done||(await readJson<{id:string}>(stopFile(m)))?.id===run.id;
-    async function processRequests(){
+    async function processRequests(recoveryBlocked:boolean){
         try{
             for(const request of await store.requests(m.name)){
                 if(await stopRequested())break;
-                try{await verifyManagementRequest(request,m.managementPublicKey,Date.now());}
+                try{await verifyManagementRequest(request,m.managementPublicKey,Date.now(),true);}
                 catch(e){fail(e);continue;}
                 active=request.id;
                 try{
-                    const result=await handleRequest(store,journal,request,worker.execute);
-                    if(result.status==='failed')fail(result.message);else lastError=undefined;
-                }finally{active=undefined;}
+                    const result=await handleRequest(store,journal,request,async r=>{
+                        if(recoveryBlocked&&r.action!=='diagnostics')throw Error('Worker recovery is pending; inspect diagnostics');
+                        return worker.execute(r);
+                    },Date.now);
+                    if(result.status!=='succeeded')fail(result.message);else lastError=undefined;
+                }catch(e){fail(e);}finally{active=undefined;}
             }
         }catch(e){fail(e);}
     }
     const onSignal=()=>{done=true;};process.on('SIGINT',onSignal);process.on('SIGTERM',onSignal);
     try{
         while(!await stopRequested()){
+            let recoveryBlocked=false;
             try{
                 // Roll back any durable unfinished version switch before new requests.
                 await worker.recover();
@@ -85,8 +93,8 @@ export async function runManager(m:Machine,access:ManagerAccess,report:(message:
                     nextMonitor=Date.now()+60_000;
                     if(await worker.monitor())restarts++;
                 }
-            }catch(e){fail(e);await sleep(2000);continue;}
-            await processRequests();
+            }catch(e){fail(e);recoveryBlocked=true;}
+            await processRequests(recoveryBlocked);
             await sleep(1000);
         }
     }finally{

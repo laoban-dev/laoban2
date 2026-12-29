@@ -1,7 +1,7 @@
 import {valueOrThrow} from '@laoban/errors';
 import type {ServiceManager} from '@laoban/service';
 import type {ManagerRequest} from './protocol';
-export interface PendingUpdate {readonly previous:string;readonly target:string;readonly wasRunning:boolean}
+export interface PendingUpdate {readonly previous:string;readonly target:string;readonly wasRunning:boolean;readonly phase?:'rollback-restored'}
 export interface ManagerState {readonly version:string;readonly desiredRunning:boolean;readonly pending?:PendingUpdate}
 export interface LifecyclePorts {
     readonly services:ServiceManager;
@@ -27,13 +27,22 @@ export function lifecycle(p:LifecyclePorts){
         if(!pending)return;
         // A service stop must be confirmed before changing the pointer.
         // Leave the transaction intact if rollback cannot complete.
-        if(await status()!=='stopped')await stop();
-        await p.saveState({...state,version:pending.previous,desiredRunning:false});
+        if(pending.phase!=='rollback-restored'){
+            if(await status()!=='stopped')await stop();
+            await p.saveState({...state,version:pending.previous,desiredRunning:false,pending:{...pending,phase:'rollback-restored'}});
+        }
+        // If the old release was already restored but readiness could not be
+        // proved, retry validation rather than draining it again.
         if(pending.wasRunning)await start(pending.previous);
+        else if(await status()!=='stopped')await stop();
         await p.saveState(clean(pending.previous,pending.wasRunning));
     }
     async function update(version:string,state:ManagerState):Promise<string>{
-        if(version===state.version)return 'Already at '+version;
+        if(version===state.version){
+            if(state.desiredRunning)await start(version);
+            else if(await status()!=='stopped')await stop();
+            return 'Already at '+version+(state.desiredRunning?' (worker verified)':' (worker stopped)');
+        }
         await p.stage(version);
         const initial=await status();
         if(initial!=='stopped'&&initial!=='running')throw Error('Cannot update service in state '+initial);
@@ -54,22 +63,26 @@ export function lifecycle(p:LifecyclePorts){
     }
     async function execute(request:ManagerRequest):Promise<string>{
         const state=await p.readState();
+        if(request.action==='diagnostics')return 'Service '+await status()+'; version '+state.version+(state.pending?'; rollback pending':'');
         if(state.pending)throw Error('Update recovery is pending');
         switch(request.action){
-            case 'diagnostics':return 'Service '+await status()+'; version '+state.version;
             case 'update':return update(request.version!,state);
             case 'stop':await p.saveState(clean(state.version,false));await stop();return 'Stopped';
             case 'restart':
-                await p.saveState(clean(state.version,false));await stop();
-                await start(state.version);await p.saveState(clean(state.version,true));return 'Restarted';
+                await p.saveState(clean(state.version,true));await stop();
+                await start(state.version);return 'Restarted';
             case 'start':
-                await start(state.version);await p.saveState(clean(state.version,true));return 'Started';
+                await p.saveState(clean(state.version,true));await start(state.version);return 'Started';
         }
     }
     async function recover():Promise<void>{await rollback(await p.readState());}
     async function monitor():Promise<boolean>{
         const state=await p.readState();
-        if(state.pending||!state.desiredRunning||await status()!=='stopped')return false;
+        if(state.pending)return false;
+        const observed=await status();
+        if(!state.desiredRunning&&observed==='running'){await stop();return false;}
+        if(state.desiredRunning&&observed==='running'){await p.ready(state.version);return false;}
+        if(!state.desiredRunning||observed!=='stopped')return false;
         await start(state.version);return true;
     }
     return {execute,recover,monitor,status};

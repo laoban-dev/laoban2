@@ -19,7 +19,7 @@ function fixture(initial:ManagerState={version:'2.2.0',desiredRunning:true},init
         launchIdentity:async()=> 'old-registration',
         ready:async(v:string,previous?:string)=>{calls.push('ready '+v+' '+previous);if(v===failReady)throw Error('registration failed');}};
     return {ports,manager:lifecycle(ports),calls,state:()=>state,status:()=>status,setStatus:(s:ServiceStatus)=>{status=s;},
-        failReady:(v:string)=>{failReady=v;},failStop:()=>{failStop=true;},failStage:()=>{failStage=true;}};
+        failReady:(v:string|undefined)=>{failReady=v;},failStop:()=>{failStop=true;},failStage:()=>{failStage=true;}};
 }
 test('stage before drain, switch only after stopped, verify fresh worker before committing update',async()=>{
     const f=fixture();
@@ -69,4 +69,38 @@ test('update restarts a crashed but desired-running worker instead of disabling 
     assert.equal(await f.manager.execute(request('update','2.2.1')),'Updated to 2.2.1');
     assert.equal(f.status(),'running');assert.equal(f.state().desiredRunning,true);
     assert.ok(!f.calls.includes('stop'));
+});
+
+test('same-version update verifies running worker and repairs a stopped desired worker',async()=>{
+    const f=fixture({version:'2.2.0',desiredRunning:true},'stopped');
+    assert.match(await f.manager.execute(request('update','2.2.0')),/verified/);
+    assert.equal(f.status(),'running');assert.ok(f.calls.includes('ready 2.2.0 old-registration'));
+    f.failReady('2.2.0');
+    await assert.rejects(f.manager.execute(request('update','2.2.0')),/registration failed/);
+});
+test('monitor reconciles an unexpected running worker to intentionally stopped',async()=>{
+    const f=fixture({version:'2.2.0',desiredRunning:false},'running');
+    assert.equal(await f.manager.monitor(),false);assert.equal(f.status(),'stopped');
+    f.setStatus('running');
+    assert.match(await f.manager.execute(request('update','2.2.0')),/stopped/);
+    assert.equal(f.status(),'stopped');
+});
+test('restart preserves desired running state even if drain fails, and diagnostics work during rollback',async()=>{
+    const f=fixture();f.failStop();
+    await assert.rejects(f.manager.execute(request('restart')),/stop timed out/);
+    assert.equal(f.state().desiredRunning,true);
+    const p=fixture({version:'2.2.1',desiredRunning:false,pending:{previous:'2.2.0',target:'2.2.1',wasRunning:true}});
+    assert.match(await p.manager.execute(request('diagnostics')),/rollback pending/);
+});
+
+test('interrupted rollback after restoring the old pointer retries readiness without a second drain',async()=>{
+    const f=fixture({version:'2.2.1',desiredRunning:false,pending:{previous:'2.2.0',target:'2.2.1',wasRunning:true}});
+    f.failReady('2.2.0');
+    await assert.rejects(f.manager.recover(),/registration failed/);
+    assert.equal(f.state().pending?.phase,'rollback-restored');
+    assert.equal(f.calls.filter(c=>c==='stop').length,1);
+    f.failReady(undefined);
+    await f.manager.recover();
+    assert.equal(f.calls.filter(c=>c==='stop').length,1);
+    assert.deepEqual(f.state(),{version:'2.2.0',desiredRunning:true});
 });

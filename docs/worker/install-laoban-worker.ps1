@@ -53,8 +53,8 @@ $node = (Get-Command node.exe).Source
 $git = (Get-Command git.exe).Source
 $npmCli = Join-Path (Split-Path $node) 'node_modules\npm\bin\npm-cli.js'
 if (-not (Test-Path -LiteralPath $npmCli)) { throw 'Node installation must include npm.' }
-$nodeMajor = & $node -p 'Number(process.versions.node.split(".")[0])'
-if ($LASTEXITCODE -ne 0 -or [int]$nodeMajor -lt 24) { throw 'Laoban requires Node 24 or later.' }
+$nodeVersion = & $node -p 'process.versions.node'
+if ($LASTEXITCODE -ne 0 -or [version]$nodeVersion -lt [version]'24.7.0') { throw 'Laoban requires Node 24.7 or later.' }
 $winsw = Join-Path $Root 'WinSW.exe'
 if (-not (Test-Path -LiteralPath $winsw)) {
     $temp = Join-Path $Root ('winsw-' + [Guid]::NewGuid() + '.tmp')

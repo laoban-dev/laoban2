@@ -16,6 +16,9 @@ test('manager commands use the existing Commander application and authenticated 
     await store.publish({name:'worker1',timestamp:Date.now(),managerVersion:'1.0.0'});
     const list=await runCli(root,['admin','worker','manager','list','--management',management,'--evidence-key',publicKey,'--json']);
     assert.equal(list.status,0,list.stderr);assert.match(list.stdout,/"name": "worker1"/);
+    const diagnostics=await runCli(root,['admin','worker','manager','diagnostics','worker1','--management',management,'--evidence-key',publicKey]);
+    assert.equal(diagnostics.status,0,diagnostics.stderr);assert.match(diagnostics.stdout,/"name": "worker1"/);
+    assert.deepEqual(await store.requests('worker1'),[]);
     const missing=await runCli(root,['admin','worker','manager','list','--management',management]);
     assert.notEqual(missing.status,0);assert.match(missing.stderr,/evidence-key/);
     const invalid=await runCli(root,['admin','worker','manager','update','worker1','--management',management,'--evidence-key',publicKey,'--key',privateKey,'--version','latest']);

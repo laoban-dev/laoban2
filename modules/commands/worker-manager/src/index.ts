@@ -5,10 +5,10 @@ import {loadMachine,installMachine,startMachine,uninstallMachine,runManager,requ
 import type {Machine} from '@laoban/node-manager';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
-import {localWorkerStore} from '@laoban/node-worker';
+import {localWorkerStore,acquireManagerOwnership} from '@laoban/node-worker';
 import {createWinSwServiceManager} from '@laoban/node-service';
 import type {ManagerAccess} from '@laoban/node-manager';
-const access:ManagerAccess={rename:renameLocalFile,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
+const access:ManagerAccess={rename:renameLocalFile,acquireOwnership:acquireManagerOwnership,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
 
 runNodeCli(async(args,output)=>{
     let code=0;
