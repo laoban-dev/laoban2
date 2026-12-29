@@ -22,6 +22,16 @@ for failure retries, and reads optional profile history only when the ready
 plan opts in. These stages retain the shared planner and do not allocate
 execution sessions or dispatch commands.
 
+## Plan presentation and observation identities
+
+`plan-presentation.ts` projects the existing expanded and normalised graphs
+into readable previews and session plan documents, preserving generation
+order, dry-run compaction and nested session log paths.
+`observation-identity.ts` constructs command and report identities before
+execution, keeping command ownership distinct from report ownership and
+reusing the existing validation definition digest. Dispatch, recording and
+report collection remain in their existing effectful boundaries.
+
 ## Report collection
 
 The existing report extractor supplies raw fields to a pure observation

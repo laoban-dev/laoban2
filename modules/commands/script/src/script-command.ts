@@ -1,23 +1,21 @@
 import {errors,isErrors,isValue,value} from '@laoban/errors';
 import {findWorkspaceRoot} from '@laoban/config-discovery';
-import {moduleDirectoryAbsolute,normalPath} from '@laoban/module-discovery';
-import {candidateGraph,compareCandidates,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,occurrence} from '@laoban/script-runner';
-import {validationIdentity} from './validation-identity';
+import {normalPath} from '@laoban/module-discovery';
+import {candidateGraph,normaliseExecutionPlan,runExecutionPlan,wireSingletonBarriers,occurrence} from '@laoban/script-runner';
 import type {Candidate,ScriptRequest,CommandVisitor} from '@laoban/script-runner';
-import {graphEdges} from '@laoban/graph';
 import {reduceAcyclicGraph} from '@laoban/topological-sort';
 import {dispatch} from '@laoban/execution';
-import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,sessionInstanceId,defaultSessionRecording} from '@laoban/session';
-import type {Session,StatusRecord,OperationProfile} from '@laoban/session';
+import {createInstanceRecorder,runSession,observeExecution,sessionEnvironment,defaultSessionRecording} from '@laoban/session';
+import type {StatusRecord,OperationProfile} from '@laoban/session';
 import {debugMessage,withMetrics,withProfiling} from '@laoban/observability';
 import type {ExecutionContext} from '@laoban/observability';
 import type {ScriptCommandServices,ScriptInvocationEvidence} from './index';
 import {prepareReports,collectReports} from './script-results';
-import type {ReportTarget} from './script-results';
 import {reportOutcome,failureLogHints} from '@laoban/command-support';
 import {formatGitSnapshot} from '@laoban/module-discovery';
 import type {GitSnapshot} from '@laoban/module-discovery';
-import {dryRunLines, commandText} from './dry-run';
+import {expandedPlanText,instanceLogPath,orderedBatches,planDocumentFactory,previewPlanLines,showCandidate} from './plan-presentation';
+import {observationTargets} from './observation-identity';
 import {isValidationScript,isPublicationScript,createFailureEvidence,renderFailureReport,renderPublicationNextSteps,exceptionDetails,renderValidationSummary,renderValidationObservations,renderValidationFailureDetails} from './failure-report';
 import type {FailureEvidence} from './failure-report';
 import {renderVerificationReport} from './verification-report';
@@ -110,37 +108,21 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
     const {start,workspace,verificationVersion,members,runtime,workers,runtimeVariables}=prepared;
     const {expanded,impact}=await prepareScriptExpansion(context,services,observed,request,args,invocation,prepared);
     const displayDirectory=(path:string)=>{const rel=paths.relative(workspace.root,path);return normalPath(paths,paths.isAbsolute(rel)?path:rel||'.');};
-    const show=(candidate:Candidate)=>candidate.action.kind==='ready'
-        ? displayDirectory(candidate.action.directory)+'> '+commandText(candidate.action)
-        : candidate.id+' [skipped: '+candidate.action.reason+']';
+    const show=showCandidate(displayDirectory);
+    const planSelection={options:intent,impact};
     if(options.plan==='expanded'){
         const original=report(candidateGraph(paths,wireSingletonBarriers(expanded)));
         const graph=options.reduction===false?original:report(reduceAcyclicGraph(original));
-        const edges=graphEdges(graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]}));
-        const nodes=[...graph.nodes.values()].sort(compareCandidates);
-        context.output(options.json?JSON.stringify({options:intent,impact,nodes,edges})+'\n':
-            nodes.map(n=>n.id+' '+show(n)).concat(edges.map(e=>e.from+' depends on '+e.to+' ('+e.reasons.join(', ')+')')).join('\n')+'\n');
+        context.output(expandedPlanText(graph,planSelection,options.json,show));
         return;
     }
     const plan=report(await observed('scripts.normalise',async()=>normaliseExecutionPlan(paths,expanded,options.reduction!==false)));
-    const batches=plan.generations.map(batch=>batch.map(id=>plan.graph.nodes.get(id)!).sort(compareCandidates));
-    const baseLogPath=(n:Candidate)=>services.logPaths.instanceLogPath(n.id,n.target.module,members.find(m=>n.target.module===null?n.members.includes(m.module.name):m.module.name===n.target.module)?.project.name??workspace.projects[0].identity.name,
-        {script:n.path.at(-1)?.script??n.rootScript,step:n.step,group:n.group});
-    const planForSession=(session?:Session)=>({options:intent,impact,nodes:batches.flat().map(n=>({...n,logPath:session?services.logPaths.sessionLogPath(session,baseLogPath(n)):baseLogPath(n)})),edges:graphEdges(plan.graph).map(([from,to,reasons])=>({from,to,reasons:[...reasons]})),
-        skipped:plan.skipped,singletons:[...plan.singletons].sort(),generations:batches.map(batch=>batch.map(n=>n.id))});
+    const batches=orderedBatches(plan);
+    const baseLogPath=instanceLogPath(services.logPaths,members,workspace.projects[0].identity);
+    const planForSession=planDocumentFactory(plan,batches,planSelection,baseLogPath,services.logPaths);
     const planDocument=planForSession();
     if(options.dryRun||options.plan||options.generationalPlan){
-        if(options.json){
-            context.output(JSON.stringify(planDocument)+'\n');
-        }else if(options.plan){
-            context.output(batches.flat().map(n=>n.id+' '+show(n)).concat(graphEdges(plan.graph).map(([from,to,reasons])=>from+' depends on '+to+' ('+[...reasons].join(', ')+')')).join('\n')+'\n');
-        }else{
-            for(const [i,batch] of batches.entries()){
-                if(options.generationalPlan)context.output('Generation '+(i+1)+'\n');
-                const lines=options.dryRun&&!options.full?dryRunLines(batch,show):batch.map(show);
-                for(const line of lines)context.output(line+'\n');
-            }
-        }
+        for(const line of previewPlanLines(planDocument,batches,options,show))context.output(line);
         return;
     }
     if(!verification&&intent.mode==='failing'&&!expanded.candidates.length){context.output('No failing modules to retry\n');return;}
@@ -195,25 +177,10 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                 const observations:string[]=[];
                 let tail='';const tailDecoder=capture?new TextDecoder():undefined;
                 let structured=false;
-                const owner=members.find(m=>m.module.name===candidate.target.module);
-                const project=owner?.project??members.find(m=>candidate.members.includes(m.module.name))?.project??workspace.projects[0].identity;
-                const offset=paths.relative(workspace.root,candidate.action.directory);
-                const outside=paths.isAbsolute(offset)||offset==='..'||offset.startsWith('..'+paths.sep);
-                const digest=capture?.script==='check'?services.checkDefinitionDigest:undefined;
-                const identity={...(capture?.script==='check'?{command:candidate.action.command}:{}),...(digest?{checkDefinition:validationIdentity(candidate,displayDirectory,digest)}:{}),session:session.id,instance:sessionInstanceId(session,candidate.id),invocation:session.invocationId?session.rootCommand??candidate.rootScript:candidate.rootScript,logPath:logPath(candidate),
-                    ...(session.invocationId?{invocationId:session.invocationId}:{}),
-                    script:candidate.path.at(-1)?.script??candidate.rootScript,step:candidate.step,directory:normalPath(paths,outside?candidate.action.directory:offset||'.'),
-                    attribution:{project:project.name,module:owner?.module.name??null,component:owner?.module.component??null}};
-                const reports:ReportTarget[]=(candidate.action.reports??[]).map(report=>{
-                    const {definition,index,module,directory}=report;
-                    const m=members.find(m=>m.module.name===module);
-                    return {definition,directory,ownerDirectory:displayDirectory(m?moduleDirectoryAbsolute(paths,m.project,m.module):project.directory),archiveRoot:workspace.root,identity:{...identity,
-                        ...(digest?{checkDefinition:validationIdentity(candidate,displayDirectory,digest,report)}:{}),
-                        instance:JSON.stringify([identity.instance,'report',index,module]),
-                        directory:displayDirectory(directory),attribution:{project:m?.project.name??project.name,module:m?.module.name??null,component:m?.module.component??null},
-                        reportSource:{instance:identity.instance,project:identity.attribution.project,module:identity.attribution.module,file:definition.file,
-                            ...(definition.archive?{archive:definition.archive}:{})}}};
-                });
+                const check=capture?.script==='check';
+                const {identity,reports,ownerDirectory}=observationTargets({paths,root:workspace.root,members,
+                    fallbackProject:workspace.projects[0].identity,displayDirectory,session,check,
+                    digest:check?services.checkDefinitionDigest:undefined},candidate,logPath(candidate));
                 const result=await recorder.run(session,{id:identity.instance,path:logPath(candidate),directory:candidate.action.directory,
                     exclusive:task.exclusive,quiet:!options.verbose&&candidate.action.quiet===true,...(options.showCommand&&!compact?{header:show(candidate)+'\n'}:{})},
                     async sink=>{
@@ -232,7 +199,7 @@ async function invokeScriptInternal(context:ExecutionContext,services:ScriptComm
                                 for(const [name,samples] of Object.entries(profile.samples))for(const ns of samples)gitProfile.report(name,ns);
                                 if(profile.incomplete)services.error('Git process profile incomplete ('+profile.incomplete+' trace issue(s))\n');
                             }):execute(),
-                            displayDirectory(owner?moduleDirectoryAbsolute(paths,owner.project,owner.module):project.directory),()=>operations);
+                            ownerDirectory,()=>operations);
                         observations.push(...observed.evidence,...await collectReports(services.cleanup,history,context.clock,reports,observed.command,sink,status=>{
                             if(!status.succeeded&&status.attribution?.module)failedPackages.add(status.attribution.module);
                             if(capture){capture.status(status);if(!status.succeeded)structured ||= status.errors.length>0;}
