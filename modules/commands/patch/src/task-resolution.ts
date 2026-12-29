@@ -206,6 +206,7 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
         return reportNoResolution(s,view,decision);
     }
     const i=selected,number=i.number!,targetSession=i.session!;
+    const rebase=i.state==='rebase required';
     const shared=canCommissionShared(i),verificationSession=shared?i.batch!.session:targetSession;
     const members=investigationMembers(chosen,i,selector!==undefined);
     const rowFor=(member:AttentionItem)=>view.history.find(r=>r.session===(member.deliverySession??member.session))??view.history.find(r=>r.key===member.key);
@@ -218,6 +219,7 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
         members.map(m=>'  #'+m.number+' '+m.filename).join('\n')+'\nShared failed check: '+targetSession+'\n':
         'Selected '+(selector===undefined?(i.checkedRevision&&i.failureIds?.length?'next investigation candidate ':'most recent outstanding failure '):selector.startsWith('-')?'previous outstanding failure ':'')+'#'+number+' — '+itemTask(i)+'\n'+
         i.filename+' — '+i.state+' ('+targetSession+')\n');
+    if(rebase)s.output('Resolution: Rebase — this delivery could not be applied. No commit was created for this attempt.\n');
     if(shared)s.output('Shared verification '+verificationSession+' failed; this is an investigation request, not an attribution of cause.\n');
     await s.recordResolution(q.root,result,async resolutionSession=>{
         s.output('Session: '+resolutionSession+'\n');
@@ -225,7 +227,6 @@ export async function resolveTask(s:PatchServices,c:ExecutionContext,q:Scope,sel
         if(head!==q.head)throw Error('HEAD changed since planning; run task resolve again.');
         if(!await a.status(q.root))result.sourceRevision=head;
         const manifest=row?.manifest;
-        const rebase=i.state==='rebase required';
         const reportPath=i.failureReport??(i.checkedRevision?s.configFiles.paths.join(q.root,'.laoban','sessions',verificationSession,'laoban-failure-'+verificationSession+'.md'):undefined);
         const context=resolutionContext(i,view.plan,view.commits,view.normalised?.integrations,members);
         const report=await readEvidence(s,reportPath);

@@ -9,6 +9,7 @@ test('check failure handover copies compact report, retains commit and does not 
     const row=(await status(f)).items[0]!,revision=f.sha(),before=(await readdir(f.root)).filter(n=>n.endsWith('.zip')).length;
     let clipboard='';const r=await resolve(f,String(row.number),async text=>{clipboard=text;});
     assert.equal(r.status,0,r.stderr);assert.match(clipboard,/fix forward with a new change ID/);assert.match(clipboard,/Failure report:/);
+    assert.doesNotMatch(r.stdout,/Resolution: Rebase/);
     assert.match(clipboard,new RegExp(revision));assert.equal((await readdir(f.root)).filter(n=>n.endsWith('.zip')).length,before);
     assert.equal(f.sha(),revision);assert.equal((await status(f)).items[0]?.resolution?.copied,true);
     assert.ok(row.archive);await rm(row.archive);

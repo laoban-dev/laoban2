@@ -12,6 +12,7 @@ test('rebase refreshes source and preserves patch number, original materials and
     await rm(original);await f.put('other.txt','latest\n');f.git('add','.');f.git('commit','-qm','newer source');
     const output=await resolve(f,String(first.number),async()=>{});
     assert.equal(output.status,0,output.stderr);
+    assert.match(output.stdout,/Resolution: Rebase — this delivery could not be applied. No commit was created for this attempt.\nSession:/);
     const archive=output.stdout.match(/^Upload current source ZIP: (.+)$/m)?.[1]?.trim();assert.ok(archive);
     const members=decodeArchive(await readFile(archive)),get=(path:string)=>new TextDecoder().decode(members.find(m=>m.path===path)?.bytes);
     assert.equal(get('other.txt'),'latest\n');assert.match(get('.laoban/handover/change.patch'),/original/);
@@ -19,6 +20,7 @@ test('rebase refreshes source and preserves patch number, original materials and
     assert.deepEqual(JSON.parse(get('.laoban/handover/task.json')),{version:1,project:'@test/project',thread:{id:'review',title:'Review'}});
     const repeat=await resolve(f,String(first.number),async()=>{});
     assert.equal(repeat.status,0,repeat.stderr);
+    assert.match(repeat.stdout,/Resolution: Rebase —/);
     assert.equal(repeat.stdout.match(/^Upload current source ZIP: (.+)$/m)?.[1]?.trim(),archive);
     const replacement=await f.make('rebased.zip',{change:{id:'first',attempt:2}});
     const ready=(await status(f)).items[0]!;assert.equal(ready.number,first.number);assert.equal(ready.resolution,undefined);
