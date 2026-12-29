@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {runCommander,runNodeCli} from '@laoban/cli-commander';
 import {registerCommand} from '@laoban/cli-transport';
-import {loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop} from '@laoban/node-manager';
+import {loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop,connectMachineShares,verifyMachine} from '@laoban/node-manager';
 import type {Machine} from '@laoban/node-manager';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
@@ -15,10 +15,10 @@ runNodeCli(async(args,output)=>{
     const result=await runCommander({name:'laoban-worker-manager',description:'Independent Laoban machine manager'},(cli,root)=>{
         const config={flags:'--config <path>',description:'Machine configuration',settings:{required:true}};
         const actions:readonly [string,(m:Machine)=>Promise<void>][]=[
-            ['run-manager',m=>runManager(m,access,text=>output.writeErr(text+'\n'))],
-            ['run-worker',async m=>{code=await runWorkerRelease(m,access);}],
-            ['request-manager-stop',m=>requestManagerStop(m,access)],['request-worker-stop',m=>requestWorkerStop(m,access)],
-            ['start-machine',m=>startMachine(m,access)],['uninstall-machine',m=>uninstallMachine(m,access)]];
+            ['run-manager',async m=>{await connectMachineShares(m,true);await runManager(m,access,text=>output.writeErr(text+'\n'));}],
+            ['run-worker',async m=>{await connectMachineShares(m,false);code=await runWorkerRelease(m,access);}],
+            ['request-manager-stop',m=>requestManagerStop(m,access)],['request-worker-stop',async m=>{await connectMachineShares(m,false);await requestWorkerStop(m,access);}],
+            ['verify-machine',m=>verifyMachine(m,access)],['start-machine',m=>startMachine(m,access)],['uninstall-machine',m=>uninstallMachine(m,access)]];
         for(const [name,action] of actions)registerCommand(cli,root,{name,description:name.replace(/-/g,' '),options:[config],
             action:async(_args:[],o:{config:string})=>action(await loadMachine(o.config))});
         registerCommand(cli,root,{name:'install-machine',description:'Stage initial release and install both local services',

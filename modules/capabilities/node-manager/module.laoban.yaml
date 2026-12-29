@@ -11,3 +11,12 @@ links:
 - '@laoban/service'
 - '@laoban/worker'
 publish: true
+
+contributions:
+  package.json:
+    files:
+    - dist/install-laoban-worker.ps1
+    scripts:
+      build: >-
+        tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1
+        && node -e "require('node:fs').copyFileSync('../../../docs/worker/install-laoban-worker.ps1','dist/install-laoban-worker.ps1')"

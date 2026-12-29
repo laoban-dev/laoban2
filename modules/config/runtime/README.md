@@ -77,3 +77,8 @@ Worker administration also accepts `--config <path>` to load an explicit
 machine runtime file without workspace discovery (except that sync still needs
 a developer repository). Relative worker paths are then based on that file's
 parent directory, not the project. Missing explicit files are errors.
+
+On a Windows developer PC with a pool initialized by `admin worker pool init`,
+the CLI uses that pool's local communication directory when no explicit
+`workers.directory` is supplied. Explicit configuration and the ordinary
+dispatch defaults are unchanged. See the managed worker guide for setup.

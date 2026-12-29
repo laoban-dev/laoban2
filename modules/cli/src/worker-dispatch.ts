@@ -1,3 +1,4 @@
+import {poolCommunicationDefault} from './worker-pool';
 import {findWorkspaceRoot,resolveProjectDirectory,decodeDocument,isDocumentObject} from '@laoban/config-discovery';
 import {loadRuntimeConfig,parseWorkerOverride} from '@laoban/runtime-config';
 import {compileSelection} from '@laoban/module-discovery';
@@ -81,7 +82,7 @@ export function nativeScriptExecutor(worker:WorkerCommandServices,local:ScriptEx
         if(!isDocumentObject(projectConfig)||typeof projectConfig.name!=='string'||!projectConfig.name.trim())
             throw Error('Expected explicit project name in committed .laoban/laoban.yaml');
         const project=projectConfig.name;
-        const store=await worker.workerStore(worker.workerCommunicationDirectory(workspace,config.directory));
+        const store=await worker.workerStore(worker.workerCommunicationDirectory(workspace,await poolCommunicationDefault(config.directory)));
         const canonical=await services.configFiles.canonicalPath(workspace);
         const inherited=services.inheritedSession?.();
         const parent=inherited&&(services.platform()==='win32'?inherited.root.toLowerCase()===canonical.toLowerCase():inherited.root===canonical)?inherited:undefined;

@@ -9,6 +9,94 @@ service launcher selects a versioned Laoban release at startup. Each launch
 has a unique worker registration ID; the normal worker protocol, Git cache,
 draining, sessions and JCL evidence stay unchanged.
 
+## Quick start: a Windows workgroup pool
+
+On the development PC, open an elevated PowerShell terminal. Use a trusted
+private LAN (Windows network profile **Private**, TCP 445 reachable from the
+workers). Use exact published versions containing the managed worker and pool
+changes, and an independently verified WinSW 2.12 x64 SHA256.
+
+```powershell
+laoban admin worker pool init `
+  --laoban-version '<published-laoban-version>' `
+  --manager-version '<published-manager-version>' `
+  --winsw-sha256 '<verified-64-hex-digest>'
+laoban admin worker pool status
+laoban admin worker pool enrol worker1
+```
+
+The local pool lives in `%ProgramData%\LaobanPool`. Init protects the directory,
+creates the two signing keypairs and encrypted SMB shares
+`\\<computer>\worker-communication` and `\\<computer>\worker-management`,
+and adds a TCP 445 inbound firewall rule for the Private profile and local
+subnet only. It does not change the network profile, open guest access,
+override existing firewall policy or adopt a foreign share. Repeating init
+reuses the keys; explicitly supplied release defaults cannot change silently.
+If omitted, specify all three release flags when enrolling. A later enrolment
+can explicitly select a different release for a new worker.
+
+Enrol creates two randomly named local accounts on the share host, using
+independent random passwords. The ordinary execution identity gets Change and
+Modify access only to the execution directory. The manager identity also gets
+management access. Neither account is added to Administrators. The protected
+enrolment directory contains the installer, an enrolment JSON, control public
+key and evidence private key, **never the control private key**. Keep the
+directory private: it contains credentials and signing material. Do not send
+it by email, store it on the shares, or put it in Git. Transfer it to the
+worker using trusted administrator-controlled media, then run from an elevated
+PowerShell terminal inside that directory:
+
+```powershell
+.\install-laoban-worker.ps1 -Enrollment .\enrolment.json
+```
+
+The existing installer installs tools and both services. It stores the
+manager's SMB credential under the administrator/SYSTEM-only private directory;
+the worker's distinct execution credential is readable by NetworkService.
+These are local files protected by ACLs, **not encrypted at rest**. The
+actual service processes establish nonpersistent UNC SMB connections using
+their own credentials (not global mappings, interactive logins or drive
+letters). Startup checks actual create/rename/read/delete access. The
+administrator's bootstrap waits for the manager to report the matching worker
+registration; failures are reported rather than silently assumed successful.
+Windows policy may prohibit local-account network logons or SMB mapping in a
+service context; the real Windows pilot is necessary, and the installer
+does not weaken those policies.
+
+On the development PC, absent explicit runtime `workers.directory`, ordinary
+worker discovery and dispatch use the initialized pool's local communication
+directory. An existing explicit directory continues to win; remove or update
+it to use the new pool. Dispatch remains opt-in unless you explicitly set
+`workers.dispatch: true`. Management commands use the initialized local
+management directory and keys when omitted; explicit external pools still
+require their own keys.
+
+```powershell
+laoban admin worker list
+laoban admin worker manager list
+laoban admin worker manager diagnostics worker1
+laoban pwd --worker
+laoban check --worker
+laoban admin worker manager restart worker1
+```
+
+Run `pool enrol worker2` etc. only after the pilot succeeds. Repeating enrolment
+for a name and identical settings retains the exact same credentials and
+keys. Do not use the same enrolment on two computers. Securely remove the
+transfer copy after installation. Pool status reports owned shares, firewall,
+key pairing and enrolment access; manager list shows authenticated live
+heartbeats. Check local service logs if a worker fails registration.
+
+After draining and uninstalling the workers on their PCs,
+`laoban admin worker pool remove --confirm` removes only the owned shares and
+firewall rule, disables the enrolled SMB accounts, and retains all local
+configuration, evidence, keys and enrolment records. Reinitializing and
+reenrolling a worker restores the network access. This is not a key rotation
+or secure deletion command.
+
+The remaining manual procedure is still supported, including domain-managed
+or separately authenticated shares.
+
 ## Prepare the pool
 
 1. Publish/install released versions of Laoban and the independent manager

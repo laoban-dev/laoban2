@@ -1,4 +1,4 @@
-import {registerCommand} from '@laoban/cli-transport';
+import {registerWorkerPool,registerPoolManagementCommand as registerCommand} from './worker-pool';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {loadMachine,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
 import {valueOrThrow} from '@laoban/errors';
@@ -38,6 +38,7 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
             }
             await requestManagers(m.management,action,m.name,false,undefined,o.key,o.evidenceKey,access.rename,report);
         }});
+    registerWorkerPool(cli,worker,output);
     const manager=cli.command(worker,'manager');cli.description(manager,'Control worker managers through the trusted filesystem pool');
     registerCommand(cli,manager,{name:'keygen',description:'Generate an Ed25519 management signing keypair',options:[{flags:'--private-key <path>',description:'Private key output',settings:{required:true}},{flags:'--public-key <path>',description:'Public key output',settings:{required:true}}],
         action:async(_args:[],o:{privateKey:string;publicKey:string})=>generateManagementKeys(o.privateKey,o.publicKey)});

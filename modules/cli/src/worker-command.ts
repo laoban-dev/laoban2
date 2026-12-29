@@ -1,3 +1,4 @@
+import {poolCommunicationDefault} from './worker-pool';
 import {registerWorkerManagement} from './worker-management';
 import {showWorkerLog} from './worker-log';
 import {workerList} from './worker-diagnostics';
@@ -53,7 +54,7 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
         const explicit=o.config===undefined?undefined:paths.resolve(s.cwd(),o.config);
         const directory=explicit===undefined?await workspace(o):paths.dirname(explicit);
         const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers,explicit),s.error),config=runtime.workers;
-        const shared=s.workerCommunicationDirectory(directory,config.directory);
+        const shared=s.workerCommunicationDirectory(directory,await poolCommunicationDefault(config.directory));
         return {directory,config,runtime,store:await s.workerStore(shared)};
     };
     registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and scripts)',

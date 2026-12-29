@@ -1,14 +1,15 @@
 # Run in an elevated PowerShell terminal, after configuring the two SMB shares.
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName="Manual")]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[a-z0-9][a-z0-9-]{0,39}$')][string]$Name,
-    [Parameter(Mandatory)][string]$CommunicationDirectory,
-    [Parameter(Mandatory)][string]$ManagementDirectory,
-    [Parameter(Mandatory)][string]$ManagementPublicKey,
-    [Parameter(Mandatory)][string]$EvidencePrivateKey,
-    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$LaobanVersion,
-    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$ManagerVersion,
-    [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$WinSwSha256,
+    [Parameter(Mandatory,ParameterSetName="Enrolment")][string]$Enrollment,
+    [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^[a-z0-9][a-z0-9-]{0,39}$')][string]$Name,
+    [Parameter(Mandatory,ParameterSetName="Manual")][string]$CommunicationDirectory,
+    [Parameter(Mandatory,ParameterSetName="Manual")][string]$ManagementDirectory,
+    [Parameter(Mandatory,ParameterSetName="Manual")][string]$ManagementPublicKey,
+    [Parameter(Mandatory,ParameterSetName="Manual")][string]$EvidencePrivateKey,
+    [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$LaobanVersion,
+    [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$ManagerVersion,
+    [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$WinSwSha256,
     [string]$WinSwPath,
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$PnpmVersion = '12.30.1',
     [string]$Root = "$env:ProgramData\LaobanWorker",
@@ -30,6 +31,36 @@ function Write-JsonOnce([string]$Path, $Value) {
 }
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run in an elevated terminal.' }
+# Enrolment is an administrator-controlled local directory, never an SMB share.
+# Do not echo its contents; it contains two limited SMB passwords and signing material.
+$enrolled = $null
+if ($Enrollment) {
+    $enrolPath = (Resolve-Path -LiteralPath $Enrollment).Path
+    if ($enrolPath -notmatch '^[A-Za-z]:\\') { throw 'Copy enrolment to trusted local media before installing.' }
+    $enrolled = Get-Content -LiteralPath $enrolPath -Raw | ConvertFrom-Json
+    if ($enrolled.version -ne 1 -or $enrolled.name -cnotmatch '^[a-z0-9][a-z0-9-]{0,39}$' -or
+        $enrolled.laobanVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$' -or
+        $enrolled.managerVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$' -or
+        $enrolled.winSwSha256 -notmatch '^[a-fA-F0-9]{64}$' -or
+        $enrolled.workerCredential.name -cnotmatch '^lbw[0-9a-f]{14}$' -or
+        $enrolled.managerCredential.name -cnotmatch '^lbm[0-9a-f]{14}$' -or
+        $enrolled.workerCredential.password -cnotmatch '^Aa1![A-Za-z0-9_-]{43}$' -or
+        $enrolled.managerCredential.password -cnotmatch '^Aa1![A-Za-z0-9_-]{43}$') {
+        throw 'Invalid enrolment.'
+    }
+    if ($enrolled.communication -notmatch '^\\\\([a-zA-Z0-9-]+)\\worker-communication$') { throw 'Invalid execution share.' }
+    $server = $Matches[1]
+    if ($enrolled.management -ne ('\\'+$server+'\worker-management')) { throw 'Invalid management share.' }
+    if ($WorkerAccount -ne 'NetworkService') { throw 'Enrolled workers require NetworkService.' }
+    $Name = $enrolled.name
+    $CommunicationDirectory = $enrolled.communication
+    $ManagementDirectory = $enrolled.management
+    $LaobanVersion = $enrolled.laobanVersion
+    $ManagerVersion = $enrolled.managerVersion
+    $WinSwSha256 = $enrolled.winSwSha256
+    $ManagementPublicKey = Join-Path (Split-Path $enrolPath) 'control-public.pem'
+    $EvidencePrivateKey = Join-Path (Split-Path $enrolPath) 'evidence-private.pem'
+}
 $Root = [IO.Path]::GetFullPath($Root)
 if ($Root -notmatch '^[A-Za-z]:\\.+' -or $Root -eq $env:windir -or $Root -eq $env:ProgramData) { throw 'Choose a dedicated local installation directory.' }
 if ($CommunicationDirectory -notmatch '^\\\\' -or $ManagementDirectory -notmatch '^\\\\') { throw 'Use separate UNC shares, not mapped drives.' }
@@ -100,10 +131,18 @@ Invoke-Checked icacls.exe @($privateDir,'/inheritance:r','/grant:r','*S-1-5-18:(
 $evidenceKey = Join-Path $privateDir 'evidence-private.pem'
 if (-not (Test-Path -LiteralPath $evidenceKey)) { Copy-Item -LiteralPath $EvidencePrivateKey -Destination $evidenceKey }
 if ((Get-FileHash -LiteralPath $evidenceKey).Hash -ne (Get-FileHash -LiteralPath $EvidencePrivateKey).Hash) { throw 'Evidence private key differs.' }
+if ($enrolled) {
+    Write-JsonOnce (Join-Path $Root 'worker-network.json') ([ordered]@{user=($server+'\'+$enrolled.workerCredential.name);password=$enrolled.workerCredential.password})
+    Write-JsonOnce (Join-Path $privateDir 'network.json') ([ordered]@{user=($server+'\'+$enrolled.managerCredential.name);password=$enrolled.managerCredential.password})
+}
 $config = Join-Path $Root 'manager.json'
 Write-JsonOnce $config ([ordered]@{name=$Name;communication=$CommunicationDirectory;management=$ManagementDirectory;node=$node;npmCli=$npmCli;git=$git;winsw=$winsw;managerEntry=$managerEntry;managerVersion=$ManagerVersion;managementPublicKey=$publicKey;evidencePrivateKey=$evidenceKey;workerConfig=$runtime;workerAccount=$WorkerAccount})
 Invoke-Checked $node @($managerEntry,'install-machine','--config',$config,'--version',$LaobanVersion)
 $logs = Join-Path $Root "services\service-laoban-worker-$Name\logs"
 Invoke-Checked icacls.exe @($logs,'/grant:r',"${workerSid}:(OI)(CI)M")
 Invoke-Checked $node @($managerEntry,'start-machine','--config',$config)
+
+if ($enrolled) {
+    Invoke-Checked $node @($managerEntry,'verify-machine','--config',$config)
+}
 Write-Host "Installed $Name. Verify manager and worker registrations from the development PC; share access is identity-specific."

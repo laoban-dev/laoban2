@@ -6,3 +6,6 @@ export * from './worker';
 export * from './client';
 export * from './signing';
 export type {ManagerAccess} from './access';
+export * from './pool';
+export * from './service-network';
+export * from './pool-readiness';

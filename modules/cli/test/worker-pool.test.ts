@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {runCli} from '../test-support/cli-fixture';
+test('worker pool commands are registered and destructive removal needs confirmation',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'pool-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const help=await runCli(root,['admin','worker','pool','--help']);
+    assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/enrol/);assert.match(help.stdout,/status/);
+    const remove=await runCli(root,['admin','worker','pool','remove']);
+    assert.notEqual(remove.status,0);assert.match(remove.stderr,/--confirm/);
+});

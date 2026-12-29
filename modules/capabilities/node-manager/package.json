@@ -21,14 +21,15 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1",
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node -e \"require('node:fs').copyFileSync('../../../docs/worker/install-laoban-worker.ps1','dist/install-laoban-worker.ps1')\"",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
   },
   "files": [
     "dist/**/*.js",
     "dist/**/*.js.map",
     "dist/**/*.d.ts",
-    "dist/**/*.d.ts.map"
+    "dist/**/*.d.ts.map",
+    "dist/install-laoban-worker.ps1"
   ],
   "publishConfig": {
     "access": "public",
