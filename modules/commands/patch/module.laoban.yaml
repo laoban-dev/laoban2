@@ -12,6 +12,7 @@ links:
 - '@laoban/errors'
 - '@laoban/module-discovery'
 - '@laoban/observability'
+- '@laoban/records'
 - '@laoban/runtime-config'
 - '@laoban/session'
 devLinks:

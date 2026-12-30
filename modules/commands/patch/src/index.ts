@@ -102,7 +102,7 @@ export interface PatchServices extends ScopeServices,InboxServices {
     readonly recordResolution:(root:string,result:ResolutionResult,work:(session:string)=>Promise<void>)=>Promise<void>;
     readonly readDeliverySessions:(root:string,project?:string,gitDirectory?:string)=>Promise<readonly DeliveryHistoryRecord[]>;
     readonly persistLegacyPatchNumbers:(root:string,history:readonly TaskPatch[])=>Promise<void>;
-    readonly readPlannerEvidence?:(root:string,project:string,records?:readonly DeliveryHistoryRecord[],gitDirectory?:string)=>Promise<PlannerEvidence>;
+    readonly readPlannerEvidence?:(root:string,project:string,records?:readonly DeliveryHistoryRecord[],gitDirectory?:string,assessments?:import('./delivery/assessment').DeliveryAssessments)=>Promise<PlannerEvidence>;
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean},project:string,gitDirectory?:string)=>Promise<string>;
     readonly rebaseArchive:(context:ExecutionContext,root:string,handover?:Handover)=>Promise<string>;
 }

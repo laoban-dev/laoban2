@@ -1,5 +1,6 @@
 import type {Evidence} from '@laoban/module-discovery';
 import type {ResolutionReference} from '../delivery/manifest';
+import type {DeliveryAssessment} from '../delivery/assessment';
 import type {VerificationBatch} from '../delivery/verification-batch';
 
 export interface TaskIdentity {readonly id:string;readonly title:string}
@@ -41,6 +42,7 @@ export interface CheckFact {
     readonly failures:Evidence<readonly FailureIdentity[]>;
 }
 export interface VerificationFact {
+    readonly assessment?:DeliveryAssessment;
     readonly session:string;readonly revision:string;readonly completed:string|null;
     readonly outcome:'passed'|'failed'|'inconclusive'|'pending'|'unverified';
     readonly wholeProject:boolean;

@@ -63,7 +63,7 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
                 if(!row||recordedDelivery(row)?.patchNumber!==p.number)throw Error('Unable to persist patch number in session '+p.session+'; retry migration');
             }
         },
-        readPlannerEvidence:async(root,project,records,gitDirectory)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root,project,gitDirectory)),
+        readPlannerEvidence:async(root,project,records,gitDirectory,assessments)=>acquirePlannerEvidence(services,root,project,records??await readDeliverySessions(root,project,gitDirectory),assessments),
         recordDelivery:async(root,action,result,work)=>{
             const store=services.sessionStores(services.configFiles.paths.join(root,'.laoban','sessions')).sessions;
             const git=await snapshot(root);

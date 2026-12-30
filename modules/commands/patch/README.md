@@ -1030,3 +1030,19 @@ an investigation for a recorded batch member (after attributed work), and an exa
 number can deliberately select that member. The handover identifies the actual checked
 revision and session and does not claim that the selected delivery caused the failure.
 A standalone unattributed check still requires inspection; no task is invented.
+
+### One named delivery assessment
+
+`delivery/assessment.ts` evaluates a receipt using an ordered named chain:
+admission rejection, invalid verification evidence, actual terminal result,
+then unfinished or expired progress. The first matching rule wins.
+In particular, a worker reporting the wrong revision is inconclusive, not
+verified or failed. Local proof requires an explicitly stationary revision
+and either a recorded completion timestamp or a clean matching end snapshot.
+An old receipt with no pin is not definitive proof.
+
+The operational snapshot retains a map keyed by session. Task history,
+verification facts, inbox and live attention rows consume that same
+assessment (including the rule name); the planner's JSON evidence exposes
+the winning rule. The assessment is derived, not a new persistent record.
+Standalone checks and existing decision chains retain their own rules.

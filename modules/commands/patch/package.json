@@ -10,6 +10,7 @@
     "@laoban/errors": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/observability": "workspace:*",
+    "@laoban/records": "workspace:*",
     "@laoban/runtime-config": "workspace:*",
     "@laoban/session": "workspace:*"
   },

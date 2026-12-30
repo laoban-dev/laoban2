@@ -944,6 +944,9 @@ importers:
       '@laoban/observability':
         specifier: workspace:*
         version: link:../../utils/observability
+      '@laoban/records':
+        specifier: workspace:*
+        version: link:../../utils/records
       '@laoban/runtime-config':
         specifier: workspace:*
         version: link:../../config/runtime

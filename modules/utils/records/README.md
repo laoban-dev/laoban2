@@ -40,3 +40,21 @@ Use these helpers when transforming configuration or ordinary object graphs. The
 ## Choosing a path representation
 
 `pathToValue` and `getAllConfigPaths` operate on configuration object paths; they are not native filesystem path validators. Do not assume a merged configuration has passed the owning application's schema or access policy.
+
+## Named decision chains
+
+A named partial function returns `undefined` when it does not apply.
+`namedChain(name, rules)` returns the first applicable rule's
+`{chain, rule, result}`, or `undefined` if none apply. False, zero and null
+are valid results. Rules after the winner are never evaluated.
+
+```ts
+const classify = namedChain<number, string>('number', [
+    namedWhen('negative', n => n < 0, () => 'negative'),
+    namedWhen('otherwise', () => true, () => 'nonnegative')
+]);
+```
+
+Retain the assessment for diagnostics and downstream decisions rather than
+running the chain repeatedly. Rules are ordinary pure functions; logging
+and metrics can consume their names without changing their results.

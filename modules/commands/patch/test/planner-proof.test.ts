@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {StatusRecord} from '@laoban/session';
 import type {DeliveryHistoryRecord} from '../src';
+import {assessDeliveryRecords} from '../src/delivery/assessment';
 import {deliveryObservationState,rebaseEvidence,verificationEvidence} from '../src/attention';
 import {parseManifest} from '../src/delivery/manifest';
 import {taskPatches} from '../src/task-activity';
@@ -45,7 +46,9 @@ const action=(p=plan())=>{
 // Admission and progress are independent. No filesystem, clocks or subprocesses.
 for(const phase of ['rebase handover','integrating','check running'])test('rejected admission beats '+phase,()=>{
     const record=live({patchCheck:false,phase});
-    assert.equal(taskPatches([record],parseManifest,project)[0]?.state,'rebase required');
+    const assessed=taskPatches([record],parseManifest,project)[0];
+    assert.equal(assessed?.state,'rebase required');
+    assert.equal(assessed?.assessment?.rule,'rebase-required');
     assert.equal(rebaseEvidence([record],parseManifest)[0]?.session,session);
     assert.equal(normalisePlannerEvidence([record],[],project).admissions[0]?.outcome,'rebase');
 });
@@ -57,7 +60,9 @@ test('interrupted rebase remains actionable after expiry',()=>{
 });
 for(const phase of ['check running','check queued','check offered','check deferred'])test('unfinished '+phase+' is not liveness proof',()=>{
     const record=receipt({phase});
-    assert.equal(taskPatches([record],parseManifest,project)[0]?.state,'check pending');
+    const assessed=taskPatches([record],parseManifest,project)[0];
+    assert.equal(assessed?.state,'check pending');
+    assert.equal(assessed?.assessment?.rule,'integrated-without-result');
     assert.equal(normalisePlannerEvidence([record],[],project).verification[0]?.outcome,'pending');
 });
 test('expired integrated session stays integrated but unverified',()=>{
@@ -68,11 +73,13 @@ test('expired integrated session stays integrated but unverified',()=>{
 });
 test('pinned failed result beats stale phase',()=>{
     const record=receipt({...pinned,phase:'check running'});
-    assert.equal(taskPatches([record],parseManifest,project)[0]?.state,'check failed');
+    const assessed=taskPatches([record],parseManifest,project)[0];
+    assert.equal(assessed?.state,'check failed');
+    assert.equal(assessed?.assessment?.rule,'check-failed');
     assert.equal(verificationEvidence([record])[0]?.state,'failed');
 });
-test('pinned pass beats stale phase',()=>assert.equal(deliveryObservationState({patchCheck:true,...pinned,check:true,phase:'check running'},true),'verified'));
-test('head movement is inconclusive even after pinned completion',()=>assert.equal(deliveryObservationState({patchCheck:true,...pinned,headMoved:true},true),'check inconclusive'));
+test('pinned pass beats stale phase',()=>assert.equal(deliveryObservationState({patchCheck:true,revision,...pinned,check:true,phase:'check running'},true),'verified'));
+test('head movement is inconclusive even after pinned completion',()=>assert.equal(deliveryObservationState({patchCheck:true,revision,...pinned,headMoved:true},true),'check inconclusive'));
 test('290: broad impact direct owner is a route, not strong causal attribution',()=>{
     const p=plan();
     assert.deepEqual(p.failures[0]?.candidates.map(c=>c.number),[290]);
@@ -155,4 +162,21 @@ test('worker offer is a recorded event, not a verified or running check',()=>{
     const record=receipt({workerDispatch:true,phase:'check offered'});
     assert.equal(taskPatches([record],parseManifest,project)[0]?.state,'check offered');
     assert.equal(normalisePlannerEvidence([record],[],project).verification[0]?.outcome,'pending');
+});
+
+test('wrong worker revision: all consumers retain one named inconclusive assessment',()=>{
+    const record=receipt({...pinned,check:true,workerDispatch:true,workerRevision:next});
+    const records=[record],assessments=assessDeliveryRecords(records),assessment=assessments.get(session);
+    assert.equal(assessment?.rule,'revision-mismatch');
+    assert.deepEqual(assessment?.result,{state:'check inconclusive',verification:'inconclusive'});
+    const history=taskPatches(records,parseManifest,project,{},assessments);
+    const observations=verificationEvidence(records,false,assessments);
+    const evidence=normalisePlannerEvidence(records,[],project,new Map(),new Map(),assessments);
+    assert.strictEqual(history[0]?.assessment,assessment);
+    assert.strictEqual(observations[0]?.assessment,assessment);
+    assert.strictEqual(evidence.verification[0]?.assessment,assessment);
+    assert.equal(history[0]?.state,'check inconclusive');
+    assert.equal(observations[0]?.state,'inconclusive');
+    assert.equal(evidence.verification[0]?.outcome,'inconclusive');
+    assert.equal(planResolution(evidence,head).headVerification,'inconclusive');
 });

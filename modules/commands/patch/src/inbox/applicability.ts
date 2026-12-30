@@ -1,3 +1,4 @@
+import type {DeliveryAssessments} from '../delivery/assessment';
 import {taskPatches} from '../task-activity';
 import type {DeliveryHistoryRecord} from '../index';
 import {parseManifest} from '../delivery/manifest';
@@ -26,13 +27,13 @@ export interface InboxAccess extends DiscoveryAccess,ThreadReader {
     mergePatch(root:string,revision:string,patch:Uint8Array,gitDirectory?:string):Promise<ThreeWayPatch>;
 }
 export interface InboxServices extends DiscoveryServices {readonly patchAccess:InboxAccess;readDeliverySessions(root:string,project?:string,gitDirectory?:string):Promise<readonly DeliveryHistoryRecord[]>}
-export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:readonly Discovered[],snapshot?:{history:readonly GitEntry[];threads:ThreadView[];rebases?:readonly ChangeManifest[]},records?:readonly DeliveryHistoryRecord[]):Promise<Candidate[]>{
+export async function scan(s:InboxServices,q:Scope,o:{file?:string},found?:readonly Discovered[],snapshot?:{history:readonly GitEntry[];threads:ThreadView[];rebases?:readonly ChangeManifest[]},records?:readonly DeliveryHistoryRecord[],assessments?:DeliveryAssessments):Promise<Candidate[]>{
     const a=s.patchAccess,raw=await a.readReceipt(q.root,q.gitDirectory),pending=parseReceipt(raw);
     // Only acquire repository state when a recognised, relevant delivery
     // exists. An empty inbox should not walk the whole working tree.
     let status:string|undefined,recent:readonly GitEntry[]|undefined,threads:ThreadView[]|undefined,patchIds:readonly {patchId:string;revision:string}[]|undefined;
     const candidates:Candidate[]=[];
-    const history=taskPatches(records??await s.readDeliverySessions(q.root,q.project,q.gitDirectory),parseManifest,q.project);
+    const history=taskPatches(records??await s.readDeliverySessions(q.root,q.project,q.gitDirectory),parseManifest,q.project,{},assessments);
     for(const {path,pkg:p,reason:invalid} of found??await discover(s,q,o)){
         try{
             if(!p){candidates.push({path,state:'invalid',reason:invalid??'Invalid delivery'});continue;}

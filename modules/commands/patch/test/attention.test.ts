@@ -49,7 +49,7 @@ test('shared batch check is proof at its actual checked revision, never at an in
     const batch={revision:b,session:'last',members:[{revision:a,filename:'first.zip',session:'first'},{revision:b,filename:'last.zip',session:'last'}]};
     const git={kind:'repository',commitSha:b,commitMessage:'batch',dirty:false,changedFiles:[]};
     const session=(id:string,revision:string,check:boolean):SessionHistoryRecord=>({session:id,started:null,completed:'2026-12-26T00:00:00Z',succeeded:check,commandsSucceeded:null,evidenceSucceeded:null,
-        invocation:{metadata:{command:'patch',git}},completionMetadata:{git,delivery:{revision,check,batch}}});
+        invocation:{metadata:{command:'patch',git}},completionMetadata:{git,delivery:{revision,check,batch,headMoved:false}}});
     const ancestors=new Set([a+b,a+c,b+c]);const ancestor=async(x:string,y:string)=>ancestors.has(x+y);
     const evidence=verificationEvidence([session('first',a,true),session('last',b,true)]);
     assert.deepEqual(evidence.map(e=>e.state),['passed','passed']);

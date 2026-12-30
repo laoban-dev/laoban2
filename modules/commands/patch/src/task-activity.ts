@@ -1,9 +1,10 @@
-import {deliveryObservationState,recordedDelivery} from './attention';
+import {recordedDelivery} from './attention';
 import type {CorrectionAssessment} from './planner/corrections';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {selectSessionHistory} from '@laoban/session';
 import type {DeliveryHistoryRecord} from './index';
-import {readVerificationBatch} from './delivery/verification-batch';
+import {assessDeliveryRecords} from './delivery/assessment';
+import type {DeliveryAssessment,DeliveryAssessments} from './delivery/assessment';
 import type {VerificationBatch} from './delivery/verification-batch';
 import {checkedRevision} from './attention';
 import {logicalKey} from './delivery/manifest';
@@ -15,6 +16,7 @@ export type {ResolutionReference} from './delivery/manifest';
 const str=(x:unknown)=>typeof x==='string'?x:undefined;
 const num=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&x>0?x:undefined;
 export interface TaskPatch {
+    assessment?:DeliveryAssessment;
     key:string;number:number;session:string;filename:string;manifest?:ChangeManifest|undefined;
     subject?:string|undefined;message?:string|undefined;revision?:string|undefined;archive?:string|undefined;failureReport?:string|undefined;
     batch?:VerificationBatch|undefined;state:string;started:string|null;completed:string|null;
@@ -37,14 +39,14 @@ export {recordedDelivery} from './attention';
  * sessions use their first recorded sequence if available; allocation consumes
  * existing numbers before new ones. The optional reserved assignments are a
  * compatibility input during migration of the old registry. */
-export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:unknown)=>ChangeManifest,project:string,reserved:Readonly<Record<string,number>>={}):TaskPatch[]{
+export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:unknown)=>ChangeManifest,project:string,reserved:Readonly<Record<string,number>>={},assessments:DeliveryAssessments=assessDeliveryRecords(records)):TaskPatch[]{
     const oldest=selectSessionHistory(records,()=>true,null).reverse();
     const entries=oldest.flatMap(r=>{
-        const d=recordedDelivery(r);if(!d||typeof d.filename!=='string')return [];
+        const d=recordedDelivery(r),assessment=assessments.get(r.session);if(!d||!assessment||typeof d.filename!=='string')return [];
         let manifest:ChangeManifest|undefined;
         try{manifest=parse(d.manifest);}catch{/* older session or recovery */}
         if(manifest&&manifest.project!==project)return [];
-        return [{r,d,manifest}];
+        return [{r,d,manifest,assessment}];
     });
     const revisions=new Map(entries.flatMap(e=>e.manifest&&str(e.d.revision)?[[str(e.d.revision)!,logicalKey(e.manifest)] as const]:[]));
     const keyed=entries.map(e=>{
@@ -59,9 +61,9 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
         while(used.has(n))n++;
         numbers.set(e.key,n);used.add(n);
     }
-    return keyed.map(({r,d,manifest,key})=>({key,number:numbers.get(key)!,session:r.session,filename:d.filename as string,manifest,
+    return keyed.map(({r,d,manifest,key,assessment})=>({key,number:numbers.get(key)!,session:r.session,filename:d.filename as string,manifest,
         subject:str(d.subject),message:str(d.message),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
-        batch:readVerificationBatch(d.batch),state:d.ignoredPresent===true&&r.succeeded===true?'ignored — present':deliveryObservationState(d,!!r.liveDelivery&&!r.completed,!!r.timedOut),started:r.started,completed:r.completed})).reverse();
+        assessment,batch:assessment.batch,state:assessment.result.state,started:r.started,completed:r.completed})).reverse();
 }
 function readResolutionTarget(d:unknown):ResolutionTarget|undefined{
     if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return;

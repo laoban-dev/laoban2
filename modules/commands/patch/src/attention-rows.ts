@@ -6,26 +6,28 @@ import type {ChangeManifest} from './delivery/manifest';
 import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
 import {sha,positive} from './delivery/validation';
 import {subject,containsChange,containsSupersession,commitTrailers} from './delivery/commit-trailers';
-import {checkedRevision,completedDeliveryCheck,deliveryObservationState} from './attention';
+import {checkedRevision} from './attention';
+import {assessDeliveryRecords} from './delivery/assessment';
+import type {DeliveryAssessments} from './delivery/assessment';
 import {checkAttention} from './planner/check-attention';
 import {describeFailure} from './planner/format-plan';
 
 /** A live event is historical evidence, not proof of a running process.
  * Terminal admissions and check outcomes belong to their respective domains. */
 export function liveDeliveryRows(records:AttentionEvidence['records'],project:string,plan:AttentionEvidence['plan'],
-    byManifest:(m:ChangeManifest)=>Pick<AttentionItem,'thread'|'title'|'change'|'attempt'>){
+    byManifest:(m:ChangeManifest)=>Pick<AttentionItem,'thread'|'title'|'change'|'attempt'>,assessments:DeliveryAssessments=assessDeliveryRecords(records)){
     const items:AttentionItem[]=[];
     const active:{manifest:ChangeManifest;session:string}[]=[];
     for(const record of records){
-        const live=record.liveDelivery;
-        if(record.completed||record.timedOut||!live||typeof live.filename!=='string'||live.patchCheck===false||completedDeliveryCheck(live))continue;
+        const live=record.liveDelivery,assessment=assessments.get(record.session);
+        if(record.completed||record.timedOut||!live||typeof live.filename!=='string'||!assessment||assessment.result.state==='rebase required'||assessment.checkedAt)continue;
         let m:ChangeManifest|undefined;
         try{m=parseManifest(live.manifest);}catch{/* recovery can predate a manifest */}
         if(m&&m.project!==project)continue;
         if(plan?.verified.some(d=>d.session===record.session)||live.patchCheck===true&&plan&&!plan.unverified.some(d=>d.session===record.session))continue;
         if(m)active.push({manifest:m,session:record.session});
         items.push({...(m?byManifest(m):{}),filename:live.filename,session:record.session,
-            revision:sha(live.revision)?live.revision:undefined,state:deliveryObservationState(live,true),
+            revision:sha(live.revision)?live.revision:undefined,state:assessment.result.state,
             subject:typeof live.subject==='string'?live.subject:undefined,message:typeof live.message==='string'?live.message:undefined,reason:typeof live.worker==='string'?'Worker: '+live.worker:undefined,
             failureReport:typeof live.failureReport==='string'?live.failureReport:undefined});
     }
@@ -40,7 +42,7 @@ export async function deliveryAttention(s:PatchServices,q:Scope,facts:AttentionE
     const items:AttentionItem[]=[];
     const byManifest=(m:ChangeManifest)=>({thread:m.thread.id,title:threads.find(t=>t.id===m.thread.id)?.title??m.thread.title,change:m.change.id,attempt:m.change.attempt});
     const plannedRebases=plan&&new Set([...plan.rebases,...plan.ignoredRebases].map(r=>r.session));
-    const {items:liveItems,active}=liveDeliveryRows(records,q.project,plan,byManifest);
+    const {items:liveItems,active}=liveDeliveryRows(records,q.project,plan,byManifest,facts.assessments);
     items.push(...liveItems);
     for(const c of candidates){
         if(['committed','superseded','wrong-project','already-applied','applied','ignored'].includes(c.state))continue;

@@ -6,6 +6,8 @@ import type {ScriptCommandServices} from '@laoban/command-script';
 import type {DeliveryHistoryRecord} from '../index';
 import {wholeProjectRevision,normalisePlannerEvidence} from './adapter';
 import {blockedChecks,isCheckObservation} from './check-observations';
+import {assessDeliveryRecords} from '../delivery/assessment';
+import type {DeliveryAssessments} from '../delivery/assessment';
 import {verificationEvidence} from '../attention';
 import type {PlannerEvidence,CheckFact} from './contract';
 
@@ -23,11 +25,11 @@ function recordedStatuses(result:Record<string,unknown>,session:string,invocatio
 /** Read immutable invocation evidence once. Older sessions may require the
  * observation journal; new sessions never need to search it for their facts. */
 export async function acquirePlannerEvidence(services:ScriptCommandServices & {readonly sessionData:SessionDataAccess},root:string,project:string,
-    records:readonly DeliveryHistoryRecord[]):Promise<PlannerEvidence>{
+    records:readonly DeliveryHistoryRecord[],assessments:DeliveryAssessments=assessDeliveryRecords(records)):Promise<PlannerEvidence>{
     const paths=services.configFiles.paths,data=services.sessionData;
     const whole=new Map<string,string>(),blocked=new Map<string,readonly CheckFact[]>();
     const observed:StatusRecord[]=[],legacy=new Set<string>();
-    const checked=new Set(verificationEvidence(records,true).filter(v=>v.state==='passed'||v.state==='failed').map(v=>v.batch?.session??v.session));
+    const checked=new Set(verificationEvidence(records,true,assessments).filter(v=>v.state==='passed'||v.state==='failed').map(v=>v.batch?.session??v.session));
     const capture=(result:unknown,session:string,invocation?:string)=>{
         if(!isDocumentObject(result)||result.schema!==1||result.session!==session||result.invocationId!==invocation)return;
         blocked.set(session,blockedChecks(result));
@@ -59,5 +61,5 @@ export async function acquirePlannerEvidence(services:ScriptCommandServices & {r
         const status=await services.observationSource(paths.join(root,'.laoban')).readStatus();
         if(!isErrors(status))observed.push(...status.value.filter(r=>legacy.has(r.session)));
     }
-    return normalisePlannerEvidence(records,observed,project,whole,blocked);
+    return normalisePlannerEvidence(records,observed,project,whole,blocked,assessments);
 }

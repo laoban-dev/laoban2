@@ -7,12 +7,14 @@ import {recordedDelivery} from '../task-activity';
 import type {TaskPatch} from '../task-activity';
 import {parseManifest} from '../delivery/manifest';
 import {sha} from '../delivery/validation';
-import {checkedRevision,verificationEvidence,completedDeliveryCheck} from '../attention';
+import {checkedRevision,verificationEvidence} from '../attention';
+import type {DeliveryAssessment,DeliveryAssessments} from '../delivery/assessment';
 import type {Verification,VerificationState} from '../attention';
 import {checkObservations} from './check-observations';
 import type {CheckFact,DeliveryIdentity,IntegrationFact,TaskIdentity,VerificationFact} from './contract';
 
 interface VerificationSources {
+    readonly assessments:DeliveryAssessments;
     readonly records:readonly DeliveryHistoryRecord[];
     readonly observations:readonly StatusRecord[];
     readonly project:string;
@@ -44,14 +46,6 @@ function allowsVerification(record:DeliveryHistoryRecord,project:string):boolean
 /** Intermediate batch members cannot supply the owner's observation. */
 function ownerSession(v:Verification):string|undefined{
     return v.batch&&v.session!==v.batch.session?undefined:v.session;
-}
-
-function pinnedRevision(delivery:Readonly<Record<string,unknown>>|undefined,owner:DeliveryHistoryRecord|undefined,revision:string):boolean{
-    if(!delivery)return true;
-    if(delivery.headMoved!==false)return false;
-    if(delivery.workerDispatch===true)return delivery.workerRevision===revision;
-    const completion=isDocumentObject(owner?.completionMetadata)?owner.completionMetadata.git:undefined;
-    return !!completedDeliveryCheck(delivery)||cleanRevision(completion)===revision;
 }
 
 const definitive=(outcome:VerificationState):boolean=>outcome==='passed'||outcome==='failed';
@@ -87,11 +81,11 @@ function observedChecks(s:VerificationSources,session:string,outcome:Verificatio
 
 function verificationFact(s:VerificationSources,v:Verification,session:string,revision:string):VerificationFact{
     const owner=s.bySession.get(session),delivery=owner&&recordedDelivery(owner);
-    const pinned=pinnedRevision(delivery,owner,revision);
-    const outcome=verificationOutcome({state:v.state,pinned,finalised:!!(owner?.completed||owner?.timedOut)});
+    const outcome=v.assessment?.result.verification??verificationOutcome({state:v.state,pinned:true,finalised:!!(owner?.completed||owner?.timedOut)});
+    const pinned=definitive(outcome);
     const identity=deliveryIdentity(s.patchBySession.get(session),revision,s.taskByKey);
     return {session,revision,...(identity?{delivery:identity}:{}),...(v.batch?{batch:v.batch}:{}),
-        completed:v.completed??owner?.completed??null,outcome,wholeProject:wholeProjectCoverage(s,session,revision,pinned,delivery),
+        completed:v.completed??owner?.completed??null,outcome,...(v.assessment?{assessment:v.assessment}:{}),wholeProject:wholeProjectCoverage(s,session,revision,pinned,delivery),
         checks:observedChecks(s,session,outcome)};
 }
 
@@ -104,9 +98,11 @@ function unfinishedCheck(r:DeliveryHistoryRecord):VerificationFact|undefined{
         checks:{kind:'missing',reasons:['Check has no completed result']}}:undefined;
 }
 
-function unfinishedIntegration(i:IntegrationFact,owner:DeliveryHistoryRecord|undefined):VerificationFact|undefined{
+function unfinishedIntegration(i:IntegrationFact,owner:DeliveryHistoryRecord|undefined,assessment:DeliveryAssessment|undefined):VerificationFact|undefined{
     if(owner?.completed)return undefined;
-    return {session:i.session,revision:i.revision,completed:null,outcome:owner?.timedOut?'unverified':'pending',wholeProject:false,
+    // A non-owner batch receipt cannot prove its own intermediate revision.
+    const outcome=assessment&&!assessment.batch?assessment.result.verification:owner?.timedOut?'unverified':'pending';
+    return {session:i.session,revision:i.revision,completed:null,outcome,...(assessment?{assessment}:{}),wholeProject:false,
         checks:{kind:'missing',reasons:[owner?.timedOut?'Session timed out without completion evidence':'Integration not finalised']}};
 }
 
@@ -118,7 +114,7 @@ const factKey=(v:Pick<VerificationFact,'session'|'revision'>)=>v.session+'/'+v.r
 export function normaliseVerificationFacts(s:VerificationSources,integrations:readonly IntegrationFact[]):VerificationFact[]{
     const facts=new Map<string,VerificationFact>();
     const allowed=s.records.filter(r=>allowsVerification(r,s.project));
-    for(const v of verificationEvidence(allowed,true)){
+    for(const v of verificationEvidence(allowed,true,s.assessments)){
         const session=ownerSession(v);
         if(!session)continue;
         const revision=checkedRevision(v),key=factKey({session,revision});
@@ -131,7 +127,7 @@ export function normaliseVerificationFacts(s:VerificationSources,integrations:re
     for(const i of integrations){
         const key=factKey(i);
         if(facts.has(key))continue;
-        const pending=unfinishedIntegration(i,s.bySession.get(i.session));
+        const pending=unfinishedIntegration(i,s.bySession.get(i.session),s.assessments.get(i.session));
         if(pending)facts.set(key,pending);
     }
     return [...facts.values()];

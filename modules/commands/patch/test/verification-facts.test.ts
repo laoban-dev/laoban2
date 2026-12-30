@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {normalisePlannerEvidence,wholeProjectRevision} from '../src/evidence/adapter';
+import {assessDeliveryRecords} from '../src/delivery/assessment';
 import {verificationOutcome} from '../src/evidence/verification-facts';
 import type {DeliveryHistoryRecord} from '../src';
 import type {CheckFact} from '../src/evidence/contract';
@@ -89,11 +90,12 @@ test('active checks replace same-session observations and only unfinished integr
     const live:DeliveryHistoryRecord={session:session(2),started,completed:null,succeeded:null,commandsSucceeded:null,evidenceSucceeded:null,
         invocation:null,active:true,liveDelivery:{filename:'change.zip',manifest,revision:b,patchCheck:true}};
     const inactive:DeliveryHistoryRecord={...live,session:session(3),timedOut:true};
-    const result=normalisePlannerEvidence([live,active,inactive],[status(1)],project).verification;
+    const records=[live,active,inactive],assessments=assessDeliveryRecords(records);
+    const result=normalisePlannerEvidence(records,[status(1)],project,new Map(),new Map(),assessments).verification;
     assert.deepEqual(result,[
         {session:active.session,revision:b,completed:null,outcome:'pending',wholeProject:false,checks:{kind:'missing',reasons:['Check has no completed result']}},
-        {session:inactive.session,revision:b,completed:null,outcome:'unverified',wholeProject:false,checks:{kind:'missing',reasons:['Session timed out without completion evidence']}},
-        {session:live.session,revision:b,completed:null,outcome:'pending',wholeProject:false,checks:{kind:'missing',reasons:['Integration not finalised']}}
+        {session:inactive.session,revision:b,completed:null,outcome:'unverified',assessment:assessments.get(inactive.session),wholeProject:false,checks:{kind:'missing',reasons:['Session timed out without completion evidence']}},
+        {session:live.session,revision:b,completed:null,outcome:'pending',assessment:assessments.get(live.session),wholeProject:false,checks:{kind:'missing',reasons:['Integration not finalised']}}
     ]);
     const {liveDelivery:_,...withoutDelivery}=live;
     assert.deepEqual(normalisePlannerEvidence([withoutDelivery],[],project).verification,[]);
@@ -118,4 +120,17 @@ test('investigations preserve receipt order, precedence, references and even ign
         {...common,session:session(3),kind:'no-change',evidence:noChange.reason,requestSession:noChange.requestSession},
         {...common,session:session(2),kind:'requested',sourceRevision:a}
     ]);
+});
+
+test('a terminal non-owner progress receipt alone does not prove its intermediate revision',()=>{
+    const batch={revision:b,session:session(2),members:[
+        {session:session(1),revision:a,filename:'change.zip'},{session:session(2),revision:b,filename:'change.zip'}
+    ]};
+    const r=receipt(1,{revision:a,check:true,batch,checkCompletedAt:completed});
+    const live:DeliveryHistoryRecord={...r,completed:null,completionMetadata:undefined,active:true,
+        liveDelivery:(r.completionMetadata as {delivery:Record<string,unknown>}).delivery};
+    const assessment=assessDeliveryRecords([live]);
+    const result=normalisePlannerEvidence([live],[],project,new Map(),new Map(),assessment).verification[0];
+    assert.equal(result?.outcome,'pending');
+    assert.strictEqual(result?.assessment,assessment.get(live.session));
 });

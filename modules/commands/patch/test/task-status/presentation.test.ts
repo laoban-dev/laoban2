@@ -95,7 +95,7 @@ test('last limits recent outcomes independently of actions and limits raw histor
     const view=snapshot(),one=patch(1,'review','Review','one','one.zip','verified'),two=patch(2,'review','Review','two','two.zip','verified');
     const conflict=patch(3,'review','Review','conflict','conflict.zip','rebase required');
     const records:DeliveryHistoryRecord[]=[one,two,conflict].map((p,i)=>({session:p.session,started:'2026-12-27T00:00:0'+i+'Z',completed:'2026-12-27T00:00:0'+i+'Z',
-        succeeded:i!==2,commandsSucceeded:i!==2,evidenceSucceeded:true,invocation:{metadata:{command:'patch'}},completionMetadata:{delivery:{manifest:p.manifest,filename:p.filename,patchNumber:p.number,revision:p.revision,patchCheck:i!==2,...(i!==2?{check:true}:{})}}}));
+        succeeded:i!==2,commandsSucceeded:i!==2,evidenceSucceeded:true,invocation:{metadata:{command:'patch'}},completionMetadata:{delivery:{manifest:p.manifest,filename:p.filename,patchNumber:p.number,revision:p.revision,patchCheck:i!==2,...(i!==2?{check:true,headMoved:false,checkCompletedAt:'2026-12-27T00:00:0'+i+'Z'}:{})}}}));
     view.history=taskPatches(records,parseManifest,project);view.items=[item(conflict)];
     const normal=JSON.parse(await attention(view,{json:true})) as {items:AttentionItem[];recent:TaskPatch[]};
     const limited=JSON.parse(await attention(view,{json:true},1)) as typeof normal;

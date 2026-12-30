@@ -8,6 +8,7 @@ import {deliveryCommitDetails,subject} from './delivery/commit-trailers';
 import {scan} from './inbox/applicability';
 import {revisionAncestry} from './planner/history';
 import {planResolution} from './planner/resolution-planner';
+import {assessDeliveryRecords} from './delivery/assessment';
 import {taskPatches,resolutionActivities} from './task-activity';
 import {verificationEvidence,rebaseEvidence,unresolvedVerification,latestSessionVerification} from './attention';
 import {projectVerification} from './planner/status-verification';
@@ -23,13 +24,14 @@ export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThre
     // A single revision snapshot replaces the per-pair merge-base processes.
     const ancestor=async(x:string,y:string)=>ancestry&&revisionHistory?.complete&&reachable?.has(y)?
         ancestry.contains(x,y):a.isAncestor(q.root,x,y);
+    const assessments=assessDeliveryRecords(records);
     const rebases=rebaseEvidence(records,parseManifest);
     const [candidates,normalised]=await Promise.all([
-        scan(s,q,options,undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined,records),
-        revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records,q.gitDirectory)]);
+        scan(s,q,options,undefined,revisionHistory?.commits?{history:revisionHistory.commits,threads,rebases:rebases.map(r=>r.manifest)}:undefined,records,assessments),
+        revisionHistory&&s.readPlannerEvidence?.(q.root,q.project,records,q.gitDirectory,assessments)]);
     const plan=normalised&&revisionHistory?planResolution(normalised,revisionHistory):undefined;
     const commits=new Map(revisionHistory?.commits?.map(c=>[c.revision,c.message]));
-    const history=taskPatches(records,parseManifest,q.project).map(p=>{
+    const history=taskPatches(records,parseManifest,q.project,{},assessments).map(p=>{
         const raw=p.revision?commits.get(p.revision):undefined;
         const message=p.message??(raw?deliveryCommitDetails(raw)?.message??raw:undefined);
         return {...p,message,subject:p.subject??(message?subject(message):undefined)};
@@ -40,7 +42,7 @@ export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThre
         if(!details||details.thread!==t.id||!t.deliveryFile)return [];
         return [[t.id,{...details,filename:t.deliveryFile,number:historyNumbers.get(details.key)}] as const];
     }));
-    const evidence=verificationEvidence(records);
+    const evidence=verificationEvidence(records,false,assessments);
     const legacyLatest=plan?undefined:latestSessionVerification(evidence);
     const checkedThreads=threads.map(t=>{
         if(!t.revision)return t;
@@ -52,6 +54,6 @@ export async function acquireAttentionEvidence(s:PatchServices,q:Scope,knownThre
 
     const verification=plan?projectVerification(plan,evidence):await unresolvedVerification(evidence,q.head,ancestor);
 
-    return {records,threads:checkedThreads,receipt,revisionHistory,ancestor,rebases,candidates,normalised,plan,commits,history,resolutions,threadDeliveries,evidence,verification};
+    return {records,assessments,threads:checkedThreads,receipt,revisionHistory,ancestor,rebases,candidates,normalised,plan,commits,history,resolutions,threadDeliveries,evidence,verification};
 }
 export type AttentionEvidence=Awaited<ReturnType<typeof acquireAttentionEvidence>>;
