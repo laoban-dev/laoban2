@@ -2,7 +2,7 @@ import {createPrivateKey,createPublicKey,randomBytes} from 'node:crypto';
 import {copyFile,lstat,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join} from 'node:path';
-import {poolAccount,preparePoolNetwork,validName,validVersion} from '@laoban/manager';
+import {poolAccount,preparePoolNetwork,validName} from '@laoban/manager';
 import {readJson,writeLocalOnce} from './files';
 import {generateManagementKeys} from './signing';
 import {exists,ordinaryDirectory,ensureDirectory,readPool,nativePoolRoot,setupPoolSmb,smbEnabled,inspectPoolSmb,removePoolSmb} from './pool-smb';
@@ -10,22 +10,17 @@ import type {Pool,PoolOptions} from './pool-smb';
 export * from './pool-smb';
 import {poolToolInstallerPath} from './worker-setup';
 
-export interface PoolRelease {
-    readonly laobanVersion:string;
-    readonly managerVersion:string;
-    readonly winSwSha256:string;
-}
+import {checkedPoolRelease,samePoolRelease} from './pool-release';
+import type {PoolRelease} from './pool-release';
+export * from './pool-release';
 export interface EnrolOptions extends PoolRelease {readonly bootstrap:string}
 interface Credential {readonly name:string;readonly password:string}
-export interface Enrollment {
+export interface Enrollment extends PoolRelease {
     readonly version:1;
     readonly name:string;
     readonly pool:string;
     readonly communication:string;
     readonly management:string;
-    readonly laobanVersion:string;
-    readonly managerVersion:string;
-    readonly winSwSha256:string;
     readonly workerCredential:Credential;
     readonly managerCredential:Credential;
 }
@@ -52,11 +47,6 @@ async function ensureKeys(privatePath:string,publicPath:string):Promise<void>{
     if(!await exists(publicPath))await writeFile(publicPath,expected,{flag:'wx'});
     if(createPublicKey(await readFile(publicPath)).export({type:'spki',format:'pem'})!==expected)throw Error('Pool public key does not match private key');
 }
-const releaseValid=(r:PoolRelease)=>validVersion(r.laobanVersion)&&validVersion(r.managerVersion)&&/^[a-fA-F0-9]{64}$/.test(r.winSwSha256);
-export function checkedPoolRelease(r:PoolRelease):PoolRelease{
-    if(!releaseValid(r))throw Error('Set exact Laoban and manager versions and verified WinSW SHA256 together');
-    return {laobanVersion:r.laobanVersion,managerVersion:r.managerVersion,winSwSha256:r.winSwSha256.toLowerCase()};
-}
 export async function poolRelease(root:string):Promise<PoolRelease|undefined>{
     const r=await readJson<PoolRelease>(join(root,'release.json'));
     return r?checkedPoolRelease(r):undefined;
@@ -64,7 +54,7 @@ export async function poolRelease(root:string):Promise<PoolRelease|undefined>{
 export async function initPool(options:PoolOptions,release?:PoolRelease):Promise<Pool>{
     const pinned=release?checkedPoolRelease(release):undefined;
     const previous=pinned?await poolRelease(options.root):undefined;
-    if(previous&&JSON.stringify(previous)!==JSON.stringify(pinned))throw Error('Conflicting pool release settings');
+    if(previous&&pinned&&!samePoolRelease(previous,pinned))throw Error('Conflicting pool release settings');
     const pool=await setupPoolSmb(options),root=pool.root;
     if(pinned)await writeLocalOnce(join(root,'release.json'),pinned);
     await ensureDirectory(join(root,'enrol'));
@@ -79,8 +69,8 @@ function validCredential(c:Credential,role:string):boolean{
 }
 function validateEnrollment(pool:Pool,e:Enrollment,name:string):void{
     if(e.version!==1||e.name!==name||e.pool!==pool.owner||e.communication!==pool.communication.unc||e.management!==pool.management.unc||
-        !validVersion(e.laobanVersion)||!validVersion(e.managerVersion)||!/^([a-f0-9]{64})$/.test(e.winSwSha256)||
         !validCredential(e.workerCredential,'w')||!validCredential(e.managerCredential,'m'))throw Error('Invalid stored enrolment: '+name);
+    checkedPoolRelease(e);
 }
 const enrolFile=(pool:Pool,name:string)=>join(pool.root,'enrol',name,'enrolment.json');
 async function enrollment(pool:Pool,name:string):Promise<Enrollment|undefined>{
@@ -93,21 +83,20 @@ async function copyOnce(source:string,destination:string):Promise<void>{
     if(!(await readFile(source)).equals(await readFile(destination)))throw Error('Enrolment file differs: '+destination);
 }
 export async function enrolPoolWorker(options:PoolOptions,name:string,setup:EnrolOptions):Promise<string>{
-    if(!validName(name)||!releaseValid(setup))
-        throw Error('Enrolment requires a valid worker name, exact versions and verified WinSW SHA256');
+    if(!validName(name))throw Error('Enrolment requires a valid worker name');
+    const release=checkedPoolRelease(setup);
     if(!(await lstat(setup.bootstrap)).isFile())throw Error('Expected an ordinary bootstrap script');
     const pool=await readPool(options.root);
     if(!pool||!await poolActive(pool))throw Error('Initialize the worker pool first');
     const destination=join(pool.root,'enrol',name);
     await ensureDirectory(destination);
     let saved=await enrollment(pool,name);
-    const release=checkedPoolRelease(setup);
     if(!saved){
         saved={version:1,name,pool:pool.owner,communication:pool.communication.unc,management:pool.management.unc,
             ...release,workerCredential:credential('w'),managerCredential:credential('m')};
         await writeLocalOnce(enrolFile(pool,name),saved);
     }
-    if(saved.laobanVersion!==release.laobanVersion||saved.managerVersion!==release.managerVersion||saved.winSwSha256!==release.winSwSha256)
+    if(!samePoolRelease(saved,release))
         throw Error('Enrolment already exists with different release settings; update the installed worker through its manager');
     // Confirm share ownership before adding either principal.
     await preparePoolNetwork(options.network,pool);

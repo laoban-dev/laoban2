@@ -23,6 +23,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 # Enrolment is an administrator-controlled local directory, never an SMB share.
 # Do not echo its contents; it contains two limited SMB passwords and signing material.
 $enrolled = $null
+$WinSwVersion = '2.12.0'
 if ($Enrollment) {
     $enrolPath = (Resolve-Path -LiteralPath $Enrollment).Path
     if ($enrolPath -notmatch '^[A-Za-z]:\\') { throw 'Copy enrolment to trusted local media before installing.' }
@@ -47,6 +48,10 @@ if ($Enrollment) {
     $LaobanVersion = $enrolled.laobanVersion
     $ManagerVersion = $enrolled.managerVersion
     $WinSwSha256 = $enrolled.winSwSha256
+    if ($null -ne $enrolled.winSwVersion) {
+        if ($enrolled.winSwVersion -cne '2.15.0' -or $WinSwSha256 -ne '224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a') { throw 'Unsupported WinSW release in enrolment.' }
+        $WinSwVersion = $enrolled.winSwVersion
+    }
     $ManagementPublicKey = Join-Path (Split-Path $enrolPath) 'control-public.pem'
     $EvidencePrivateKey = Join-Path (Split-Path $enrolPath) 'evidence-private.pem'
 }
@@ -72,7 +77,7 @@ if (-not (Test-Path -LiteralPath $winsw)) {
     $temp = Join-Path $Root ('winsw-' + [Guid]::NewGuid() + '.tmp')
     try {
         if ($WinSwPath) { Copy-Item -LiteralPath $WinSwPath -Destination $temp }
-        else { Invoke-WebRequest -Uri 'https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe' -OutFile $temp }
+        else { Invoke-WebRequest -Uri "https://github.com/winsw/winsw/releases/download/v$WinSwVersion/WinSW-x64.exe" -OutFile $temp }
         if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ne $WinSwSha256) { throw 'WinSW SHA256 mismatch.' }
         Move-Item -LiteralPath $temp -Destination $winsw
     } finally { Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue }

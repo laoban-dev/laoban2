@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {PoolNetwork,PoolAccount,PoolShare} from '@laoban/manager';
-import {initPool,enrolPoolWorker,poolStatus,removePool,readPool,defaultPool,poolBootstrapPath,connectMachineShares,serviceCredentialFile,poolRelease,verifyMachine,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb,poolToolInstallerPath,setupWorker} from '../src';
+import {initPool,enrolPoolWorker,poolStatus,removePool,readPool,defaultPool,poolBootstrapPath,connectMachineShares,serviceCredentialFile,poolRelease,verifyMachine,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb,poolToolInstallerPath,setupWorker,resolvePoolRelease,defaultWinSw} from '../src';
 import type {PoolOptions,Machine,ManagerAccess} from '../src';
 import {value} from '@laoban/errors';
 import {windowsPoolNetwork} from '../src/pool-network';
@@ -297,4 +297,39 @@ test('passive discovery ignores missing identity but never adopts foreign data o
     assert.deepEqual(await defaultPool(f.root),smb);
     await removePoolSmb(f.options);
     assert.equal(await defaultPool(f.root),undefined);
+});
+
+test('argument-free release selection pins the pool and propagates to each protected enrolment',async t=>{
+    const f=await fixture(t),release=await resolvePoolRelease({},undefined,async()=>'2.4.0-alpha.2');
+    await initPool(f.options,release);
+    const selected=await resolvePoolRelease({},await poolRelease(f.root),async()=>{throw Error('unexpected lookup');});
+    for(const name of ['worker1','worker2']){
+        const dir=await enrolPoolWorker(f.options,name,{...selected,bootstrap:f.setup.bootstrap});
+        const file=join(dir,'enrolment.json'),first=await readFile(file,'utf8'),e=JSON.parse(first);
+        assert.equal(e.laobanVersion,'2.4.0-alpha.2');assert.equal(e.managerVersion,e.laobanVersion);
+        assert.equal(e.winSwVersion,defaultWinSw.winSwVersion);assert.equal(e.winSwSha256,defaultWinSw.winSwSha256);
+        await enrolPoolWorker(f.options,name,{...selected,bootstrap:f.setup.bootstrap});
+        assert.equal(await readFile(file,'utf8'),first);
+    }
+    assert.equal(f.accounts.size,4);
+});
+test('setup defaults to the protected local enrolment without changing process cwd',async t=>{
+    const f=await fixture(t),cwd=process.cwd(),calls:string[][]=[];
+    const run=async(args:readonly string[])=>{calls.push([...args]);};
+    await assert.rejects(setupWorker({},()=>{},()=>{},run,f.temp),/No enrolment.json found/);
+    await writeFile(join(f.temp,'enrolment.json'),'{}');
+    await setupWorker({},()=>{},()=>{},run,f.temp);
+    assert.deepEqual(calls,[['-NoProfile','-NonInteractive','-File',await poolBootstrapPath(),'-Enrollment',join(f.temp,'enrolment.json'),'-RequirePrerequisites']]);
+    assert.equal(process.cwd(),cwd);
+});
+test('shipped installers discover exact versions and verify both new and retained WinSW binaries',async()=>{
+    const ordinary=await readFile(await poolToolInstallerPath(),'utf8'),worker=await readFile(await poolBootstrapPath(),'utf8');
+    assert.match(ordinary,/Get-InstallerVersion \$Version \$prefix \$toolchain/);
+    assert.match(ordinary,/enrolment\.json[^\n]+installation\.json/);
+    assert.match(ordinary,/'view','laoban','dist-tags'/);
+    assert.match(worker,/\$WinSwVersion = '2\.12\.0'/);
+    assert.ok(worker.includes(defaultWinSw.winSwSha256));
+    assert.match(worker,/releases\/download\/v\$WinSwVersion\/WinSW-x64\.exe/);
+    assert.match(worker,/Get-FileHash[^\n]+SHA256[^\n]+\$WinSwSha256/);
+    assert.match(worker,/Retained WinSW binary does not match/);
 });

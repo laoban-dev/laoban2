@@ -13,7 +13,7 @@ test('worker pool commands are registered and destructive removal needs confirma
 });
 
 
-test('SMB and worker setup are separate CLI commands with safe required inputs',async t=>{
+test('SMB and worker setup are separate CLI commands with safe default inputs',async t=>{
     const root=await mkdtemp(join(tmpdir(),'setup-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const smb=await runCli(root,['admin','smb','--help']);
     assert.equal(smb.status,0,smb.stderr);assert.match(smb.stdout,/setup/);assert.match(smb.stdout,/status/);
@@ -21,8 +21,14 @@ test('SMB and worker setup are separate CLI commands with safe required inputs',
     assert.equal(preview.status,0,preview.stderr);assert.match(preview.stdout,/--dry-run/);
     const remove=await runCli(root,['admin','smb','remove']);
     assert.notEqual(remove.status,0);assert.match(remove.stderr,/--confirm/);
+    const management=await runCli(root,['admin','worker','--help']);
+    assert.equal(management.status,0,management.stderr);
+    for(const command of ['install-service','uninstall-service','service-status','start-service','stop-service','restart-service'])
+        assert.match(management.stdout,new RegExp('^ +'+command+'[^\\n]+Low-level:', 'm'));
     const worker=await runCli(root,['admin','worker','setup','--help']);
-    assert.equal(worker.status,0,worker.stderr);assert.match(worker.stdout,/--enrolment/);
+    assert.equal(worker.status,0,worker.stderr);assert.match(worker.stdout,/--enrolment/);assert.match(worker.stdout,/default: enrolment.json/);
+    const init=await runCli(root,['admin','worker','pool','init','--help']);
+    assert.equal(init.status,0,init.stderr);assert.match(init.stdout,/--laoban-version/);assert.match(init.stdout,/--winsw-sha256/);
     const missing=await runCli(root,['admin','worker','setup']);
     assert.notEqual(missing.status,0);assert.match(missing.stderr,/--enrolment/);
 });

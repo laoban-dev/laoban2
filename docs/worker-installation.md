@@ -13,9 +13,9 @@ the worker. Follow **Part A once on the development PC** (the share host),
 then **Part B on each worker PC**. Establish the first worker before adding
 the others.
 
-Use an administrator account, a trusted private LAN and exact published
-releases of Laoban 2 and `@laoban/worker-manager` that include the managed
-worker commands documented here. The installer needs access to the
+Use an administrator account, a trusted private LAN and published releases
+of Laoban 2 and its worker manager containing these commands. Laoban selects
+and records the releases automatically. The installer needs access to the
 Windows Package Manager (winget), npm registry and the WinSW release
 download. If winget is missing, install or update Microsoft's App Installer
 first. Do not enable SMB1 or guest access.
@@ -63,12 +63,10 @@ organisation permits it, you can unblock this specific approved file
 with `Unblock-File -LiteralPath .\install-laoban.ps1`. Do not disable
 PowerShell's execution policy for the machine.
 
-Enter the exact **published** Laoban release you intend to install when
-prompted (not `latest` and not the version of an unpublished checkout):
+Run the installer without arguments:
 
 ```powershell
-$LaobanVersion = Read-Host 'Exact published Laoban version'
-.\install-laoban.ps1 -LaobanVersion $LaobanVersion
+.\install-laoban.ps1
 ```
 
 The script installs missing Node.js/npm and Git with winget, requires
@@ -121,21 +119,10 @@ If setup fails, read the reported failing operation and PowerShell error.
 Correct the cause and retry; an empty directory left by a failed setup
 does not need to be deleted. Never delete an existing pool containing data.
 
-### A4. Initialise worker trust and pin the releases
-
-Choose exact published versions of Laoban and the independent manager.
-Obtain a trusted SHA-256 digest (64 hexadecimal characters) for the
-[WinSW 2.12.0 x64 executable](https://github.com/winsw/winsw/releases/tag/v2.12.0)
-from your approved release verification process. Do not use a checksum
-calculated from an unverified download as proof of its authenticity.
-
-The following prompts are answered **once**, on the share host:
+### A4. Initialise worker trust
 
 ```powershell
-$LaobanVersion = Read-Host 'Exact published worker Laoban version'
-$ManagerVersion = Read-Host 'Exact published @laoban/worker-manager version'
-$WinSwSha256 = Read-Host 'Independently verified WinSW 2.12.0 x64 SHA256'
-laoban.cmd admin worker pool init --laoban-version $LaobanVersion --manager-version $ManagerVersion --winsw-sha256 $WinSwSha256
+laoban.cmd admin worker pool init
 ```
 
 ```powershell
@@ -143,8 +130,9 @@ laoban.cmd admin worker pool status
 ```
 
 Expect the pool to be active, both shares and firewall ready, and
-`keys: true`. Pool init also creates the signing keys and remembers the
-exact releases; subsequent enrolments reuse them.
+`keys: true`. Pool init selects matching published Laoban and manager
+releases and pins the supported WinSW binary and its publisher checksum.
+It remembers these choices; there is nothing to enter by hand.
 
 ### A5. Enrol the first worker
 
@@ -174,7 +162,6 @@ the full local directory path when prompted (without surrounding quotes):
 $enrolmentDir = Read-Host 'Full local enrolment directory'
 Set-Location -LiteralPath $enrolmentDir -ErrorAction Stop
 $enrolment = Get-Content -LiteralPath .\enrolment.json -Raw -ErrorAction Stop | ConvertFrom-Json
-$LaobanVersion = $enrolment.laobanVersion
 $shareHost = ($enrolment.communication -split '\\')[2]
 Remove-Variable enrolment
 Test-NetConnection -ComputerName $shareHost -Port 445
@@ -189,13 +176,13 @@ authenticate. Do not print or share the enrolment JSON.
 
 Use the trusted installer included in the host's enrolment directory
 (the same script as the download in A2). Review its source before execution.
-The required Laoban version is already read from the enrolment:
+The required Laoban version is read automatically from the enrolment:
 
 ```powershell
-.\install-laoban.ps1 -LaobanVersion $LaobanVersion
+.\install-laoban.ps1
 ```
 
-Open a new administrator PowerShell after this finishes. Verify the tools:
+The installer also updates the PATH in this terminal. Verify the tools:
 
 ```powershell
 node --version
@@ -207,16 +194,14 @@ laoban.cmd --help
 
 ### B3. Install and start the managed worker services
 
-In the new elevated terminal, return to the enrolment directory and
+In the same elevated terminal, still in the enrolment directory,
 execute the separate worker setup command:
 
 ```powershell
-$enrolmentDir = Read-Host 'Full local enrolment directory'
-Set-Location -LiteralPath $enrolmentDir -ErrorAction Stop
-laoban.cmd admin worker setup --enrolment .\enrolment.json
+laoban.cmd admin worker setup
 ```
 
-This stages the pinned manager and worker release, verifies WinSW,
+Setup reads `enrolment.json` in the current directory. This stages the pinned manager and worker release, verifies WinSW,
 installs two Windows services, sets up service-specific SMB credentials
 and confirms the matching worker registration. It does not provision the
 SMB host or install the ordinary CLI. Do not run a separate foreground

@@ -13,8 +13,8 @@ draining, sessions and JCL evidence stay unchanged.
 
 Use elevated PowerShell on each Windows machine. Work on a trusted private
 LAN (Windows network profile **Private**, TCP 445 reachable from the workers).
-Use exact published versions containing these changes, and an independently
-verified WinSW 2.12 x64 SHA256.
+Use published Laoban 2 releases containing these changes. Normal installation
+selects and pins compatible versions and the supported WinSW checksum automatically.
 
 ### 1. Install the ordinary toolchain (any Windows PC)
 
@@ -25,7 +25,7 @@ Node 24.7+, installs pinned pnpm and Laoban under
 PATH. It does not configure SMB, sign keys or install services.
 
 ```powershell
-.\install-laoban.ps1 -LaobanVersion '<published-laoban-version>'
+.\install-laoban.ps1
 ```
 
 Open a new terminal afterwards. Repeat with identical versions to repair a
@@ -42,10 +42,7 @@ laoban admin smb setup --dry-run
 laoban admin smb setup
 laoban admin smb status
 
-laoban admin worker pool init `
-  --laoban-version '<published-laoban-version>' `
-  --manager-version '<published-manager-version>' `
-  --winsw-sha256 '<verified-64-hex-digest>'
+laoban admin worker pool init
 laoban admin worker pool status
 laoban admin worker pool enrol worker1
 ```
@@ -68,10 +65,12 @@ trust, enrol accounts or install services. It does not change the network
 profile, open guest access, override existing firewall policy or adopt a
 foreign share. SMB status reports the shares and firewall independently.
 Pool init composes the same idempotent SMB setup (the first command can be
-omitted), then creates the signing keys and pins the optional initial release
-settings. An incomplete setup or an SMB-only setup is not an active worker pool or a dispatch default. Ordinary worker commands continue to use their usual communication settings.
+omitted), then creates the signing keys and pins the initial release
+settings automatically. An incomplete setup or an SMB-only setup is not an active worker pool or a dispatch default. Ordinary worker commands continue to use their usual communication settings.
 Repeating init reuses the keys; explicitly supplied release defaults cannot
-change silently. If omitted, specify all three release flags when enrolling.
+change silently. Advanced users may override the Laoban or manager version and
+provide a legacy WinSW 2.12 checksum. New pools use the pinned WinSW 2.15.0 x64
+asset and publisher checksum; existing pools retain their recorded release.
 A later enrolment can explicitly select a different release for a new worker.
 
 Enrol creates two randomly named local accounts on the share host, using
@@ -88,12 +87,13 @@ PowerShell terminal inside that directory.
 ### 3. Set up the worker (each worker PC)
 
 ```powershell
-.\install-laoban.ps1 -LaobanVersion '<published-laoban-version>'
-laoban admin worker setup --enrolment .\enrolment.json
+.\install-laoban.ps1
+laoban admin worker setup
 ```
 
 In a new elevated terminal, if necessary, change back to the enrolment
-directory. The setup command uses the trusted scripts shipped with the
+directory. The setup command reads enrolment.json from the current folder by default; use
+`--enrolment` to select another local file. It uses the trusted scripts shipped with the
 installed CLI, not executable scripts supplied alongside the enrolment JSON.
 It checks that Node/npm and Git already exist and uses the existing worker
 installer to stage the private pnpm toolchain, manager, WinSW and versioned

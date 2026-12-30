@@ -13,7 +13,7 @@ export const poolBootstrapPath=()=>installationScript('install-laoban-worker.ps1
 export const poolToolInstallerPath=()=>installationScript('install-laoban.ps1');
 
 export interface WorkerSetupOptions {
-    readonly enrolment:string;
+    readonly enrolment?:string;
     readonly winSwPath?:string;
 }
 export type WorkerSetupRunner=(args:readonly string[],output:(text:string)=>void,error:(text:string)=>void)=>Promise<void>;
@@ -29,11 +29,12 @@ export const runWorkerSetup:WorkerSetupRunner=(args,output,error)=>{
 };
 /** The CLI reuses the shipped installer, never the executable script from an
  * enrolment directory. The caller has installed the ordinary toolchain already. */
-export async function setupWorker(options:WorkerSetupOptions,output:(text:string)=>void,error:(text:string)=>void,run=runWorkerSetup):Promise<void>{
-    const enrolment=resolve(options.enrolment);
-    if(!(await lstat(enrolment)).isFile())throw Error('Expected an ordinary enrolment JSON file');
+export async function setupWorker(options:WorkerSetupOptions,output:(text:string)=>void,error:(text:string)=>void,run=runWorkerSetup,cwd=process.cwd()):Promise<void>{
+    const enrolment=resolve(cwd,options.enrolment??'enrolment.json');
+    try{if(!(await lstat(enrolment)).isFile())throw Error('Expected an ordinary enrolment JSON file');}
+    catch(e){if(missing(e))throw Error('No enrolment.json found; run from the protected enrolment directory or use --enrolment <path>');throw e;}
     const script=await poolBootstrapPath();
     await poolToolInstallerPath();
     await run(['-NoProfile','-NonInteractive','-File',script,'-Enrollment',enrolment,'-RequirePrerequisites',
-        ...(options.winSwPath?['-WinSwPath',resolve(options.winSwPath)]:[])],output,error);
+        ...(options.winSwPath?['-WinSwPath',resolve(cwd,options.winSwPath)]:[])],output,error);
 }

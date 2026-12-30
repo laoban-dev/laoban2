@@ -20,19 +20,19 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
     const key={flags:'--key <path>',description:'Trusted management signing private key',settings:{required:true}};
     const report=(result:{worker:string;status:string;message:string})=>output(result.worker+' '+result.status+': '+result.message+'\n');
     registerCommand(cli,worker,{name:'setup',description:'Install and verify the local worker services from a protected enrolment',
-        options:[{flags:'--enrolment <path>',description:'Local enrolment JSON file',settings:{required:true}},
+        options:[{flags:'--enrolment <path>',description:'Local enrolment JSON file (default: enrolment.json)'},
             {flags:'--winsw-path <path>',description:'Optional trusted local WinSW executable'}],
-        action:async(_args:[],o:{enrolment:string;winswPath?:string})=>setupWorker({enrolment:o.enrolment,...(o.winswPath?{winSwPath:o.winswPath}:{})},output,error)});
-    registerCommand(cli,worker,{name:'install-service',description:'Install local worker and manager services',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
+        action:async(_args:[],o:{enrolment?:string;winswPath?:string})=>setupWorker({...(o.enrolment?{enrolment:o.enrolment}:{}),...(o.winswPath?{winSwPath:o.winswPath}:{})},output,error)});
+    registerCommand(cli,worker,{name:'install-service',description:'Low-level: install local worker and manager services (use setup for normal installation)',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
         action:async(_args:[],o:Options)=>installMachine(await loadMachine(o.config),o.version!,access)});
-    registerCommand(cli,worker,{name:'uninstall-service',description:'Drain and uninstall both local services',options:[config],
+    registerCommand(cli,worker,{name:'uninstall-service',description:'Low-level: drain and uninstall both local services',options:[config],
         action:async(_args:[],o:Options)=>uninstallMachine(await loadMachine(o.config),access)});
-    registerCommand(cli,worker,{name:'service-status',description:'Inspect local service states and installed version',options:[config],
+    registerCommand(cli,worker,{name:'service-status',description:'Low-level: inspect local service states and installed version',options:[config],
         action:async(_args:[],o:Options)=>{
             const m=await loadMachine(o.config),services=machineServices(m,access);
             output(JSON.stringify({manager:valueOrThrow(await services.manager.status(managerId(m))),worker:valueOrThrow(await services.worker.status(workerId(m))),state:await readState(m)},null,2)+'\n');
         }});
-    for(const action of ['start','stop','restart'] as const)registerCommand(cli,worker,{name:action+'-service',description:action+' a local managed worker',options:[config,key,evidenceKey],
+    for(const action of ['start','stop','restart'] as const)registerCommand(cli,worker,{name:action+'-service',description:'Low-level: '+action+' a local managed worker (use worker manager commands for normal control)',options:[config,key,evidenceKey],
         action:async(_args:[],o:Options)=>{
             const m=await loadMachine(o.config);
             if(action==='start'){

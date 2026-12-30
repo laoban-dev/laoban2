@@ -1,31 +1,31 @@
 import type {CliTypeclass,CliArgumentValue,CommandDefinition} from '@laoban/cli-transport';
 import {registerCommand} from '@laoban/cli-transport';
-import {poolRelease,checkedPoolRelease,poolBootstrapPath,enrolPoolWorker,initPool,nativePoolOptions,poolStatus,removePool} from '@laoban/node-manager';
+import {poolRelease,resolvePoolRelease,poolBootstrapPath,enrolPoolWorker,initPool,nativePoolOptions,poolStatus,removePool} from '@laoban/node-manager';
 import type {Pool} from '@laoban/node-manager';
 export type DiscoverPool=()=>Promise<Pool|undefined>;
 type EnrollmentOptions={laobanVersion?:string;managerVersion?:string;winswSha256?:string;bootstrap?:string};
 const releaseOptions=[
     {flags:'--laoban-version <version>',description:'Exact published Laoban version'},
     {flags:'--manager-version <version>',description:'Exact published manager version'},
-    {flags:'--winsw-sha256 <digest>',description:'Independently verified WinSW 2.12 SHA256'}];
-function selectedRelease(o:EnrollmentOptions){
-    if(o.laobanVersion===undefined&&o.managerVersion===undefined&&o.winswSha256===undefined)return undefined;
-    return checkedPoolRelease({laobanVersion:o.laobanVersion??'',managerVersion:o.managerVersion??'',winSwSha256:o.winswSha256??''});
-}
+    {flags:'--winsw-sha256 <digest>',description:'Override with independently verified legacy WinSW 2.12 SHA256'}];
 export function registerWorkerPool<C>(cli:CliTypeclass<C>,worker:C,output:(s:string)=>void):void{
     const pool=cli.command(worker,'pool');cli.description(pool,'Provision and inspect the local Windows worker pool');
     registerCommand(cli,pool,{name:'init',description:'Create protected signing keys, SMB shares and private-network firewall rule',
-        options:releaseOptions,action:async(_args:[],o:EnrollmentOptions)=>{const p=await initPool({...nativePoolOptions(),report:message=>output(message+'\n')},selectedRelease(o));output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');}});
+        options:releaseOptions,action:async(_args:[],o:EnrollmentOptions)=>{const options={...nativePoolOptions(),report:(message:string)=>output(message+'\n')};
+            const release=await resolvePoolRelease(o,await poolRelease(options.root));
+            output('Worker releases: Laoban '+release.laobanVersion+', manager '+release.managerVersion+', WinSW '+(release.winSwVersion??'2.12.0')+'\n');
+            const p=await initPool(options,release);output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');}});
     registerCommand(cli,pool,{name:'status',description:'Inspect local pool shares, signing keys, firewall and enrolments',
         action:async()=>{output(JSON.stringify(await poolStatus(nativePoolOptions()),null,2)+'\n');}});
     registerCommand(cli,pool,{name:'enrol',description:'Create a protected installation directory for a worker',
         arguments:[{syntax:'<name>'}],options:[...releaseOptions,
             {flags:'--bootstrap <path>',description:'Bootstrap script override'}],
         action:async(args:[string],o:EnrollmentOptions)=>{
-            const pool=nativePoolOptions(),release=selectedRelease(o)??await poolRelease(pool.root);
-            if(!release)throw Error('Pin versions and WinSW digest during pool init or supply all three release flags');
+            const pool=nativePoolOptions(),previous=await poolRelease(pool.root);
+            if(!previous&&!o.laobanVersion&&!o.managerVersion&&!o.winswSha256)throw Error('Run laoban admin worker pool init to select and pin releases first');
+            const release=await resolvePoolRelease(o,previous);
             const dir=await enrolPoolWorker(pool,args[0],{...release,bootstrap:o.bootstrap??await poolBootstrapPath()});
-            output('Protected enrolment: '+dir+'\nTransfer the directory privately. On the worker PC in elevated PowerShell:\n.\\install-laoban.ps1 -LaobanVersion '+release.laobanVersion+'\nlaoban admin worker setup --enrolment .\\enrolment.json\n');
+            output('Protected enrolment: '+dir+'\nTransfer the directory privately. On the worker PC in elevated PowerShell:\n.\\install-laoban.ps1\nlaoban admin worker setup\n');
         }});
     registerCommand(cli,pool,{name:'remove',description:'Remove owned shares and firewall rule; disable enrolment accounts; retain all evidence and keys',
         options:[{flags:'--confirm',description:'Confirm all workers have been stopped and uninstalled'}],

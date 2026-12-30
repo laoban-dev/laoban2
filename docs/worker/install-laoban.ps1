@@ -46,15 +46,34 @@ function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolc
     return $data
 }
 
+# Prefer the enrolled release, then a previous installation, then a published
+# Laoban 2 worker release. Never install Laoban 1 or a mutable tag as a version.
+function Get-InstallerVersion([string]$Version,[string]$Prefix,$Toolchain) {
+    if ($Version) { return $Version }
+    foreach ($path in @((Join-Path (Get-Location).Path 'enrolment.json'), (Join-Path $Prefix 'installation.json'))) {
+        if (Test-Path -LiteralPath $path) {
+            $value = (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).laobanVersion
+            if ($value -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Invalid pinned Laoban version in $path" }
+            return $value
+        }
+    }
+    $tags = Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'view','laoban','dist-tags','--json','--registry=https://registry.npmjs.org/') | Out-String | ConvertFrom-Json
+    foreach ($tag in @('latest','next','rc','beta','alpha')) {
+        $candidate = $tags.$tag
+        if ($candidate -match '^2\.(?:[4-9]|[1-9]\d+)\.\d+(-[0-9A-Za-z.-]+)?$') { return $candidate }
+    }
+    throw 'No published Laoban 2.4+ worker release found; publish the matching Laoban and worker-manager packages first.'
+}
 function Install-LaobanCli([string]$Version,[string]$Pnpm) {
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run in an elevated terminal.' }
-    if (-not $Version) { throw 'Specify -LaobanVersion with an exact published version.' }
     $toolchain = Install-LaobanPrerequisites
     $prefix = Join-Path $env:ProgramFiles 'LaobanTools'
     if ((Test-Path -LiteralPath $prefix) -and (Get-ChildItem -LiteralPath $prefix -Force | Select-Object -First 1) -and -not (Test-Path -LiteralPath (Join-Path $prefix 'installation.json'))) {
         throw 'Refusing to adopt an unrelated nonempty LaobanTools directory.'
     }
+    $Version = Get-InstallerVersion $Version $prefix $toolchain
+    Write-Host "Installing Laoban $Version and pnpm $Pnpm"
     New-Item -ItemType Directory -Path $prefix -Force | Out-Null
     if ((Get-Item -LiteralPath $prefix).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Installation directory cannot be a reparse point.' }
     Invoke-Checked icacls.exe @($prefix,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F','*S-1-5-32-545:(OI)(CI)RX')
