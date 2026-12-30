@@ -1,3 +1,4 @@
+import {versionReport} from './version';
 import {registerSmbCommands} from './smb-command';
 import {nativeImpactService} from './impact-service';
 import {nativeScriptExecutor} from './worker-dispatch';
@@ -95,6 +96,8 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
         {title:'Execution history',commands:['log','status','sessions','profile','metrics']},
         {title:'Infrastructure',commands:['smb','worker','systems']}
     ]);
+    registerCommand(cli,root,{name:'version',description:'Show Laoban, runtime and project versions (also --version, -V)',
+        action:async()=>{services.output(await versionReport(services));}});
     registerScriptCommands(cli,root,services);
 }
 

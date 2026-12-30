@@ -14,6 +14,15 @@ pnpm run laoban admin systems
 
 The ZIP command archives the enclosing Git working tree, not just the invocation directory; it prints the published archive path. Uncommitted selected ordinary files are included. Git must be installed.
 
+## Version information
+
+Run `laoban version` (also `laoban --version` or `laoban -V`) from any
+directory, including outside a project. It reports the Laoban version (or
+`locally` when no release manifest is available), Node.js, V8, OS, architecture,
+pnpm and the nearest project's name and version if available. Missing or broken
+project configuration is reported without suppressing the runtime versions or
+failing the command. Add `--clip` to copy the report for troubleshooting.
+
 ## Global output options
 
 ```sh
