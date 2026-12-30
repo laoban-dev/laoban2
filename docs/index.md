@@ -43,6 +43,12 @@ laoban admin onboard status
 laoban admin onboard start --clip
 ```
 
+### Install Windows workers
+
+[Install a Windows worker](worker-installation.html) — copyable PowerShell
+commands to provision the share host, enrol fresh PCs, install services and
+verify a managed worker pool.
+
 ### Working in a project already using Laoban
 
 Open the project checkout and run `laoban` to see its configured scripts. Run
@@ -109,5 +115,5 @@ and how the implementation fits together. This site is for people using Laoban
 in their own projects.
 
 These pages cover the current initial Laoban 2 CLI; more detailed
-template, quality and worker guides will follow. Use the installed CLI help for
+template and quality guides will follow. Use the installed CLI help for
 the commands supported by your release.
