@@ -3,7 +3,7 @@ description: Node workspace initialisation adapter
 language: typescript
 template: typescript
 component: workspace
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/errors'
 - '@laoban/filesystem'

@@ -3,7 +3,7 @@ description: Node.js module update adapter
 language: typescript
 template: typescript
 component: execution
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/errors'
 - '@laoban/filesystem'

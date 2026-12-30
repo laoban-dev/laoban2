@@ -40,7 +40,7 @@ test('disabled is successful without source acquisition; enabled report fails wi
     assert.deepEqual(r.violations.map(v=>v.code),['external-import','class','implementation-inheritance']);
     assert.ok(r.violations.every(v=>v.file==='b/src/index.ts'));
     assert.match(failed.stderr,/Architecture check failed: 3 violation/);
-    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: core\nroles: [adapter]\n');
+    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: core\nrole: adapter\n');
     await settings('architecture:\n  policies: [components, hexagonal, no-classes, no-implementation-inheritance]\n  classWhitelist: [{file: b/src/index.ts, name: Bad, why: external API}]\n  inheritanceWhitelist: [{file: b/src/index.ts, name: Bad, why: external API}]\n');
     const passed=await command(root,'--json');
     assert.equal(passed.status,0,passed.stderr);

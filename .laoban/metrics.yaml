@@ -1,4 +1,6 @@
 architecture:
+  membership:
+    enforcement: gate
   components:
     enforcement: gate
   publish-dependency:

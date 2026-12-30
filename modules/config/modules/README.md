@@ -6,7 +6,7 @@ Port of the Haskell authored module discovery, project identity, component defin
 
 `ModuleSource` separates finding workspace-relative POSIX module marker paths from reading the decoded documents. The native adapter uses the existing project directory walker and configuration document reader. Host path operations are explicitly supplied by the existing filesystem port, while authored module marker paths remain portable. It honours the existing Git and Laoban ignore rules, ignores nonordinary walker entries, and stops at nested working areas (any directory containing a `.laoban` marker, even an incomplete one). A module at the root is ordinary and has directory `.`.
 
-`discoverModules` processes all discovered files in stable path order and uses ErrorsOr to accumulate independent errors and warnings. `parseModule` requires a nonblank, exact case-sensitive module name. Optional language/component must be nonblank strings when present; description must be a string when present. Missing metadata is represented by null. The untouched authored object is retained for later evaluation.
+`discoverModules` processes all discovered files in stable path order and uses ErrorsOr to accumulate independent errors and warnings. `parseModule` requires a nonblank, exact case-sensitive module name. Optional language/component/role must be nonblank strings when present; description must be a string when present. Missing metadata is represented by null. The untouched authored object is retained for diagnostics; effective consumers use the resolved metadata.
 
 `links`, `devLinks`, and `peerLinks` are three independent typed sets of nonblank module names. Missing arrays mean empty sets; null, scalars and invalid elements are errors. Repeated names collapse in the typed sets but not the authored object. `dependencyLabels` combines these as one target with all its edge kinds. Duplicate module names are rejected before selection; unknown dependency endpoints are validated when constructing a module graph.
 
@@ -18,7 +18,7 @@ Optional `.laoban/components.yaml` supplies descriptions and retains other autho
 
 ## Selection
 
-`compileSelection` validates four case-sensitive regex patterns (module, component, project, folder) and annotates errors with the flag name. `matchesOwnedModule` intersects selectors against exact authored metadata, project name and portable root-relative module directory. Omitted patterns are unrestricted; missing fields do not satisfy an explicit selector. `projectView` projects the selected components without mutating the acquired project. Empty selection still shows the project.
+`compileSelection` validates four case-sensitive regex patterns (module, component, project, folder) and annotates errors with the flag name. `matchesOwnedModule` intersects selectors against resolved module metadata, project name and portable root-relative module directory. Omitted patterns are unrestricted; missing fields do not satisfy an explicit selector. `projectView` projects the selected components without mutating the acquired project. Empty selection still shows the project.
 
 Unlike Haskell's regex-tdfa engine, the TypeScript implementation uses JavaScript RegExp syntax, without implicit flags. Common anchoring, alternation and substring matching work identically; engine-specific expressions may differ.
 
@@ -49,13 +49,50 @@ pnpm --filter '@laoban/module-discovery' test
 
 `modulesForProject` is a membership view of the graph (using identity keys, not display names). Unknown endpoints are rejected before any display selection. Cycles, including self-links, remain valid diagnostic data. A read-only graph command may show them; an execution plan will require separate DAG validation.
 
-The domain graph constructor can accept already-acquired owned modules from different projects; recursive discovery/composition is still deferred. The CLI builds the graph only from the nearest project's own authored module metadata, not effective/inherited configuration.
+The domain graph constructor can accept already-acquired owned modules from different projects; recursive discovery/composition is still deferred. The CLI builds the graph from the nearest project's resolved module metadata, including inherited dependency declarations.
 
 ## Module knowledge
 
 `loadWorkspace(files, modules, start, formats, syntax?, functions?)` strictly acquires the nearest workspace's configuration graph, canonicalises it, then loads the owning project's modules and component definitions through the already established ports. Unlike metadata-only inspection, a missing root configuration is an error. The root authored document is read once: project identity and canonical contributions come from the same acquisition. Duplicate module names and invalid configuration fragments (even excluded ones) fail before selection. Child composition is still intentionally deferred with a warning.
 
 `prepareWorkspace` constructs a prepared, read-only project context containing the ordered contributions, complete local module set and component membership. It does not evaluate inheritance or resolve scripts. `moduleContexts(paths, selection, workspace)` interprets selected modules only; `moduleContextsMatching(paths, predicate, workspace)` accepts a consumer-supplied predicate. `projectModuleContexts` is the corresponding per-project operation. Independent module guard errors and warnings accumulate. `currentModuleDirectory(paths, absoluteDirectory, workspace)` chooses the innermost containing module without evaluating any module dictionary.
+
+
+### Module metadata inheritance
+
+Module descriptors retain arbitrary structured fields at the top level. Use
+`parents` to refer to module metadata fragments relative to the declaring
+file, with the same extension inference, canonical path identity, ordered
+parent graph and cycle detection used for project configuration.
+
+```yaml
+# .laoban/module-defaults/portable.yaml
+role: Portable
+component: knowledge
+settings: {strict: true}
+```
+
+```yaml
+# modules/parser/module.laoban.yaml
+parents: [../../.laoban/module-defaults/portable]
+name: parser
+settings: {strict: false}
+```
+
+The local descriptor must declare its own name. Parent contributions are
+unconditional (no `inheritedBy`) and later values replace earlier values
+whole, including arrays, objects and explicit null/false custom values.
+A common ancestor contributes once. The descriptor wins over its parents.
+The structural `parents` reference is not part of the resulting dictionary.
+Scripts, guards, generation, graph/impact, selection and architecture consume
+the same resolved module fields; the original descriptors are not rewritten.
+Changes to any included metadata parent invalidate impact conservatively.
+
+`role` is one optional nonblank scalar, independent of `component`. Use
+`laoban admin modules --role Portable` to inspect roles. The obsolete plural
+`roles` field is rejected; use `role: adapter` instead of
+`roles: [adapter]`. Membership enforcement is a separate opt-in architecture
+policy (see [architecture policies](../architecture/README.md)).
 
 ### Variables
 
@@ -67,7 +104,7 @@ The resulting dictionary contains:
 
 - Nonstructural configuration fields and flattened `properties` (properties override other fields in the same contribution). Identity, parent/project declarations and script definitions are not inherited variables.
 - Calculated `variables` definitions merge by name across selected contributions; later definitions override earlier ones. The template library evaluates them lazily against the current dictionary, with actual root values taking precedence.
-- `module`: full authored metadata, including custom flags.
+- `module`: resolved module metadata, including inherited custom fields.
 - `component`: full local authored definition, authoritative assigned name, and sorted distinct authored languages of all its members, not just selected members.
 - `project`: owning project's name and optional description.
 - `language` (only if authored), `moduleName`, `laobanDirectory`, `moduleDirectory`, `moduleOffset` (relative to owning project, `.` for root), and `projectOffset` (the relative path back to the owning project, `.` at root).

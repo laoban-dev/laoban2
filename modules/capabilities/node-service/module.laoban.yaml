@@ -3,7 +3,7 @@ description: WinSW Windows service management adapter
 language: typescript
 template: typescript
 component: execution
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/errors'
 - '@laoban/service'

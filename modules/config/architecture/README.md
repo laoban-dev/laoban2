@@ -41,3 +41,45 @@ including zero and the reserved workspace/unassigned scopes. Acquisition failure
 remain distinct from debt and make the affected measurement incomplete. Metric
 definitions set lower-is-better and a zero target. Enforcement and baseline
 changes belong to @laoban/quality-metrics, not the architecture evaluator.
+
+
+## Membership
+
+The `membership` policy validates resolved module membership without
+acquiring source files or language adapters. A project can declare:
+
+```yaml
+# .laoban/laoban.yaml
+architecture:
+  roles: [Portable, Application, Infrastructure, Assembly, Test]
+  requireRole: true
+  requireComponent: true
+```
+
+```yaml
+# .laoban/metrics.yaml
+architecture:
+  membership:
+    enforcement: gate
+```
+
+Names are case-sensitive. Components are declared once in
+`.laoban/components.yaml`; no dependency rules are needed to use membership.
+All three settings are optional. The requirements default to false; enabling
+membership alone permits missing assignments unless explicitly required.
+`requireRole: true` requires a non-empty vocabulary of distinct names.
+An explicitly empty vocabulary permits missing roles but no assigned roles.
+Unknown assigned components and roles (when a role vocabulary exists) are
+findings. Role and component checks are independent. Use the normal
+`monitor`, `warning`, `ratchet`, `gate` or `ignore` setting. Projects that
+do not enable membership retain their existing enforcement. Run
+`laoban admin metrics check` for the existing quality verdict and actionable
+membership findings (module, descriptor and permitted values), or
+`laoban admin architecture --by module` for the architecture drill-down.
+Invalid project configuration is rejected before measurement; a missing or
+unknown valid scalar assignment is a membership finding, not a schema error.
+The legacy `components` policy still validates component membership if
+`membership` is not enabled; when both are enabled, only the membership
+policy produces those findings. The specialised hexagonal dependency policy
+continues to recognise behaviour, adapter and composition; do not enable
+it for unrelated role models.

@@ -3,7 +3,7 @@ description: Node Git acquisition adapter
 language: typescript
 template: typescript
 component: configuration
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/module-discovery'
 publish: true

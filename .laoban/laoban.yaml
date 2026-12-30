@@ -9,6 +9,10 @@ parents:
 properties:
   testRunner: node
 
+architecture:
+  roles: [behaviour, adapter, composition]
+  requireComponent: true
+
 templates: templates
 template: workspace
 

@@ -153,10 +153,10 @@ export function generateModule(context:ModuleContext,template:EffectiveTemplate,
     const contributor=(options.languages??standardLanguages).get(language);
     const functions=options.functions??defaultFunctions;
     const formats=options.formats;
-    const raw=context.module.authored.contributions;
+    const raw=context.module.resolved.contributions;
     const local=raw===undefined?value({}):object(raw);
     return flatMapErrorsOr(local,contributions=>flatMapErrorsOr(contributor?contributor(context):value({variables:{},files:new Map<string,DocumentObject>()}),languageData=>{
-        const dictionary:DocumentObject={...context.variables,language,moduleDetails:context.module.authored,languageContributions:languageData.variables};
+        const dictionary:DocumentObject={...context.variables,language,moduleDetails:context.module.resolved,languageContributions:languageData.variables};
         return flatMapErrorsOr(renderFiles(template.files,sources,dictionary,functions,languageData.files,contributions,formats),files=>
             flatMapErrorsOr(flattenArrayOfErrorsOr(template.initialise.map(group=>
                 flatMapErrorsOr(renderPath(group.whenMissing,dictionary,functions),whenMissing=>

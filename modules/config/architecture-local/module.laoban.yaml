@@ -3,7 +3,7 @@ description: Local filesystem acquisition for architecture checks
 language: typescript
 template: typescript
 component: configuration
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/architecture'
 - '@laoban/config-discovery'

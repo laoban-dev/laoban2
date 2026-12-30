@@ -6,7 +6,7 @@ const {evaluateArchitecture,parseArchitectureConfig,acquireAndCheckArchitecture}
 const {value,errors}=require('@laoban/errors');
 const config=(policies,extra={})=>parseArchitectureConfig({policies,...extra}).value;
 const dep=(name,scope='production')=>({name,scope});
-const module=(name,options={})=>({name,file:name+'/module.laoban.yaml',directory:name,component:'core',language:'typescript',authored:{},links:[],...options});
+const module=(name,options={})=>({name,file:name+'/module.laoban.yaml',directory:name,component:'core',language:'typescript',resolved:{},links:[],...options});
 const cls=(name,file='a/src/index.ts',extendsImplementation=false)=>({name,file,line:1,extendsImplementation});
 const facts=(dependencies=[],classes=[],imports=[])=>({dependencies,classes,imports});
 const run=(policy,modules,entries=[],defs=new Map(),extra={})=>evaluateArchitecture(config(policy,extra),modules,defs,new Map(entries));
@@ -14,7 +14,7 @@ const run=(policy,modules,entries=[],defs=new Map(),extra={})=>evaluateArchitect
 test('opt-in policy names and whitelist validation fail closed',()=>{
     assert.deepEqual(parseArchitectureConfig(undefined).value.policies,[]);
     assert.deepEqual(parseArchitectureConfig(false).value.policies,[]);
-    for(const bad of [null,true,{}, {policies:['typo']},{policies:['hexagonal'],typo:true},
+    for(const bad of [null,true, {policies:['typo']},{policies:['hexagonal'],typo:true},
         {policies:['no-classes'],classWhitelist:[{file:'../x.ts',name:'X',why:'x'}]},
         {policies:['no-classes'],classWhitelist:[{file:'a/x.ts',name:'X',why:''}]}])
         assert.ok(parseArchitectureConfig(bad).errors,JSON.stringify(bad));
@@ -23,9 +23,9 @@ test('opt-in policy names and whitelist validation fail closed',()=>{
 test('hexagonal direction, external peer/production and dev exemption',()=>{
     const modules=[
         module('core',{links:[dep('storage'),dep('app','peer'),dep('storage','development')]}),
-        module('storage',{roles:['adapter'],links:[dep('core'),dep('other','peer')]}),
-        module('other',{roles:['adapter']}),
-        module('app',{roles:['composition'],links:[dep('storage'),dep('core')]}),
+        module('storage',{role:'adapter',links:[dep('core'),dep('other','peer')]}),
+        module('other',{role:'adapter'}),
+        module('app',{role:'composition',links:[dep('storage'),dep('core')]}),
         module('tests',{links:[dep('storage','development')]})
     ];
     const entries=[['core',facts([dep('db'),dep('http','peer'),dep('test','development')])],
@@ -35,7 +35,7 @@ test('hexagonal direction, external peer/production and dev exemption',()=>{
         ['core','forbidden-role-dependency'],['core','forbidden-role-dependency'],
         ['core','external-dependency'],['core','external-dependency'],['storage','forbidden-role-dependency'],['app','external-dependency']]);
     assert.equal(run([],modules,entries).violations.length,0);
-    assert.equal(run(['hexagonal'],[module('bad',{roles:['adapter','composition']})]).violations[0].code,'invalid-role');
+    assert.equal(run(['hexagonal'],[module('bad',{role:'invalid'})]).violations[0].code,'invalid-role');
 });
 
 test('source imports catch builtins and undeclared packages including dev-only internal links',()=>{
@@ -118,7 +118,7 @@ test('architecture metrics retain clean scopes and distinguish workspace finding
 
 test('ambient technology facts use the existing hexagonal role policy and metrics',async()=>{
     const {architectureMeasurements}=require('../src');
-    const modules=[module('a'),module('adapter',{roles:['adapter']}),module('root',{roles:['composition']})];
+    const modules=[module('a'),module('adapter',{role:'adapter'}),module('root',{role:'composition'})];
     const globals=file=>[{file,line:2,name:'ambientTechnology'}];
     const sourceFiles=modules.map(m=>m.directory+'/source.ts');
     const sources={

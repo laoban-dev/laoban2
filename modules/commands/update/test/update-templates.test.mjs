@@ -13,7 +13,10 @@ test('folder templates own nested and newly added files, module catalogue overri
     await write('.laoban/folders/base/nested/managed.txt','default');
     await write('.laoban/alternate/base/template.yaml',{language:'typescript'});
     await write('.laoban/alternate/base/nested/managed.txt','override');
-    await write('b/module.laoban.yaml',{name:'b',template:'base',templates:'.laoban/alternate'});
+    await write('.laoban/module-defaults.yaml',{template:'base',templates:'.laoban/alternate',role:'Portable',custom:{nested:[false,0,null]}});
+    await write('b/module.laoban.yaml',{name:'b',parents:['../.laoban/module-defaults']});
+    const moduleBefore=await readFile(join(root,'b','module.laoban.yaml'),'utf8');
+    const defaultsBefore=await readFile(join(root,'.laoban','module-defaults.yaml'),'utf8');
     await write('a/src/index.ts','authored source');
     const preview=json(await run(root,'--dry-run','--json'));
     assert.equal(preview.modules.find(m=>m.name==='a').files.length,2);
@@ -22,6 +25,8 @@ test('folder templates own nested and newly added files, module catalogue overri
     json(await run(root,'--json'));
     assert.equal(await readFile(join(root,'a','nested','managed.txt'),'utf8'),'default');
     assert.equal(await readFile(join(root,'b','nested','managed.txt'),'utf8'),'override');
+    assert.equal(await readFile(join(root,'b','module.laoban.yaml'),'utf8'),moduleBefore);
+    assert.equal(await readFile(join(root,'.laoban','module-defaults.yaml'),'utf8'),defaultsBefore);
     assert.equal(JSON.parse(await readFile(join(root,'a','package.json'),'utf8')).name,'a');
     assert.equal(await readFile(join(root,'a','src','index.ts'),'utf8'),'authored source');
     await assert.rejects(access(join(root,'a','template.yaml')));

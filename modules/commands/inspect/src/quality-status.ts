@@ -29,7 +29,7 @@ interface Size {readonly files:number;readonly lines:number;readonly functions:n
 interface Row {readonly name:string;readonly component?:string;readonly modules:number;readonly cells:readonly Cell[];readonly production:Size|undefined;readonly test:Size|undefined}
 const labels:Readonly<Record<string,string>>={
     components:'Deps','publish-dependency':'Publish','no-classes':'Classes','no-implementation-inheritance':'Inheritance',
-    hexagonal:'Hexagonal','language-conformance':'Language','cyclomatic-complexity':'CC excess',
+    membership:'Membership',hexagonal:'Hexagonal','language-conformance':'Language','cyclomatic-complexity':'CC excess',
     'if-statements':'IF','switch-statements':'Switch','file-length':'Files >300','function-length':'Fn >10','react-function-length':'React >30'
 };
 const categories=['production','test'] as const;

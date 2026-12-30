@@ -3,7 +3,7 @@ description: Commander adapter for portable CLI commands
 language: typescript
 template: typescript
 component: cli
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/cli-transport'
 - '@laoban/errors'

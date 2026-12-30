@@ -5,10 +5,11 @@ import type {ErrorsOr} from '@laoban/errors';
 import {buildGraph} from '@laoban/graph';
 import type {GraphEdge} from '@laoban/graph';
 import {cyclicComponents} from '@laoban/topological-sort';
+import {parseMembership,checkMembership} from './membership';
 
-export const policies = ['components', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance', 'publish-dependency'] as const;
+export const policies = ['components', 'membership', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance', 'publish-dependency'] as const;
 export type Policy = typeof policies[number];
-export const requiresArchitectureSources=(policy:Policy):boolean=>policy!=='components'&&policy!=='publish-dependency';
+export const requiresArchitectureSources=(policy:Policy):boolean=>!['components','membership','publish-dependency'].includes(policy);
 export type Role = 'behaviour' | 'adapter' | 'composition';
 export type Scope = 'production' | 'peer' | 'development';
 export interface DependencyFact {readonly name:string; readonly scope:Scope}
@@ -19,8 +20,8 @@ export interface ArchitectureModule {
     readonly directory:string;
     readonly component:string|null;
     readonly language:string|null;
-    readonly roles?:unknown;
-    readonly authored:unknown;
+    readonly role?:string|null;
+    readonly resolved:unknown;
     readonly links:readonly DependencyFact[];
 }
 export interface LanguageAcquirer extends LanguageSourceAnalyser<SourceFacts> {
@@ -34,6 +35,9 @@ export interface PolicyConfig {
     readonly policies:readonly Policy[];
     readonly classWhitelist:readonly ClassException[];
     readonly inheritanceWhitelist:readonly ClassException[];
+    readonly roles?:readonly string[];
+    readonly requireRole?:boolean;
+    readonly requireComponent?:boolean;
 }
 export interface Violation {
     readonly policy:Policy;
@@ -59,10 +63,11 @@ export function parseArchitectureConfig(raw:unknown):ErrorsOr<PolicyConfig> {
     if(raw===undefined||raw===false)return value(empty);
     if(!object(raw))return errors('architecture: expected an object or false');
     const allowed=new Set<string>(policies);
-    if(!Array.isArray(raw.policies)||!raw.policies.every(p=>typeof p==='string'&&allowed.has(p)))
+    const requested=raw.policies===undefined?[]:raw.policies;
+    if(!Array.isArray(requested)||!requested.every(p=>typeof p==='string'&&allowed.has(p)))
         return errors('architecture.policies: expected an array of known policies: '+policies.join(', '));
     const problems:string[]=[];
-    for(const key of Object.keys(raw))if(!['policies','classWhitelist','inheritanceWhitelist'].includes(key))
+    for(const key of Object.keys(raw))if(!['policies','classWhitelist','inheritanceWhitelist','roles','requireRole','requireComponent'].includes(key))
         problems.push('architecture: unknown field '+key);
     const whitelist=(key:string):ClassException[]=>{
         if(!Object.hasOwn(raw,key))return [];
@@ -77,15 +82,17 @@ export function parseArchitectureConfig(raw:unknown):ErrorsOr<PolicyConfig> {
         return valid;
     };
     const classWhitelist=whitelist('classWhitelist'), inheritanceWhitelist=whitelist('inheritanceWhitelist');
-    return problems.length?errors(...problems):value({policies:[...new Set(raw.policies as Policy[])],classWhitelist,inheritanceWhitelist});
+    const membership=parseMembership(raw);
+    if(!isValue(membership))problems.push(...membership.errors);
+    return problems.length||!isValue(membership)?errors(...problems):value({policies:[...new Set(requested as Policy[])],classWhitelist,inheritanceWhitelist,...membership.value});
 }
 const issue=(policy:Policy,code:string,message:string,module?:ArchitectureModule,source?:SourceLocation):Violation=>({
     policy,code,message,...(module?{module:module.name,file:module.file}:{}),...(source?{file:source.file,line:source.line}:{})
 });
 export function parseRole(raw:unknown):ErrorsOr<Role>{
-    if(raw===undefined||(Array.isArray(raw)&&raw.length===0))return value('behaviour');
-    if(Array.isArray(raw)&&raw.length===1&&(raw[0]==='adapter'||raw[0]==='composition'))return value(raw[0]);
-    return errors('roles: expected [adapter], [composition], or no role');
+    if(raw===undefined||raw===null)return value('behaviour');
+    if(raw==='behaviour'||raw==='adapter'||raw==='composition')return value(raw);
+    return errors('role: hexagonal policy expects behaviour, adapter, composition or no role');
 }
 const allows=(from:Role,to:Role)=>to==='behaviour'||(from==='composition'&&to==='adapter');
 function cycleIssues(policy:Policy,code:string,vertices:readonly string[],edges:readonly GraphEdge<string,boolean>[]):Violation[]{
@@ -93,7 +100,7 @@ function cycleIssues(policy:Policy,code:string,vertices:readonly string[],edges:
     return isValue(graph)?cyclicComponents(graph.value).map(c=>issue(policy,code,c.join(', '))):
         graph.errors.map(e=>issue(policy,code,e));
 }
-export function checkComponents(modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>){
+export function checkComponents(modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>,validateMembership=true){
     const problems:Violation[]=[];
     const approved=new Map<string,ApprovedException>();
     const permitted=new Map<string,Set<string>>();
@@ -117,11 +124,8 @@ export function checkComponents(modules:readonly ArchitectureModule[],definition
     }
     for(const [name,deps] of permitted)for(const dep of deps)if(definitions.has(dep))declared.push([name,dep,true]);
     problems.push(...cycleIssues('components','declared-component-cycle',[...definitions.keys()],declared));
-    for(const module of modules){
-        seen.set(module.name,module);
-        if(module.component===null||!definitions.has(module.component))
-            problems.push(issue('components','unknown-component',module.name+' has no declared component: '+module.component,module));
-    }
+    for(const module of modules)seen.set(module.name,module);
+    if(validateMembership)problems.push(...checkMembership({requireComponent:true},modules,definitions,'components'));
     const observed=new Map<string,GraphEdge<string,boolean>>(),links=new Map<string,GraphEdge<string,boolean>>();
     for(const module of modules)for(const dep of module.links){
         const target=seen.get(dep.name);
@@ -146,7 +150,7 @@ export function checkComponents(modules:readonly ArchitectureModule[],definition
 /** Publication sees the module dictionary, not generated manifests. Missing
  * publish defaults to true; only an explicit boolean true also enables it. */
 const publishable=(module:ArchitectureModule):boolean=>
-    object(module.authored)&&(module.authored.publish===undefined||module.authored.publish===true);
+    object(module.resolved)&&(module.resolved.publish===undefined||module.resolved.publish===true);
 
 export function checkPublishDependencies(modules:readonly ArchitectureModule[]):Violation[]{
     const byName=new Map(modules.map(module=>[module.name,module]));
@@ -161,53 +165,75 @@ export function checkPublishDependencies(modules:readonly ArchitectureModule[]):
     }
     return violations;
 }
+
+function hexagonalImports(module:ArchitectureModule,role:Role,modules:readonly ArchitectureModule[],facts:LanguageFacts|undefined):Violation[]{
+    const violations:Violation[]=[];
+    const declared=new Set(module.links.filter(d=>d.scope!=='development').map(d=>d.name));
+    const external=new Set((facts?.dependencies??[]).filter(d=>d.scope!=='development').map(d=>d.name));
+    for(const source of facts?.imports??[]){
+        const internal=modules.some(m=>m.name===source.name);
+        if(source.builtin){
+            if(role!=='adapter')violations.push(issue('hexagonal','external-import',role+' module imports '+source.name,module,source));
+        }else if(internal){
+            if(source.name!==module.name&&!declared.has(source.name))
+                violations.push(issue('hexagonal','undeclared-import','Undeclared production import '+source.name,module,source));
+        }else if(!external.has(source.name))violations.push(issue('hexagonal','undeclared-import','Undeclared external import '+source.name,module,source));
+    }
+    return violations;
+}
+
+function hexagonalLinks(module:ArchitectureModule,role:Role,roles:ReadonlyMap<string,Role>,modules:readonly ArchitectureModule[]):Violation[]{
+    const violations:Violation[]=[];
+    for(const dependency of module.links)if(dependency.scope!=='development'){
+        const target=roles.get(dependency.name);
+        if(!target&&!modules.some(m=>m.name===dependency.name))violations.push(issue('hexagonal','unknown-module',module.name+' -> '+dependency.name,module));
+        if(target&&!allows(role,target))violations.push(issue('hexagonal','forbidden-role-dependency',role+' '+module.name+' -> '+target+' '+dependency.name+' ('+dependency.scope+')',module));
+    }
+    return violations;
+}
+
+function hexagonalExternals(module:ArchitectureModule,role:Role,facts:LanguageFacts|undefined):Violation[]{
+    if(role==='adapter')return [];
+    return [
+        ...(facts?.dependencies??[]).filter(dependency=>dependency.scope!=='development').map(dependency=>
+            issue('hexagonal','external-dependency',role+' module declares '+dependency.scope+' dependency '+dependency.name,module)),
+        ...(facts?.globals??[]).map(source=>issue('hexagonal','external-global',role+' module references external global '+source.name,module,source))
+    ];
+}
+
+function checkHexagonal(modules:readonly ArchitectureModule[],facts:ReadonlyMap<string,LanguageFacts>):Violation[]{
+    const roles=new Map<string,Role>(),violations:Violation[]=[];
+    for(const module of modules){
+        const role=parseRole(module.role);
+        if(isValue(role))roles.set(module.name,role.value);
+        else violations.push(issue('hexagonal','invalid-role',role.errors.join('; '),module));
+    }
+    for(const module of modules){
+        const role=roles.get(module.name);
+        if(!role)continue;
+        const evidence=facts.get(module.name);
+        violations.push(...hexagonalLinks(module,role,roles,modules),...hexagonalExternals(module,role,evidence),
+            ...hexagonalImports(module,role,modules,evidence));
+    }
+    return violations;
+}
+
 export function evaluateArchitecture(config:PolicyConfig,modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>,
                                      facts:ReadonlyMap<string,LanguageFacts>,acquisitionViolations:readonly Violation[]=[]):ArchitectureReport {
     const violations:Violation[]=[...acquisitionViolations];
     const exceptions:ApprovedException[]=[];
     const enabled=new Set(config.policies);
     if(enabled.has('components')){
-        const checked=checkComponents(modules,definitions);
+        const checked=checkComponents(modules,definitions,!enabled.has('membership'));
         violations.push(...checked.violations);exceptions.push(...checked.exceptions);
     }
+    if(enabled.has('membership'))violations.push(...checkMembership(config,modules,definitions));
     if(enabled.has('publish-dependency'))violations.push(...checkPublishDependencies(modules));
     if(enabled.has('language-conformance'))for(const module of modules)
         for(const file of new Set(facts.get(module.name)?.nonConformingFiles??[]))
             violations.push({...issue('language-conformance','non-conforming-source',
                 'Source file does not conform to module language '+module.language,module),file});
-    const roles=new Map<string,Role>();
-    if(enabled.has('hexagonal')){
-        for(const module of modules){
-            const role=parseRole(module.roles);
-            if(isValue(role))roles.set(module.name,role.value);
-            else violations.push(issue('hexagonal','invalid-role',role.errors.join('; '),module));
-        }
-        for(const module of modules){
-            const role=roles.get(module.name);
-            if(!role)continue;
-            for(const dependency of module.links)if(dependency.scope!=='development'){
-                const target=roles.get(dependency.name);
-                if(!target&&!modules.some(m=>m.name===dependency.name))violations.push(issue('hexagonal','unknown-module',module.name+' -> '+dependency.name,module));
-                if(target&&!allows(role,target))violations.push(issue('hexagonal','forbidden-role-dependency',role+' '+module.name+' -> '+target+' '+dependency.name+' ('+dependency.scope+')',module));
-            }
-            if(role!=='adapter')for(const dependency of facts.get(module.name)?.dependencies??[])
-                if(dependency.scope!=='development')violations.push(issue('hexagonal','external-dependency',role+' module declares '+dependency.scope+' dependency '+dependency.name,module));
-            if(role!=='adapter')for(const source of facts.get(module.name)?.globals??[])
-                violations.push(issue('hexagonal','external-global',role+' module references external global '+source.name,module,source));
-            const declared=new Set(module.links.filter(d=>d.scope!=='development').map(d=>d.name));
-            const external=new Set((facts.get(module.name)?.dependencies??[]).filter(d=>d.scope!=='development').map(d=>d.name));
-            for(const source of facts.get(module.name)?.imports??[]){
-                const internal=modules.some(m=>m.name===source.name);
-                if(source.builtin){
-                    if(role!=='adapter')violations.push(issue('hexagonal','external-import',role+' module imports '+source.name,module,source));
-                }else if(internal){
-                    if(source.name!==module.name&&!declared.has(source.name))
-                        violations.push(issue('hexagonal','undeclared-import','Undeclared production import '+source.name,module,source));
-                }else if(!external.has(source.name))
-                    violations.push(issue('hexagonal','undeclared-import','Undeclared external import '+source.name,module,source));
-            }
-        }
-    }
+    if(enabled.has('hexagonal'))violations.push(...checkHexagonal(modules,facts));
     const checks=[['no-classes',config.classWhitelist],['no-implementation-inheritance',config.inheritanceWhitelist]] as const;
     for(const [policy,whitelist] of checks)if(enabled.has(policy))
         for(const module of modules)for(const declaration of facts.get(module.name)?.classes??[]){

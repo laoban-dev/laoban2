@@ -46,7 +46,7 @@ export function prepareWorkspace(paths:Pick<PathOperations,'join'>,project: Proj
                                  executorSyntax: ExecutorSyntax = standardExecutorSyntax, templates?: TemplateCatalog, overrides:ReadonlyMap<string,TemplateCatalog>=new Map(), versionSnapshot?:VersionSnapshot, metricsFilePresent=false): ErrorsOr<LoadedWorkspace> {
     const identity = project.definition.identity;
     return flatMapErrorsOr(validateModuleNames(paths,identity.directory, project.modules), authored =>
-        mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, typeof module.authored.templates==='string'?overrides.get(module.authored.templates):templates))), modules => ({
+        mapErrorsOr(flattenArrayOfErrorsOr(authored.map(module => resolveModuleTemplate(module, typeof module.resolved.templates==='string'?overrides.get(module.resolved.templates):templates))), modules => ({
         [prepared]: true, root: identity.directory, projects: [{
             key: identity.directory, identity, ...(project.definition.architecture!==undefined?{architecture:project.definition.architecture}:{}),
             ...(metricsFilePresent||project.definition.architecture?{qualityMetrics:true as const}:{}), ...(versionSnapshot?{versionSnapshot}:{}), ...(project.definition.template?{rootTemplate:project.definition.template}:{}), contributions: orderedContributions(canonical),
@@ -60,9 +60,9 @@ export function prepareWorkspace(paths:Pick<PathOperations,'join'>,project: Proj
 
 /** Effective language must be known before component grouping and guard evaluation. */
 export function resolveModuleTemplate(module:ModuleInfo, catalog:TemplateCatalog|undefined):ErrorsOr<ModuleInfo>{
-    const name=module.authored.template;
+    const name=module.resolved.template;
     if(typeof name!=='string')return value(module);
-    if(catalog===undefined)return typeof module.authored.templates==='string'?errors(module.file+': missing template override catalogue'):value(module);
+    if(catalog===undefined)return typeof module.resolved.templates==='string'?errors(module.file+': missing template override catalogue'):value(module);
     const effectiveTemplate=catalog.effective.get(name);
     if(!effectiveTemplate)return errors(module.file+': unknown template '+name);
     if(module.language!==null && effectiveTemplate.language!==undefined && module.language!==effectiveTemplate.language)
@@ -118,7 +118,7 @@ function derivedFields(paths:PathOperations,project: ProjectContext, component: 
         ...versionFields(project.identity),
         ...(project.architecture===undefined?{}:{architecture:project.architecture}),
         ...(project.qualityMetrics?{qualityMetrics:true}:{}),
-        module: module.authored, component: componentFields, project: projectFields(project.identity),
+        module: module.resolved, component: componentFields, project: projectFields(project.identity),
         moduleName: module.name, laobanDirectory: normalPath(paths,project.identity.directory),
         moduleDirectory: moduleDirectoryAbsolute(paths,project.identity, module), moduleOffset: module.directory,
         projectOffset: normalPath(paths,paths.relative(moduleDirectoryAbsolute(paths,project.identity,module),project.identity.directory)),

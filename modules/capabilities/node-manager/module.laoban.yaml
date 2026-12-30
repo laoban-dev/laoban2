@@ -3,7 +3,7 @@ description: Filesystem and native worker manager adapter
 language: typescript
 template: typescript
 component: execution
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/errors'
 - '@laoban/filesystem'

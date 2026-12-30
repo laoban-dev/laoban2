@@ -8,7 +8,7 @@ import type {ValidationRule} from './validation';
  * Custom compilation workflows are not assumed to require an npm build script.
  * Recognising the existing bundle also validates already-migrated projects. */
 export const standardCompileRule=(paths:PathOperations):ValidationRule=>context=>{
-    if(context.module.language!=='typescript'||!truthy(context.module.authored.compile??true))return [];
+    if(context.module.language!=='typescript'||!truthy(context.module.resolved.compile??true))return [];
     const scripts=resolveModuleScripts(paths,context);
     if(isErrors(scripts))throw Error(scripts.errors.join('; '));
     const standard=scripts.value.compile?.steps.some(step=>

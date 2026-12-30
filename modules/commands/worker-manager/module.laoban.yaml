@@ -3,7 +3,7 @@ description: Independent worker manager application
 language: typescript
 template: typescript
 component: cli
-roles: [composition]
+role: composition
 links:
 - '@laoban/cli-commander'
 - '@laoban/cli-transport'

@@ -3,7 +3,7 @@ description: Node session and observation storage adapters
 language: typescript
 template: typescript
 component: execution
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/errors'
 - '@laoban/filesystem'

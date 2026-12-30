@@ -7,7 +7,7 @@ import {acquireAndCheckArchitecture,architectureMeasurements,architectureMetricD
 import type {ArchitectureModule,ArchitectureSources,LanguageAcquirer,Policy,PolicyConfig} from '../src';
 
 const moduleFor=(name:string,language:string,component='core',directory=name):ArchitectureModule=>({
-    name,language,component,directory,file:directory+'/module.laoban.yaml',authored:{},links:[]
+    name,language,component,directory,file:directory+'/module.laoban.yaml',resolved:{},links:[]
 });
 const config=(...policies:Policy[]):PolicyConfig=>{
     const parsed=parseArchitectureConfig({policies});

@@ -100,7 +100,7 @@ test('workspace planning reuses one source snapshot, propagates warnings and blo
     const {parseTemplate,resolveTemplates}=require('@laoban/template-config');
     const template=ok(parseTemplate(testPaths,'base',join(tmpdir(),'template.yaml'),{language:'custom',files:['shared.txt']},testFormats));
     const effective=ok(resolveTemplates(new Map([['base',template]]))).effective.get('base');
-    const context=(name,directory)=>({module:{name,directory,language:'custom',description:null,authored:{},effectiveTemplate:effective,dependencies:{links:new Set(),devLinks:new Set(),peerLinks:new Set()}},variables:{}});
+    const context=(name,directory)=>({module:{name,directory,language:'custom',description:null,authored:{},resolved:{},effectiveTemplate:effective,dependencies:{links:new Set(),devLinks:new Set(),peerLinks:new Set()}},variables:{}});
     let reads=0;
     const files={paths:testPaths,inspect:async()=> 'file',readBytes:async()=>{reads++;return Buffer.from('shared '+reads);}};
     const m=memory();

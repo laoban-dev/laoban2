@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
 import {dirname,join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture.mjs';
 
@@ -63,7 +64,7 @@ test('ambient Node technology is visible as its own defect column and participat
     ]);
     assert.deepEqual(result.measurements.architecture.hexagonal.values,{'@workspace':0,core:3});
     assert.ok(result.decisions.some(d=>d.scope==='core'&&d.status==='error'&&d.limit===1));
-    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: core\nroles: [adapter]\n');
+    await write('b/module.laoban.yaml','name: b\nlanguage: typescript\ncomponent: core\nrole: adapter\n');
     const allowed=await command(root,'--json');
     assert.equal(allowed.status,0,allowed.stderr);
     assert.deepEqual(JSON.parse(allowed.stdout).violations,[]);
@@ -187,6 +188,17 @@ test('new config plans the singleton without make impact, and check/publication 
     const failed=JSON.parse(await readFile(archived,'utf8'));assert.equal(failed.status,false);
     assert.equal(failed.metrics['architecture.hexagonal.core'],2);
     assert.ok(failed.errors.some(e=>e.includes('limit 1')));
+    // The publication preflight now checks Git before quality; provide a real
+    // local repository and remote so this test still reaches the quality gate.
+    const remote=await mkdtemp(join(tmpdir(),'laoban-quality-remote-'));
+    t.after(()=>rm(remote,{recursive:true,force:true}));
+    const git=(...args)=>{
+        const result=spawnSync('git',args,{cwd:root,encoding:'utf8'});
+        assert.equal(result.status,0,result.stderr);
+    };
+    git('init','--bare',remote);git('init','-b','main');
+    git('config','user.email','quality@example.invalid');git('config','user.name','Quality Fixture');
+    git('remote','add','origin',remote);git('add','.laoban/laoban.yaml');git('commit','-m','Initial');git('push','origin','HEAD');
     const release=await runCli(root,['publish','--build']);
     assert.equal(release.status,1);
     assert.match(release.stdout+release.stderr,/Quality metrics check failed|architecture.hexagonal/);

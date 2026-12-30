@@ -32,10 +32,11 @@ export function moduleImpact(paths:PathOperations,root:string, members:readonly 
     const directories=members.map(m=>({name:m.module.name,file:m.module.file,
         directory:paths.relative(root,moduleDirectoryAbsolute(paths,m.project,m.module)).split(paths.sep).join('/')||'.'}))
         .sort((a,b)=>b.directory.length-a.directory.length);
+    const parents=new Set(members.flatMap(m=>m.module.metadataParents??[]).map(file=>paths.relative(root,file).split(paths.sep).join('/')));
     const changed=new Set<string>();
     let fullReason:string|undefined;
     for(const path of changes.paths){
-        if(shared(path)){fullReason??='Shared input: '+path;continue;}
+        if(shared(path)||parents.has(path)){fullReason??='Shared input: '+path;continue;}
         if(paths.isAbsolute(path)||path.split('/').some(p=>p==='..')){
             fullReason??='Unowned input: '+path;continue;
         }

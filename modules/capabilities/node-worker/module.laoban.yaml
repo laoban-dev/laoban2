@@ -3,7 +3,7 @@ description: Local and shared filesystem worker adapter
 language: typescript
 template: typescript
 component: execution
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/filesystem'
 - '@laoban/worker'

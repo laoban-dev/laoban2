@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {typescriptDependencies,typescriptSource,typescriptSourceFile}=require('../src');
-const module=authored=>({name:'a',file:'a/module.laoban.yaml',directory:'a',component:null,language:'typescript',links:[],authored});
+const module=authored=>({name:'a',file:'a/module.laoban.yaml',directory:'a',component:null,language:'typescript',links:[],resolved:authored});
 
 test('the compiler source analyser loads only when source facts are requested',()=>{
     const source=require.resolve('../src/source');

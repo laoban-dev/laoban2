@@ -3,7 +3,7 @@ description: Node desktop clipboard adapter
 language: typescript
 template: typescript
 component: cli
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/command-support'
 publish: true

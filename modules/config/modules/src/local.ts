@@ -8,6 +8,7 @@ import {readLocalDocument, workspaceMarker} from '@laoban/config-discovery';
 import type {LocalFileAccess,StructuredFileFormats} from '@laoban/config-discovery';
 import {moduleDetailsName} from './discovery';
 import type {ModuleSource} from './discovery';
+import {resolveModuleMetadata} from './module-metadata';
 import {discoverProject} from './project';
 
 export function localModuleSource(files: LocalFileAccess, walkProjectFilesWith: WalkProjectFilesWith,formats:StructuredFileFormats): ModuleSource {
@@ -22,6 +23,7 @@ export function localModuleSource(files: LocalFileAccess, walkProjectFilesWith: 
                 }, matchingFileName(moduleDetailsName), root));
             } catch (error) { return makeErrorFromException('Discover modules in ' + root, error); }
         },
+        resolveModuleMetadata:(file,authored)=>resolveModuleMetadata(files,formats,file,authored),
         readModuleDocument: file => readLocalDocument(files.paths,files.readBytes,file,formats)
     };
 }

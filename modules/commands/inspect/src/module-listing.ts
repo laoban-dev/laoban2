@@ -14,7 +14,7 @@ export type LoadProject = (directory: string) => Promise<ErrorsOr<ProjectFragmen
 const slash = (path: string) => path.replace(/\\/g, '/');
 const moduleEntry = (module: ModuleInfo) => ({
     name: module.name, language: module.language, component: module.component, description: module.description,
-    directory: module.directory, file: module.file
+    directory: module.directory, file: module.file, ...(module.role==null?{}:{role:module.role})
 });
 function componentEntry(detail: ListingDetail, component: Component) {
     return {name: component.name, description: component.description, languages: componentLanguages(component),
@@ -30,15 +30,17 @@ const singleLine = (text: string | null): string => (text ?? '').trim().replace(
 export function renderListingTable(detail: ListingDetail, view: ProjectView): string {
     const counts = detail === 'components';
     const count = (text: string) => counts ? [text] : [];
+    const showRoles=!counts&&view.components.some(c=>c.modules.some(m=>m.role!=null));
+    const role=(text:string)=>showRoles?[text]:[];
     const rows = [
-        ['NAME', 'TYPE', 'LANGUAGE', ...count('MODULES'), 'DIRECTORY', 'DESCRIPTION'],
-        [singleLine(view.identity.name), 'Project', '', ...count(''), '.', singleLine(view.identity.description)]
+        ['NAME', 'TYPE', 'LANGUAGE', ...role('ROLE'), ...count('MODULES'), 'DIRECTORY', 'DESCRIPTION'],
+        [singleLine(view.identity.name), 'Project', '', ...role(''), ...count(''), '.', singleLine(view.identity.description)]
     ];
     for (const component of view.components) {
         rows.push(['  ' + singleLine(component.name ?? '(unassigned)'), 'Component',
-            componentLanguages(component).join(', ') || '-', ...count(String(component.modules.length)), '', singleLine(component.description)]);
+            componentLanguages(component).join(', ') || '-', ...role(''), ...count(String(component.modules.length)), '', singleLine(component.description)]);
         if (!counts) for (const module of component.modules)
-            rows.push(['    ' + singleLine(module.name), 'Module', module.language ?? '-', module.directory, singleLine(module.description)]);
+            rows.push(['    ' + singleLine(module.name), 'Module', module.language ?? '-', ...role(module.role??'-'), module.directory, singleLine(module.description)]);
     }
     const widths = rows[0]!.map((_,index) => rows.reduce((width,row) => Math.max(width,row[index]?.length ?? 0),0));
     return ['Workspace: ' + slash(view.identity.directory),

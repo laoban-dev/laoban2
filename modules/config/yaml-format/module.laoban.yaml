@@ -3,7 +3,7 @@ description: Strict YAML structured file format adapter
 language: typescript
 template: typescript
 component: configuration
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/config-discovery'
 - '@laoban/errors'

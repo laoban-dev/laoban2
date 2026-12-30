@@ -12,7 +12,7 @@ export const typescriptDependencyFields = {
 export function typescriptDependencies(module:ArchitectureModule):ErrorsOr<DependencyFact[]>{
     const dependencies:DependencyFact[]=[],problems:string[]=[];
     for(const [scope,path] of Object.entries(typescriptDependencyFields)){
-        let current:unknown=module.authored;
+        let current:unknown=module.resolved;
         for(const field of path){
             if(current===undefined)break;
             if(!object(current)){problems.push(module.file+': expected object at '+path.join('.'));current=undefined;break;}

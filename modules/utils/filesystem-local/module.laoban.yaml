@@ -3,7 +3,7 @@ description: Local Node filesystem adapter
 language: typescript
 template: typescript
 component: foundation
-roles: [adapter]
+role: adapter
 links:
 - '@laoban/filesystem'
 publish: true

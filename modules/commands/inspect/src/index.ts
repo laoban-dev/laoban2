@@ -99,7 +99,7 @@ export function registerInspectAdminCommands<C>(cli:CliTypeclass<C>,root:C,admin
     });
     for (const name of ['modules', 'components'] as const) registerCommand(cli, admin, {
         name, description: name === 'modules' ? "List modules" : "List architectural components",
-        options: listingOptions,
+        options: [...listingOptions,{flags:'--role <pattern>',description:'Select by architectural role (case-sensitive regex)'}],
         action: async (_args: [], options: ListingOptions) =>
             runWithObservability(cli.options<GlobalOptions>(root), services.output, context =>
                 listModules(context, services.error, services.loadProject, services.cwd, name, options))

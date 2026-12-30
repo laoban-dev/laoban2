@@ -39,7 +39,7 @@ async function fixture(t){
 
 test('dry run and real conversion of modules plus prerelease version; arbitrary guards promoted and legacy files untouched',async t=>{
     const f=await fixture(t);
-    const metadata={name:'@test/a',template:'node',description:'日本語',links:['b'],devLinks:['c'],peerLinks:['d'],
+    const metadata={name:'@test/a',template:'node',description:'日本語',component:'capability',role:'Portable',links:['b'],devLinks:['c'],peerLinks:['d'],
         packageJson:{dependencies:{external:'^1.0.0'},scripts:{test:'node test'}},custom:{list:[1,false,null]},guards:{publish:false,compile:true,test:false,arbitrary:'condition',extra:17}};
     await f.put('a/package.details.json',metadata);
     await f.module('b',{guards:{other:true},language:'typescript'});

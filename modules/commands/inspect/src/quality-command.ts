@@ -13,7 +13,7 @@ import type {LoadedWorkspace} from '@laoban/module-discovery';
 import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import type {InspectCommandServices} from './index';
-import {renderArchitectureReport} from './architecture-report';
+import {renderQualityArchitectureReport} from './architecture-report';
 
 export interface QualityOptions extends ComplexityReportOptions {readonly directory?:string;readonly json?:boolean;readonly record?:boolean}
 export interface RatchetOptions {readonly directory?:string;readonly initial?:boolean;readonly tighten?:boolean;readonly force?:boolean}
@@ -28,7 +28,7 @@ const scopes={links:'production',peerLinks:'peer',devLinks:'development'} as con
 export function architectureModules(workspace:LoadedWorkspace):ArchitectureModule[]{
     return workspace.projects.flatMap(project=>project.modules.map(module=>({
         name:module.name,file:module.file,directory:module.directory,component:module.component,language:module.language,
-        roles:module.authored.roles,authored:module.authored,
+        role:module.role,resolved:module.resolved,
         links:(Object.keys(scopes) as (keyof typeof scopes)[]).flatMap(kind=>
             [...module.dependencies[kind]].map(name=>({name,scope:scopes[kind]})))
     })));
@@ -89,7 +89,7 @@ const qualityCollectors:Readonly<Record<string,QualityCollector>>={
                 policies.some(requiresArchitectureSources)?services.architectureLanguages?.()??new Map():new Map());
             const modules=architectureModules(workspace);
             return {measurements:architectureMeasurements(architecture,modules,workspace.projects[0].componentDefinitions.keys()).architecture!,
-                evidence:architecture,summary:renderArchitectureReport(architecture,modules,'component',true)};
+                evidence:architecture,summary:renderQualityArchitectureReport(architecture,modules)};
         }
     },
     complexity:{

@@ -5,8 +5,8 @@ import {evaluateMetrics} from '@laoban/quality-metrics';
 import {acquireAndCheckArchitecture,architectureMeasurements,architectureMetricDefinitions,checkPublishDependencies,parseArchitectureConfig} from '../src';
 import type {ArchitectureModule,DependencyFact} from '../src';
 
-const moduleFor=(name:string,authored:unknown={},links:readonly DependencyFact[]=[],language:string|null='java'):ArchitectureModule=>({
-    name,component:name,directory:name,file:name+'/module.laoban.yaml',language,authored,links
+const moduleFor=(name:string,resolved:unknown={},links:readonly DependencyFact[]=[],language:string|null='java'):ArchitectureModule=>({
+    name,component:name,directory:name,file:name+'/module.laoban.yaml',language,resolved,links
 });
 const policy=valueOrThrow(parseArchitectureConfig({policies:['publish-dependency']}));
 const sources={

@@ -15,7 +15,7 @@ const mark=s=>'$'+'{'+s+'}';
 const base=resolve('generation');
 const def=(name,details)=>ok(parseTemplate(testPaths,name,join(base,name,'template.yaml'),details,testFormats));
 const effective=(...ds)=>ok(resolveTemplates(new Map(ds.map(d=>[d.name,d])))).effective.get(ds.at(-1).name);
-const context=(authored={},variables={})=>({module:{name:'@scope/demo',language:'typescript',description:'a "quote" \\ slash',authored,dependencies:{links:new Set(['@scope/a','@scope/b']),devLinks:new Set(['@scope/dev']),peerLinks:new Set(['@scope/peer'])}},variables:{moduleName:'@scope/demo',text:'hello',...variables}});
+const context=(authored={},variables={})=>({module:{name:'@scope/demo',language:'typescript',description:'a "quote" \\ slash',authored,resolved:authored,dependencies:{links:new Set(['@scope/a','@scope/b']),devLinks:new Set(['@scope/dev']),peerLinks:new Set(['@scope/peer'])}},variables:{moduleName:'@scope/demo',text:'hello',...variables}});
 const bytes=v=>typeof v==='string'?Buffer.from(v):v;
 const sources=(pairs)=>new Map(pairs.map(([where,filename,v])=>[join(base,where,filename),bytes(v)]));
 const json=f=>JSON.parse(Buffer.from(f.bytes).toString());

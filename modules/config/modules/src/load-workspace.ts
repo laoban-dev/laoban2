@@ -29,7 +29,7 @@ export async function loadWorkspace(files: LocalFileAccess, modules: ModuleSourc
                         flatMapErrorsOrK(await loadTemplateCatalog(files, orderedContributions(canonical),formats), async templates => {
                             const overrides=new Map<string,TemplateCatalog>();
                             for(const module of project.modules){
-                                const folder=module.authored.templates;
+                                const folder=module.resolved.templates;
                                 if(typeof folder!=='string'||overrides.has(folder))continue;
                                 const result=await loadFolderTemplateCatalog(files,root,folder,formats);
                                 if(isErrors(result))return result;
