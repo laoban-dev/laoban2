@@ -166,8 +166,18 @@ export const publicationGitCheck=(run:ShellRunner):Executor=>async(request,sink)
         return probe.stdout;
     };
     try{
-        const branch=await git('git symbolic-ref --short HEAD');
+        const preflight=request.command==='preflight-git';
+        // An early check must not accidentally use an enclosing repository.
+        const branch=await git(preflight?'git --git-dir=.git --work-tree=. symbolic-ref --short HEAD':'git symbolic-ref --short HEAD');
         if(branch!=='master'&&branch!=='main')return errors('Publication requires master or main, found '+branch);
+        if(preflight){
+            // Preparation may legitimately change files; commitRelease owns staging and pushing.
+            if(await git('git ls-files --unmerged'))return errors('Resolve Git merge conflicts before publication');
+            await git('git var GIT_COMMITTER_IDENT');
+            await git('git push --dry-run --no-verify origin HEAD');
+            await sink({channel:'stdout',content:Buffer.from('Publication Git preflight passed\n')});
+            return value({kind:'completed'});
+        }
         if(await git('git --no-optional-locks status --porcelain'))return errors('Publication requires a clean working tree');
         const head=await git('git rev-parse HEAD');
         const remote=await git('git ls-remote --exit-code origin refs/heads/'+branch);
@@ -214,7 +224,7 @@ async function publishMissing(run:ShellRunner,request:Parameters<ShellRunner>[0]
     }catch(e){return makeErrorFromException('Upload '+identity,e);}
 }
 export const npmPublishExecutor=(run:ShellRunner,tokenFor:(directory:string)=>Promise<string>):Executor=>async(request,sink)=>{
-    if(request.command==='validate-git')return publicationGitCheck(run)(request,sink);
+    if(request.command==='validate-git'||request.command==='preflight-git')return publicationGitCheck(run)(request,sink);
     if(request.command!=='pnpm publish --ignore-scripts'&&request.command!==publishCommand)return errors('npm-publish expects a publication command');
     let token:string;
     try{token=await tokenFor(request.directory);}

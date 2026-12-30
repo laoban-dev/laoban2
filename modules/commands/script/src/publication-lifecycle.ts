@@ -47,6 +47,7 @@ function labelFor(c:ReadyCandidate,phase:Phase|undefined):string{
     if(leaf==='publish'&&phase)return phase;
     if(leaf==='releasePreflight'){
         if(c.action.command.includes(' admin metrics check '))return 'Check quality metrics';
+        if(c.action.command==='preflight-git')return 'Check release Git preflight';
         if(c.action.command.includes(' symbolic-ref '))return 'Check Git branch';
         if(c.action.command==='git fetch --tags origin')return 'Fetch release tags';
         if(c.action.command.startsWith('git show-ref --verify '))return 'Check release tag';

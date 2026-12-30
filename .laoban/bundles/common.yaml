@@ -83,10 +83,9 @@ scripts:
     hidden: true
     quiet: true
     script:
-      - *qualityMetricStep
-      # The explicit git dir refuses an init example inside another repository.
-      - name: Check Git branch
-        command: 'global:git --git-dir=.git --work-tree=. symbolic-ref --quiet HEAD'
+      - name: Check release Git preflight
+        command: npm-publish:preflight-git
+        scope: workspace
         singleton: true
       - name: Fetch release tags
         command: 'global:git fetch --tags origin'
@@ -94,6 +93,7 @@ scripts:
       - name: Check release tag
         command: 'global:git show-ref --verify --quiet refs/tags/v${version} && echo Release tag already exists: v${version} && exit 1 || exit 0'
         singleton: true
+      - *qualityMetricStep
       - name: Preview package uploads
         command: 'global:${releaseCli} publishPackages --build --dry-run'
         singleton: true

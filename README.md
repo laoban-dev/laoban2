@@ -872,8 +872,14 @@ pnpm laoban verifyPublish
 
 Select the version separately (e.g. `pnpm laoban admin update --alpha`). Publication
 never bumps or resets it. Run from the project checkout on a branch with an
-`origin` remote. The common bundle checks/fetches tags, refuses an existing
-`v${version}`, and invokes the language's full preparation, then stages all
+`origin` remote. Before quality metrics, compilation or tests, the common
+bundle checks that Git can push the current branch, fetches tags and refuses
+an existing `v${version}`. The release policy requires main or master,
+a resolved index and a configured Git committer. The initial push is a dry
+run; it does not run pre-push hooks or guarantee that the later push will
+succeed. The initial check permits uncommitted changes and local commits
+ahead of origin. After preflight, the bundle invokes the language's full
+preparation, then stages all
 non-ignored changes, commits if necessary and pushes HEAD to origin. Review
 `git status` first: publication explicitly includes outstanding changes.
 The language's upload hook then publishes the prepared artifacts. The common

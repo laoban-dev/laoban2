@@ -16,6 +16,8 @@ test('initialised demos share the release lifecycle and TypeScript/React supply 
     for(const demo of ['typescript','react']){
         const directory=join(base,demo);
         const plan=JSON.parse(await success('publish','--directory',directory,'--dry-run','--json'));
+        assert.equal(plan.nodes[0].action.command,'preflight-git');
+        assert.equal(plan.nodes[0].target.scope,'workspace');
         assert.ok(plan.nodes.some(n=>n.action.command==='laoban preparePublish --build'));
         assert.ok(plan.nodes.some(n=>n.action.command==='laoban publishPackages --build'));
         assert.ok(plan.nodes.every(n=>!n.action.command.includes('verifyPublish')),'publication must not depend on registry visibility');
