@@ -14,7 +14,10 @@ async function projectVersion(services:VersionServices):Promise<string>{
     const root=await findOptionalWorkspaceRoot(files,services.cwd());
     if(!isValue(root))return 'unavailable ('+root.errors.join('; ')+')';
     if(root.value===undefined)return 'not found (No .laoban directory found above '+services.cwd()+')';
-    const doc=await readLocalDocument(files.paths,files.readBytes,workspaceMarker(files.paths,root.value,'laoban.yaml'),formats);
+    const config=workspaceMarker(files.paths,root.value,'laoban.yaml');
+    // Match optional project help: an operational .laoban directory is not a project.
+    if(await files.inspect(config)===undefined)return 'not found (Missing workspace configuration: '+config+')';
+    const doc=await readLocalDocument(files.paths,files.readBytes,config,formats);
     if(!isValue(doc))return 'unavailable ('+doc.errors.join('; ')+')';
     const project=parseProject(files.paths,root.value,doc.value);
     if(!isValue(project))return 'unavailable ('+project.errors.join('; ')+')';

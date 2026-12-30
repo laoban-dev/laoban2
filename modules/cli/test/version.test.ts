@@ -8,6 +8,8 @@ import {runCli,runCliProcess} from '../test-support/cli-fixture';
 test('standalone version works outside a project and inside a versioned or unversioned project',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-version-project-'));
     t.after(()=>rm(root,{recursive:true,force:true}));
+    // Isolate from any real workspace above the OS temporary directory.
+    await mkdir(join(root,'.laoban','worker-communication'),{recursive:true});
     const runtime={discoverPnpmVersion:async()=>'12.30.1'};
     const outside=await runCli(root,['--version'],runtime);
     assert.equal(outside.status,0,outside.stderr);
@@ -19,7 +21,6 @@ test('standalone version works outside a project and inside a versioned or unver
     const unavailable=await runCli(root,['version'],{discoverPnpmVersion:async()=>{throw Error('pnpm unavailable');}});
     assert.equal(unavailable.status,0,unavailable.stderr);
     assert.match(unavailable.stdout,/pnpm: unavailable\nProject: not found/);
-    await mkdir(join(root,'.laoban'));
     await mkdir(join(root,'module'));
     await writeFile(join(root,'.laoban','laoban.yaml'),'name: demo\n');
     const without=await runCli(join(root,'module'),['-V'],runtime);
@@ -58,8 +59,10 @@ test('script-specific version remains an argument instead of invoking the root v
 test('real process reports installed or local runtime versions outside a workspace',async t=>{
     const cwd=await mkdtemp(join(tmpdir(),'laoban-version-outside-'));
     t.after(()=>rm(cwd,{recursive:true,force:true}));
+    await mkdir(join(cwd,'.laoban','worker-workspaces'),{recursive:true});
+    const nested=join(cwd,'Temp');await mkdir(nested);
     for(const args of [['version'],['--version']]){
-        const result=runCliProcess(cwd,args);
+        const result=runCliProcess(nested,args);
         assert.equal(result.status,0,result.stderr);
         assert.match(result.stdout,/^Laoban: locally\nNode.js: /);
         assert.match(result.stdout,/Project: not found/);
