@@ -2,7 +2,7 @@ import {acquireComplexity,complexityDefinitions,complexityMeasurements} from '@l
 import type {ComplexityMetric} from '@laoban/code-complexity';
 import {complexityReport,renderComplexityReport,complexityContextMetrics,complexityPresentation} from './complexity-report';
 import type {ComplexityReportOptions,ComplexityPresentation} from './complexity-report';
-import {acquireAndCheckArchitecture,architectureMeasurements,architectureMetricDefinitions,parseArchitectureConfig,requiresArchitectureSources} from '@laoban/architecture';
+import {acquireAndCheckArchitecture,architectureMeasurements,architectureMetricDefinitions,parseArchitectureConfig,requiresArchitectureSources,validateArchitecturePolicies} from '@laoban/architecture';
 import type {ArchitectureModule,ArchitectureReport,Policy,PolicyConfig,ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
 import {configuredMetrics,evaluateMetrics,metricDecisionMessage,parseMetricsConfig,updateRatchets} from '@laoban/quality-metrics';
 import type {MetricMeasurements,MetricsConfig,MetricDecision,RatchetOperation,MetricDefinition,MetricMeasurement} from '@laoban/quality-metrics';
@@ -56,7 +56,10 @@ export async function loadQualitySettings(workspace:LoadedWorkspace,services:Qua
         const decoded=decodeDocument(services.configFiles.paths,file,bytes,services.formats);
         if(!isValue(decoded))return decoded;
         const config=parseMetricsConfig(decoded.value,definitions);
-        return isValue(config)?value({file,bytes,config:config.value,architecture:acquisition.value}):config;
+        if(!isValue(config))return config;
+        const active=configuredMetrics(config.value).filter(x=>x.family==='architecture'&&x.setting.enforcement!=='ignore');
+        const validated=validateArchitecturePolicies(acquisition.value,active.map(x=>x.metric));
+        return isValue(validated)?value({file,bytes,config:config.value,architecture:validated.value}):validated;
     }catch(e){return makeErrorFromException('Read '+file,e);}
 }
 

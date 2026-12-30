@@ -462,12 +462,60 @@ eligibility, missing values and rate denominators.
 
 ### Architecture policies
 
-- `components`: validates component membership, declared direct dependencies, declared and observed component cycles, unknown module links and module cycles. All link categories participate.
+- `components`: validates component membership, declared direct dependencies, declared and observed component cycles, unknown module links and module cycles. All link categories participate by default; optionally select the observed component graph using `architecture.componentGraph`. Unknown links and module cycles always use all categories.
 - `publish-dependency`: a publish-enabled module must have only publish-enabled internal production (`links`) and peer (`peerLinks`) dependencies. Development-only edges (`devLinks`) are exempt; missing runtime targets are findings. Publication defaults to enabled when `module.publish` is absent, as in the publication guard; an explicit value must be boolean true to enable it. No source, manifest or language adapter acquisition is needed. Set `publish-dependency: {enforcement: gate}` under `architecture` in `.laoban/metrics.yaml`. This checks declared publication intent, not registry visibility or installability.
 - `membership`: metadata-only validation of module component references and project-defined roles. Configure `architecture.roles` and optional `architecture.requireRole` / `architecture.requireComponent` in `.laoban/laoban.yaml`; enable the policy using the ordinary enforcement setting in `.laoban/metrics.yaml`. All three project settings are optional; required roles need a non-empty vocabulary. The quality check reports module and descriptor details, permitted values and corrections. No source analysis is needed. When enabled alongside `components`, membership findings are counted only by `membership`.
+- `role-dependency`: checks direct authored module links (production, development and peer) against the project-defined `architecture.roleDependencies` matrix. Enable independently in metrics.yaml; combine with membership to enforce role assignments. Both endpoint roles, module names and scope appear in findings. No language acquisition is needed.
 - `hexagonal`: a module without a role is behaviour. A module can explicitly declare `role: adapter` or `role: composition` (or `role: behaviour`) in its module details. A module has at most one role; the former plural `roles` syntax is no longer supported. Adapters and behaviour may live in the same component. Only adapters may acquire external production or peer dependencies or reference technology-specific ambient globals. Behaviour and adapters may depend on behaviour; composition may depend on behaviour and adapters. Development/test edges are exempt from the role rules, not the component rules.
 - `language-conformance`: counts authored source files that do not conform to the declared module language, including tests, test support and module tooling. For TypeScript, each `.js`, `.jsx`, `.mjs` or `.cjs` file is one violation; `.ts`, `.tsx`, `.mts` and `.cts` conform. Generated outputs, dependencies, vendored code and explicit test fixture directories are excluded. Initialise existing debt with `enforcement: ratchet` and `laoban admin metrics ratchet --initial`. This file-level metric does not prove that files are type-checked: include tests in the type checker as they are migrated. Workspace-level tooling outside any declared module is not yet measured by this module-language rule.
 - `no-classes` and `no-implementation-inheritance`: check class declarations/expressions and class extends clauses independently. Interface extension is allowed. A whitelist entry is an exact workspace-relative file and class name plus a nonempty reason: `{file: modules/example/src/integration.ts, name: ExternalAdapter, why: Required by external API}`. Anonymous classes cannot be whitelisted.
+
+#### Project-defined dependency policies
+
+In `.laoban/laoban.yaml`, declare permissions and optionally select the
+observed component graph:
+
+```yaml
+architecture:
+  roles: [portable, application, infrastructure, assembly, test]
+  requireRole: true
+  requireComponent: true
+  roleDependencies:
+    portable: [portable]
+    application: [portable, application]
+    infrastructure: [portable, application, infrastructure]
+    assembly: [portable, application, infrastructure, assembly]
+    test: [portable, application, infrastructure, assembly, test]
+  componentGraph:
+    excludeRoles: [test]
+```
+
+Enable each policy independently in `.laoban/metrics.yaml`:
+
+```yaml
+architecture:
+  membership: {enforcement: gate}
+  role-dependency: {enforcement: gate}
+  components: {enforcement: gate}
+```
+
+The matrix must have exactly one row for every declared role. An empty row
+allows no dependencies; permissions are direct rather than transitive.
+Unknown role names in the configuration are errors. Missing or unknown module
+roles are membership findings, not matrix violations. Unknown links remain
+component findings. The role matrix checks all authored scopes regardless of
+component graph selection.
+
+`componentGraph.includeScopes` defaults to `[production, peer, development]`;
+`excludeScopes` removes scopes from that set. These names correspond to
+`links`, `peerLinks` and `devLinks`. `excludeRoles` drops edges with either
+endpoint in a listed role. These filters apply together to observed component
+edges, permission checks (including exceptions) and observed component cycles.
+They do not filter membership, unknown module links, declared component
+validation, declared component cycles, module cycles, scheduling or the
+specialised hexagonal policy. Omit the selector to retain the full graph.
+See [architecture policies](modules/config/architecture/README.md#dependency-policies)
+for details.
 
 TypeScript acquisition reads the resolved module `contributions.package.json.dependencies` and `peerDependencies` maps, not generated package.json, and recognises literal package imports, Node built-ins and Node-specific ambient names in source. Ambient references appear as `hexagonal/external-global` (one per name per source file, with the first reference location); they participate in the same component ratchet. The list of Node-specific names and the local binding rules live in the TypeScript adapter. Development dependencies and test files are excluded from import, class, inheritance and ambient-global policies (not language conformance) (test directories and *.test/spec.* files); the Laoban walker respects project ignore rules, and generated declarations and dist/node_modules are excluded. The TypeScript syntax tree identifies classes, inheritance and literal import forms without confusing comments or text with code. Other languages can supply the same facts through a language adapter, with an injected reader for native manifests. See [architecture](modules/config/architecture/README.md), [architecture-typescript](modules/config/architecture-typescript/README.md) and [architecture-local](modules/config/architecture-local/README.md). This first implementation does not determine whether an adapter contains inappropriate application behaviour, resolve arbitrary dynamic imports or identify external dependencies contributed solely by a template. Review those responsibilities from a source ZIP; no AI integration or policy DSL is required.
 

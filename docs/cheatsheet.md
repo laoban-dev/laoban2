@@ -97,6 +97,43 @@ source of shared configuration: the next update may replace it.
 Tightening a ratchet changes authored policy; review and commit that change.
 An ordinary quality check does not tighten the baseline.
 
+### Architectural dependency policies
+
+Declare your own roles and their permitted direct dependencies in
+`.laoban/laoban.yaml`. For example:
+
+```yaml
+architecture:
+  roles: [domain, adapter, test]
+  requireRole: true
+  requireComponent: true
+  roleDependencies:
+    domain: [domain]
+    adapter: [domain, adapter]
+    test: [domain, adapter, test]
+  componentGraph:
+    excludeRoles: [test]
+```
+
+In `.laoban/metrics.yaml`:
+
+```yaml
+architecture:
+  membership: {enforcement: gate}
+  role-dependency: {enforcement: gate}
+  components: {enforcement: gate}
+```
+
+The role matrix checks all authored scopes; every role needs a row.
+`componentGraph` selects observed component edges only. Add
+`includeScopes: [production, peer]` to omit development links, or use
+`excludeScopes: [development]`. Role exclusions remove edges to **and** from
+those roles. Omit the selector for the original all-links component graph.
+Unknown links, membership, authored component definitions and module cycles
+are checked independently. Run `laoban admin architecture --by module` to see
+the forbidden module and role pairs; `laoban admin quality check --json` shows
+measurements and enforcement decisions.
+
 ## Tasks, deliveries and workers
 
 | Command | Purpose |

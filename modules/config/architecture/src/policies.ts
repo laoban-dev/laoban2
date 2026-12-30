@@ -6,10 +6,13 @@ import {buildGraph} from '@laoban/graph';
 import type {GraphEdge} from '@laoban/graph';
 import {cyclicComponents} from '@laoban/topological-sort';
 import {parseMembership,checkMembership} from './membership';
+import {object,parseDependencyPolicies,selectedComponentLink,checkRoleDependencies,forbiddenRoleLink} from './dependency-policies';
+import type {ComponentGraphSelection,DependencyPolicyConfig,RoleDependencies} from './dependency-policies';
+export {object} from './dependency-policies';
 
-export const policies = ['components', 'membership', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance', 'publish-dependency'] as const;
+export const policies = ['components', 'membership', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance', 'publish-dependency', 'role-dependency'] as const;
 export type Policy = typeof policies[number];
-export const requiresArchitectureSources=(policy:Policy):boolean=>!['components','membership','publish-dependency'].includes(policy);
+export const requiresArchitectureSources=(policy:Policy):boolean=>!['components','membership','publish-dependency','role-dependency'].includes(policy);
 export type Role = 'behaviour' | 'adapter' | 'composition';
 export type Scope = 'production' | 'peer' | 'development';
 export interface DependencyFact {readonly name:string; readonly scope:Scope}
@@ -31,7 +34,7 @@ export interface LanguageAcquirer extends LanguageSourceAnalyser<SourceFacts> {
         ErrorsOr<readonly DependencyFact[]>|Promise<ErrorsOr<readonly DependencyFact[]>>;
 }
 export interface ClassException {readonly file:string; readonly name:string; readonly why:string}
-export interface PolicyConfig {
+export interface PolicyConfig extends DependencyPolicyConfig {
     readonly policies:readonly Policy[];
     readonly classWhitelist:readonly ClassException[];
     readonly inheritanceWhitelist:readonly ClassException[];
@@ -54,7 +57,6 @@ export interface ArchitectureReport {
     readonly violations:readonly Violation[];
     readonly exceptions:readonly ApprovedException[];
 }
-export const object = (v:unknown):v is Record<string,unknown> => typeof v==='object' && v!==null && !Array.isArray(v);
 const nonBlank = (v:unknown):v is string => typeof v==='string' && v.trim().length>0;
 const portableFile=(file:string)=>!file.includes('\\')&&!file.includes(':')&&file.split('/').every(p=>p!==''&&p!=='.'&&p!=='..');
 
@@ -67,7 +69,7 @@ export function parseArchitectureConfig(raw:unknown):ErrorsOr<PolicyConfig> {
     if(!Array.isArray(requested)||!requested.every(p=>typeof p==='string'&&allowed.has(p)))
         return errors('architecture.policies: expected an array of known policies: '+policies.join(', '));
     const problems:string[]=[];
-    for(const key of Object.keys(raw))if(!['policies','classWhitelist','inheritanceWhitelist','roles','requireRole','requireComponent'].includes(key))
+    for(const key of Object.keys(raw))if(!['policies','classWhitelist','inheritanceWhitelist','roles','requireRole','requireComponent','roleDependencies','componentGraph'].includes(key))
         problems.push('architecture: unknown field '+key);
     const whitelist=(key:string):ClassException[]=>{
         if(!Object.hasOwn(raw,key))return [];
@@ -84,7 +86,17 @@ export function parseArchitectureConfig(raw:unknown):ErrorsOr<PolicyConfig> {
     const classWhitelist=whitelist('classWhitelist'), inheritanceWhitelist=whitelist('inheritanceWhitelist');
     const membership=parseMembership(raw);
     if(!isValue(membership))problems.push(...membership.errors);
-    return problems.length||!isValue(membership)?errors(...problems):value({policies:[...new Set(requested as Policy[])],classWhitelist,inheritanceWhitelist,...membership.value});
+    const dependencyPolicies=parseDependencyPolicies(raw,isValue(membership)?membership.value.roles??[]:[]);
+    if(!isValue(dependencyPolicies))problems.push(...dependencyPolicies.errors);
+    if(problems.length||!isValue(membership)||!isValue(dependencyPolicies))return errors(...problems);
+    const config={policies:[...new Set(requested as Policy[])],classWhitelist,inheritanceWhitelist,...membership.value,...dependencyPolicies.value};
+    return validateArchitecturePolicies(config,config.policies);
+}
+
+/** Metrics configuration owns policy selection when present. Validate before measuring or ratcheting. */
+export function validateArchitecturePolicies(config:PolicyConfig,enabled:readonly string[]):ErrorsOr<PolicyConfig>{
+    return enabled.includes('role-dependency')&&!config.roleDependencies?
+        errors('architecture.roleDependencies: required when role-dependency is enabled; configure it in .laoban/laoban.yaml'):value(config);
 }
 const issue=(policy:Policy,code:string,message:string,module?:ArchitectureModule,source?:SourceLocation):Violation=>({
     policy,code,message,...(module?{module:module.name,file:module.file}:{}),...(source?{file:source.file,line:source.line}:{})
@@ -94,13 +106,14 @@ export function parseRole(raw:unknown):ErrorsOr<Role>{
     if(raw==='behaviour'||raw==='adapter'||raw==='composition')return value(raw);
     return errors('role: hexagonal policy expects behaviour, adapter, composition or no role');
 }
-const allows=(from:Role,to:Role)=>to==='behaviour'||(from==='composition'&&to==='adapter');
+const hexagonalPermissions:RoleDependencies={behaviour:['behaviour'],adapter:['behaviour'],composition:['behaviour','adapter']};
 function cycleIssues(policy:Policy,code:string,vertices:readonly string[],edges:readonly GraphEdge<string,boolean>[]):Violation[]{
     const graph=buildGraph(vertices.map(v=>[v,v] as const),edges);
     return isValue(graph)?cyclicComponents(graph.value).map(c=>issue(policy,code,c.join(', '))):
         graph.errors.map(e=>issue(policy,code,e));
 }
-export function checkComponents(modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>,validateMembership=true){
+export function checkComponents(modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>,validateMembership=true,selection:ComponentGraphSelection={}){
+    const selected=selectedComponentLink(selection);
     const problems:Violation[]=[];
     const approved=new Map<string,ApprovedException>();
     const permitted=new Map<string,Set<string>>();
@@ -131,6 +144,7 @@ export function checkComponents(modules:readonly ArchitectureModule[],definition
         const target=seen.get(dep.name);
         if(!target){problems.push(issue('components','unknown-module',module.name+' -> '+dep.name+' ('+dep.scope+')',module));continue;}
         links.set(JSON.stringify([module.name,target.name]),[module.name,target.name,true]);
+        if(!selected(module,target,dep))continue;
         const a=module.component,b=target.component;
         if(a===null||b===null||a===b||!definitions.has(a)||!definitions.has(b))continue;
         observed.set(JSON.stringify([a,b]),[a,b,true]);
@@ -187,7 +201,7 @@ function hexagonalLinks(module:ArchitectureModule,role:Role,roles:ReadonlyMap<st
     for(const dependency of module.links)if(dependency.scope!=='development'){
         const target=roles.get(dependency.name);
         if(!target&&!modules.some(m=>m.name===dependency.name))violations.push(issue('hexagonal','unknown-module',module.name+' -> '+dependency.name,module));
-        if(target&&!allows(role,target))violations.push(issue('hexagonal','forbidden-role-dependency',role+' '+module.name+' -> '+target+' '+dependency.name+' ('+dependency.scope+')',module));
+        violations.push(...forbiddenRoleLink('hexagonal',hexagonalPermissions,module,role,target,dependency));
     }
     return violations;
 }
@@ -224,10 +238,12 @@ export function evaluateArchitecture(config:PolicyConfig,modules:readonly Archit
     const exceptions:ApprovedException[]=[];
     const enabled=new Set(config.policies);
     if(enabled.has('components')){
-        const checked=checkComponents(modules,definitions,!enabled.has('membership'));
+        const checked=checkComponents(modules,definitions,!enabled.has('membership'),config.componentGraph);
         violations.push(...checked.violations);exceptions.push(...checked.exceptions);
     }
     if(enabled.has('membership'))violations.push(...checkMembership(config,modules,definitions));
+    if(enabled.has('role-dependency'))violations.push(...(config.roleDependencies?checkRoleDependencies(modules,config.roleDependencies):
+        [issue('role-dependency','acquisition-failed','architecture.roleDependencies: required when role-dependency is enabled')]));
     if(enabled.has('publish-dependency'))violations.push(...checkPublishDependencies(modules));
     if(enabled.has('language-conformance'))for(const module of modules)
         for(const file of new Set(facts.get(module.name)?.nonConformingFiles??[]))

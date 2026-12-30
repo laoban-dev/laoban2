@@ -83,3 +83,73 @@ The legacy `components` policy still validates component membership if
 policy produces those findings. The specialised hexagonal dependency policy
 continues to recognise behaviour, adapter and composition; do not enable
 it for unrelated role models.
+
+
+## Dependency policies
+
+The independent `role-dependency` metric evaluates the authored module links
+against a project-specific permission matrix. For example:
+
+```yaml
+# .laoban/laoban.yaml
+architecture:
+  roles: [domain, connector, verification]
+  requireRole: true
+  requireComponent: true
+  roleDependencies:
+    domain: [domain]
+    connector: [domain]
+    verification: [domain, connector, verification]
+  componentGraph:
+    excludeRoles: [verification]
+    includeScopes: [production, peer]
+```
+
+```yaml
+# .laoban/metrics.yaml
+architecture:
+  membership: {enforcement: gate}
+  role-dependency: {enforcement: ratchet}
+  components: {enforcement: gate}
+```
+
+A role matrix requires a non-empty vocabulary, an explicit row for every
+declared role, and arrays of distinct, known target roles. An empty row denies
+all outgoing dependencies. Role names are case-sensitive; self-dependencies
+between modules sharing a role must be explicitly permitted. An enabled
+`role-dependency` policy requires a matrix. All three authored link categories
+are checked independently: a forbidden link in two scopes is two findings.
+Missing or unknown module roles are handled by `membership`; unknown target
+modules are handled by `components`. Enable these policies together for complete
+validation. The specialised hexagonal policy retains its built-in roles,
+default behaviour role and development-scope exemption; it shares the
+permission test, not the project matrix.
+
+Component graph selection is optional and independent of the role matrix.
+Its fields are arrays:
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `includeScopes` | Include only these scopes | production, peer, development |
+| `excludeScopes` | Remove these scopes from the included set | none |
+| `excludeRoles` | Drop edges incident to either endpoint with a listed role | none |
+
+Scopes are `production` (`links`), `peer` (`peerLinks`), and `development`
+(`devLinks`). Unknown names, fields and duplicate entries are configuration
+errors. An explicit empty include list selects no component edges; exclusions
+take precedence over inclusions. An unassigned module is not excluded by a role
+filter. The selected graph drives direct component permission checks, justified
+exceptions and observed component cycles consistently. Exceptions permit exact
+edges as before, not cycles, and are not reported for excluded edges.
+
+The full module graph still drives unknown-link detection and module-cycle
+checks. Declared component definitions, permissions and cycles and module
+membership are validated independently of the selected graph. Selection never
+affects scheduling, impact, publication, role dependency or source policies.
+With no selector, all authored link categories participate as before.
+
+Both metadata policies use the existing zero-target per-component quality counts,
+including ratchets, structured evidence, and session reports. See
+`laoban admin architecture --by module` and `laoban admin quality check --json`;
+no language adapters or source reads are needed. Initialise a new ratchet
+explicitly using `laoban admin quality ratchet --initial`.

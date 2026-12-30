@@ -119,8 +119,10 @@ export function renderArchitectureReport(report:ArchitectureReport,modules:reado
 /** Quality checks retain the usual aggregate report, with actionable detail
  * for metadata findings that can be corrected without source analysis. */
 export function renderQualityArchitectureReport(report:ArchitectureReport,modules:readonly ModuleLocation[]):string{
-    const membership=report.violations.filter(v=>v.policy==='membership');
-    const summary=renderArchitectureReport(report,modules,'component',true);
-    if(!membership.length)return summary;
-    return summary+'\nMembership findings:\n'+renderArchitectureReport({...report,policies:['membership'],violations:membership,exceptions:[]},modules,'module');
+    const details=[['membership','Membership'],['role-dependency','Role dependency']] as const;
+    return renderArchitectureReport(report,modules,'component',true)+details.map(([policy,label])=>{
+        const violations=report.violations.filter(v=>v.policy===policy);
+        return violations.length?'\n'+label+' findings:\n'+
+            renderArchitectureReport({...report,policies:[policy],violations,exceptions:[]},modules,'module'):'';
+    }).join('');
 }
