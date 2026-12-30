@@ -1,26 +1,15 @@
-import {createPrivateKey,createPublicKey,randomBytes,randomUUID} from 'node:crypto';
-import {copyFile,lstat,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {createPrivateKey,createPublicKey,randomBytes} from 'node:crypto';
+import {copyFile,lstat,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {hostname} from 'node:os';
-import {join,resolve} from 'node:path';
-import {poolAccount,preparePoolNetwork,removePoolNetwork,validName,validVersion} from '@laoban/manager';
-import type {PoolDefinition,PoolNetwork} from '@laoban/manager';
-import {missing,readJson,writeLocalOnce} from './files';
+import {join} from 'node:path';
+import {poolAccount,preparePoolNetwork,validName,validVersion} from '@laoban/manager';
+import {readJson,writeLocalOnce} from './files';
 import {generateManagementKeys} from './signing';
-import {protectPoolDirectory,windowsPoolNetwork} from './pool-network';
+import {exists,ordinaryDirectory,ensureDirectory,readPool,nativePoolRoot,setupPoolSmb,smbEnabled,inspectPoolSmb,removePoolSmb} from './pool-smb';
+import type {Pool,PoolOptions} from './pool-smb';
+export * from './pool-smb';
+import {poolToolInstallerPath} from './worker-setup';
 
-interface PoolIdentity {readonly version:1;readonly id:string;readonly host:string}
-export interface Pool extends PoolDefinition {
-    readonly root:string;
-    readonly host:string;
-    readonly keys:{readonly control:string;readonly controlPublic:string;readonly evidence:string;readonly evidencePublic:string};
-}
-export interface PoolOptions {
-    readonly root:string;
-    readonly host:string;
-    readonly network:PoolNetwork;
-    readonly protect:(directory:string)=>Promise<void>;
-}
 export interface PoolRelease {
     readonly laobanVersion:string;
     readonly managerVersion:string;
@@ -40,42 +29,15 @@ export interface Enrollment {
     readonly workerCredential:Credential;
     readonly managerCredential:Credential;
 }
-const marker=(root:string)=>join(root,'pool.json');
-export const nativePoolRoot=()=>process.platform==='win32'&&process.env.ProgramData?join(process.env.ProgramData,'LaobanPool'):undefined;
-export function nativePoolOptions():PoolOptions{
-    const root=nativePoolRoot();
-    if(!root)throw Error('Pool administration requires Windows with ProgramData');
-    return {root,host:hostname(),network:windowsPoolNetwork(),protect:protectPoolDirectory};
+async function poolConfigured(pool:Pool):Promise<boolean>{
+    return (await Promise.all(Object.values(pool.keys).map(exists))).every(Boolean);
 }
-const hostName=(s:string)=>/^[a-z0-9][a-z0-9-]{0,62}$/i.test(s);
-function describe(root:string,identity:PoolIdentity):Pool{
-    if(identity.version!==1||!/^([a-f0-9-]{36})$/.test(identity.id)||!hostName(identity.host))throw Error('Invalid pool identity');
-    const share=(name:string)=>({name:'worker-'+name,directory:join(root,name),unc:'\\\\'+identity.host+'\\worker-'+name});
-    return {root,host:identity.host,owner:'LaobanPool-'+identity.id,
-        communication:share('communication'),management:share('management'),
-        keys:{control:join(root,'control-private.pem'),controlPublic:join(root,'control-public.pem'),
-            evidence:join(root,'evidence-private.pem'),evidencePublic:join(root,'evidence-public.pem')}};
-}
-async function exists(path:string):Promise<boolean>{
-    try{await lstat(path);return true;}catch(e){if(missing(e))return false;throw e;}
-}
-async function ordinaryDirectory(path:string):Promise<void>{
-    const stat=await lstat(path);
-    if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Expected ordinary pool directory: '+path);
-}
-export async function readPool(root:string):Promise<Pool|undefined>{
-    if(!await exists(root))return undefined;
-    await ordinaryDirectory(root);
-    const identity=await readJson<PoolIdentity>(marker(root));
-    if(!identity)throw Error('Missing pool identity: '+root);
-    return describe(root,identity);
+async function poolActive(pool:Pool):Promise<boolean>{
+    return await poolConfigured(pool)&&await smbEnabled(pool.root)&&!await exists(join(pool.root,'disabled.json'));
 }
 export async function defaultPool():Promise<Pool|undefined>{
-    const root=nativePoolRoot();
-    return root&&!await exists(join(root,'disabled.json'))?readPool(root):undefined;
-}
-async function ensureDirectory(path:string):Promise<void>{
-    await mkdir(path,{recursive:true});await ordinaryDirectory(path);
+    const root=nativePoolRoot(),pool=root?await readPool(root):undefined;
+    return pool&&await poolActive(pool)?pool:undefined;
 }
 async function ensureKeys(privatePath:string,publicPath:string):Promise<void>{
     if(!await exists(privatePath)){
@@ -99,24 +61,13 @@ export async function poolRelease(root:string):Promise<PoolRelease|undefined>{
 }
 export async function initPool(options:PoolOptions,release?:PoolRelease):Promise<Pool>{
     const pinned=release?checkedPoolRelease(release):undefined;
-    const root=resolve(options.root);
-    if(!hostName(options.host))throw Error('Use a valid Windows computer name');
-    if(!await exists(root))await mkdir(root);
-    await ordinaryDirectory(root);
-    if(!await exists(marker(root))){
-        if((await readdir(root)).length)throw Error('Refusing to adopt an existing nonempty directory');
-        await options.protect(root);
-        if((await readdir(root)).length)throw Error('Unexpected content appeared during pool initialization');
-        await writeLocalOnce(marker(root),{version:1,id:randomUUID(),host:options.host});
-    }
-    const pool=await readPool(root);
-    if(!pool||pool.host.toLowerCase()!==options.host.toLowerCase())throw Error('Pool belongs to a different host');
+    const previous=pinned?await poolRelease(options.root):undefined;
+    if(previous&&JSON.stringify(previous)!==JSON.stringify(pinned))throw Error('Conflicting pool release settings');
+    const pool=await setupPoolSmb(options),root=pool.root;
     if(pinned)await writeLocalOnce(join(root,'release.json'),pinned);
+    await ensureDirectory(join(root,'enrol'));
     await ensureKeys(pool.keys.control,pool.keys.controlPublic);
     await ensureKeys(pool.keys.evidence,pool.keys.evidencePublic);
-    for(const share of [pool.communication,pool.management])await ensureDirectory(share.directory);
-    await ensureDirectory(join(root,'enrol'));
-    await preparePoolNetwork(options.network,pool);
     await rm(join(root,'disabled.json'),{force:true});
     return pool;
 }
@@ -144,7 +95,7 @@ export async function enrolPoolWorker(options:PoolOptions,name:string,setup:Enro
         throw Error('Enrolment requires a valid worker name, exact versions and verified WinSW SHA256');
     if(!(await lstat(setup.bootstrap)).isFile())throw Error('Expected an ordinary bootstrap script');
     const pool=await readPool(options.root);
-    if(!pool||await exists(join(pool.root,'disabled.json')))throw Error('Initialize the worker pool first');
+    if(!pool||!await poolActive(pool))throw Error('Initialize the worker pool first');
     const destination=join(pool.root,'enrol',name);
     await ensureDirectory(destination);
     let saved=await enrollment(pool,name);
@@ -163,6 +114,7 @@ export async function enrolPoolWorker(options:PoolOptions,name:string,setup:Enro
     await copyOnce(pool.keys.controlPublic,join(destination,'control-public.pem'));
     await copyOnce(pool.keys.evidence,join(destination,'evidence-private.pem'));
     await copyOnce(setup.bootstrap,join(destination,'install-laoban-worker.ps1'));
+    await copyOnce(await poolToolInstallerPath(),join(destination,'install-laoban.ps1'));
     return destination;
 }
 async function enrolled(pool:Pool):Promise<Enrollment[]>{
@@ -182,9 +134,7 @@ export async function poolStatus(options:PoolOptions){
     const pool=await readPool(options.root);
     if(!pool)return {initialized:false};
     const check=async(fn:()=>Promise<boolean>)=>{try{return await fn();}catch{return false;}};
-    const communication=await check(()=>options.network.inspectShare(pool.communication,pool.owner));
-    const management=await check(()=>options.network.inspectShare(pool.management,pool.owner));
-    const firewall=await check(()=>options.network.inspectFirewall(pool.owner));
+    const network=await inspectPoolSmb(options,pool);
     const keys=await check(async()=>{
         for(const [privateKey,publicKey] of [[pool.keys.control,pool.keys.controlPublic],[pool.keys.evidence,pool.keys.evidencePublic]] as const){
             if(createPublicKey(createPrivateKey(await readFile(privateKey))).export({type:'spki',format:'pem'})!==createPublicKey(await readFile(publicKey)).export({type:'spki',format:'pem'}))return false;
@@ -195,23 +145,17 @@ export async function poolStatus(options:PoolOptions){
         executionAccess:await check(()=>options.network.inspectAccount(poolAccount(pool,e.workerCredential,false))),
         managementAccess:await check(()=>options.network.inspectAccount(poolAccount(pool,e.managerCredential,true)))})));
     const release=await poolRelease(pool.root);
-    return {initialized:true,active:!await exists(join(pool.root,'disabled.json')),host:pool.host,communication,management,firewall,keys,workers,...(release?{release}:{})};
+    return {initialized:true,active:await poolActive(pool),host:pool.host,...network,keys,workers,...(release?{release}:{})};
 }
 export async function removePool(options:PoolOptions):Promise<void>{
     const pool=await readPool(options.root);
     if(!pool)return;
+    if(pool.host.toLowerCase()!==options.host.toLowerCase())throw Error('Pool belongs to a different host');
     await writeLocalOnce(join(pool.root,'disabled.json'),{disabled:true});
-    await removePoolNetwork(options.network,pool);
+    await removePoolSmb(options);
     for(const e of await enrolled(pool)){
         await options.network.disableAccount(poolAccount(pool,e.workerCredential,false));
         await options.network.disableAccount(poolAccount(pool,e.managerCredential,true));
     }
     // Preserve all local files, keys, enrollment records and job evidence.
-}
-
-export async function poolBootstrapPath():Promise<string>{
-    for(const file of [join(__dirname,'install-laoban-worker.ps1'),join(__dirname,'../../../../docs/worker/install-laoban-worker.ps1')]){
-        if(await exists(file))return file;
-    }
-    throw Error('Bootstrap script missing; supply --bootstrap with the trusted installation script');
 }

@@ -1,6 +1,6 @@
 import {registerWorkerPool,registerPoolManagementCommand as registerCommand} from './worker-pool';
 import type {CliTypeclass} from '@laoban/cli-transport';
-import {loadMachine,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
+import {setupWorker,loadMachine,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
 import {valueOrThrow} from '@laoban/errors';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
@@ -16,6 +16,10 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
     const evidenceKey={flags:'--evidence-key <path>',description:'Trusted manager evidence public key',settings:{required:true}};
     const key={flags:'--key <path>',description:'Trusted management signing private key',settings:{required:true}};
     const report=(result:{worker:string;status:string;message:string})=>output(result.worker+' '+result.status+': '+result.message+'\n');
+    registerCommand(cli,worker,{name:'setup',description:'Install and verify the local worker services from a protected enrolment',
+        options:[{flags:'--enrolment <path>',description:'Local enrolment JSON file',settings:{required:true}},
+            {flags:'--winsw-path <path>',description:'Optional trusted local WinSW executable'}],
+        action:async(_args:[],o:{enrolment:string;winswPath?:string})=>setupWorker({enrolment:o.enrolment,...(o.winswPath?{winSwPath:o.winswPath}:{})},output,error)});
     registerCommand(cli,worker,{name:'install-service',description:'Install local worker and manager services',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
         action:async(_args:[],o:Options)=>installMachine(await loadMachine(o.config),o.version!,access)});
     registerCommand(cli,worker,{name:'uninstall-service',description:'Drain and uninstall both local services',options:[config],

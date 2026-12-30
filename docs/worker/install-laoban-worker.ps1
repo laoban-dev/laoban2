@@ -11,24 +11,13 @@ param(
     [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$ManagerVersion,
     [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$WinSwSha256,
     [string]$WinSwPath,
+    [switch]$RequirePrerequisites,
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$PnpmVersion = '12.30.1',
     [string]$Root = "$env:ProgramData\LaobanWorker",
     [ValidateSet('LocalService','NetworkService')][string]$WorkerAccount = 'NetworkService'
 )
 $ErrorActionPreference = 'Stop'
-function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
-    & $Executable @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$Executable returned $LASTEXITCODE" }
-}
-function Write-JsonOnce([string]$Path, $Value) {
-    $json = ConvertTo-Json $Value -Depth 8
-    if (Test-Path -LiteralPath $Path) {
-        $existing = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 8
-        if ($existing -ne $json) { throw "Existing configuration differs: $Path. Review it manually." }
-        return
-    }
-    [IO.File]::WriteAllText($Path, $json + "`n", [Text.UTF8Encoding]::new($false))
-}
+. (Join-Path $PSScriptRoot 'install-laoban.ps1')
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run in an elevated terminal.' }
 # Enrolment is an administrator-controlled local directory, never an SMB share.
@@ -68,24 +57,16 @@ if ($CommunicationDirectory.TrimEnd('\') -eq $ManagementDirectory.TrimEnd('\')) 
 if ((Test-Path -LiteralPath $Root) -and (Get-ChildItem -LiteralPath $Root -Force | Select-Object -First 1) -and -not (Test-Path -LiteralPath (Join-Path $Root 'bootstrap.json'))) {
     throw 'Refusing to take ownership of a nonempty directory that is not a Laoban installation.'
 }
+$toolchain = if ($RequirePrerequisites) { Get-LaobanPrerequisites } else { Install-LaobanPrerequisites }
+$node = $toolchain.node
+$git = $toolchain.git
+$npmCli = $toolchain.npmCli
 New-Item -ItemType Directory -Path $Root -Force | Out-Null
 if ((Get-Item -LiteralPath $Root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Installation directory cannot be a reparse point.' }
 $workerSid = if ($WorkerAccount -eq 'NetworkService') { '*S-1-5-20' } else { '*S-1-5-19' }
 # Protect code, launcher and state; only worker data/logs receive Modify.
 Invoke-Checked icacls.exe @($Root,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F',"${workerSid}:(OI)(CI)RX")
 Write-JsonOnce (Join-Path $Root 'bootstrap.json') ([ordered]@{name=$Name;workerAccount=$WorkerAccount})
-foreach ($tool in @(@{command='node.exe';id='OpenJS.NodeJS.LTS'},@{command='git.exe';id='Git.Git'})) {
-    if (-not (Get-Command $tool.command -ErrorAction SilentlyContinue)) {
-        Invoke-Checked winget.exe @('install','--id',$tool.id,'--exact','--scope','machine','--silent','--accept-package-agreements','--accept-source-agreements')
-        $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    }
-}
-$node = (Get-Command node.exe).Source
-$git = (Get-Command git.exe).Source
-$npmCli = Join-Path (Split-Path $node) 'node_modules\npm\bin\npm-cli.js'
-if (-not (Test-Path -LiteralPath $npmCli)) { throw 'Node installation must include npm.' }
-$nodeVersion = & $node -p 'process.versions.node'
-if ($LASTEXITCODE -ne 0 -or [version]$nodeVersion -lt [version]'24.7.0') { throw 'Laoban requires Node 24.7 or later.' }
 $winsw = Join-Path $Root 'WinSW.exe'
 if (-not (Test-Path -LiteralPath $winsw)) {
     $temp = Join-Path $Root ('winsw-' + [Guid]::NewGuid() + '.tmp')
@@ -97,20 +78,10 @@ if (-not (Test-Path -LiteralPath $winsw)) {
     } finally { Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue }
 }
 if ((Get-FileHash -LiteralPath $winsw -Algorithm SHA256).Hash -ne $WinSwSha256) { throw 'Retained WinSW binary does not match the trusted hash.' }
-function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix) {
-    $manifest = Join-Path $Prefix ("node_modules\" + $Package.Replace('/','\') + '\package.json')
-    if (-not (Test-Path -LiteralPath $manifest)) {
-        New-Item -ItemType Directory -Path $Prefix -Force | Out-Null
-        Invoke-Checked $node @($npmCli,'install','--prefix',$Prefix,'--registry=https://registry.npmjs.org/','--ignore-scripts','--no-audit','--no-fund','--save-exact',"$Package@$Version") | Out-Host
-    }
-    $data = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-    if ($data.name -ne $Package -or $data.version -ne $Version) { throw "Installed package differs: $Package" }
-    return $data
-}
 $tools = Join-Path $Root 'tools'
-$null = Install-Pinned 'pnpm' $PnpmVersion $tools
+$null = Install-Pinned 'pnpm' $PnpmVersion $tools $toolchain
 $managerPrefix = Join-Path $Root 'manager'
-$package = Install-Pinned '@laoban/worker-manager' $ManagerVersion $managerPrefix
+$package = Install-Pinned '@laoban/worker-manager' $ManagerVersion $managerPrefix $toolchain
 $managerRoot = Join-Path $managerPrefix 'node_modules\@laoban\worker-manager'
 $managerEntry = [IO.Path]::GetFullPath((Join-Path $managerRoot $package.bin.'laoban-worker-manager'))
 if (-not $managerEntry.StartsWith($managerRoot + '\',[StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $managerEntry)) { throw 'Invalid manager entry point.' }

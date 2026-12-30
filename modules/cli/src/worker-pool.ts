@@ -23,7 +23,7 @@ export function registerWorkerPool<C>(cli:CliTypeclass<C>,worker:C,output:(s:str
             const pool=nativePoolOptions(),release=selectedRelease(o)??await poolRelease(pool.root);
             if(!release)throw Error('Pin versions and WinSW digest during pool init or supply all three release flags');
             const dir=await enrolPoolWorker(pool,args[0],{...release,bootstrap:o.bootstrap??await poolBootstrapPath()});
-            output('Protected enrolment: '+dir+'\nTransfer the entire directory privately, then run its installer in elevated PowerShell:\n.\\install-laoban-worker.ps1 -Enrollment .\\enrolment.json\n');
+            output('Protected enrolment: '+dir+'\nTransfer the directory privately. On the worker PC in elevated PowerShell:\n.\\install-laoban.ps1 -LaobanVersion '+release.laobanVersion+'\nlaoban admin worker setup --enrolment .\\enrolment.json\n');
         }});
     registerCommand(cli,pool,{name:'remove',description:'Remove owned shares and firewall rule; disable enrolment accounts; retain all evidence and keys',
         options:[{flags:'--confirm',description:'Confirm all workers have been stopped and uninstalled'}],

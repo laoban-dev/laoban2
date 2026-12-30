@@ -69,7 +69,7 @@ test('admin help exposes moved commands; old and new paths use the same global o
         ['Project knowledge',['config','components','modules','module-graph','variables','scripts','templates']],
         ['Quality',['quality','architecture','debt','validate']],
         ['Execution history',['log','status','sessions','profile','metrics']],
-        ['Infrastructure',['worker','systems']]
+        ['Infrastructure',['smb','worker','systems']]
     ] as const;
     assert.deepEqual(admin.stdout.trim().split('\n\n').slice(1).map(block=>block.split('\n')[0]),
         [...groups.map(([title])=>title+':'),'Options:']);

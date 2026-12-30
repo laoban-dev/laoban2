@@ -11,3 +11,16 @@ test('worker pool commands are registered and destructive removal needs confirma
     const remove=await runCli(root,['admin','worker','pool','remove']);
     assert.notEqual(remove.status,0);assert.match(remove.stderr,/--confirm/);
 });
+
+
+test('SMB and worker setup are separate CLI commands with safe required inputs',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'setup-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const smb=await runCli(root,['admin','smb','--help']);
+    assert.equal(smb.status,0,smb.stderr);assert.match(smb.stdout,/setup/);assert.match(smb.stdout,/status/);
+    const remove=await runCli(root,['admin','smb','remove']);
+    assert.notEqual(remove.status,0);assert.match(remove.stderr,/--confirm/);
+    const worker=await runCli(root,['admin','worker','setup','--help']);
+    assert.equal(worker.status,0,worker.stderr);assert.match(worker.stdout,/--enrolment/);
+    const missing=await runCli(root,['admin','worker','setup']);
+    assert.notEqual(missing.status,0);assert.match(missing.stderr,/--enrolment/);
+});

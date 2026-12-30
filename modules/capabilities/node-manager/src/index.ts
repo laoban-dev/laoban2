@@ -9,3 +9,4 @@ export type {ManagerAccess} from './access';
 export * from './pool';
 export * from './service-network';
 export * from './pool-readiness';
+export * from './worker-setup';

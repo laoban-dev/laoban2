@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {PoolNetwork,PoolAccount,PoolShare} from '@laoban/manager';
-import {initPool,enrolPoolWorker,poolStatus,removePool,readPool,poolBootstrapPath,connectMachineShares,serviceCredentialFile,poolRelease,verifyMachine} from '../src';
+import {initPool,enrolPoolWorker,poolStatus,removePool,readPool,poolBootstrapPath,connectMachineShares,serviceCredentialFile,poolRelease,verifyMachine,setupPoolSmb,poolSmbStatus,removePoolSmb,poolToolInstallerPath,setupWorker} from '../src';
 import type {PoolOptions,Machine,ManagerAccess} from '../src';
 import {value} from '@laoban/errors';
 import {windowsPoolNetwork} from '../src/pool-network';
@@ -66,7 +66,7 @@ test('enrolment retries same credentials after partial provisioning, never expor
     assert.notEqual(data.workerCredential.password,data.managerCredential.password);
     assert.deepEqual(f.accounts.get(data.workerCredential.name)?.shares,[p.communication]);
     assert.deepEqual(f.accounts.get(data.managerCredential.name)?.shares,[p.communication,p.management]);
-    assert.deepEqual((await readdir(dir)).sort(),['control-public.pem','enrolment.json','evidence-private.pem','install-laoban-worker.ps1']);
+    assert.deepEqual((await readdir(dir)).sort(),['control-public.pem','enrolment.json','evidence-private.pem','install-laoban-worker.ps1','install-laoban.ps1']);
     assert.deepEqual(await readFile(join(dir,'evidence-private.pem')),await readFile(p.keys.evidence));
     await enrolPoolWorker(f.options,'worker1',f.setup);
     assert.equal(await readFile(join(dir,'enrolment.json'),'utf8'),saved);
@@ -150,4 +150,80 @@ test('bootstrap requires matching readiness rather than service state alone',asy
         now+=1000;await writeFile(join(run,'ready.json'),JSON.stringify({id:'new'}));
     });
     assert.equal(now,1000);
+});
+
+
+test('SMB setup is independent of pool trust and service enrolment',async t=>{
+    const f=await fixture(t);
+    assert.deepEqual(await poolSmbStatus(f.options),{initialized:false});
+    const p=await setupPoolSmb(f.options);
+    assert.deepEqual(await poolSmbStatus(f.options),{initialized:true,host:'DEVPC',active:true,communication:true,management:true,firewall:true});
+    assert.deepEqual((await readdir(f.root)).sort(),['communication','management','pool.json']);
+    assert.equal(f.accounts.size,0);
+    assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
+    await assert.rejects(enrolPoolWorker(f.options,'worker1',f.setup),/Initialize/);
+    const full=await initPool(f.options);
+    assert.deepEqual(p,full);assert.equal(f.trace.filter(x=>x==='protect').length,1);
+    await enrolPoolWorker(f.options,'worker1',f.setup);
+    const key=await readFile(full.keys.control);
+    await removePoolSmb(f.options);await removePoolSmb(f.options);
+    assert.equal(f.disabled.size,0);assert.equal(f.shares.size,0);
+    assert.deepEqual(await readFile(full.keys.control),key);
+    assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
+    await assert.rejects(enrolPoolWorker(f.options,'worker2',f.setup),/Initialize/);
+    await setupPoolSmb(f.options);
+    await enrolPoolWorker(f.options,'worker1',f.setup);
+    assert.deepEqual(await readFile(full.keys.control),key);
+    assert.equal(f.accounts.size,2);
+});
+test('SMB recreation does not reactivate a removed pool',async t=>{
+    const f=await fixture(t);
+    await initPool(f.options);
+    await removePool(f.options);
+    await setupPoolSmb(f.options);
+    assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
+    await assert.rejects(enrolPoolWorker(f.options,'worker1',f.setup),/Initialize/);
+});
+test('worker setup uses trusted shipped script, checks toolchain only, and forwards exit errors',async t=>{
+    const f=await fixture(t);
+    const enrolment=join(f.temp,'enrol with spaces & signs.json');
+    await writeFile(enrolment,'{"secret":"not an argument"}');
+    const calls:string[][]=[];
+    const output:string[]=[],errors:string[]=[];
+    const script=await poolBootstrapPath(),winSwPath=join(f.temp,'trusted WinSW.exe');
+    const run=async(args:readonly string[],out:(s:string)=>void,err:(s:string)=>void)=>{
+        calls.push([...args]);out('setup started');err('diagnostic');
+    };
+    await setupWorker({enrolment,winSwPath},s=>output.push(s),s=>errors.push(s),run);
+    assert.deepEqual(calls,[['-NoProfile','-NonInteractive','-File',script,'-Enrollment',enrolment,'-RequirePrerequisites','-WinSwPath',winSwPath]]);
+    assert.deepEqual(output,['setup started']);assert.deepEqual(errors,['diagnostic']);
+    await assert.rejects(setupWorker({enrolment},()=>{},()=>{},async()=>{throw Error('installer failed');}),/installer failed/);
+    await assert.rejects(setupWorker({enrolment:f.temp},()=>{},()=>{},run),/ordinary enrolment/);
+});
+test('ordinary installation script has no SMB or worker service operations; compatibility bootstrap shares its helpers',async()=>{
+    const ordinary=await readFile(await poolToolInstallerPath(),'utf8');
+    const worker=await readFile(await poolBootstrapPath(),'utf8');
+    assert.match(ordinary,/Install-Pinned 'laoban'/);
+    assert.match(ordinary,/Install-Pinned 'pnpm'/);
+    assert.match(ordinary,/Install-LaobanPrerequisites/);
+    assert.match(ordinary,/InvocationName -ne '\.'/);
+    assert.doesNotMatch(ordinary,/New-SmbShare|WinSW|install-machine|start-machine|verify-machine|worker-network/);
+    assert.match(worker,/install-laoban\.ps1/);
+    assert.match(worker,/if \(\$RequirePrerequisites\) \{ Get-LaobanPrerequisites \}/);
+    assert.doesNotMatch(worker,/winget\.exe|function Install-Pinned|Install-Pinned 'laoban'/);
+    assert.match(worker,/install-machine/);
+    assert.match(worker,/verify-machine/);
+});
+
+test('failed SMB provisioning stays disabled until a successful retry',async t=>{
+    const f=await fixture(t);
+    const network:PoolNetwork={...f.options.network,ensureFirewall:async()=>{throw Error('firewall blocked');}};
+    await assert.rejects(setupPoolSmb({...f.options,network}),/firewall blocked/);
+    assert.match(JSON.stringify(await poolSmbStatus(f.options)),/"active":false/);
+    assert.equal(f.accounts.size,0);
+    await setupPoolSmb(f.options);
+    assert.match(JSON.stringify(await poolSmbStatus(f.options)),/"active":true/);
+    assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
+    await initPool(f.options);
+    assert.match(JSON.stringify(await poolStatus(f.options)),/"active":true/);
 });

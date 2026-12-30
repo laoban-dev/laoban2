@@ -1,3 +1,4 @@
+import {registerSmbCommands} from './smb-command';
 import {nativeImpactService} from './impact-service';
 import {nativeScriptExecutor} from './worker-dispatch';
 import {registerWorkerCommands,nativeWorkerServices} from './worker-command';
@@ -67,6 +68,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
         registerInspectCommands(cli,root,services,parent,hidden);
         registerUpdateCommands(cli,root,services,parent,hidden);
     }
+    registerSmbCommands(cli,admin,services.output);
     registerWorkerCommands(cli,root,admin,services,launchWorkerScript);
     registerCleanAdminCommands(cli,root,admin,services);
     registerMigrationCommands(cli,root,admin,services);
@@ -91,7 +93,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
         {title:'Project knowledge',commands:['config','components','modules','module-graph','variables','scripts','templates']},
         {title:'Quality',commands:['quality','architecture','debt','validate']},
         {title:'Execution history',commands:['log','status','sessions','profile','metrics']},
-        {title:'Infrastructure',commands:['worker','systems']}
+        {title:'Infrastructure',commands:['smb','worker','systems']}
     ]);
     registerScriptCommands(cli,root,services);
 }
