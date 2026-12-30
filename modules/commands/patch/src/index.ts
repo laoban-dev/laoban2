@@ -141,7 +141,7 @@ async function afterTransaction(s:PatchServices,c:ExecutionContext,q:Scope,job:A
         {path:'.laoban/handover/change.patch',bytes:p.patch}
     ]};
     const path=await s.rebaseArchive(c,q.root,handover);
-    result.archive=path;
+    result.archive=path;await session.update?.();
     s.output('REBASE REQUIRED — '+deliveryProgressLabel(result)+'; patch does not apply.\nReview archive: '+path+'\n'+
         'Request rebase: '+p.manifest.thread.id+'/'+p.manifest.change.id+'; increment attempt to '+(p.manifest.change.attempt+1)+'.\n');
     if(conflicts?.length)s.output('Unresolved files: '+conflicts.join(', ')+'\n');

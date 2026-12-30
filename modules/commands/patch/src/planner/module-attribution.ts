@@ -5,7 +5,7 @@ import {attributionRules} from './rules';
 
 type Candidate=DeliveryIdentity&{readonly revision:string};
 export type UncertainCandidate=Candidate&{readonly reason:'missing-impact'|'project-wide-validation'};
-export type AttributionGap='no-comparable-pass'|'multiple-comparable-passes'|'incomplete-history'|'unrecorded-changes';
+export type AttributionGap='no-comparable-pass'|'multiple-comparable-passes'|'incomplete-history'|'unrecorded-changes'|'direct-verification-owner';
 export const deliveryIdentity=({key,number,revision,session,task,started,completed}:IntegrationFact):Candidate=>({key,number,revision,session,...(task?{task}:{}),...(started?{started}:{}),...(completed?{completed}:{})});
 
 /** The integration receipt already includes the union of the two historical
@@ -36,4 +36,13 @@ export function attributeOccurrence(origin:FailureOccurrence,passes:readonly Ver
     if(unrecorded.length)gaps.push('unrecorded-changes');
     return {passes,candidates,excludedCandidates,uncertainCandidates,gaps,
         otherRevisions:[...unrecorded,...excludedCandidates.map(i=>i.revision)]};
+}
+
+/** A direct check's owner is a route for investigation, not impact proof.
+ * Never guess an owner for a shared or standalone check. */
+export function directVerificationOwners(origins:readonly FailureOccurrence[],integrations:readonly IntegrationFact[],
+    excluded:readonly IntegrationFact[]):IntegrationFact[]{
+    return integrations.filter(i=>!excluded.some(e=>e.session===i.session)&&origins.some(({observation:v})=>
+        !v.batch&&v.delivery?.session===i.session&&v.delivery.key===i.key&&v.delivery.number===i.number&&
+        v.session===i.session&&v.revision===i.revision));
 }

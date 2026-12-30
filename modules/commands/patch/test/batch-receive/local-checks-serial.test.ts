@@ -22,8 +22,8 @@ test('without worker dispatch, all deliveries commit before one shared local che
     try{
         await waitForChecks(receiving,ready.promise,()=> 'expected first local check, started: '+started.length);
         const rows=(await status(f)).items;
-        assert.ok(rows.some(r=>r.filename==='first.zip'&&r.state==='check running'));
-        assert.ok(rows.some(r=>r.filename==='last.zip'&&r.state==='check running'));
+        assert.ok(rows.some(r=>r.filename==='first.zip'&&r.state==='check pending'));
+        assert.ok(rows.some(r=>r.filename==='last.zip'&&r.state==='check pending'));
         assert.equal(f.sha(),started[0]);assert.equal(await readFile(join(f.root,'third.txt'),'utf8'),'changed\n');
     }finally{held.resolve();await receiving;}
     const result=await receiving;assert.equal(result.status,0,result.stderr);assert.equal(started.length,1);

@@ -83,6 +83,8 @@ function automaticAction(view:ResolutionView,decision:ResolutionDecision,outcome
     if(correction)return guide(correction);
     const candidate=decision.queue.find(group=>group.some(i=>current(i)||responses.has(attentionKey(i))))?.[0];
     if(candidate)return handover(candidate);
+    const rebase=queued.find(i=>i.state==='rebase required');
+    if(rebase)return handover(rebase);
     const investigation=guidance.find(o=>current(o.item)&&o.action.kind==='inspect-failure');
     if(investigation)return guide(investigation);
     if(queued[0])return handover(queued[0]);

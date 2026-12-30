@@ -9,7 +9,7 @@ import type {UnverifiedDelivery} from './delivery-attention';
 import {assessCorrections,pendingCorrections,unansweredOccurrences} from './corrections';
 import type {CorrectionAssessment} from './corrections';
 import {deliveryArrival,assessInvestigations,investigationQueue} from './investigation-order';
-import {attributeOccurrence,deliveryIdentity} from './module-attribution';
+import {attributeOccurrence,deliveryIdentity,directVerificationOwners} from './module-attribution';
 import type {AttributionGap,UncertainCandidate} from './module-attribution';
 
 export interface FailureAttention {
@@ -20,6 +20,7 @@ export interface FailureAttention {
     readonly investigationObservation?:{readonly session:string;readonly revision:string};
     readonly lastKnownGood:readonly string[];
     readonly candidates:readonly (DeliveryIdentity&{readonly revision:string})[];
+    readonly verificationOwners?:readonly (DeliveryIdentity&{readonly revision:string})[];
     readonly uncertainCandidates:readonly UncertainCandidate[];
     readonly excludedCandidates:readonly (DeliveryIdentity&{readonly revision:string})[];
     readonly attributionGaps:readonly AttributionGap[];
@@ -65,10 +66,14 @@ function failureAttention(group:OriginGroup,verification:VerificationAssessment,
     // comparable symptom. Do not manufacture a historical blame interval for it.
     const analyses=failure.stable&&failure.module!==null?origins.map(f=>attributeOccurrence(f,diagnosis(f).priorPasses,integrations,ancestry,complete)):[];
     const unique=<T extends {number:number;revision:string;session:string}>(rows:readonly T[])=>[...new Map(rows.map(i=>[i.revision,i])).values()].sort(deliveryArrival);
-    const candidates=unique(analyses.flatMap(a=>a.candidates));
-    const uncertainCandidates=unique(analyses.flatMap(a=>a.uncertainCandidates));
+    const impactCandidates=unique(analyses.flatMap(a=>a.candidates));
+    const uncertain=unique(analyses.flatMap(a=>a.uncertainCandidates));
     const excludedCandidates=unique(analyses.flatMap(a=>a.excludedCandidates));
-    const attributionGaps=[...new Set(analyses.flatMap(a=>a.gaps))].sort();
+    const owners=impactCandidates.length?[]:directVerificationOwners(origins,integrations,excludedCandidates);
+    const candidates=unique([...impactCandidates,...owners]);
+    const uncertainCandidates=uncertain.filter(c=>!owners.some(o=>o.session===c.session));
+    const attributionGaps:AttributionGap[]=[...new Set(analyses.flatMap(a=>a.gaps))].sort();
+    if(owners.length)attributionGaps.push('direct-verification-owner');
     const sessions=new Set(ordered.map(f=>f.observation.session));
     const observation=active[0]?.observation;
     const ignored=ignoredDeliveries(investigations);
@@ -76,7 +81,7 @@ function failureAttention(group:OriginGroup,verification:VerificationAssessment,
     const actionable=candidates.length>0;
     return {failure,actionability:accepted?'ignored':!active.length?'historical':actionable?'investigate':'insufficient-evidence',firstObserved:sorted((origins.length?origins:firstOccurrences(ordered,ancestry)).map(o=>o.observation.revision)),observedAt:sorted(ordered.map(o=>o.observation.revision)),
         observedSessions:sorted(sessions),...(observation?{investigationObservation:{session:observation.session,revision:observation.revision}}:{}),lastKnownGood:sorted(analyses.flatMap(a=>a.passes.map(p=>p.revision))),
-        candidates:candidates.map(deliveryIdentity),uncertainCandidates,excludedCandidates:excludedCandidates.map(deliveryIdentity),attributionGaps,
+        candidates:candidates.map(deliveryIdentity),...(owners.length?{verificationOwners:owners.map(deliveryIdentity)}:{}),uncertainCandidates,excludedCandidates:excludedCandidates.map(deliveryIdentity),attributionGaps,
         confidence:!failure.stable||failure.module===null||attributionGaps.length>0||uncertainCandidates.length>0||!candidates.length?'ambiguous':candidates.length===1?'strong-lead':'plausible',
         otherRevisions:sorted(analyses.flatMap(a=>a.otherRevisions)),
         investigations:investigations.filter(i=>(!i.failureIds||i.failureIds.includes(failureKey(failure)))&&(sessions.has(i.targetSession)||[...candidates,...uncertainCandidates].some(c=>c.session===i.targetSession&&c.key===i.key&&c.number===i.number))).sort((a,b)=>cmp(a.session,b.session))};

@@ -67,6 +67,7 @@ function resultFor(latest:TaskPatch|undefined,t:OverviewTask,actions:readonly Ov
     const ignored=actions.find(a=>a.stage==='ignored'&&actionIdentity(a,latest));
     if(ignored)return {kind:'ignored',result:ignored.status};
     if(plan?.unverified.some(v=>v.session===latest.session))return {kind:'awaiting'};
+    if(latest.state==='check failed'&&plan?.outstandingChecks.some(v=>v.outcome==='failed'&&(v.session===latest.session||v.batch?.members.some(m=>m.session===latest.session))))return {kind:'state',state:'check failed — see project actions'};
     return latest.state==='verified'?{kind:'recorded-pass'}:latest.state==='check failed'?{kind:'historical-failure'}:uncertainVerification(latest.state);
 }
 function newRow(t:OverviewTask,actions:OverviewAction[],plan:ResolutionPlan|undefined,recovered:readonly Recovery[]):TaskOverviewRow{

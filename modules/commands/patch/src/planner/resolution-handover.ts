@@ -21,7 +21,8 @@ export function resolutionContext(item:AttentionItem,plan:ResolutionPlan|undefin
         lines.push('- '+describeFailure(f)+' ['+failureKey(f.failure)+']',
             '  Confidence: '+f.confidence+'; last green or compatible scope pass: '+(f.lastKnownGood.join(', ')||'unknown'),
             '  First observed: '+f.firstObserved.join(', '),
-            '  Recorded module-impact leads: '+(f.candidates.map(c=>'#'+c.number+' '+c.key).join(', ')||'none'),
+            '  Recorded module-impact leads: '+(f.candidates.filter(c=>!f.verificationOwners?.some(o=>o.session===c.session)).map(c=>'#'+c.number+' '+c.key).join(', ')||'none'),
+            ...(f.verificationOwners?.length?['  Direct check owner (not established cause): '+f.verificationOwners.map(c=>'#'+c.number+' '+c.key).join(', ')]:[]),
             ...(f.uncertainCandidates.length?['  Uncertain deliveries (not commissioned by this evidence): '+f.uncertainCandidates.map(c=>'#'+c.number+' '+c.key+' ('+c.reason+')').join(', ')]:[]),
             ...(f.attributionGaps.length?['  Evidence gaps: '+f.attributionGaps.join(', ')]:[]));
         for(const member of members.filter(i=>i.failureIds?.includes(failureKey(f.failure)))){

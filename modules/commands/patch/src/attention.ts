@@ -20,11 +20,27 @@ const delivery=(r:SessionHistoryRecord)=>{
     const d=isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined;
     return isDocumentObject(d)?d:undefined;
 };
+/** A final receipt is authoritative; otherwise retain the latest progress.
+ * Legacy history may contain metadata without a completion timestamp. */
+export const recordedDelivery=(r:DeliveryHistoryRecord)=>r.completed?delivery(r)??r.liveDelivery:r.liveDelivery??delivery(r);
 // Session start order is not completion order: parallel checks can finish out of order.
 /** New delivery progress records contain a terminal outcome pinned at check completion. */
 export function completedDeliveryCheck(d:Record<string,unknown>|undefined):string|undefined{
     return d&&typeof d.check==='boolean'&&typeof d.headMoved==='boolean'&&typeof d.checkCompletedAt==='string'&&
         Number.isFinite(Date.parse(d.checkCompletedAt))?d.checkCompletedAt:undefined;
+}
+/** Admission is terminal even if packaging its handover was interrupted.
+ * A progress event proves what was recorded, not that its process is alive. */
+export function deliveryObservationState(d:Record<string,unknown>,live:boolean,timedOut=false):string{
+    if(d.patchCheck===false)return 'rebase required';
+    if((!live&&!timedOut)||completedDeliveryCheck(d)){
+        if(d.headMoved===true)return 'check inconclusive';
+        if(d.check===true)return 'verified';
+        if(d.check===false)return 'check failed';
+    }
+    if(timedOut)return 'timed-out';
+    if(d.patchCheck===true)return live&&d.workerDispatch===true&&d.phase==='check offered'?'check offered':'check pending';
+    return live?str(d.phase)??'integrating':'not integrated';
 }
 function deliveryVerificationState(d:Record<string,unknown>,validBatch:boolean,checked:string,checkedAt:string|undefined,git:ReturnType<typeof sessionHistoryRow>['gitAtEnd']):VerificationState{
     if(d.headMoved===true||!validBatch)return 'inconclusive';
@@ -37,7 +53,7 @@ function deliveryVerificationState(d:Record<string,unknown>,validBatch:boolean,c
 export function verificationEvidence(records:readonly DeliveryHistoryRecord[],includePartialPasses=false):Verification[]{
     return selectSessionHistory(records,()=>true,null)
         .flatMap<Verification>(r=>{
-            const d=delivery(r)??r.liveDelivery;
+            const d=recordedDelivery(r);
             const checkedAt=completedDeliveryCheck(d);
             if((r.timedOut||!r.completed)&&!checkedAt)return [];
             if(d&&sha(d.revision)&&(typeof d.check==='boolean'||d.patchCheck===true)){
@@ -62,9 +78,9 @@ export function verificationEvidence(records:readonly DeliveryHistoryRecord[],in
             return [{revision:row.git.commitSha,state:r.succeeded?'passed':'failed',session:r.session,completed:r.completed}];
         }).sort((a,b)=>(b.completed??'').localeCompare(a.completed??''));
 }
-export function rebaseEvidence(records:readonly SessionHistoryRecord[],parse:(m:unknown)=>ChangeManifest):RebaseEvidence[]{
+export function rebaseEvidence(records:readonly DeliveryHistoryRecord[],parse:(m:unknown)=>ChangeManifest):RebaseEvidence[]{
     return selectSessionHistory(records,()=>true,null).flatMap(r=>{
-        const d=delivery(r);
+        const d=recordedDelivery(r);
         if(!d||d.patchCheck!==false||typeof d.filename!=='string')return [];
         // Old sessions had no identity. Their downloads still show in the inbox;
         // never guess an identity from a filename after the download disappeared.

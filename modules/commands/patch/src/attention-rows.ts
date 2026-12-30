@@ -6,9 +6,31 @@ import type {ChangeManifest} from './delivery/manifest';
 import {parseManifest,logicalKey,sameLogicalChange} from './delivery/manifest';
 import {sha,positive} from './delivery/validation';
 import {subject,containsChange,containsSupersession,commitTrailers} from './delivery/commit-trailers';
-import {checkedRevision,completedDeliveryCheck} from './attention';
+import {checkedRevision,completedDeliveryCheck,deliveryObservationState} from './attention';
 import {checkAttention} from './planner/check-attention';
 import {describeFailure} from './planner/format-plan';
+
+/** A live event is historical evidence, not proof of a running process.
+ * Terminal admissions and check outcomes belong to their respective domains. */
+export function liveDeliveryRows(records:AttentionEvidence['records'],project:string,plan:AttentionEvidence['plan'],
+    byManifest:(m:ChangeManifest)=>Pick<AttentionItem,'thread'|'title'|'change'|'attempt'>){
+    const items:AttentionItem[]=[];
+    const active:{manifest:ChangeManifest;session:string}[]=[];
+    for(const record of records){
+        const live=record.liveDelivery;
+        if(record.completed||record.timedOut||!live||typeof live.filename!=='string'||live.patchCheck===false||completedDeliveryCheck(live))continue;
+        let m:ChangeManifest|undefined;
+        try{m=parseManifest(live.manifest);}catch{/* recovery can predate a manifest */}
+        if(m&&m.project!==project)continue;
+        if(plan?.verified.some(d=>d.session===record.session)||live.patchCheck===true&&plan&&!plan.unverified.some(d=>d.session===record.session))continue;
+        if(m)active.push({manifest:m,session:record.session});
+        items.push({...(m?byManifest(m):{}),filename:live.filename,session:record.session,
+            revision:sha(live.revision)?live.revision:undefined,state:deliveryObservationState(live,true),
+            subject:typeof live.subject==='string'?live.subject:undefined,message:typeof live.message==='string'?live.message:undefined,reason:typeof live.worker==='string'?'Worker: '+live.worker:undefined,
+            failureReport:typeof live.failureReport==='string'?live.failureReport:undefined});
+    }
+    return {items,active};
+}
 
 /** Live deliveries, inbox entries and unresolved admissions. Only the
  * legacy history fallback needs Git when the bulk snapshot is unavailable. */
@@ -18,27 +40,15 @@ export async function deliveryAttention(s:PatchServices,q:Scope,facts:AttentionE
     const items:AttentionItem[]=[];
     const byManifest=(m:ChangeManifest)=>({thread:m.thread.id,title:threads.find(t=>t.id===m.thread.id)?.title??m.thread.title,change:m.change.id,attempt:m.change.attempt});
     const plannedRebases=plan&&new Set([...plan.rebases,...plan.ignoredRebases].map(r=>r.session));
-    const active:{manifest:ChangeManifest;session:string}[]=[];
-    for(const record of records){
-        const live=record.liveDelivery;
-        if(record.timedOut||!live||typeof live.filename!=='string'||completedDeliveryCheck(live))continue;
-        let m:ChangeManifest|undefined;
-        try{m=parseManifest(live.manifest);}catch{/* recovery can predate a manifest */}
-        if(m&&m.project!==q.project)continue;
-        if(plan?.verified.some(d=>d.session===record.session))continue;
-        if(m)active.push({manifest:m,session:record.session});
-        items.push({...(m?byManifest(m):{}),filename:live.filename,session:record.session,
-            revision:sha(live.revision)?live.revision:undefined,state:typeof live.phase==='string'?live.phase:'integrating',
-            subject:typeof live.subject==='string'?live.subject:undefined,message:typeof live.message==='string'?live.message:undefined,reason:typeof live.worker==='string'?'Worker: '+live.worker:undefined,
-            failureReport:typeof live.failureReport==='string'?live.failureReport:undefined});
-    }
+    const {items:liveItems,active}=liveDeliveryRows(records,q.project,plan,byManifest);
+    items.push(...liveItems);
     for(const c of candidates){
         if(['committed','superseded','wrong-project','already-applied','applied','ignored'].includes(c.state))continue;
         const m=c.manifest;if(m&&active.some(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt))continue;
         const e=m&&rebases.find(r=>sameLogicalChange(r.manifest,m)&&r.manifest.change.attempt===m.change.attempt);
-        items.push({filename:a.fileName(c.path),state:e?.archive?'rebase required':c.state==='new'?'ready':c.state==='conflict'?'rebase required':c.state,
+        items.push({filename:a.fileName(c.path),state:e?'rebase required':c.state==='new'?'ready':c.state==='conflict'?'rebase required':c.state,
             ...(m?{...byManifest(m),manifest:m}:{}),subject:c.subject,message:c.pkg?.message,reason:c.reason?.split(/\r?\n/)[0],blocker:c.blocker,matchedRevision:c.matchedCommit?.revision,
-            ...(e?.archive?{session:e.session,archive:e.archive}:{})});
+            ...(e?{session:e.session,archive:e.archive}:{})});
     }
     for(const p of history){
         const m=p.manifest;

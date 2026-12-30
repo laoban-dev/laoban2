@@ -11,9 +11,8 @@ test('status reuses the planner and bulk ancestry, preserves recovery, and does 
     const f=await deliveryFixture(runCli,t,{fail:true});
     await f.make('red.zip');await f.bad('receive');
     const redPlan=await f.ok('plan');
-    // A legacy direct failed receipt is still resolvable, but the plan must
-    // retain the insufficient-attribution warning rather than claim cause.
-    assert.match(redPlan,/lack enough evidence for attribution/);
+    // A direct failed receipt supplies a destination, not evidence of module impact.
+    assert.match(redPlan,/Direct check owner offered for investigation \(not impact proof\)/);
     const redStatus=JSON.parse(await f.ok('status','--json'));
     const redDiagnostic=JSON.parse(await f.ok('plan','--json'));
     assert.deepEqual(redDiagnostic.resolutionQueue,redStatus.resolutionQueue);

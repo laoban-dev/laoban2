@@ -177,8 +177,10 @@ laoban patch thread reopen my-thread
 
 `status` is the attention list: the current HEAD verification state, incoming
 deliveries ready to receive, rebase requests, interrupted receipts and unresolved
-verification evidence, including active integration, queued checks and offered
-worker checks. The default view separates attention, incoming, in-progress and
+verification evidence, including unfinished integration, pending checks and recorded
+worker offers. A progress event is not process liveness: an unfinished local
+check is pending, and a rejected admission requires rebase even if handover
+creation or session finalisation did not complete. The default view separates attention, incoming, in-progress and
 prepared handovers, followed by recent verified deliveries. The task, commit
 subject and next action identify what the developer needs to do. Use `--full`
 for exact revisions, session IDs, diagnostics and archive paths,
@@ -539,8 +541,9 @@ are validated before recording individual ignore sessions.
 a current failed scope takes priority over an older pending verification or
 another investigation. Its actual admission blocker or in-progress state
 remains visible. Without a correction, investigate or inspect the current
-failed scope before other handovers, outstanding rebases, verification and
-ordinary new deliveries. Order within a handover priority is preserved.
+failed scope when a candidate is available. A known outstanding rebase is
+actionable before generic inspection of an unattributed check. Then consider
+other handovers, verification and ordinary new deliveries. Order within a handover priority is preserved.
 Explicit selectors still permit deliberate replay. On a failed HEAD,
 `patch status` and `task status` highlight the same next action; the JSON
 `recommendedAction` is also available from `patch plan`. Guidance does not
@@ -562,6 +565,10 @@ the acceptance; the project HEAD and verification state are unchanged.
 response (`resolved by #69`) or the first available later passing check of a
 reachable revision (`green at #69` or a standalone check session). A descendant
 pass is evidence of recovery, not attribution of the cause to a particular patch.
+A failed direct check with no recorded module-impact lead may be routed to its
+exact delivery owner for investigation, unless recorded impact excludes it.
+This is a destination, not causal evidence; shared and standalone checks do
+not acquire a delivery owner by guessing.
 A successfully rebased attempt is identified separately. Recent recoveries are
 ordered by the completion time of their recovery evidence when available. Full and JSON output
 retain the failure and verification session identities.

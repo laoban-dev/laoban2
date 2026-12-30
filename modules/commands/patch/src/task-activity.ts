@@ -1,4 +1,4 @@
-import {completedDeliveryCheck} from './attention';
+import {deliveryObservationState,recordedDelivery} from './attention';
 import type {CorrectionAssessment} from './planner/corrections';
 import {isDocumentObject} from '@laoban/config-discovery';
 import {selectSessionHistory} from '@laoban/session';
@@ -32,14 +32,7 @@ export interface ResolutionResult extends ResolutionTarget {
     noChange?:{requestSession:string;reason:string}|undefined;
 }
 export interface ResolutionActivity extends ResolutionResult {session:string;started:string|null;completed:string|null}
-export function recordedDelivery(r:DeliveryHistoryRecord):Record<string,unknown>|undefined {
-    const d=r.liveDelivery??(isDocumentObject(r.completionMetadata)?r.completionMetadata.delivery:undefined);
-    return isDocumentObject(d)?d:undefined;
-}
-const deliveryState=(d:Record<string,unknown>,live:boolean)=>live&&!completedDeliveryCheck(d)?str(d.phase)??'integrating':
-    d.patchCheck===false?'rebase required':d.headMoved===true?'check inconclusive':
-    d.check===true?'verified':d.check===false?'check failed':d.patchCheck===true?'check pending':'not integrated';
-
+export {recordedDelivery} from './attention';
 /** Numbers belong to a logical change, not an attempt or a filename. Legacy
  * sessions use their first recorded sequence if available; allocation consumes
  * existing numbers before new ones. The optional reserved assignments are a
@@ -68,7 +61,7 @@ export function taskPatches(records:readonly DeliveryHistoryRecord[],parse:(raw:
     }
     return keyed.map(({r,d,manifest,key})=>({key,number:numbers.get(key)!,session:r.session,filename:d.filename as string,manifest,
         subject:str(d.subject),message:str(d.message),revision:str(d.revision),archive:str(d.archive),failureReport:str(d.failureReport),
-        batch:readVerificationBatch(d.batch),state:r.timedOut&&!completedDeliveryCheck(d)?'timed-out':d.ignoredPresent===true&&r.succeeded===true?'ignored — present':deliveryState(d,!!r.liveDelivery),started:r.started,completed:r.completed})).reverse();
+        batch:readVerificationBatch(d.batch),state:d.ignoredPresent===true&&r.succeeded===true?'ignored — present':deliveryObservationState(d,!!r.liveDelivery&&!r.completed,!!r.timedOut),started:r.started,completed:r.completed})).reverse();
 }
 function readResolutionTarget(d:unknown):ResolutionTarget|undefined{
     if(!isDocumentObject(d)||typeof d.targetSession!=='string'||typeof d.key!=='string'||!num(d.number)||typeof d.filename!=='string')return;

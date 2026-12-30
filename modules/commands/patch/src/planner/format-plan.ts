@@ -13,6 +13,7 @@ function detail(f:FailureAttention):string{
     return (f.actionability==='investigate'?'INVESTIGATE ':f.actionability==='ignored'?'IGNORED ':f.actionability==='historical'?'HISTORICAL (before green) ':'INSUFFICIENT EVIDENCE ')+describeFailure(f)+
         ' — '+f.confidence+'\n  Last green or compatible scope pass: '+(f.lastKnownGood.map(r=>r.slice(0,12)).join(', ')||'unknown')+'\n  Observed: '+f.observedAt.map(r=>r.slice(0,12)).join(', ')+
         '\n  Candidates: '+(f.candidates.map(deliveryName).join(', ')||'(none established)')+
+        (f.verificationOwners?.length?'\n  Direct check owner (not module-impact proof): '+f.verificationOwners.map(deliveryName).join(', '):'')+
         (f.uncertainCandidates.length?'\n  Uncertain: '+f.uncertainCandidates.map(c=>deliveryName(c)+' ('+c.reason+')').join(', '):'')+
         (f.excludedCandidates.length?'\n  Outside recorded impact: '+f.excludedCandidates.map(deliveryName).join(', '):'')+
         (f.attributionGaps.length?'\n  Evidence gaps: '+f.attributionGaps.join(', '):'')+'\n';
@@ -55,7 +56,7 @@ export function renderResolutionPlan(project:string,model:ReturnType<typeof proj
             lines.push('  '+describeFailure(f),
                 '    Last green or compatible scope pass: '+(f.lastKnownGood.map(r=>r.slice(0,12)).join(', ')||'unknown'),
                 '    First failed: '+f.firstObserved.map(r=>r.slice(0,12)).join(', '),
-                '    '+f.candidates.length+' deliveries with recorded module impact; '+f.uncertainCandidates.length+' uncertain; '+f.excludedCandidates.length+' outside impact.');
+                '    '+(f.candidates.length-(f.verificationOwners?.length??0))+' deliveries with recorded module impact; '+f.uncertainCandidates.length+' uncertain; '+f.excludedCandidates.length+' outside impact.'+(f.verificationOwners?.length?' Direct check owner offered for investigation (not impact proof).':''));
         }
         lines.push('', 'Investigation queue ('+queue.length+' conversation handover(s))');
         for(const g of queue){
