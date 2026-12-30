@@ -17,6 +17,8 @@ test('SMB and worker setup are separate CLI commands with safe required inputs',
     const root=await mkdtemp(join(tmpdir(),'setup-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const smb=await runCli(root,['admin','smb','--help']);
     assert.equal(smb.status,0,smb.stderr);assert.match(smb.stdout,/setup/);assert.match(smb.stdout,/status/);
+    const preview=await runCli(root,['admin','smb','setup','--help']);
+    assert.equal(preview.status,0,preview.stderr);assert.match(preview.stdout,/--dry-run/);
     const remove=await runCli(root,['admin','smb','remove']);
     assert.notEqual(remove.status,0);assert.match(remove.stderr,/--confirm/);
     const worker=await runCli(root,['admin','worker','setup','--help']);

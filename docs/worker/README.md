@@ -38,6 +38,7 @@ the installer does not bypass it.
 ### 2. Prepare SMB and worker trust (share host/development PC)
 
 ```powershell
+laoban admin smb setup --dry-run
 laoban admin smb setup
 laoban admin smb status
 
@@ -48,6 +49,15 @@ laoban admin worker pool init `
 laoban admin worker pool status
 laoban admin worker pool enrol worker1
 ```
+
+SMB setup requires an elevated PowerShell terminal (Run as Administrator).
+Use `--dry-run` to see the planned paths, directory protection, encrypted
+shares and firewall rule without changing the machine. The preview reports
+whether the current Windows token is elevated; it does not guarantee that
+Windows will allow every operation. Setup reports each operation before
+running it and includes native PowerShell errors for non-secret operations.
+If protection fails, an empty pool directory can be retried after correcting
+the cause; do not delete an existing pool containing data.
 
 SMB setup only prepares Laoban's default share directories at
 `%ProgramData%\LaobanPool`, the encrypted shares

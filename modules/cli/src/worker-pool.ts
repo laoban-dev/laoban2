@@ -13,7 +13,7 @@ function selectedRelease(o:EnrollmentOptions){
 export function registerWorkerPool<C>(cli:CliTypeclass<C>,worker:C,output:(s:string)=>void):void{
     const pool=cli.command(worker,'pool');cli.description(pool,'Provision and inspect the local Windows worker pool');
     registerCommand(cli,pool,{name:'init',description:'Create protected signing keys, SMB shares and private-network firewall rule',
-        options:releaseOptions,action:async(_args:[],o:EnrollmentOptions)=>{const p=await initPool(nativePoolOptions(),selectedRelease(o));output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');}});
+        options:releaseOptions,action:async(_args:[],o:EnrollmentOptions)=>{const p=await initPool({...nativePoolOptions(),report:message=>output(message+'\n')},selectedRelease(o));output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');}});
     registerCommand(cli,pool,{name:'status',description:'Inspect local pool shares, signing keys, firewall and enrolments',
         action:async()=>{output(JSON.stringify(await poolStatus(nativePoolOptions()),null,2)+'\n');}});
     registerCommand(cli,pool,{name:'enrol',description:'Create a protected installation directory for a worker',

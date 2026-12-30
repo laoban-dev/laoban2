@@ -6,6 +6,12 @@ const administrator=`
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Elevation required' }
 `;
+export async function windowsAdministrator(run:PowerShellInput=runPoolPowerShell):Promise<boolean>{
+    const answer=await run('Check administrator privileges',
+        '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',{},'safe');
+    if(!/^(true|false)$/i.test(answer))throw Error('Could not determine Windows administrator privileges');
+    return answer.toLowerCase()==='true';
+}
 const protectDirectory=`
 if ((Get-Item -LiteralPath $p.directory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point' }
 $acl=New-Object Security.AccessControl.DirectorySecurity
@@ -18,7 +24,7 @@ $acl.SetOwner($identity.User)
 Set-Acl -LiteralPath $p.directory -AclObject $acl
 `;
 export async function protectPoolDirectory(directory:string,run=runPoolPowerShell){
-    await run('Protect pool directory',administrator+protectDirectory,{directory});
+    await run('Protect pool directory',administrator+protectDirectory,{directory},'safe');
 }
 const findShare=`
 $s=Get-SmbShare -Name $p.name -ErrorAction SilentlyContinue
@@ -64,18 +70,18 @@ foreach ($share in $p.shares) {
 export function windowsPoolNetwork(run:PowerShellInput=runPoolPowerShell):PoolNetwork{
     const shareInput=(s:PoolShare,owner:string)=>({...s,owner});
     return {
-        ensureShare:async(s,owner)=>{await run('Create or verify SMB share '+s.name,ensureShare,shareInput(s,owner));},
+        ensureShare:async(s,owner)=>{await run('Create or verify SMB share '+s.name,ensureShare,shareInput(s,owner),'safe');},
         inspectShare:async(s,owner)=>(await run('Inspect SMB share '+s.name,findShare+
             "if ($s -and $s.EncryptData -and $s.CachingMode -eq 'None') { 'true' } else { 'false' }",shareInput(s,owner)))==='true',
         removeShare:async(s,owner)=>{await run('Remove SMB share '+s.name,administrator+findShare+
-            'if ($s) { Remove-SmbShare -Name $p.name -Force }',shareInput(s,owner));},
+            'if ($s) { Remove-SmbShare -Name $p.name -Force }',shareInput(s,owner),'safe');},
         ensureFirewall:async owner=>{await run('Configure private network SMB firewall',administrator+firewallLookup+firewallMatches+`
 if (-not $f) { New-NetFirewallRule -Name $p.owner -DisplayName 'Laoban worker pool SMB' -Description $p.owner -Direction Inbound -Action Allow -Protocol TCP -LocalPort 445 -RemoteAddress LocalSubnet -Profile Private | Out-Null }
 elseif (-not $matches) { throw 'Firewall rule settings changed' }
-`,{owner});},
+`,{owner},'safe');},
         inspectFirewall:async owner=>(await run('Inspect private network SMB firewall',firewallLookup+firewallMatches+
             "if ($matches) { 'true' } else { 'false' }",{owner}))==='true',
-        removeFirewall:async owner=>{await run('Remove pool firewall rule',administrator+firewallLookup+'if ($f) { Remove-NetFirewallRule -Name $p.owner }',{owner});},
+        removeFirewall:async owner=>{await run('Remove pool firewall rule',administrator+firewallLookup+'if ($f) { Remove-NetFirewallRule -Name $p.owner }',{owner},'safe');},
         ensureAccount:async(a:PoolAccount)=>{await run('Provision restricted SMB account '+a.name,ensureAccount,a);},
         inspectAccount:async(a:PoolAccount)=>(await run('Inspect restricted SMB account '+a.name,accountLookup+`
 $ok=[bool]($a -and $a.Enabled)
