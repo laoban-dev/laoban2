@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {PoolNetwork,PoolAccount,PoolShare} from '@laoban/manager';
-import {initPool,enrolPoolWorker,poolStatus,removePool,readPool,poolBootstrapPath,connectMachineShares,serviceCredentialFile,poolRelease,verifyMachine,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb,poolToolInstallerPath,setupWorker} from '../src';
+import {initPool,enrolPoolWorker,poolStatus,removePool,readPool,defaultPool,poolBootstrapPath,connectMachineShares,serviceCredentialFile,poolRelease,verifyMachine,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb,poolToolInstallerPath,setupWorker} from '../src';
 import type {PoolOptions,Machine,ManagerAccess} from '../src';
 import {value} from '@laoban/errors';
 import {windowsPoolNetwork} from '../src/pool-network';
@@ -276,4 +276,25 @@ test('SMB preview and setup refuse to adopt a nonempty foreign directory',async 
     await assert.rejects(setupPoolSmb(f.options),/existing nonempty directory/);
     assert.deepEqual(await readdir(f.root),['foreign']);
     assert.deepEqual(f.trace,[]);assert.equal(f.shares.size,0);
+});
+
+test('passive discovery ignores missing identity but never adopts foreign data or hides malformed identity',async t=>{
+    const f=await fixture(t);
+    assert.equal(await defaultPool(f.root),undefined);
+    await mkdir(f.root);
+    assert.equal(await defaultPool(f.root),undefined);
+    await writeFile(join(f.root,'foreign'),'untouched');
+    assert.equal(await defaultPool(f.root),undefined);
+    await assert.rejects(setupPoolSmb(f.options),/existing nonempty directory/);
+    assert.equal(await readFile(join(f.root,'foreign'),'utf8'),'untouched');
+    await rm(join(f.root,'foreign'));
+    await writeFile(join(f.root,'pool.json'),'invalid json');
+    await assert.rejects(defaultPool(f.root),SyntaxError);
+    await rm(join(f.root,'pool.json'));
+    const smb=await setupPoolSmb(f.options);
+    assert.equal(await defaultPool(f.root),undefined);
+    await initPool(f.options);
+    assert.deepEqual(await defaultPool(f.root),smb);
+    await removePoolSmb(f.options);
+    assert.equal(await defaultPool(f.root),undefined);
 });

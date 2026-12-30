@@ -69,7 +69,7 @@ profile, open guest access, override existing firewall policy or adopt a
 foreign share. SMB status reports the shares and firewall independently.
 Pool init composes the same idempotent SMB setup (the first command can be
 omitted), then creates the signing keys and pins the optional initial release
-settings. An SMB-only setup is not an active worker pool or a dispatch default.
+settings. An incomplete setup or an SMB-only setup is not an active worker pool or a dispatch default. Ordinary worker commands continue to use their usual communication settings.
 Repeating init reuses the keys; explicitly supplied release defaults cannot
 change silently. If omitted, specify all three release flags when enrolling.
 A later enrolment can explicitly select a different release for a new worker.

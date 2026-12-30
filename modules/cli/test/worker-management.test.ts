@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runCli} from '../test-support/cli-fixture';
-import {filesystemManagerStore,evidenceCodec} from '@laoban/node-manager';
+import {filesystemManagerStore,evidenceCodec,defaultPool} from '@laoban/node-manager';
 import {renameLocalFile} from '@laoban/filesystem-local';
 
 test('manager commands use the existing Commander application and authenticated filesystem evidence',async t=>{
@@ -19,7 +19,8 @@ test('manager commands use the existing Commander application and authenticated 
     const diagnostics=await runCli(root,['admin','worker','manager','diagnostics','worker1','--management',management,'--evidence-key',publicKey]);
     assert.equal(diagnostics.status,0,diagnostics.stderr);assert.match(diagnostics.stdout,/"name": "worker1"/);
     assert.deepEqual(await store.requests('worker1'),[]);
-    const missing=await runCli(root,['admin','worker','manager','list','--management',management]);
+    const unfinished=join(root,'unfinished-pool');await mkdir(unfinished);
+    const missing=await runCli(root,['admin','worker','manager','list','--management',management],{discoverPool:()=>defaultPool(unfinished)});
     assert.notEqual(missing.status,0);assert.match(missing.stderr,/evidence-key/);
     const invalid=await runCli(root,['admin','worker','manager','update','worker1','--management',management,'--evidence-key',publicKey,'--key',privateKey,'--version','latest']);
     assert.notEqual(invalid.status,0);assert.match(invalid.stderr,/Invalid management request/);

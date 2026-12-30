@@ -1,3 +1,4 @@
+import {defaultPool} from '@laoban/node-manager';
 import {poolCommunicationDefault} from './worker-pool';
 import {registerWorkerManagement} from './worker-management';
 import {showWorkerLog} from './worker-log';
@@ -17,7 +18,7 @@ import {awaitJob,discoverWorkers,validId} from '@laoban/worker';
 import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
 import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
 
-export const nativeWorkerServices={workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
+export const nativeWorkerServices={discoverPool:()=>defaultPool(),workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
     startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string|undefined,runtime:RuntimeConfig|undefined,launch:WorkerScriptLauncher)=>{
         const concurrency={localWorkers:runtime?.local.workers??1,
             ...(runtime?.pnpmWorkspaceConcurrency?{pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency}:{}),
@@ -45,7 +46,7 @@ function requireProjectName(config:unknown):string{
 type Options={directory?:string;config?:string;name?:string;registrationId?:string;cacheDirectory?:string;json?:boolean;follow?:boolean;jcl?:string};
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
     const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
-    registerWorkerManagement(cli,worker,s.output,s.error);
+    registerWorkerManagement(cli,worker,s.output,s.error,s.discoverPool);
     const options=[{flags:'--directory <path>',description:'Start workspace discovery here'},
         {flags:'--config <path>',description:'Explicit machine runtime configuration (no workspace discovery required)'}];
     const workspace=async(o:Options)=>reportOutcome(await findWorkspaceRoot(s.configFiles,o.directory??s.cwd()),s.error);
@@ -54,7 +55,7 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
         const explicit=o.config===undefined?undefined:paths.resolve(s.cwd(),o.config);
         const directory=explicit===undefined?await workspace(o):paths.dirname(explicit);
         const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers,explicit),s.error),config=runtime.workers;
-        const shared=s.workerCommunicationDirectory(directory,await poolCommunicationDefault(config.directory));
+        const shared=s.workerCommunicationDirectory(directory,await poolCommunicationDefault(config.directory,s.discoverPool));
         return {directory,config,runtime,store:await s.workerStore(shared)};
     };
     registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and scripts)',

@@ -35,8 +35,10 @@ async function poolConfigured(pool:Pool):Promise<boolean>{
 async function poolActive(pool:Pool):Promise<boolean>{
     return await poolConfigured(pool)&&await smbEnabled(pool.root)&&!await exists(join(pool.root,'disabled.json'));
 }
-export async function defaultPool():Promise<Pool|undefined>{
-    const root=nativePoolRoot(),pool=root?await readPool(root):undefined;
+/** An absent identity is not a configured pool. Do not let an incomplete
+ * setup or an unrelated folder change ordinary worker defaults. */
+export async function defaultPool(root=nativePoolRoot()):Promise<Pool|undefined>{
+    const pool=root?await readPool(root,'discovery'):undefined;
     return pool&&await poolActive(pool)?pool:undefined;
 }
 async function ensureKeys(privatePath:string,publicPath:string):Promise<void>{

@@ -47,12 +47,12 @@ export async function ordinaryDirectory(path:string):Promise<void>{
     const stat=await lstat(path);
     if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Expected ordinary pool directory: '+path);
 }
-export async function readPool(root:string):Promise<Pool|undefined>{
+export async function readPool(root:string,mode:'administration'|'discovery'='administration'):Promise<Pool|undefined>{
     if(!await exists(root))return undefined;
     await ordinaryDirectory(root);
     const identity=await readJson<PoolIdentity>(marker(root));
     if(!identity){
-        if(!(await readdir(root)).length)return undefined;
+        if(mode==='discovery'||!(await readdir(root)).length)return undefined;
         throw Error('Refusing to adopt an existing nonempty directory without a pool identity: '+root);
     }
     return describe(root,identity);

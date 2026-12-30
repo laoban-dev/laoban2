@@ -1,6 +1,8 @@
 import type {CliTypeclass,CliArgumentValue,CommandDefinition} from '@laoban/cli-transport';
 import {registerCommand} from '@laoban/cli-transport';
-import {defaultPool,poolRelease,checkedPoolRelease,poolBootstrapPath,enrolPoolWorker,initPool,nativePoolOptions,poolStatus,removePool} from '@laoban/node-manager';
+import {poolRelease,checkedPoolRelease,poolBootstrapPath,enrolPoolWorker,initPool,nativePoolOptions,poolStatus,removePool} from '@laoban/node-manager';
+import type {Pool} from '@laoban/node-manager';
+export type DiscoverPool=()=>Promise<Pool|undefined>;
 type EnrollmentOptions={laobanVersion?:string;managerVersion?:string;winswSha256?:string;bootstrap?:string};
 const releaseOptions=[
     {flags:'--laoban-version <version>',description:'Exact published Laoban version'},
@@ -32,9 +34,9 @@ export function registerWorkerPool<C>(cli:CliTypeclass<C>,worker:C,output:(s:str
             await removePool(nativePoolOptions());output('Pool network access removed; local evidence and keys retained.\n');
         }});
 }
-export async function poolManagementDefaults(o:{management?:string;key?:string;evidenceKey?:string},mutating=false){
+export async function poolManagementDefaults(o:{management?:string;key?:string;evidenceKey?:string},mutating:boolean,discoverPool:DiscoverPool){
     if(o.management&&o.evidenceKey&&(!mutating||o.key))return {management:o.management,evidenceKey:o.evidenceKey,key:o.key??''};
-    const p=await defaultPool();
+    const p=await discoverPool();
     const management=o.management??p?.management.directory;
     const ownPool=!!p&&(!o.management||o.management===p.management.directory||o.management===p.management.unc);
     const evidenceKey=o.evidenceKey??(ownPool?p.keys.evidencePublic:undefined);
@@ -44,8 +46,8 @@ export async function poolManagementDefaults(o:{management?:string;key?:string;e
     if(mutating&&!key)throw Error('Missing --key for explicit management directory');
     return {management,evidenceKey,key:key??''};
 }
-export async function poolCommunicationDefault(directory?:string):Promise<string|undefined>{
-    return directory??(await defaultPool())?.communication.directory;
+export async function poolCommunicationDefault(directory:string|undefined,discoverPool:DiscoverPool):Promise<string|undefined>{
+    return directory??(await discoverPool())?.communication.directory;
 }
 
 
@@ -53,14 +55,14 @@ export async function poolCommunicationDefault(directory?:string):Promise<string
  * CLI transport still owns registration and the existing actions receive
  * resolved credentials. Local machine commands keep their required options. */
 export function registerPoolManagementCommand<C,A extends readonly CliArgumentValue[],O extends object>(
-    cli:CliTypeclass<C>,parent:C,spec:CommandDefinition<A,O>):C{
+    cli:CliTypeclass<C>,parent:C,spec:CommandDefinition<A,O>,discoverPool:DiscoverPool):C{
     if(!spec.options?.some(o=>o.flags==='--management <path>'))return registerCommand(cli,parent,spec);
     const names=['--management <path>','--evidence-key <path>','--key <path>'];
     const mutating=spec.options.some(o=>o.flags==='--key <path>'&&o.settings?.required);
     const options=spec.options.map(o=>names.includes(o.flags)?
         {...o,description:o.description+' (default: local pool)',settings:{...o.settings,required:false}}:o);
     return registerCommand(cli,parent,{...spec,options,action:async(args:A,o:O)=>{
-        const defaults=await poolManagementDefaults(o,mutating);
+        const defaults=await poolManagementDefaults(o,mutating,discoverPool);
         await spec.action(args,{...o,...defaults});
     }});
 }

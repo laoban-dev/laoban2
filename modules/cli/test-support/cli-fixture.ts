@@ -25,7 +25,7 @@ export async function runCli(cwd:string,args:readonly string[],overrides:Partial
         writeOut:text=>{stdout.push(Buffer.from(text));},
         writeErr:text=>{stderr.push(text);},
         writeBytes:async bytes=>{stdout.push(Buffer.from(bytes));}
-    },(output,error,scriptOutput)=>({...nativeCommandServices(output,error,scriptOutput,formats),cwd:()=>cwd,...overrides}));
+    },(output,error,scriptOutput)=>({...nativeCommandServices(output,error,scriptOutput,formats,undefined,overrides.discoverPool??(async()=>undefined)),cwd:()=>cwd,...overrides}));
     return {status,code:status,stdout:Buffer.concat(stdout).toString('utf8'),stderr:stderr.join('')};
 }
 

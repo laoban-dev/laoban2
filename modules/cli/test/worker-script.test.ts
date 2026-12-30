@@ -1,3 +1,4 @@
+import {defaultPool} from '@laoban/node-manager';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
@@ -195,7 +196,9 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     stage('default-path fixture and local dispatch');
     await rm(join(marker,'config.yaml'));
     let resolutions=0;
-    const scriptExecutor=nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:1,
+    const unfinishedPool=join(root,'unfinished-pool');
+    await mkdir(unfinishedPool);
+    const scriptExecutor=nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:1,discoverPool:()=>defaultPool(unfinishedPool),
         workerCommunicationDirectory:(workspace,directory)=>{
             assert.equal(normalize(workspace),normalize(project));assert.equal(directory,undefined);resolutions++;return shared;
         }

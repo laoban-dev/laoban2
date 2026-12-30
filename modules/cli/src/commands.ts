@@ -98,7 +98,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     registerScriptCommands(cli,root,services);
 }
 
-export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats(yamlFileFormat),clock:Pick<Clock,'currentTime'>=systemClock):CommandServices=>{
+export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:ByteOutput,formats:StructuredFileFormats=standardFileFormats(yamlFileFormat),clock:Pick<Clock,'currentTime'>=systemClock,discoverPool=nativeWorkerServices.discoverPool):CommandServices=>{
     const {walkProjectFilesWith,listProjectFiles,walkAllFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
     const {discoverLocalProject,loadLocalWorkspace}=createLocalModuleServices(localFileAccess,walkProjectFilesWith,formats);
     const files=nativeFileAccess(nativePathOperations,inspectLocalPath,readLocalDirectoryEntries);
@@ -107,7 +107,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    const services:CommandServices={...nativeWorkerServices,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
+    const services:CommandServices={...nativeWorkerServices,discoverPool,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:async(context,directory,handover)=>{
             const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
             if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){
@@ -155,7 +155,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         complexityLanguages:()=>new Map([['typescript',typescriptComplexity]]),
         ...nativeUpdateServices(localFileAccess,loadWorkspace,root=>localUpdateAccess(root,inspectLocalPath,readLocalBinaryFile,readLocalDirectoryEntries),formats),
         ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,profileGitProcesses,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
-            nativeScriptExecutor({...nativeWorkerServices,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
+            nativeScriptExecutor({...nativeWorkerServices,discoverPool,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
         ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData({...cleanup,fileRevision:inspectLocalFileRevision},localSessionHistorySnapshotStore(renameLocalFile),compactDeliveryHistoryRecord)),
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
     return {...services,sessionData:withIncompleteSessionTimeout(services.sessionData,async root=>

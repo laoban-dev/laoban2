@@ -1,3 +1,4 @@
+import {defaultPool} from '@laoban/node-manager';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
@@ -66,7 +67,9 @@ test('start, list and stop use the same default communication root without confi
     const root=await mkdtemp(join(tmpdir(),'laoban-worker-default-'));t.after(()=>rm(root,{recursive:true,force:true}));
     await mkdir(join(root,'.laoban'));await writeFile(join(root,'.laoban','laoban.yaml'),'name: worker-test\n');
     const roots:string[]=[];
+    const unfinished=join(root,'unfinished-pool');await mkdir(unfinished);
     const overrides:NonNullable<Parameters<typeof runCli>[2]>={
+        discoverPool:()=>defaultPool(unfinished),
         workerCommunicationDirectory:(workspace,directory)=>{
             assert.equal(workspace,root);assert.equal(directory,undefined);
             const shared=join(root,'default-communication');roots.push(shared);return shared;
