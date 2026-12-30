@@ -122,7 +122,10 @@ export const laobanFilter = (read: ReadTextFile): DirectoryStrategy<FilterRules>
     };
 };
 export const projectDefaults: FilterRules = {...emptyRules, git: parseIgnoreRules(
-    'node_modules/\n.stack-work/\ndist-newstyle/\n.idea/\n.laoban/').map(rule => ({scope: '', rule}))};
+    ['node_modules/','.stack-work/','dist-newstyle/','.idea/',
+        ...['config.yaml','workers/','sessions/','status/','profile/','results/','quality/','cache/',
+            'state/','.history.lock','metrics-result.json','handover/'].map(path=>'**/.laoban/'+path)
+    ].join('\n')).map(rule => ({scope: '', rule}))};
 
 // A nested checkout or project is a boundary, including a worktree .git file.
 export const isProjectMarker = (name:string):boolean => ['.git','.laoban'].includes(name.toLowerCase());

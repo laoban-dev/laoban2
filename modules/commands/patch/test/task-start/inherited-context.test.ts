@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,mkdir,access} from 'node:fs/promises';
+import {readFile,mkdir,access,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {decodeArchive} from '@laoban/zip-io';
 import {deliveryFixture,runCli} from '../../test-support/typed-fixture';
@@ -8,6 +8,7 @@ import {nativeCommandServices,archives,put,threadList} from '../../test-support/
 
 test('task start inherits a diamond once, adds local context and gives subsequent deliveries the existing thread',async t=>{
     const f=await deliveryFixture(runCli,t);
+    await rm(join(f.root,'.laobanKeep'));
     await mkdir(join(f.root,'.laoban','shared'));
     await f.put('.laoban/shared/base.yaml',JSON.stringify({prompt:'Overridden',guidelines:[{type:'text',text:'Shared engineering principles'}]}));
     await f.put('.laoban/shared/left.yaml',JSON.stringify({parents:['base'],guidelines:[{type:'text',text:'Left guidance'}]}));
@@ -20,18 +21,28 @@ test('task start inherits a diamond once, adds local context and gives subsequen
         deliveryInstructions:[{type:'file',path:'.laoban/AI_DELIVERY.md'},{type:'file',path:'ignored-note.txt'}]});
     f.git('add','.');f.git('commit','-qm','task context');const before=f.sha();
     const native=nativeCommandServices(()=>{},()=>{});
-    const r=await runCli(f.root,['task','start','Remote Workers'],{rebaseArchive:async(...args)=>{
+    let copied='';
+    const r=await runCli(f.root,['task','start','Remote Workers'],{copyToClipboard:async text=>{copied=text;},rebaseArchive:async(...args)=>{
         await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),e=>e instanceof Error&&'code' in e&&e.code==='ENOENT');
         return native.rebaseArchive(...args);
     }});
-    assert.equal(r.status,0,r.stderr+'\n'+r.stdout);assert.match(r.stdout,/Project @test\/project: Remote Workers \(remote-workers\)/);
+    assert.equal(r.status,0,r.stderr+'\n'+r.stdout);assert.match(r.stdout,/AI prompt copied to clipboard/);
+    assert.match(r.stdout,/Attach the ZIP above without extracting it/);
     assert.match(r.stdout,/Starter ZIP:/);assert.equal(f.sha(),before);
     assert.equal((await archives(f)).length,1);assert.equal(f.git('status','--porcelain'),'');
     const archive=(await archives(f))[0];assert.ok(archive);
     const entries=decodeArchive(await readFile(join(f.root,archive)));
     const get=(path:string)=>{const entry=entries.find(x=>x.path===path);assert.ok(entry,'Missing archive entry: '+path);return new TextDecoder().decode(entry.bytes);};
     const prompt=get('.laoban/handover/FOR_AI.md');
-    assert.ok(r.stdout.endsWith(prompt));
+    assert.equal(copied,prompt);
+    assert.ok(!r.stdout.includes(prompt));
+    assert.match(prompt,/Project @test\/project: Remote Workers \(remote-workers\)/);
+    assert.match(prompt,/All file paths below are relative to the ZIP root/);
+    assert.match(prompt,/revision from \.laoban\/review\.json inside the attached ZIP/);
+    assert.match(prompt,/Read the file inside the attached ZIP: \.laoban\/handover\/context\/\.laoban\/AI_DELIVERY\.md/);
+    assert.match(get('.laoban/laoban.yaml'),/@test\/project/);
+    assert.ok(get('.laoban/init.yaml'));
+    assert.ok(get('.laoban/shared/base.yaml'));
     assert.equal(prompt.match(/Shared engineering principles/g)?.length,1);
     assert.ok(prompt.indexOf('Shared engineering principles')<prompt.indexOf('Left guidance'));
     assert.ok(prompt.indexOf('Left guidance')<prompt.indexOf('Right guidance'));
@@ -51,4 +62,22 @@ test('task start inherits a diamond once, adds local context and gives subsequen
     await f.ok('receive','--file',file);
     assert.notEqual(f.sha(),before);assert.equal(f.git('rev-parse','laoban/thread/remote-workers'),f.sha());
     assert.equal((await threadList(f))[0]?.title,'Remote Workers');
+});
+
+test('task start provides a usable handover when copying fails, and refuses the redundant stdout tee',async t=>{
+    const f=await deliveryFixture(runCli,t);
+    await put(f,{prompt:'Project ${project}: ${task}'});
+    const redundant=await runCli(f.root,['task','start','My task','--clip']);
+    assert.notEqual(redundant.status,0);
+    assert.match(redundant.stderr,/copies the AI prompt automatically; omit --clip/);
+    assert.equal((await archives(f)).length,0);
+    const result=await runCli(f.root,['task','start','My task'],{copyToClipboard:async()=>{throw Error('clipboard offline');}});
+    assert.equal(result.status,0,result.stderr);
+    assert.match(result.stdout,/Could not copy the AI prompt: clipboard offline/);
+    assert.match(result.stdout,/Copy the prompt below manually/);
+    const archive=(await archives(f))[0];assert.ok(archive);
+    const prompt=decodeArchive(await readFile(join(f.root,archive))).find(e=>e.path==='.laoban/handover/FOR_AI.md');
+    assert.ok(prompt);
+    assert.ok(result.stdout.includes(new TextDecoder().decode(prompt.bytes)));
+    assert.equal((await threadList(f))[0]?.id,'my-task');
 });

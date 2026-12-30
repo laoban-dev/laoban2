@@ -27,7 +27,7 @@ For instance, if .gitignore contains `generated/`, a root .laobanKeep containing
 
 **.gitkeep has no special Git semantics.** It is a regular file, conventionally used to track an otherwise empty directory; it does not reinclude a file or directory. Use .laobanKeep for Laoban-specific reinclusion.
 
-Both filtered modes omit Git metadata. Project defaults (low-priority Git rules) exclude node_modules, .stack-work, dist-newstyle, .idea and .laoban; explicit project overrides can include authored .laoban files. The reserved `.laoban/state/` subtree is never project source, even with an explicit keep override. Rule files themselves are ordinary selectable files. Links and other nonregular entries are not walked.
+Both filtered modes omit Git metadata. Project defaults (low-priority Git rules) exclude node_modules, .stack-work, dist-newstyle, .idea and operational .laoban data (local config, workers, sessions, status, profiles, results, quality, cache, state, history lock, metrics results and generated handover evidence). Authored .laoban configuration, bundles, templates and reporters are included by default; ordinary project overrides still apply. The reserved `.laoban/state/` subtree is never project source, even with an explicit keep override. Rule files themselves are ordinary selectable files. Links and other nonregular entries are not walked.
 
 ## Matching
 

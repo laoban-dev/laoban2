@@ -13,10 +13,13 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
     execFileSync('git',['init','-q',root]);
     await mkdir(join(root,'modules'));await mkdir(join(root,'.laoban'));
     await writeFile(join(root,'.gitignore'),'*.zip\n*.log\n');
-    await writeFile(join(root,'.laobanKeep'),'/.laoban/laoban.yaml\n/.laoban/AI_DELIVERY.md\n/.laoban/state/threads.json\n');
     await writeFile(join(root,'.laoban','laoban.yaml'),'name: sample\n');
     const guide=await readFile(new URL('../../../../.laoban/AI_DELIVERY.md',import.meta.url));
     await writeFile(join(root,'.laoban','AI_DELIVERY.md'),guide);
+    for(const name of ['bundles','templates','reporters']){
+        await mkdir(join(root,'.laoban',name));
+        await writeFile(join(root,'.laoban',name,'example.txt'),name);
+    }
     await writeFile(join(root,'.laoban','config.yaml'),'private');
     await mkdir(join(root,'.laoban','state'));
     await writeFile(join(root,'.laoban','state','threads.json'),'private task state');
@@ -28,7 +31,7 @@ test('zip CLI uses Git root and walker selection, including authored Laoban conf
     const second=execFileSync(process.execPath,[...sourcePreload,cli,'zip'],{cwd:join(root,'modules'),encoding:'utf8'}).trim();
     assert.match(basename(first),/-001\.zip$/);assert.match(basename(second),/-002\.zip$/);
     const archive=unzipSync(await readFile(second));
-    assert.deepEqual(Object.keys(archive).sort(),['.gitignore','.laoban/AI_DELIVERY.md','.laoban/laoban.yaml','.laoban/review.json','.laobanKeep','modules/a.ts'].sort());
+    assert.deepEqual(Object.keys(archive).sort(),['.gitignore','.laoban/AI_DELIVERY.md','.laoban/laoban.yaml','.laoban/review.json','.laoban/bundles/example.txt','.laoban/templates/example.txt','.laoban/reporters/example.txt','modules/a.ts'].sort());
     assert.deepEqual(Buffer.from(archive['.laoban/AI_DELIVERY.md']),guide);
     assert.equal(Buffer.from(archive['modules/a.ts']).toString(),'export {}');
     const review=JSON.parse(Buffer.from(archive['.laoban/review.json']).toString());

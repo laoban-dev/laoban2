@@ -28,7 +28,7 @@ export function restartThread(threads:readonly ThreadView[],selector:string):Thr
 
 export function duplicateTaskMessage(thread:ThreadView):string{
     return 'Thread already exists: '+thread.id+' ('+thread.title+')\n'+
-        'To continue in a new AI conversation: laoban task restart '+thread.id+' --clip\n'+
+        'To continue in a new AI conversation: laoban task restart '+thread.id+'\n'+
         'To create an unrelated task, choose a distinct --id.';
 }
 
@@ -92,4 +92,23 @@ export async function prepareTaskHandover(s:PatchServices,context:ExecutionConte
         else if(await a.head(q.root)!==q.head)throw Error('HEAD changed while preparing the handover; retry task restart');
         return {archive,prompt};
     });
+}
+
+/** The archive and clipboard carry the same AI instructions; stdout guides the developer. */
+export async function presentTaskHandover(s:PatchServices,prepared:PreparedTaskHandover,action:TaskHandoverAction,title:string,id:string):Promise<void>{
+    const restarting=action==='restart';
+    s.output((restarting?'Restarted task: ':'Task: ')+title+' ('+id+')\n'+
+        (restarting?'Restart ZIP: ':'Starter ZIP: ')+prepared.archive+'\n\n');
+    try{
+        if(!s.copyToClipboard)throw Error('Clipboard unavailable');
+        await s.copyToClipboard(prepared.prompt);
+        s.output('AI prompt copied to clipboard.\n');
+    }catch(error){
+        s.output('Could not copy the AI prompt: '+(error instanceof Error?error.message:String(error))+
+            '\nCopy the prompt below manually (also in .laoban/handover/FOR_AI.md inside the ZIP).\n');
+        s.output('\n'+prepared.prompt+'\n');
+    }
+    s.output('1. Open a new AI conversation and paste the prompt.\n'+
+        '2. Attach the ZIP above without extracting it.\n'+
+        '3. '+(restarting?'Describe what you want to do next.':'Describe the change you want to make.')+'\n');
 }

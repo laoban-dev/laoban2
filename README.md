@@ -232,15 +232,15 @@ The original TypeScript and standard demos remain fixtures. The TypeScript demo 
 pnpm run laoban admin zip
 ```
 
-Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. The supplied root .laobanKeep includes authored configuration (including demo configuration), while generated local state remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [local walker adapter](modules/capabilities/directory-walker-local/README.md), [local filesystem adapter](modules/utils/filesystem-local/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).
+Creates a numbered review ZIP in the enclosing Git working tree, with Git-style and Laoban override selection. Authored .laoban configuration is included by default; local operational data remains excluded. See [directory walker](modules/capabilities/directory-walker/README.md), [filesystem](modules/utils/filesystem/README.md), [local walker adapter](modules/capabilities/directory-walker-local/README.md), [local filesystem adapter](modules/utils/filesystem-local/README.md), [archive behaviour](modules/capabilities/zip/README.md) and [ZIP adapter](modules/capabilities/zip-io/README.md).
 
 Review ZIPs include `.laoban/review.json` with the Git revision and working-tree status.
 
 ### Receive an AI change delivery
 
 ```powershell
-laoban task start "Workers" --clip
-laoban task restart workers --clip
+laoban task start "Workers"
+laoban task restart workers
 laoban task list
 laoban patch receive
 laoban patch status
@@ -250,7 +250,7 @@ laoban patch status --all
 
 `task restart` creates a fresh source and context handover for a new AI conversation
 without creating a new development thread. The task title, ID and previous
-deliveries remain unchanged. Start and restart are recorded as ordinary sessions.
+deliveries remain unchanged. Start and restart copy the AI prompt automatically and print the ZIP path and next steps; attach the ZIP without extracting it. Both are recorded as ordinary sessions.
 
 `patch status` shows outstanding deliveries, project verification and handover evidence; `patch threads` groups outstanding work by development thread. `patch status --all` retains the recorded delivery history. Laoban finds incoming delivery ZIPs in the configured Downloads directory,
 checks whether they apply, commits the newest eligible change and advances its

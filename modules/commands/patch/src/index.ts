@@ -14,7 +14,7 @@ import {presentAttention,presentThreads,presentTaskStatus} from './status-presen
 import {rebaseEvidence} from './attention';
 import {taskId} from './task-init';
 import type {TaskIdentity} from './task-init';
-import {prepareTaskHandover,restartThread,restartContext,duplicateTaskMessage} from './task-handover';
+import {prepareTaskHandover,presentTaskHandover,restartThread,restartContext,duplicateTaskMessage} from './task-handover';
 import type {PreparedTaskHandover,TaskHandoverAction} from './task-handover';
 import {parsePatchIds,legacyNumbers,nextPatchId} from './patch-ids';
 import {reservePatchId} from './patch-id-allocation';
@@ -283,23 +283,25 @@ export function registerPatchCommands<C>(cli:CliTypeclass<C>,root:C,s:PatchServi
         arguments:[{syntax:'<title>',description:'Human-readable task title'}],
         options:[{flags:'--id <id>',description:'Explicit development thread ID (default: derived from title)'},{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([title]:[string],o:Options&{id?:string})=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async context=>{
+            if(cli.options<GlobalOptions&{clip?:boolean}>(root).clip)throw Error('task start copies the AI prompt automatically; omit --clip');
             const thread=o.id??taskId(title);
             if(!nonblank(title)||!id(thread))throw Error('Invalid task title or ID; use --id with a valid development thread ID');
             const q=await scope(s,o),a=s.patchAccess;
             const existing=(await threadViews(a,q.root,q.gitDirectory)).find(t=>t.id===thread);
             if(existing)throw Error(duplicateTaskMessage(existing));
-            const {archive,prompt}=await prepareTaskHandover(s,context,q,{project:q.project,id:thread,title},'start');
-            s.output('Task: '+title+' ('+thread+')\nStarter ZIP: '+archive+'\n\n'+prompt);
+            const prepared=await prepareTaskHandover(s,context,q,{project:q.project,id:thread,title},'start');
+            await presentTaskHandover(s,prepared,'start',title,thread);
         })});
     registerCommand(cli,task,{name:'restart',description:'Prepare a fresh AI conversation for an existing development thread',
         arguments:[{syntax:'<task>',description:'Exact thread ID or unambiguous task title'}],
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'}],
         action:async([selector]:[string],o:Options)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async context=>{
+            if(cli.options<GlobalOptions&{clip?:boolean}>(root).clip)throw Error('task restart copies the AI prompt automatically; omit --clip');
             const q=await scope(s,o),threads=await threadViews(s.patchAccess,q.root,q.gitDirectory);
             const thread=restartThread(threads,selector),view=await attention(s,q,threads);
             if(view.headMoved)throw Error('HEAD changed while acquiring task history; retry task restart');
-            const {archive,prompt}=await prepareTaskHandover(s,context,q,{project:q.project,id:thread.id,title:thread.title},'restart',restartContext(view,thread));
-            s.output('Restarted task: '+thread.title+' ('+thread.id+')\nRestart ZIP: '+archive+'\n\n'+prompt);
+            const prepared=await prepareTaskHandover(s,context,q,{project:q.project,id:thread.id,title:thread.title},'restart',restartContext(view,thread));
+            await presentTaskHandover(s,prepared,'restart',thread.title,thread.id);
         })});
     registerCommand(cli,task,{name:'list',description:'List active and closed tasks (lifecycle only)',
         options:[{flags:'--directory <path>',description:'Directory within the target Git project'},{flags:'--json',description:'Structured task identities and lifecycle state'}],

@@ -47,7 +47,7 @@ source filter, not a secret scanner. Upload it and paste the prompt.
 
 If archive preparation fails after committing the bootstrap, retry
 `onboard start` before changing the committed configuration. If the task is
-already registered, use `task restart "Onboarding" --clip` instead. No duplicate
+already registered, use `task restart "Onboarding"` instead. No duplicate
 bootstrap commit is needed.
 
 ## Stage 1 — Project setup
@@ -75,7 +75,7 @@ build files must remain usable and the normal project check should pass.
 Once the stage is accepted, prepare fresh context in the same task:
 
 ```sh
-laoban task restart "Onboarding" --clip
+laoban task restart "Onboarding"
 ```
 
 Upload the new archive and prompt. Do not reuse the original revision for
@@ -92,7 +92,7 @@ You review the intended architecture and receive a separate delivery.
 laoban patch receive
 laoban admin components
 laoban admin architecture --summary
-laoban task restart "Onboarding" --clip
+laoban task restart "Onboarding"
 ```
 
 Resolve failed verification through the ordinary task/patch workflow before

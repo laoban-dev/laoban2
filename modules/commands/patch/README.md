@@ -51,14 +51,16 @@ restart, preview/removal, refusal and archive failure recovery.
 ## Start a development task
 
 ```powershell
-laoban task start "Remote Workers" --clip
+laoban task start "Remote Workers"
 ```
 
 This creates an ordinary development thread and a review ZIP with
 `.laoban/review.json`, the current selected source, the generated task prompt
 (`.laoban/handover/FOR_AI.md`), and its exact project/thread identity
-(`.laoban/handover/task.json`). Upload the ZIP and use the printed prompt in
-the AI conversation. `--clip` uses Laoban's existing stdout clipboard option.
+(`.laoban/handover/task.json`). The AI prompt is copied to the clipboard automatically. Paste it into a new
+AI conversation and attach the ZIP without extracting it. If clipboard access
+fails, the prompt is printed for manual copying. Omit the global `--clip`
+option, which copies stdout rather than the task prompt.
 No new task registry, Git branch or tag is created. The thread tag is set by
 the first integrated delivery. A duplicate derived ID is rejected; supply
 `--id another-id` to distinguish unrelated tasks with the same title.
@@ -99,8 +101,8 @@ created outside the integration lock.
 ## Restart an existing development task
 
 ```powershell
-laoban task restart "Remote Workers" --clip
-laoban task restart remote-workers --clip
+laoban task restart "Remote Workers"
+laoban task restart remote-workers
 ```
 
 Use this when the original AI conversation is lost or you want a fresh one.

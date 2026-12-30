@@ -105,3 +105,18 @@ test('local walker uses the supplied reader ports for walking and filtering',asy
     assert.deepEqual(await walk.walkGitFiles(allFiles,root),['.gitignore','kept.txt']);
     assert.equal(reads.length,1);
 });
+
+
+test('authored Laoban configuration is included by default, without exposing local operational data',async t=>{
+    const authored=['.laoban/laoban.yaml','.laoban/init.yaml','.laoban/version.yaml',
+        '.laoban/AI_DELIVERY.md','.laoban/bundles/common.yaml','.laoban/templates/root/template.yaml',
+        '.laoban/reporters/test.mjs','.laoban/tools/script.ts','nested/.laoban/laoban.yaml'];
+    const operational=['.laoban/config.yaml','.laoban/workers/worker.json','.laoban/sessions/log.txt',
+        '.laoban/status/status.json','.laoban/profile/profile.json','.laoban/results/report.json',
+        '.laoban/cache/data.json','.laoban/state/threads.json','.laoban/quality/data.json',
+        '.laoban/.history.lock','.laoban/metrics-result.json','.laoban/handover/FOR_AI.md','nested/.laoban/config.yaml'];
+    const root=await fixture(t,{...Object.fromEntries([...authored,...operational].map(path=>[path,''])),
+        '.gitignore':'/.laoban/tools/secret.txt\n','.laoban/tools/secret.txt':'private',
+        '.laobanIgnore':'/.laoban/ignored.yaml\n','.laoban/ignored.yaml':'private'});
+    assert.deepEqual((await walkProjectFiles(allFiles,root)).sort(),[...authored,'.gitignore','.laobanIgnore'].sort());
+});

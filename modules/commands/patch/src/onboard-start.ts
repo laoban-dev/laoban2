@@ -42,7 +42,7 @@ export async function onboardStart(s:OnboardServices,context:ExecutionContext,ro
     if(q.head!==revision||await s.patchAccess.status(root))throw Error('Bootstrap revision changed; review before retrying');
     const thread='onboarding-'+revision.slice(0,12);
     const existing=(await threadViews(s.patchAccess,root,q.gitDirectory)).find(t=>t.id===thread);
-    if(existing)throw Error('Onboarding already started; use laoban task restart '+thread+' --clip');
+    if(existing)throw Error('Onboarding already started; use laoban task restart '+thread);
     const stable=async()=>{if(await s.patchAccess.head(root)!==revision||await s.patchAccess.status(root))throw Error('Project changed during onboarding handover; retry');};
     const {archive,prompt}=await prepareTaskHandover({...s,rebaseArchive:async(...args)=>{
         await stable();const result=await s.rebaseArchive(...args);await stable();return result;

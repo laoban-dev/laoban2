@@ -35,7 +35,7 @@ test('restart uses the same thread with current source, recent history and only 
     const oldRegistry=await readFile(join(f.root,'.laoban','state','threads.json'),'utf8');
     const before=f.sha(),native=nativeCommandServices(()=>{},()=>{});
     let copied='';
-    const result=await runCli(f.root,['task','restart','Workers','--clip'],{
+    const result=await runCli(f.root,['task','restart','Workers'],{
         copyToClipboard:async text=>{copied=text;},
         rebaseArchive:async(...args)=>{
             await assert.rejects(access(join(f.root,'.laoban','state','delivery.lock')),{code:'ENOENT'});
@@ -44,7 +44,8 @@ test('restart uses the same thread with current source, recent history and only 
     });
     assert.equal(result.status,0,result.stderr+'\n'+result.stdout);
     const archive=await archiveContents(result.stdout),prompt=archive.get('.laoban/handover/FOR_AI.md');
-    assert.ok(result.stdout.endsWith(prompt));assert.match(copied,/Restart ZIP:/);
+    assert.equal(copied,prompt);assert.match(result.stdout,/AI prompt copied to clipboard/);
+    assert.ok(!result.stdout.includes(prompt));assert.match(result.stdout,/Attach the ZIP above without extracting it/);
     assert.match(prompt,/Project @test\/project: Workers \(workers\)/);
     assert.deepEqual(JSON.parse(archive.get('.laoban/handover/task.json')),identity);
     assert.equal(JSON.parse(archive.get('.laoban/review.json')).commitSha,before);
@@ -67,12 +68,14 @@ test('restart uses the same thread with current source, recent history and only 
 
 test('restart validates identity and closed state before archive acquisition; duplicate titles require explicit ID',async t=>{
     const f=await deliveryFixture(runCli,t);await put(f,{prompt:'${task}'});
+    const redundant=await restart(f,'Workers','--clip');assert.notEqual(redundant.status,0);
+    assert.match(redundant.stderr,/copies the AI prompt automatically; omit --clip/);
     const unknown=await restart(f,'Workers');assert.notEqual(unknown.status,0);assert.match(unknown.stderr,/Unknown development thread/);
     assert.equal((await archives(f)).length,0);
     assert.equal((await run(f,'Workers','--id','workers-one')).status,0);
     assert.equal((await run(f,'Workers','--id','workers-two')).status,0);
     const duplicate=await run(f,'Workers','--id','workers-one');assert.notEqual(duplicate.status,0);
-    assert.match(duplicate.stderr,/laoban task restart workers-one --clip/);
+    assert.match(duplicate.stderr,/laoban task restart workers-one/);
     const ambiguous=await restart(f,'Workers');assert.notEqual(ambiguous.status,0);assert.match(ambiguous.stderr,/Ambiguous.*workers-one.*workers-two/);
     await f.ok('thread','close','workers-one');
     const closed=await restart(f,'workers-one');assert.notEqual(closed.status,0);assert.match(closed.stderr,/patch thread reopen workers-one/);

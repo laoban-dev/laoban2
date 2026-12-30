@@ -10,7 +10,8 @@ export async function taskHandover(files:LocalFileAccess,root:string,init:TaskIn
     const lines=[interpolateTaskPrompt(init.prompt,task).trim(),'',
         'Task identity (use exactly this project and thread for every delivery):',
         'Project: '+task.project,'Thread ID: '+task.id,'Thread title: '+task.title,
-        'Use the revision from .laoban/review.json as the delivery baseline. Follow the supplied delivery instructions.',''];
+        'Read the attached review ZIP as the project source. All file paths below are relative to the ZIP root.',
+        'Use the revision from .laoban/review.json inside the attached ZIP as the delivery baseline. Follow the supplied delivery instructions.',''];
     const members: {path:string;bytes:Uint8Array}[]=[];
     const seen=new Set<string>();
     const rootIdentity=files.pathIdentity(await files.canonicalPath(root));
@@ -28,7 +29,7 @@ export async function taskHandover(files:LocalFileAccess,root:string,init:TaskIn
                 members.push({path:archivePath,bytes:await files.readBytes(path)});
                 seen.add(archivePath);
             }
-            lines.push('Read the attached file: '+archivePath);
+            lines.push('Read the file inside the attached ZIP: '+archivePath);
         }
         lines.push('');
     }

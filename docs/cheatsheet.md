@@ -101,9 +101,9 @@ An ordinary quality check does not tighten the baseline.
 
 | Command | Purpose |
 | --- | --- |
-| `laoban task start "Architecture" --clip` | Prepare task context and source archive |
+| `laoban task start "Architecture"` | Prepare task context and source archive |
 | `laoban task list` | List development tasks |
-| `laoban task restart architecture --clip` | Prepare fresh context for an existing task |
+| `laoban task restart architecture` | Prepare fresh context for an existing task |
 | `laoban patch status` | Inspect incoming deliveries and outstanding attention |
 | `laoban patch receive` | Apply and commit eligible deliveries, then check |
 | `laoban task resolve 64` | Prepare correction context for a failed delivery (example patch number) |
@@ -136,7 +136,7 @@ status, credentials and registry settings before publishing.
 | `laoban admin onboard start --clip` | Commit minimal configuration and prepare the AI starter ZIP |
 | `laoban patch receive --defer-check` | Receive a delivery without starting verification |
 | `laoban patch verify` | Verify the integrated revision |
-| `laoban task restart "Onboarding" --clip` | Prepare fresh context for the next stage |
+| `laoban task restart "Onboarding"` | Prepare fresh context for the next stage |
 | `laoban admin onboard remove --dry-run` | Preview removing Laoban metadata |
 | `laoban admin onboard remove` | Remove metadata, retaining native build files and source |
 
