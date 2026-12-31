@@ -1,18 +1,21 @@
 import {logicalKey} from './manifest';
 import type {ChangeManifest} from './manifest';
-import {id,positive} from './validation';
+import {id,positive,nonblank} from './validation';
 
 export function validateCommitMessage(raw:string):string {
     const result=raw.replace(/\r\n/g,'\n').trim();
     if(!result||result.length>32768||/[\x00-\x08\x0b-\x1f\x7f]/.test(result)||
-       /^[ \t]*(Development-Thread|Change-Id|Change-Attempt|Supersedes|Resolves):/im.test(result))
+       /^[ \t]*(Development-Thread|Change-Id|Change-Attempt|Supersedes|Resolves|Patch-Number|Delivery-Zip):/im.test(result))
         throw Error('Invalid commit.txt: supply a non-empty commit message without reserved delivery trailers');
     return result;
 }
 export interface CommitIntent {readonly manifest:ChangeManifest;readonly message:string}
-export function commitMessage(pkg:CommitIntent):string{
+export interface DeliveryProvenance {readonly patchNumber:number;readonly filename:string}
+export function commitMessage(pkg:CommitIntent, provenance?:DeliveryProvenance):string{
+    if(provenance&&(!positive(provenance.patchNumber)||!nonblank(provenance.filename)||/[\\/]/.test(provenance.filename)))throw Error('Invalid delivery provenance');
     const {thread,change}=pkg.manifest;
     return validateCommitMessage(pkg.message)+'\n\nDevelopment-Thread: '+thread.id+'\nChange-Id: '+change.id+'\nChange-Attempt: '+change.attempt+'\n'+
+        (provenance?'Patch-Number: '+provenance.patchNumber+'\nDelivery-Zip: '+provenance.filename+'\n':'')+
         (pkg.manifest.supersedes??[]).map(key=>'Supersedes: '+key+'\n').join('')+
         (pkg.manifest.resolves??[]).map(r=>'Resolves: '+r.number+' '+r.session+' '+r.key+'\n').join('');
 }
@@ -47,6 +50,8 @@ export function deliveryCommitDetails(raw:string){
     const change=footer.find(line=>line.startsWith('Change-Id: '))?.slice('Change-Id: '.length);
     const attempt=Number(footer.find(line=>line.startsWith('Change-Attempt: '))?.slice('Change-Attempt: '.length));
     if(!id(thread)||!id(change)||!positive(attempt))return undefined;
+    const patchNumber=Number(footer.find(line=>line.startsWith('Patch-Number: '))?.slice(14));
+    const filename=footer.find(line=>line.startsWith('Delivery-Zip: '))?.slice(14);
     const end=raw.trim().lastIndexOf(footer.join('\n'));
-    return {thread,change,attempt,key:thread+'/'+change,message:end>=0?raw.slice(0,end).trim():raw.trim()};
+    return {...(positive(patchNumber)&&nonblank(filename)?{patchNumber,filename}:{}),thread,change,attempt,key:thread+'/'+change,message:end>=0?raw.slice(0,end).trim():raw.trim()};
 }

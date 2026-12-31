@@ -21,6 +21,7 @@ test('receive commits before verification, advances thread, finds older integrat
     assert.match(output,/check PASSED\.\n$/);assert.doesNotMatch(output,/Patch:|Commit:|\(attempt 1\)|Committed [a-f0-9]{40}/);
     assert.notEqual(committed,before);assert.equal(f.git('cat-file','-t','laoban/thread/review'),'commit');assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
     assert.match(f.git('log','-1','--format=%B'),/Development-Thread: review\nChange-Id: first\nChange-Attempt: 1/);
+    assert.ok(f.git('log','-1','--format=%B').includes('Patch-Number: '+number+'\nDelivery-Zip: one-patch.zip'));
     assert.equal(f.git('status','--porcelain'),'');
     const threads=(JSON.parse(await f.ok('threads','--json')) as ThreadView[]);assert.deepEqual(threads[0]!.check,{revision:committed,state:'passed'});
     await f.make('two-patch.zip',{thread:{id:'migration',title:'Migration'},change:{id:'second',attempt:1}},'other.txt','next\n');

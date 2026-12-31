@@ -156,7 +156,7 @@ The reference alone does not establish that a failure is fixed.
 Write `commit.txt` as a meaningful subject, blank line and body explaining
 the intent, behaviour and verification. It is **not** a `git commit` command.
 Do not add the reserved `Development-Thread`, `Change-Id` or
-`Change-Attempt` or `Supersedes` trailers: Laoban adds them when committing. The message
+`Change-Attempt`, `Supersedes`, `Resolves`, `Patch-Number` or `Delivery-Zip` trailers: Laoban adds them when committing. The message
 must be non-empty, no longer than 32,768 characters, and plain text.
 
 Deliver the ZIP and a concise account of the work and verification. The

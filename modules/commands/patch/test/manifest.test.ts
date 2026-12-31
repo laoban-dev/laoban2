@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {parseManifest,parsePackage,commitMessage,containsChange,containsSupersession} from '../src';
 import type {ChangeManifest} from '../src';
 import {logicalKey,sameLogicalChange} from '../src/delivery/manifest';
+import {deliveryCommitDetails} from '../src/delivery/commit-trailers';
 import {parseReceipt} from '../src/delivery/receipt';
 import type {Receipt} from '../src/delivery/receipt';
 const base:ChangeManifest={version:1,project:'@test/project',baseRevision:'a'.repeat(40),thread:{id:'technical-debt',title:'Technical debt'},change:{id:'fix-archive',attempt:1}};
@@ -63,6 +64,8 @@ test('logical identity excludes attempt and title but includes project for deliv
 test('receipt validation preserves trusted fields and normalises the commit message',()=>{
     const receipt:Receipt={version:1,manifest:base,path:'incoming/change.zip',message:'fix: archive',head:'b'.repeat(40),tree:'c'.repeat(40),phase:'applied'};
     assert.equal(parseReceipt(undefined),undefined);
+    assert.deepEqual(parseReceipt({...receipt,patchNumber:298}),{...receipt,patchNumber:298});
+    assert.throws(()=>parseReceipt({...receipt,patchNumber:0}),/Invalid pending delivery receipt/);
     assert.deepEqual(parseReceipt({...receipt,message:'  fix: archive\r\n  '}),receipt);
     assert.deepEqual(parseReceipt({...receipt,phase:'verified'}),{...receipt,phase:'verified'});
     for(const invalid of [null,{...receipt,version:2},{...receipt,path:''},{...receipt,head:'HEAD'},{...receipt,tree:'short'},
@@ -80,4 +83,16 @@ test('package retains opaque patch bytes and rejects empty patches and forged me
     assert.deepEqual(parsePackage('change.zip',members,parse),{path:'change.zip',manifest:base,patch,message:'fix: archive\n\nExplain'});
     assert.throws(()=>parsePackage('change.zip',members.map(m=>m.path==='change.patch'?{...m,bytes:new Uint8Array()}:m),parse),{message:'Empty change.patch'});
     assert.throws(()=>parsePackage('change.zip',members.map(m=>m.path==='commit.txt'?{...m,bytes:encode('fix: archive\n\nDevelopment-Thread: forged')}:m),parse),{message:'Invalid commit.txt: supply a non-empty commit message without reserved delivery trailers'});
+});
+
+test('delivery provenance is structured, reserved and backward compatible',()=>{
+    const intent={manifest:base,message:'fix: archive\n\nExplanation'};
+    const provenance={patchNumber:298,filename:'delivery (1).zip'};
+    const message=commitMessage(intent,provenance);
+    assert.match(message,/Patch-Number: 298\nDelivery-Zip: delivery \(1\)\.zip\n$/);
+    assert.deepEqual(deliveryCommitDetails(message),{thread:'technical-debt',change:'fix-archive',attempt:1,key:'technical-debt/fix-archive',message:intent.message,...provenance});
+    assert.equal(deliveryCommitDetails(commitMessage(intent))?.patchNumber,undefined);
+    for(const trailer of ['Patch-Number: 1','  delivery-zip: forged.zip'])
+        assert.throws(()=>commitMessage({...intent,message:'fix: forged\n\n'+trailer}),/reserved/);
+    assert.throws(()=>commitMessage(intent,{...provenance,filename:'bad\n.zip'}),/Invalid delivery provenance/);
 });

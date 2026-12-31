@@ -22,6 +22,8 @@ test('a pending worktree receipt resumes the same delivery without reading or ch
     assert.equal(f.sha(),before);assert.match(f.git('status','--porcelain'),/^M  source.txt$/);
     const state=join(f.root,'.laoban','state'),git=join(f.root,'.git');
     await access(join(state,'delivery.json'));
+    const pending=JSON.parse(await readFile(join(state,'delivery.json'),'utf8')) as {patchNumber:number};
+    assert.ok(pending.patchNumber>0);
     const counter=await readFile(join(state,'patch-ids.json'),'utf8');
     // The obsolete Git files must not participate in recovery.
     for(const name of ['delivery.json','patch-ids.json']){
@@ -31,6 +33,7 @@ test('a pending worktree receipt resumes the same delivery without reading or ch
     const output=await f.ok('receive');
     assert.match(output,/Recovering interrupted delivery/);assert.match(output,/check PASSED/);
     const committed=f.sha();
+    assert.ok(f.git('log','-1','--format=%B').includes('Patch-Number: '+pending.patchNumber+'\nDelivery-Zip: one-patch.zip'));
     assert.equal(f.git('rev-parse','HEAD^'),before);
     assert.equal(f.git('rev-parse','laoban/thread/review'),committed);
     assert.equal(await readFile(join(f.root,'source.txt'),'utf8'),'changed\n');

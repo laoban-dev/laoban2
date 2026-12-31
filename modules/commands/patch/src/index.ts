@@ -117,6 +117,8 @@ async function assertPending(s:PatchServices,q:Scope,r:Receipt){
 // uniquely matching delivery (including the commit's change/attempt trailers).
 async function verificationFilename(s:PatchServices,q:Scope,commit:string,filename?:string){
     if(filename)return filename;
+    const recorded=deliveryCommitDetails(commit)?.filename;
+    if(recorded)return recorded;
     try{
         const matches=(await discover(s,q,{})).filter(d=>d.pkg&&d.pkg.manifest.project===q.project&&commitMessage(d.pkg).trim()===commit.trim());
         if(matches.length===1)return s.patchAccess.fileName(matches[0]!.path);
@@ -168,21 +170,23 @@ async function migratePatchIds(s:PatchServices,q:Scope){
 async function integrate(s:PatchServices,c:ExecutionContext,q:Scope,r:Receipt,result:DeliveryResult,full=false,session?:DeliverySession){
     const a=s.patchAccess;
     const recovering=result.patchNumber===undefined;
-    if(recovering)await reservePatchId(s,q,logicalKey(r.manifest),result,session);
+    if(r.patchNumber!==undefined)result.patchNumber=r.patchNumber;
+    else if(recovering)await reservePatchId(s,q,logicalKey(r.manifest),result,session);
     result.filename=a.fileName(r.path);result.manifest=r.manifest;result.subject=subject(r.message);result.message=r.message;
     if(recovering){await session?.update?.();s.output(deliveryIntakeLine('Recovering',result,full));}
     const thread=(await threadViews(a,q.root,q.gitDirectory)).find(t=>t.id===r.manifest.thread.id);
     if(thread?.state==='closed')throw Error('Thread is closed; reopen it before recovering the delivery');
+    const message=commitMessage(r,r.patchNumber===undefined?undefined:{patchNumber:r.patchNumber,filename:a.fileName(r.path)});
     let committed=await a.head(q.root);
     if(committed===r.head){
         await assertPending(s,q,r);
         const messages=(await a.history(q.root,r.manifest.change.id,r.manifest.thread.id)).map(entry=>entry.message);
         if(containsChange(messages,r.manifest))throw Error('Delivery already integrated');
         if(containsSupersession(messages,r.manifest))throw Error('Delivery superseded by an integrated delivery');
-        committed=await a.commit(q.root,commitMessage(r));
+        committed=await a.commit(q.root,message);
     }else await a.idle(q.root,q.gitDirectory);
     const info=await a.commitInfo(q.root,committed);
-    if(info.parents.length!==1||info.parents[0]!==r.head||info.message.trim()!==commitMessage(r).trim())throw Error('HEAD is not the exact pending delivery commit; inspect before advancing thread');
+    if(info.parents.length!==1||info.parents[0]!==r.head||info.message.trim()!==message.trim())throw Error('HEAD is not the exact pending delivery commit; inspect before advancing thread');
     if(info.tree!==r.tree||await a.tree(q.root)!==r.tree||await a.status(q.root))throw Error('Commit completed at '+committed+' but workspace/index changed; inspect before advancing thread');
     result.revision=committed;result.parentRevision=r.head;
     await a.tag(q.root,r.manifest.thread.id,committed);
@@ -225,7 +229,7 @@ async function receive(s:PatchServices,c:ExecutionContext,q:Scope,o:Options,foun
     result.integration=row.merged?'three-way':'direct';
     if(row.merged)s.output('Concurrent changes merged automatically.\n');
     if(tree===await a.commitTree(q.root,q.head))throw Error('Delivery produced no staged change');
-    const r:Receipt={version:1,manifest:p.manifest,path:p.path,message:p.message,head:q.head,tree,phase:'applied'};
+    const r:Receipt={version:1,patchNumber:result.patchNumber!,manifest:p.manifest,path:p.path,message:p.message,head:q.head,tree,phase:'applied'};
     await a.writeReceipt(q.root,r,q.gitDirectory);
     if(o.full)s.output('Applied '+p.manifest.thread.id+'/'+p.manifest.change.id+'\n');
     return integrate(s,c,q,r,result,o.full,session);
@@ -245,12 +249,14 @@ async function pending(s:PatchServices,c:ExecutionContext,q:Scope,action:'verify
         if(matches.length!==1)throw Error('HEAD is not a uniquely identified delivery revision; run laoban check');
         const info=await a.commitInfo(q.root,q.head),details=deliveryCommitDetails(info.message);
         if(details){
-            await reservePatchId(s,q,details.key,result,session);
-            result.patchKey=details.key;result.filename=matches[0]!.deliveryFile??'Unknown (original delivery not available)';
+            if(details.patchNumber!==undefined)result.patchNumber=details.patchNumber;
+            else await reservePatchId(s,q,details.key,result,session);
+            result.patchKey=details.key;result.filename=details.filename??matches[0]!.deliveryFile??'Unknown (original delivery not available)';
             result.revision=q.head;result.subject=subject(info.message);result.message=details.message;
             await session?.update?.();
         }
-        return {kind:'verify',revision:q.head,message:info.message,task:{title:matches[0]!.title,...(details?{attempt:details.attempt}:{})},...(matches[0]!.deliveryFile?{filename:matches[0]!.deliveryFile}:{})};
+        const filename=details?.filename??matches[0]!.deliveryFile;
+        return {kind:'verify',revision:q.head,message:info.message,task:{title:matches[0]!.title,...(details?{attempt:details.attempt}:{})},...(filename?{filename}:{})};
     }
     if(!r)throw Error('No pending delivery');
     if(action==='commit')return integrate(s,c,q,r,result,true,session);

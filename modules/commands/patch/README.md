@@ -502,7 +502,11 @@ commit messages or attempt numbers. It cannot refer to this delivery's own
 logical change. Preserve the list on rebase. When incorporating an uncommitted
 replacement, explicitly include any earlier changes it would have superseded;
 uncommitted declarations are not history.
-`Development-Thread`, `Change-Id`, `Change-Attempt` and `Supersedes` trailers are supplied by Laoban.
+`Development-Thread`, `Change-Id`, `Change-Attempt`, `Supersedes`, `Resolves`,
+`Patch-Number` and `Delivery-Zip` trailers are supplied by Laoban. The last two
+record the assigned patch number and received ZIP basename for navigation in
+Git history, even after local sessions or ZIPs are removed. Older commits and
+pending receipts may lack these fields.
 
 The package is deliberately not a shell script, task tracker or remote service.
 The CLI is the local integration and verification boundary; running receive authorises integration; verification follows the commit.
