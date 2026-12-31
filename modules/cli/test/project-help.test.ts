@@ -45,7 +45,7 @@ test('all root help forms show inherited descriptions once, before built-in comm
     assert.doesNotMatch(base.stdout,/declared|availability|Internal step|--focus.*clean, config/);
     const rows=base.stdout.split('Scripts:\n')[1]!.split('\n\n')[0]!.split('\n');
     assert.deepEqual(rows.map(row=>row.trim().replace(/\s{2,}/g,'|')),['check|Inherited check','compile|Local compile','test|TypeScript tests','zip|Custom script named zip']);
-    assert.deepEqual(commandRows(base.stdout),['task','patch','admin','version','run']);
+    assert.deepEqual(commandRows(base.stdout),['task','patch','admin','version','serve','run']);
     for(const args of [['--help'],['-h'],['help'],['--metrics']]){
         const other=await runCli(module,args,forbidWorkspace);
         assert.deepEqual(other,base);

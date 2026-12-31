@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import type {WorkbenchRequest} from '@laoban/gui';
+import {runCli} from '../test-support/cli-fixture';
+
+test('serve selects a workspace, reuses version metadata, validates settings and reads fresh Git evidence',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-serve-target-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const project=join(root,'project'),marker=join(project,'.laoban'),child=join(project,'nested');
+    await mkdir(marker,{recursive:true});await mkdir(child);
+    await writeFile(join(marker,'laoban.yaml'),'name: selected-project\n');
+    await writeFile(join(marker,'version.yaml'),'version: 2.3.4\nalpha: 0\nbeta: 0\nrc: 0\n');
+    await writeFile(join(marker,'config.yaml'),'serve:\n  port: 8123\n');
+    await writeFile(join(child,'module.laoban.yaml'),'invalid module');
+    const requests:WorkbenchRequest[]=[];
+    const overrides={serveWorkbench:async(request:WorkbenchRequest)=>{requests.push(request);},
+        gitSnapshot:async(directory:string)=>{assert.equal(directory,project);return {kind:'unavailable' as const,reason:'no Git'};}};
+    const call=(...args:string[])=>runCli(root,['serve','--directory',child,...args],overrides);
+    const start=await call('--no-open');
+    assert.equal(start.status,0,start.stderr);
+    assert.equal(requests[0]!.port,8123);
+    assert.equal(requests[0]!.open,false);
+    const original=await requests[0]!.overview();
+    assert.equal(original.project.kind,'project');
+    if(original.project.kind==='project')assert.equal(original.project.identity.name,'selected-project');
+    assert.equal(original.git.kind,'unavailable');
+    const version=await runCli(child,['version']);
+    assert.match(version.stdout,/Project: selected-project — 2\.3\.4/);
+    await writeFile(join(marker,'laoban.yaml'),'name: renamed-project\n');
+    const updated=await requests[0]!.overview();
+    assert.equal(updated.project.kind==='project'&&updated.project.identity.name,'renamed-project');
+    assert.equal((await call('--port','8124')).status,0);
+    assert.equal(requests[1]!.port,8124);
+    assert.equal(requests[1]!.open,true);
+    for(const invalid of ['0','65536','1.5','abc'])assert.notEqual((await call('--port',invalid)).status,0);
+    assert.equal(requests.length,2);
+    await writeFile(join(marker,'config.yaml'),'serve:\n  port: 0\n');
+    assert.notEqual((await call()).status,0);
+    assert.notEqual((await runCli(root,['serve'],overrides)).status,0);
+});

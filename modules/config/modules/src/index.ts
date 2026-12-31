@@ -13,3 +13,5 @@ export * from './debt';
 export * from './debt-acquisition';
 
 export * from './impact-service';
+
+export * from './project-metadata';

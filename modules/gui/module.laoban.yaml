@@ -1,0 +1,24 @@
+name: '@laoban/gui'
+description: Local browser workbench and HTTP delivery adapter
+language: typescript
+template: typescript
+component: gui
+role: adapter
+links:
+- '@laoban/module-discovery'
+publish: true
+contributions:
+  package.json:
+    dependencies:
+      express: 5.1.0
+      react: 19.1.0
+      react-dom: 19.1.0
+      esbuild: 0.25.12
+    devDependencies:
+      '@types/express': 5.0.3
+      '@types/react': 19.1.0
+      '@types/react-dom': 19.1.0
+    files:
+    - dist/gui
+    scripts:
+      build: tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && tsc -p tsconfig.browser.json --pretty false && node dist/build-release.js

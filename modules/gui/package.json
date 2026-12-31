@@ -1,0 +1,44 @@
+{
+  "name": "@laoban/gui",
+  "description": "Local browser workbench and HTTP delivery adapter",
+  "dependencies": {
+    "@laoban/module-discovery": "workspace:*",
+    "express": "5.1.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "esbuild": "0.25.12"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.3",
+    "@types/react": "19.1.0",
+    "@types/react-dom": "19.1.0"
+  },
+  "peerDependencies": {},
+  "version": "0.0.0",
+  "private": false,
+  "type": "commonjs",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && tsc -p tsconfig.browser.json --pretty false && node dist/build-release.js",
+    "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "dist/gui"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "directory": "dist",
+    "linkDirectory": false
+  }
+}

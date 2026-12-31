@@ -1,3 +1,6 @@
+import {registerServeCommand} from './serve-command';
+import {serveWorkbench} from '@laoban/gui';
+import type {WorkbenchRequest} from '@laoban/gui';
 import {versionReport} from './version';
 import {registerSmbCommands} from './smb-command';
 import {nativeImpactService} from './impact-service';
@@ -51,7 +54,7 @@ import {filesystemSessionData,withIncompleteSessionTimeout} from '@laoban/sessio
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCommandServices & CleanCommandServices &
-    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'|'impactService'> & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter;readonly onboard:OnboardAccess};
+    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'|'impactService'> & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter;readonly onboard:OnboardAccess;readonly serveWorkbench:(request:WorkbenchRequest)=>Promise<void>};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
@@ -98,6 +101,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     ]);
     registerCommand(cli,root,{name:'version',description:'Show Laoban, runtime and project versions (also --version, -V)',
         action:async()=>{services.output(await versionReport(services));}});
+    registerServeCommand(cli,root,services);
     registerScriptCommands(cli,root,services);
 }
 
@@ -160,6 +164,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
         ...nativeScriptServices(localFileAccess,loadWorkspace,executors,cleanup,root=>({sessions:localSessionStore(root),logs:localInstanceLogStore(root,renameLocalFile)}),root=>localObservationStore(root,cleanup),formats,localGitChanges,localGitSnapshot,{...nativeExecutionDefaults,...localSessionEnvironment,profileGitProcesses,logPaths:localLogPaths,decodeOutput:decodeLocalOutput},
             nativeScriptExecutor({...nativeWorkerServices,discoverPool,defaultWorkers:nativeExecutionDefaults.defaultWorkers},invokeScript)),
         ...nativeCleanServices(localFileAccess,cleanup,filesystemSessionData({...cleanup,fileRevision:inspectLocalFileRevision},localSessionHistorySnapshotStore(renameLocalFile),compactDeliveryHistoryRecord)),
+        serveWorkbench,
         cwd:localCwd,output,error,copyToClipboard:copyLocalClipboard,...(scriptOutput?{scriptOutput}:{})};
     return {...services,sessionData:withIncompleteSessionTimeout(services.sessionData,async root=>
         mapErrorsOr(await loadRuntimeConfig(localFileAccess,root,formats,nativeExecutionDefaults.defaultWorkers),

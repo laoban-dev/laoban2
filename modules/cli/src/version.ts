@@ -1,6 +1,5 @@
 import {nativeLaobanVersion,nativeRuntimeVersions} from '@laoban/cli-commander';
-import {findOptionalWorkspaceRoot,readLocalDocument,workspaceMarker} from '@laoban/config-discovery';
-import {parseProject,readProjectVersion} from '@laoban/module-discovery';
+import {readProjectMetadata} from '@laoban/module-discovery';
 import {isValue} from '@laoban/errors';
 import type {CommandServices} from './commands';
 
@@ -10,19 +9,10 @@ type VersionServices=Pick<CommandServices,'cwd'|'configFiles'|'formats'|'discove
  * scripts, generated manifests or metrics. A broken project cannot hide the
  * executable and runtime versions needed to diagnose it. */
 async function projectVersion(services:VersionServices):Promise<string>{
-    const {configFiles:files,formats}=services;
-    const root=await findOptionalWorkspaceRoot(files,services.cwd());
-    if(!isValue(root))return 'unavailable ('+root.errors.join('; ')+')';
-    if(root.value===undefined)return 'not found (No .laoban directory found above '+services.cwd()+')';
-    const config=workspaceMarker(files.paths,root.value,'laoban.yaml');
-    // Match optional project help: an operational .laoban directory is not a project.
-    if(await files.inspect(config)===undefined)return 'not found (Missing workspace configuration: '+config+')';
-    const doc=await readLocalDocument(files.paths,files.readBytes,config,formats);
-    if(!isValue(doc))return 'unavailable ('+doc.errors.join('; ')+')';
-    const project=parseProject(files.paths,root.value,doc.value);
-    if(!isValue(project))return 'unavailable ('+project.errors.join('; ')+')';
-    const version=await readProjectVersion(files,root.value,formats);
-    return project.value.identity.name+' — '+(isValue(version)?version.value??'unversioned':'version unavailable ('+version.errors.join('; ')+')');
+    const project=await readProjectMetadata(services.configFiles,services.cwd(),services.formats);
+    if(project.kind!=='project')return (project.kind==='not-found'?'not found':'unavailable')+' ('+project.reason+')';
+    const {identity,version}=project;
+    return identity.name+' — '+(isValue(version)?version.value??'unversioned':'version unavailable ('+version.errors.join('; ')+')');
 }
 
 export async function versionReport(services:VersionServices):Promise<string>{

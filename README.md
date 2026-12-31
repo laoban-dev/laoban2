@@ -2,6 +2,39 @@
 
 Laoban 2 follows the Haskell design, reusing proven generic TypeScript libraries from COBOL-TS where their contracts fit. The Laoban packages use the `@laoban` npm scope; the standalone demonstration workspaces retain their own identities.
 
+## Engineering workbench
+
+```powershell
+laoban serve
+laoban serve --directory C:\git\cobol-ts
+laoban serve --port 8091 --no-open
+```
+
+In a Laoban development checkout use `pnpm laoban serve`. The workbench
+binds only to 127.0.0.1, opens the default browser unless suppressed, and
+stops with Ctrl+C. The optional machine-local `.laoban/config.yaml` setting
+is `serve: {port: 8090}`; ports must be integers from 1 to 65535.
+The command-line port overrides the configured value. No configuration is
+required for the common case. The selected project is fixed for the server
+lifetime; Refresh rereads its identity, version and Git observation.
+
+G1 provides the React shell and navigation, project overview and read-only
+HTTP infrastructure. Other navigation destinations explicitly indicate that
+their inspection views are not yet implemented. The workbench is not a
+remote service. Neither mutation endpoints nor arbitrary file serving are
+provided. The project metadata query is shared with `laoban version` and
+does not require loading the module graph or scripts.
+
+The GUI uses packaged browser assets for installed Laoban (no runtime
+build); source execution builds from the Laoban checkout, not the selected
+project. Clean Git source caches complete assets by full commit SHA under
+`.laoban/cache/gui/`. Dirty, unborn or unavailable Git source builds fresh
+disposable assets on every launch. Build failures never reuse stale assets;
+source changes during a build prevent caching under the old commit.
+Normal compilation builds release assets into the GUI package's
+`dist/gui` and publication includes those assets through the standard
+package allowlist. See [GUI module](modules/gui/README.md).
+
 ## Environment workers
 
 See [managed Windows workers](docs/worker/README.md) for bootstrap, service

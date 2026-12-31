@@ -15,7 +15,7 @@ test('all runtime sections compose independently without mutating input or defau
     assert.deepEqual(valueOrThrow(parse(input)),{
         local:{workers:7},workerSource:'config',pnpmWorkspaceConcurrency:2,nodeTestConcurrency:3,isolatedNodeTestConcurrency:4,
         patches:{...input.patches},workers:{...input.workers},
-        session:{...defaultRuntimeConfig(7).session,plan:true},sessionHistory:{incompleteTimeoutMinutes:2}
+        session:{...defaultRuntimeConfig(7).session,plan:true},sessionHistory:{incompleteTimeoutMinutes:2},serve:defaultRuntimeConfig(7).serve
     });
     assert.deepEqual(valueOrThrow(parse({})),defaultRuntimeConfig(7));
     assert.deepEqual(valueOrThrow(parse({local:{workers:7}})),{...defaultRuntimeConfig(7),workerSource:'config'});
@@ -77,4 +77,11 @@ test('worker timer bounds, relationships and explicit absence retain diagnostic 
     ];
     for(const [workers,expected] of invalid)assert.deepEqual(errorsOrThrow(parse({workers})),[expected]);
     assert.equal(valueOrThrow(parse({workers:{heartbeatMs:1,expiryMs:2147483647,pollMs:2147483646}})).workers.expiryMs,2147483647);
+});
+
+test('serve defaults, custom ports and invalid settings are explicit',()=>{
+    assert.deepEqual(valueOrThrow(parse({})).serve,{port:8090});
+    for(const port of [1,65535,8123])assert.deepEqual(valueOrThrow(parse({serve:{port}})).serve,{port});
+    for(const port of [0,65536,1.5,'8090',null,undefined])assert.deepEqual(errorsOrThrow(parse({serve:{port}})),['serve.port must be an integer from 1 to 65535']);
+    assert.deepEqual(errorsOrThrow(parse({serve:{host:'0.0.0.0'}})),['Unknown serve configuration field: host']);
 });

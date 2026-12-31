@@ -23,6 +23,7 @@ links:
 - '@laoban/directory-walker-local'
 - '@laoban/errors'
 - '@laoban/filesystem-local'
+- '@laoban/gui'
 - '@laoban/module-discovery'
 - '@laoban/node-clipboard'
 - '@laoban/node-execution'

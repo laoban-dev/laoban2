@@ -15,11 +15,14 @@ export interface EnvironmentWorkerSettings {readonly directory?:string;readonly 
 export const defaultEnvironmentWorkerSettings:EnvironmentWorkerSettings=Object.freeze({dispatch:false,heartbeatMs:2000,expiryMs:30000,pollMs:500});
 export interface SessionHistorySettings {readonly incompleteTimeoutMinutes:number}
 export const defaultSessionHistorySettings:SessionHistorySettings=Object.freeze({incompleteTimeoutMinutes:defaultIncompleteSessionTimeoutMinutes});
-export interface RuntimeConfig {readonly sessionHistory:SessionHistorySettings;readonly workers:EnvironmentWorkerSettings;readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number;readonly isolatedNodeTestConcurrency?:number}
-export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),patches:defaultPatchSettings,workers:defaultEnvironmentWorkerSettings,session:defaultSessionRecording,sessionHistory:defaultSessionHistorySettings,workerSource:'cpu-default'});
+export interface ServeSettings {readonly port:number}
+export const defaultServeSettings:ServeSettings=Object.freeze({port:8090});
+export const validServePort=(port:unknown):port is number=>typeof port==='number'&&Number.isInteger(port)&&port>=1&&port<=65535;
+export interface RuntimeConfig {readonly serve:ServeSettings;readonly sessionHistory:SessionHistorySettings;readonly workers:EnvironmentWorkerSettings;readonly patches:PatchSettings;readonly local:{readonly workers:number};readonly session:SessionRecording;readonly workerSource:Exclude<WorkerSource,'cli'>;readonly pnpmWorkspaceConcurrency?:number;readonly nodeTestConcurrency?:number;readonly isolatedNodeTestConcurrency?:number}
+export const defaultRuntimeConfig=(workers:number):RuntimeConfig=>Object.freeze({local:Object.freeze({workers}),patches:defaultPatchSettings,workers:defaultEnvironmentWorkerSettings,session:defaultSessionRecording,sessionHistory:defaultSessionHistorySettings,serve:defaultServeSettings,workerSource:'cpu-default'});
 
 const concurrencyFields=['pnpmWorkspaceConcurrency','nodeTestConcurrency','isolatedNodeTestConcurrency'] as const;
-const runtimeFields=['local','localWorkers','session','sessionHistory','patches','workers',...concurrencyFields];
+const runtimeFields=['local','localWorkers','session','sessionHistory','patches','workers','serve',...concurrencyFields];
 const ownOr=(doc:DocumentObject,key:string,fallback:unknown):unknown=>Object.hasOwn(doc,key)?doc[key]:fallback;
 const positiveCount=(v:unknown):v is number=>typeof v==='number'&&validWorkerCount(v);
 const path=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&!v.includes('\0');
@@ -118,6 +121,11 @@ function historySettings(doc:DocumentObject):ErrorsOr<SessionHistorySettings>{
         errors('sessionHistory.incompleteTimeoutMinutes must be a positive safe integer duration in minutes');
 }
 
+function serveSettings(doc:DocumentObject):ErrorsOr<ServeSettings>{
+    const port=ownOr(doc,'port',defaultServeSettings.port);
+    return validServePort(port)?value({port}):errors('serve.port must be an integer from 1 to 65535');
+}
+
 /** Each section owns its validation and defaults. Keep the original
  * first-failing section order (unknown keys within a section remain grouped). */
 export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr<RuntimeConfig>{
@@ -136,6 +144,8 @@ export function parseRuntimeConfig(input:unknown,defaultWorkers:number):ErrorsOr
     if(isErrors(session))return session;
     const sessionHistory=flatMapErrorsOr(section(doc,'sessionHistory',['incompleteTimeoutMinutes']),historySettings);
     if(isErrors(sessionHistory))return sessionHistory;
-    return value({local:local.value.local,patches:patches.value,session:session.value,sessionHistory:sessionHistory.value,
+    const serve=flatMapErrorsOr(section(doc,'serve',['port']),serveSettings);
+    if(isErrors(serve))return serve;
+    return value({serve:serve.value,local:local.value.local,patches:patches.value,session:session.value,sessionHistory:sessionHistory.value,
         workers:workers.value,workerSource:local.value.workerSource,...concurrency.value});
 }

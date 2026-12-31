@@ -20,6 +20,7 @@
     "@laoban/directory-walker-local": "workspace:*",
     "@laoban/errors": "workspace:*",
     "@laoban/filesystem-local": "workspace:*",
+    "@laoban/gui": "workspace:*",
     "@laoban/module-discovery": "workspace:*",
     "@laoban/node-clipboard": "workspace:*",
     "@laoban/node-execution": "workspace:*",

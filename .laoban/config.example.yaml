@@ -29,3 +29,7 @@ session:
 #   heartbeatMs: 2000
 #   expiryMs: 30000
 #   pollMs: 500
+
+# Local read-only engineering workbench (loopback only)
+# serve:
+#   port: 8090

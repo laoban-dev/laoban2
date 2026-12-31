@@ -4,4 +4,7 @@ packages:
   - modules/commands/*
   - modules/utils/*
   - modules/cli
+  - modules/gui
+allowBuilds:
+  esbuild: true
 tag: latest

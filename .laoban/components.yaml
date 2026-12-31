@@ -21,3 +21,8 @@ cli:
   - execution
   - foundation
   - workspace
+  - gui
+gui:
+  description: Browser workbench and HTTP delivery adapter
+  dependsOn:
+  - configuration
