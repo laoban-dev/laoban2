@@ -30,7 +30,7 @@ export async function poolManagementDefaults(o:{management?:string;key?:string;e
     const p=await discoverPool();
     const management=o.management??p?.management.directory;
     const ownPool=!!p&&(!o.management||o.management===p.management.directory||o.management===p.management.unc);
-    if(ownPool&&!o.evidenceKey&&!await poolConfigured(p))throw Error('No signed remote manager pool configured. Use admin worker list for direct workers.');
+    if(ownPool&&!o.evidenceKey&&!await poolConfigured(p))throw Error('No signed remote manager pool configured. Use admin worker list for ordinary workers.');
     const evidenceKey=o.evidenceKey??(ownPool?p.keys.evidencePublic:undefined);
     const key=o.key??(ownPool?p.keys.control:undefined);
     if(!management)throw Error('Missing --management (or initialize the local worker pool)');

@@ -21,13 +21,13 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
     const evidenceKey={flags:'--evidence-key <path>',description:'Trusted manager evidence public key',settings:{required:true}};
     const key={flags:'--key <path>',description:'Trusted management signing private key',settings:{required:true}};
     const report=(result:{worker:string;status:string;message:string})=>output(result.worker+' '+result.status+': '+result.message+'\n');
-    registerCommand(cli,worker,{name:'setup',description:'Install, start and verify a worker on a shared filesystem (no enrolment)',
+    registerCommand(cli,worker,{name:'setup-service',description:'Low-level: install a managed Windows service worker',
         options:[{flags:'--directory <path>',description:'Worker communication UNC share',settings:{required:true}},
             {flags:'--name <name>',description:'Worker name (default: computer name)'},
             {flags:'--smb-user <user>',description:'Restricted SMB account; prompt for password securely'},
             {flags:'--winsw-path <path>',description:'Optional trusted local WinSW executable'}],
         action:async(_args:[],o:{directory?:string;name?:string;smbUser?:string;winSwPath?:string})=>setupWorker(o,output,error)});
-    registerCommand(cli,worker,{name:'install-service',description:'Low-level: install local worker and manager services (use setup for normal installation)',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
+    registerCommand(cli,worker,{name:'install-service',description:'Low-level: install local worker and manager services (use worker setup for ordinary sign-in workers)',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
         action:async(_args:[],o:Options)=>installMachine(await loadMachine(o.config),o.version!,access)});
     registerCommand(cli,worker,{name:'uninstall-service',description:'Low-level: drain and uninstall both local services',options:[localConfig],
         action:async(_args:[],o:Options)=>uninstallMachine(await loadMachine(machineConfigPath(o.config)),access)});

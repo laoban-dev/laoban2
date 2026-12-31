@@ -1,4 +1,4 @@
-import {defaultPool} from '@laoban/node-manager';
+import {defaultPool,setupLoginWorker} from '@laoban/node-manager';
 import {poolCommunicationDefault} from './worker-pool';
 import {registerWorkerManagement} from './worker-management';
 import {showWorkerLog} from './worker-log';
@@ -18,7 +18,7 @@ import {awaitJob,discoverWorkers,validId} from '@laoban/worker';
 import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
 import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
 
-export const nativeWorkerServices={discoverPool:()=>defaultPool(),workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),observeWorkerStore:(root:string)=>observeLocalWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
+export const nativeWorkerServices={setupLoginWorker,discoverPool:()=>defaultPool(),workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),observeWorkerStore:(root:string)=>observeLocalWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
     startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string|undefined,runtime:RuntimeConfig|undefined,launch:WorkerScriptLauncher)=>{
         const concurrency={localWorkers:runtime?.local.workers??1,
             ...(runtime?.pnpmWorkspaceConcurrency?{pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency}:{}),
@@ -49,6 +49,10 @@ function requireProjectName(config:unknown):string{
 type Options={directory?:string;config?:string;name?:string;registrationId?:string;cacheDirectory?:string;json?:boolean;follow?:boolean;jcl?:string};
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
     const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
+    registerCommand(cli,worker,{name:'setup',description:'Start a worker now and automatically at Windows sign-in using your account',
+        options:[{flags:'--directory <path>',description:'Shared communication folder or host name (prompted once if unknown)'}],
+        action:async(_args:[],o:{directory?:string})=>s.setupLoginWorker(o.directory,
+            ()=>poolCommunicationDefault(undefined,s.discoverPool),s.workerStore,s.output)});
     registerWorkerManagement(cli,worker,s.output,s.error,s.discoverPool);
     const options=[{flags:'--directory <path>',description:'Start workspace discovery here'},
         {flags:'--config <path>',description:'Explicit machine runtime configuration (no workspace discovery required)'}];

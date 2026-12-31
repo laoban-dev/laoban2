@@ -12,3 +12,4 @@ export * from './pool-readiness';
 export * from './worker-setup';
 export {windowsAdministrator} from './pool-network';
 export * from './elevation';
+export * from './login-worker';

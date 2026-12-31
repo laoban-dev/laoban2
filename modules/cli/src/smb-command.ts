@@ -6,15 +6,15 @@ import {nativePoolOptions,setupWorkerAccess,setupPoolSmb,previewPoolSmb,poolSmbS
  * composes the same provisioning operation; no service or key work here. */
 export function registerSmbCommands<C>(cli:CliTypeclass<C>,admin:C,output:(text:string)=>void):void{
     const smb=cli.command(admin,'smb');cli.description(smb,'Manage the local Laoban SMB shares and firewall');
-    registerCommand(cli,smb,{name:'setup',description:'Create owned communication and management SMB shares without initializing worker trust',
+    registerCommand(cli,smb,{name:'setup',description:'Create owned filesystem shares and private-network firewall rule',
         options:[{flags:'--dry-run',description:'Show planned changes and elevation status without changing Windows'}],
         action:async(_args:[],o:{dryRun?:boolean})=>{
             const options={...nativePoolOptions(),report:(message:string)=>output(message+'\n')};
             if(o.dryRun)return previewPoolSmb(options);
             const p=await setupPoolSmb(options);
-            output('SMB shares ready: '+p.communication.unc+' and '+p.management.unc+'\nFor workgroup workers, run laoban admin smb access once.\n');
+            output('SMB shares ready: '+p.communication.unc+' and '+p.management.unc+'\n');
         }});
-    registerCommand(cli,smb,{name:'access',description:'Create or reuse one restricted execution-share account for workgroup workers',
+    registerCommand(cli,smb,{name:'access',description:'Advanced: create a restricted SMB identity for managed Windows services',
         action:async()=>{const access=await setupWorkerAccess({...nativePoolOptions(),report:message=>output(message+'\n')});
             output('Worker SMB user: '+access.user+'\nPassword is in protected local file: '+access.file+'\n');}});
     registerCommand(cli,smb,{name:'status',description:'Inspect owned shares and private-network firewall rule',

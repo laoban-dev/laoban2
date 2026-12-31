@@ -7,7 +7,7 @@ import {runPoolPowerShell} from './pool-powershell';
 import type {PowerShellInput} from './pool-powershell';
 interface Credential {readonly user:string;readonly password:string}
 export const serviceCredentialFile=(root:string,manager:boolean)=>manager?join(root,'manager-private','network.json'):join(root,'worker-network.json');
-async function probe(directory:string):Promise<void>{
+export async function probeWorkerDirectory(directory:string):Promise<void>{
     const file=join(directory,'.laoban-probe-'+randomUUID()),next=file+'.renamed';
     try{
         await writeFile(file,'probe',{flag:'wx'});
@@ -18,7 +18,7 @@ async function probe(directory:string):Promise<void>{
 /** Called by the actual service process (and the worker stop command).
  * Mapping is scoped to the service logon session; no global or persistent drive
  * mappings, guest auth, or secret-bearing command-line arguments. */
-export async function connectMachineShares(m:Machine,manager:boolean,run:PowerShellInput=runPoolPowerShell,verify=probe):Promise<void>{
+export async function connectMachineShares(m:Machine,manager:boolean,run:PowerShellInput=runPoolPowerShell,verify=probeWorkerDirectory):Promise<void>{
     const credential=await readJson<Credential>(serviceCredentialFile(m.root,manager));
     if(!credential)return; // existing domain / manually configured installations
     if(typeof credential.user!=='string'||!credential.user||typeof credential.password!=='string'||!credential.password)

@@ -71,7 +71,7 @@ function Get-InstallerVersion([string]$Version,[string]$Prefix,$Toolchain) {
         $candidate = $tags.$tag
         if ($candidate -match '^2\.(?:[4-9]|[1-9]\d+)\.\d+(-[0-9A-Za-z.-]+)?$') { return $candidate }
     }
-    throw 'No published Laoban 2.4+ worker release found; publish the matching Laoban and worker-manager packages first.'
+    throw 'No published Laoban 2.4+ worker release found; publish Laoban first.'
 }
 function Install-LaobanCli([string]$Version,[string]$Pnpm) {
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()

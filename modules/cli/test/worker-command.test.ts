@@ -123,3 +123,21 @@ test('explicit machine configuration works outside a project; paths resolve besi
     const invalid=await runCli(root,['admin','worker','list',...config],overrides);
     assert.equal(invalid.status,1);assert.match(invalid.stderr,/workers/);
 });
+
+test('an active SMB-only host discovers ordinary workers without signing keys or an enrolment',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-smb-only-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    await mkdir(join(root,'.laoban'));await writeFile(join(root,'.laoban','laoban.yaml'),'name: worker-test\n');
+    const pool=join(root,'pool'),shared=join(pool,'communication');
+    await mkdir(shared,{recursive:true});
+    await writeFile(join(pool,'pool.json'),JSON.stringify({version:1,id:'12345678-1234-1234-1234-123456789abc',host:'DEVPC'}));
+    const discoverPool=()=>defaultPool(pool);
+    const started=await runCli(root,['admin','worker','start','--name','PC1'],{discoverPool,
+        workerRegistration:name=>({id:'worker-pc1',name:name!}),
+        startWorker:async(store,reg,_config,onStart)=>{await store.publish(reg,{timestamp:Date.now(),status:'idle',execution:true});onStart();}
+    });
+    assert.equal(started.status,0,started.stderr);
+    const list=await runCli(root,['admin','worker','list'],{discoverPool});
+    assert.equal(list.status,0,list.stderr);assert.match(list.stdout,/PC1.*idle/);
+    const manager=await runCli(root,['admin','worker','manager','list'],{discoverPool});
+    assert.notEqual(manager.status,0);assert.match(manager.stderr,/Use admin worker list for ordinary workers/);
+});

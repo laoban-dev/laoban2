@@ -34,7 +34,7 @@ async function poolActive(pool:Pool):Promise<boolean>{
 /** Execution discovery needs only the owned SMB shares, not manager signing keys. */
 export async function defaultPool(root=nativePoolRoot()):Promise<Pool|undefined>{
     const pool=root?await readPool(root,'discovery'):undefined;
-    return pool&&await smbEnabled(pool.root)?pool:undefined;
+    return pool&&await smbEnabled(pool.root)&&await exists(pool.communication.directory)?pool:undefined;
 }
 async function ensureKeys(privatePath:string,publicPath:string):Promise<void>{
     if(!await exists(privatePath)){

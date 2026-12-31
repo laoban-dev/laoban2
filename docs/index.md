@@ -46,8 +46,7 @@ laoban admin onboard start --clip
 ### Install Windows workers
 
 [Install a Windows worker](worker-installation.html) — copyable PowerShell
-commands to provision the share host, enrol fresh PCs, install services and
-verify a managed worker pool.
+commands: install Laoban, prepare a share host, or start a worker from a fresh PC.
 
 ### Working in a project already using Laoban
 
