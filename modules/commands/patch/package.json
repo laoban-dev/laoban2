@@ -12,6 +12,7 @@
     "@laoban/observability": "workspace:*",
     "@laoban/records": "workspace:*",
     "@laoban/runtime-config": "workspace:*",
+    "@laoban/script-config": "workspace:*",
     "@laoban/session": "workspace:*"
   },
   "devDependencies": {

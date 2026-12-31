@@ -16,7 +16,7 @@ test('actual application command description and handler tested without Commande
     registerCommands(memoryCli,root,{formats:testFormats,cwd:()=>'/cwd',output:output.write,error:()=>{},loadWorkspace:async()=>{throw Error('not knowledge')},configFiles:{},loadProject:async()=>{throw Error('must not load')},zip:async(ctx,directory)=>{
         calls.push(directory);assert.equal(ctx.metrics('files').enabled,false);increment(ctx.metrics('zip'),'demo');
     }});
-    assert.deepEqual(root.children.filter(c=>!c.hidden).map(c=>c.name),['task','patch','admin','version','serve','run']);
+    assert.deepEqual(root.children.filter(c=>!c.hidden).map(c=>c.name),['task','patch','release','admin','version','serve','run']);
     const admin=root.children.find(c=>c.name==='admin');
     for(const name of ['zip','init','clean','debt','config','update','log']){
         assert.equal(root.children.find(c=>c.name===name).hidden,true);

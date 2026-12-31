@@ -427,3 +427,10 @@ export {registerOnboardCommands} from './onboard-command';
 export type {OnboardAccess,OnboardServices} from './onboard-command';
 
 export {deliveryInspectionQuery} from './inspection';
+export {registerReleaseCommands} from './releases/command';
+export type {ReleaseCommandServices} from './releases/command';
+export {acquireReleaseHistory} from './releases/acquire';
+export type {ReleaseAccess} from './releases/acquire';
+export {releaseHistory,releaseTags} from './releases/history';
+export type {ReleaseHistory,ReleaseSnapshot,ReleaseComparison,ReleaseTag,ReleaseCommit,Release} from './releases/history';
+export {releaseNotesPrompt} from './releases/presentation';

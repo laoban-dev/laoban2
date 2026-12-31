@@ -14,6 +14,7 @@ links:
 - '@laoban/observability'
 - '@laoban/records'
 - '@laoban/runtime-config'
+- '@laoban/script-config'
 - '@laoban/session'
 devLinks:
 - '@laoban/command-zip'

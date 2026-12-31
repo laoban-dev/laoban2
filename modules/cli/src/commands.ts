@@ -40,13 +40,13 @@ import {createLocalWalker} from '@laoban/directory-walker-local';
 import {nativePathOperations,localFileAccess,inspectLocalPath,inspectLocalFileRevision,inspectLocalTarget,readLocalDirectoryEntries,readLocalTextFile,readLocalBinaryFile,replaceLocalTextFile,createLocalTextFile,renameLocalFile} from '@laoban/filesystem-local';
 import {createLocalModuleServices} from '@laoban/module-discovery/local';
 import {createLocalInit,nativeInitServices} from '@laoban/node-init';
-import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess,profileGitProcesses,nativeOnboardGit} from '@laoban/node-git';
+import {gitProjectRoot,localGitChanges,localGitSnapshot,nativeDeliveryAccess,localReleaseTags,profileGitProcesses,nativeOnboardGit} from '@laoban/node-git';
 import {copyLocalClipboard} from '@laoban/node-clipboard';
 import {localUpdateAccess,localMigrationAccess,localPackageManagerMigrationAccess} from '@laoban/node-generation';
 import {localFiles,zipWriter,decodeArchive,archiveContainsMember} from '@laoban/zip-io';
 import {localSessionStore,localInstanceLogStore,localObservationStore,localLogPaths,localSessionEnvironment,decodeLocalOutput,localSessionHistorySnapshotStore} from '@laoban/node-session';
-import {registerPatchCommands,patchSessions,compactDeliveryHistoryRecord,registerOnboardCommands} from '@laoban/command-patch';
-import type {PatchServices,OnboardAccess} from '@laoban/command-patch';
+import {registerPatchCommands,registerReleaseCommands,patchSessions,compactDeliveryHistoryRecord,registerOnboardCommands} from '@laoban/command-patch';
+import type {PatchServices,OnboardAccess,ReleaseCommandServices} from '@laoban/command-patch';
 import {standardFileFormats} from '@laoban/config-discovery';
 import {yamlFileFormat} from '@laoban/yaml-format';
 import type {StructuredFileFormats} from '@laoban/config-discovery';
@@ -54,13 +54,14 @@ import {filesystemSessionData,withIncompleteSessionTimeout} from '@laoban/sessio
 import type {ByteOutput} from '@laoban/session';
 
 export type CommandServices=WorkerCommandServices & ZipCommandServices & InitCommandServices & CleanCommandServices &
-    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'|'impactService'> & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter;readonly onboard:OnboardAccess;readonly serveWorkbench:(request:WorkbenchRequest)=>Promise<void>};
+    Pick<PatchServices,'patchAccess'|'decodeDelivery'|'hasDeliveryManifest'|'rebaseArchive'|'impactService'> & ReleaseCommandServices & InspectCommandServices & MigrationCommandServices & UpdateCommandServices & ScriptCommandServices & Omit<HistoryCommandServices,'list'> & {readonly copyToClipboard?:ClipboardWriter;readonly onboard:OnboardAccess;readonly serveWorkbench:(request:WorkbenchRequest)=>Promise<void>};
 
 export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandServices):void{
     for(const option of observationOptions)cli.option(root,option.flags,option.description);
     cli.option(root,'--clip','Copy output to clipboard');
     const patches={...services,...patchSessions(services)};
     registerPatchCommands(cli,root,patches);
+    registerReleaseCommands(cli,root,services);
     const admin=cli.command(root,'admin');
     cli.description(admin,'Inspect and maintain Laoban projects');
     registerOnboardCommands(cli,root,admin,patches);
@@ -114,7 +115,8 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const inspect=nativeInspectServices(localFileAccess,discoverLocalProject,loadWorkspace,formats,executors.syntax);
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
-    const services:CommandServices={...nativeWorkerServices,discoverPool,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess:nativeDeliveryAccess(gitProjectRoot),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
+    const patchAccess=nativeDeliveryAccess(gitProjectRoot);
+    const services:CommandServices={...nativeWorkerServices,discoverPool,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess,releaseAccess:{...patchAccess,releaseTags:localReleaseTags},decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:async(context,directory,handover)=>{
             const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
             if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){

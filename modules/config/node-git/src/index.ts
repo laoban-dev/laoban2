@@ -73,3 +73,5 @@ export * from './impact-source';
 export {profileGitProcesses} from './process-profile';
 
 export {nativeOnboardGit} from './onboard';
+
+export {localReleaseTags} from './release-tags';

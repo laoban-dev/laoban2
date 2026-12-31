@@ -1050,3 +1050,15 @@ verification facts, inbox and live attention rows consume that same
 assessment (including the rule name); the planner's JSON evidence exposes
 the winning rule. The assessment is derived, not a new persistent record.
 Standalone checks and existing decision chains retain their own rules.
+
+## Release history
+
+The read-only `release history`, `release show <version>`, `release changes
+[--since <version>]` and `release patch <number>` commands reuse Git delivery
+trailers and exact-revision ancestry. They do not depend on the inbox,
+sessions, a Laoban project manifest or a new database. All commands support
+`--json` and the existing global `--clip`. `release changes --prompt --clip`
+provides every full commit description to an AI, even if there are no delivery
+trailers. A shallow clone or missing local tags can limit historical evidence.
+The release model and acquisition port are exported independently of CLI
+rendering for future UI and documentation consumers.

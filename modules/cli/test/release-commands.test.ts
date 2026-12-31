@@ -1,0 +1,72 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {runCli} from '../test-support/cli-fixture';
+
+test('release commands use local Git alone, retain complete messages and copy prompt without writes',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-release-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const git=(...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+    const commit=(message:string)=>{git('commit','--allow-empty','-m',message);return git('rev-parse','HEAD');};
+    git('init','-q','-b','main');git('config','user.name','Tester');git('config','user.email','test@example.invalid');git('config','commit.gpgSign','false');
+    const initial=commit('initial');git('tag','v1.0.0');
+    const legacy=commit('fix: older delivery\n\nOld explanation\n\nDevelopment-Thread: test\nChange-Id: old\nChange-Attempt: 1');
+    const integrated=commit('feat: new delivery\n\nNew explanation\n\nDevelopment-Thread: test\nChange-Id: new\nChange-Attempt: 1\nPatch-Number: 300\nDelivery-Zip: new.zip');
+    git('tag','-a','v2.0.0','-m','Release 2.0.0');git('tag','laoban/thread/test');git('tag','vnot-a-version');
+    const manual=commit('docs: manually edited\n\nManual explanation');
+    const pending=commit('fix: pending\n\nDevelopment-Thread: test\nChange-Id: pending\nChange-Attempt: 1\nPatch-Number: 301\nDelivery-Zip: pending.zip');
+    git('checkout','-qb','maintenance',initial);
+    const maintenance=commit('fix: maintenance branch');git('tag','v1.0.1');git('checkout','-q','main');
+    await mkdir(join(root,'nested'));await writeFile(join(root,'dirty.txt'),'uncommitted');
+    const before=git('status','--porcelain');
+    const run=async(...args:string[])=>{
+        const result=await runCli(root,['release',...args]);assert.equal(result.status,0,result.stderr);return result.stdout;
+    };
+    const history=JSON.parse(await run('history','--json'));
+    assert.equal(history.releases.length,3);
+    assert.equal(history.releases.find((r:{version:string})=>r.version==='1.0.1').reachableFromHead,false);
+    assert.deepEqual(JSON.parse(await run('show','1.0.1','--json')).commits.map((c:{revision:string})=>c.revision),[maintenance]);
+    assert.equal(history.releases.find((r:{version:string})=>r.version==='2.0.0').revision,integrated);
+    const show=JSON.parse(await run('show','2.0.0','--json'));
+    assert.equal(show.baseline.revision,initial);
+    assert.deepEqual(new Set(show.commits.map((c:{revision:string})=>c.revision)),new Set([legacy,integrated]));
+    const changes=JSON.parse(await run('changes','--json','--directory',join(root,'nested')));
+    assert.deepEqual(new Set(changes.commits.map((c:{revision:string})=>c.revision)),new Set([manual,pending]));
+    assert.equal(changes.dirty,true);
+    assert.match(await run('patch','300'),/First ancestral release\(s\): v2.0.0/);
+    assert.match(await run('patch','301'),/no containing local release tag/);
+    assert.match(await run('patch','999'),/No matching patch number in available Git history/);
+    const copied:string[]=[];
+    const result=await runCli(root,['release','changes','--since','1.0.0','--prompt','--clip'],{copyToClipboard:async text=>{copied.push(text);}});
+    assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(copied,[result.stdout]);
+    assert.match(result.stdout,/Manual explanation/);
+    assert.match(result.stdout,/Old explanation/);
+    assert.match(result.stdout,/New explanation/);
+    assert.equal(git('status','--porcelain'),before);
+    assert.equal(git('rev-parse','HEAD'),pending);
+    assert.notEqual((await runCli(root,['release','patch','NaN'])).status,0);
+    assert.notEqual((await runCli(root,['release','show','7.0.0'])).status,0);
+    assert.match((await runCli(root,['release','changes','--since','1.0.1'])).stderr,/not an ancestor/);
+    assert.notEqual((await runCli(root,['release','changes','--json','--prompt'])).status,0);
+});
+
+test('shallow repository reports partial evidence rather than known absence',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-release-shallow-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const origin=join(root,'origin'),clone=join(root,'clone');await mkdir(origin);
+    const git=(directory:string,...args:string[])=>execFileSync('git',['-C',directory,...args],{encoding:'utf8'}).trim();
+    git(origin,'init','-q','-b','main');git(origin,'config','user.name','Tester');git(origin,'config','user.email','test@example.invalid');git(origin,'config','commit.gpgSign','false');
+    git(origin,'commit','--allow-empty','-m','previous commit');git(origin,'tag','v1.0.0');
+    git(origin,'commit','--allow-empty','-m','latest commit');
+    // file: URL forces actual shallow transport rather than a local hardlink.
+    const {pathToFileURL}=await import('node:url');
+    git(root,'clone','--quiet','--depth','1',pathToFileURL(origin).href,clone);
+    const result=await runCli(clone,['release','changes','--json']);
+    assert.equal(result.status,0,result.stderr);
+    const data=JSON.parse(result.stdout);
+    assert.equal(data.complete,false);assert.equal(data.baseline,null);
+    assert.equal(data.commits.length,1);
+    assert.match((await runCli(clone,['release','patch','300'])).stdout,/Shallow Git history/);
+});

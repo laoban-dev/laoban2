@@ -943,6 +943,41 @@ manifests are required to bootstrap `pnpm install` from a fresh clone.
 
 ## Publishing Laoban
 
+### Inspect release history
+
+```powershell
+laoban release history
+laoban release show 2.4.0
+laoban release changes
+laoban release changes --since 2.3.0
+laoban release patch 300
+laoban release changes --since 2.3.0 --prompt --clip
+```
+
+These read-only commands use local Git history and `v<SemVer>` tags (annotated or
+lightweight); they do not fetch tags, contact npm or change the working tree.
+They also work in Git repositories without Laoban configuration. History lists
+all local release tags, including other branches. Changes compares HEAD with the
+nearest reachable release; show compares a specific release with its nearest
+strictly ancestral release (same-revision aliases are not earlier code). With
+multiple equally recent ancestors, the most recently dated tag is selected
+and the alternatives are reported; use an explicit ancestral `--since` to
+choose a different boundary. Without a previous tag, all available ancestral
+commits are included. Shallow history is flagged as incomplete.
+
+Patch lookup identifies commits by recorded patch numbers, reports all
+containing local releases and their earliest ancestral tags, and distinguishes
+unreleased commits from missing metadata. Local tags establish source
+membership, not registry visibility or whether a later commit reverted a
+change. Historical deliveries may not have patch numbers or ZIP names;
+ordinary commits are also included in every change range.
+
+Use `--json` for complete structured records and full commit messages.
+`release changes --prompt --clip` copies the range as an AI release-note prompt,
+including commits without delivery trailers. Review the generated notes before
+publication; this command does not generate or publish notes itself.
+Uncommitted changes are excluded and flagged.
+
 ### One release version
 
 The single release source is the authored `.laoban/version.yaml`, committed

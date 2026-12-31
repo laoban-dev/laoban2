@@ -959,6 +959,9 @@ importers:
       '@laoban/runtime-config':
         specifier: workspace:*
         version: link:../../config/runtime
+      '@laoban/script-config':
+        specifier: workspace:*
+        version: link:../../config/scripts
       '@laoban/session':
         specifier: workspace:*
         version: link:../../capabilities/session

@@ -31,11 +31,7 @@ export function containsChange(messages:readonly string[],m:ChangeManifest):bool
 export function containsSupersession(messages:readonly string[],m:ChangeManifest):boolean {
     return messages.some(raw=>{
         const footer=commitTrailers(raw);
-        const trailer=(name:string)=>{
-            const lines=footer.filter(line=>line.startsWith(name+': '));
-            return lines.length===1?lines[0]!.slice(name.length+2):undefined;
-        };
-        const thread=trailer('Development-Thread'),change=trailer('Change-Id'),attempt=trailer('Change-Attempt');
+        const thread=singleTrailer(footer,'Development-Thread'),change=singleTrailer(footer,'Change-Id'),attempt=singleTrailer(footer,'Change-Attempt');
         return id(thread)&&id(change)&&typeof attempt==='string'&&/^[1-9]\d*$/.test(attempt)&&positive(Number(attempt))&&
             logicalKey({thread:{id:thread},change:{id:change}})!==logicalKey(m)&&footer.includes('Supersedes: '+logicalKey(m));
     });
@@ -43,15 +39,23 @@ export function containsSupersession(messages:readonly string[],m:ChangeManifest
 
 export const subject=(text:string)=>text.trim().split(/\r?\n/)[0]??'';
 
+const trailerValues=(footer:readonly string[],name:string)=>footer.filter(line=>line.startsWith(name+': ')).map(line=>line.slice(name.length+2));
+const singleTrailer=(footer:readonly string[],name:string)=>{
+    const values=trailerValues(footer,name);
+    return values.length===1?values[0]:undefined;
+};
+
 /** The authored message excludes only an actual delivery trailer paragraph. */
 export function deliveryCommitDetails(raw:string){
-    const footer=commitTrailers(raw);
-    const thread=footer.find(line=>line.startsWith('Development-Thread: '))?.slice('Development-Thread: '.length);
-    const change=footer.find(line=>line.startsWith('Change-Id: '))?.slice('Change-Id: '.length);
-    const attempt=Number(footer.find(line=>line.startsWith('Change-Attempt: '))?.slice('Change-Attempt: '.length));
+    const message=raw.replace(/\r\n/g,'\n').trim(),footer=commitTrailers(message);
+    const thread=singleTrailer(footer,'Development-Thread'),change=singleTrailer(footer,'Change-Id');
+    const attempt=Number(singleTrailer(footer,'Change-Attempt'));
     if(!id(thread)||!id(change)||!positive(attempt))return undefined;
-    const patchNumber=Number(footer.find(line=>line.startsWith('Patch-Number: '))?.slice(14));
-    const filename=footer.find(line=>line.startsWith('Delivery-Zip: '))?.slice(14);
-    const end=raw.trim().lastIndexOf(footer.join('\n'));
-    return {...(positive(patchNumber)&&nonblank(filename)?{patchNumber,filename}:{}),thread,change,attempt,key:thread+'/'+change,message:end>=0?raw.slice(0,end).trim():raw.trim()};
+    const patchNumber=Number(singleTrailer(footer,'Patch-Number'));
+    const filename=singleTrailer(footer,'Delivery-Zip');
+    const end=message.lastIndexOf(footer.join('\n'));
+    const supersedes=trailerValues(footer,'Supersedes'),resolves=trailerValues(footer,'Resolves');
+    return {...(positive(patchNumber)?{patchNumber}:{}),...(nonblank(filename)?{filename}:{}),
+        ...(supersedes.length?{supersedes}:{}),...(resolves.length?{resolves}:{}),
+        thread,change,attempt,key:thread+'/'+change,message:end>=0?message.slice(0,end).trim():message};
 }

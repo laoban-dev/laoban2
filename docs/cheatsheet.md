@@ -190,6 +190,11 @@ commit. Review incoming deliveries before receiving them.
 | `laoban admin update --minor --dry-run` | Preview a coordinated version bump |
 | `laoban admin update --minor` | Bump the minor version and regenerate managed files |
 | `laoban admin update --major` | Bump the major version |
+| `laoban release history` | List local version tags and revisions |
+| `laoban release show 2.4.0` | Inspect the changes introduced by a tagged release |
+| `laoban release changes --since 2.3.0` | Compare HEAD with an earlier release |
+| `laoban release patch 300` | Find local releases containing the recorded patch |
+| `laoban release changes --prompt --clip` | Copy all commit descriptions as AI release-note input |
 | `laoban publish --dry-run` | Preview the configured publication workflow |
 | `laoban publish` | Execute publication (including configured Git and registry effects) |
 | `laoban verifyPublish --build` | Check published versions for eligible packages |
