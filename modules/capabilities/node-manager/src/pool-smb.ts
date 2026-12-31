@@ -6,6 +6,8 @@ import {preparePoolNetwork,removePoolNetwork,shareSetupDescription,firewallSetup
 import type {PoolDefinition,PoolNetwork} from '@laoban/manager';
 import {missing,readJson,writeLocalOnce} from './files';
 import {protectPoolDirectory,windowsPoolNetwork,windowsAdministrator} from './pool-network';
+import {administratorRequired,reportElevation,requireElevation} from './elevation';
+import type {ElevationOptions} from './elevation';
 
 interface PoolIdentity {readonly version:1;readonly id:string;readonly host:string}
 export interface Pool extends PoolDefinition {
@@ -13,13 +15,11 @@ export interface Pool extends PoolDefinition {
     readonly host:string;
     readonly keys:{readonly control:string;readonly controlPublic:string;readonly evidence:string;readonly evidencePublic:string};
 }
-export interface PoolOptions {
+export interface PoolOptions extends ElevationOptions {
     readonly root:string;
     readonly host:string;
     readonly network:PoolNetwork;
     readonly protect:(directory:string)=>Promise<void>;
-    readonly administrator?:()=>Promise<boolean>;
-    readonly report?:(message:string)=>void;
 }
 const marker=(root:string)=>join(root,'pool.json');
 export const nativePoolRoot=()=>process.platform==='win32'&&process.env.ProgramData?join(process.env.ProgramData,'LaobanPool'):undefined;
@@ -61,17 +61,6 @@ export async function ensureDirectory(path:string):Promise<void>{
     await mkdir(path,{recursive:true});await ordinaryDirectory(path);
 }
 
-const administratorRequired='Run PowerShell as Administrator, then retry.';
-async function reportElevation(options:PoolOptions):Promise<boolean>{
-    if(!options.administrator)return true;
-    options.report?.('Checking Windows administrator privileges');
-    const elevated=await options.administrator();
-    options.report?.('Windows administrator privileges: '+(elevated?'yes':'no'));
-    return elevated;
-}
-async function requireElevation(options:PoolOptions):Promise<void>{
-    if(!await reportElevation(options))throw Error(administratorRequired+' No changes were made.');
-}
 async function setupRoot(options:PoolOptions){
     const root=resolve(options.root);
     if(!hostName(options.host))throw Error('Use a valid Windows computer name');
@@ -141,10 +130,13 @@ export async function poolSmbStatus(options:PoolOptions){
     if(!pool)return {initialized:false};
     return {initialized:true,host:pool.host,active:await smbEnabled(pool.root),...await inspectPoolSmb(options,pool)};
 }
-export async function removePoolSmb(options:PoolOptions):Promise<void>{
+export async function removePoolSmb(options:PoolOptions,beforeRemoval?:(pool:Pool)=>Promise<void>):Promise<Pool|undefined>{
+    await requireElevation(options);
     const pool=await readPool(options.root);
     if(!pool)return;
     if(pool.host.toLowerCase()!==options.host.toLowerCase())throw Error('Pool belongs to a different host');
+    await beforeRemoval?.(pool);
     await writeLocalOnce(join(pool.root,'smb-disabled.json'),{disabled:true});
     await removePoolNetwork(options.network,pool);
+    return pool;
 }

@@ -1,19 +1,20 @@
 import {registerWorkerPool,registerPoolManagementCommand} from './worker-pool';
 import type {DiscoverPool} from './worker-pool';
 import type {CliTypeclass,CliArgumentValue,CommandDefinition} from '@laoban/cli-transport';
-import {setupWorker,loadMachine,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
+import {windowsAdministrator,setupWorker,loadMachine,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
 import {valueOrThrow} from '@laoban/errors';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
 import {localWorkerStore,acquireManagerOwnership} from '@laoban/node-worker';
 import {createWinSwServiceManager} from '@laoban/node-service';
 import type {ManagerAccess} from '@laoban/node-manager';
-const access:ManagerAccess={rename:renameLocalFile,acquireOwnership:acquireManagerOwnership,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
+const nativeAccess:ManagerAccess={rename:renameLocalFile,acquireOwnership:acquireManagerOwnership,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
 
 type Options={config:string;management:string;version?:string;key:string;evidenceKey:string;all?:boolean;json?:boolean};
 export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:(text:string)=>void,error:(text:string)=>void,discoverPool:DiscoverPool):void{
     const registerCommand=<A extends readonly CliArgumentValue[],O extends object>(cli:CliTypeclass<C>,parent:C,spec:CommandDefinition<A,O>)=>
         registerPoolManagementCommand(cli,parent,spec,discoverPool);
+    const access:ManagerAccess={...nativeAccess,administrator:windowsAdministrator,report:message=>output(message+'\n')};
     const config={flags:'--config <path>',description:'Manager machine JSON configuration',settings:{required:true}};
     const management={flags:'--management <path>',description:'Trusted management communication directory',settings:{required:true}};
     const evidenceKey={flags:'--evidence-key <path>',description:'Trusted manager evidence public key',settings:{required:true}};

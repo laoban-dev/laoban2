@@ -278,6 +278,40 @@ test('SMB preview and setup refuse to adopt a nonempty foreign directory',async 
     assert.deepEqual(f.trace,[]);assert.equal(f.shares.size,0);
 });
 
+test('unelevated pool administration never changes identity, enrolments, keys, SMB or accounts',async t=>{
+    const f=await fixture(t),messages:string[]=[];
+    const denied:PoolOptions={...f.options,administrator:async()=>false,report:s=>messages.push(s)};
+    const expected=/requires administrator privileges.*Run PowerShell as Administrator.*No changes were made/;
+    await assert.rejects(initPool(denied,f.setup),expected);
+    assert.deepEqual(await readdir(f.temp),['installer.ps1']);
+    assert.deepEqual(f.trace,[]);
+    await initPool(f.options,f.setup);
+    await enrolPoolWorker(f.options,'worker1',f.setup);
+    const before=await poolStatus(f.options),entries=(await readdir(f.root,{recursive:true})).sort();
+    const trace=[...f.trace],accounts=[...f.accounts],shares=[...f.shares];
+    const credentials=await readFile(join(f.root,'enrol','worker1','enrolment.json'));
+    for(const operation of [()=>enrolPoolWorker(denied,'worker2',f.setup),()=>removePool(denied),()=>removePoolSmb(denied)]){
+        messages.length=0;
+        await assert.rejects(operation(),expected);
+        assert.deepEqual(messages,['Checking Windows administrator privileges','Windows administrator privileges: no']);
+        assert.deepEqual((await readdir(f.root,{recursive:true})).sort(),entries);
+        assert.deepEqual(await poolStatus(denied),before);
+        assert.equal(messages.length,2);
+        assert.deepEqual(await readFile(join(f.root,'enrol','worker1','enrolment.json')),credentials);
+        assert.deepEqual(f.trace,trace);assert.deepEqual([...f.accounts],accounts);assert.deepEqual([...f.shares],shares);
+        assert.equal(f.disabled.size,0);
+    }
+});
+test('both installers check elevation using the common helper before their first changes',async()=>{
+    const ordinary=await readFile(await poolToolInstallerPath(),'utf8'),worker=await readFile(await poolBootstrapPath(),'utf8');
+    assert.match(ordinary,/function Assert-LaobanAdministrator/);
+    assert.match(ordinary,/IsInRole.*Administrator/);
+    assert.match(ordinary,/requires administrator privileges.*Run PowerShell as Administrator.*No changes were made/);
+    assert.match(ordinary,/\$ErrorActionPreference = 'Stop'\n    Assert-LaobanAdministrator\n    Install-LaobanCli/);
+    assert.match(worker,/\$ErrorActionPreference = 'Stop'\n\. \(Join-Path \$PSScriptRoot 'install-laoban.ps1'\)\nAssert-LaobanAdministrator/);
+    assert.ok(worker.indexOf('Assert-LaobanAdministrator')<worker.indexOf('New-Item -ItemType Directory'));
+});
+
 test('passive discovery ignores missing identity but never adopts foreign data or hides malformed identity',async t=>{
     const f=await fixture(t);
     assert.equal(await defaultPool(f.root),undefined);

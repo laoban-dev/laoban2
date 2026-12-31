@@ -1,3 +1,4 @@
+import {requireElevation} from './elevation';
 import {createPrivateKey,createPublicKey,randomBytes} from 'node:crypto';
 import {copyFile,lstat,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -86,6 +87,7 @@ export async function enrolPoolWorker(options:PoolOptions,name:string,setup:Enro
     if(!validName(name))throw Error('Enrolment requires a valid worker name');
     const release=checkedPoolRelease(setup);
     if(!(await lstat(setup.bootstrap)).isFile())throw Error('Expected an ordinary bootstrap script');
+    await requireElevation(options);
     const pool=await readPool(options.root);
     if(!pool||!await poolActive(pool))throw Error('Initialize the worker pool first');
     const destination=join(pool.root,'enrol',name);
@@ -139,11 +141,8 @@ export async function poolStatus(options:PoolOptions){
     return {initialized:true,active:await poolActive(pool),host:pool.host,...network,keys,workers,...(release?{release}:{})};
 }
 export async function removePool(options:PoolOptions):Promise<void>{
-    const pool=await readPool(options.root);
+    const pool=await removePoolSmb(options,p=>writeLocalOnce(join(p.root,'disabled.json'),{disabled:true}));
     if(!pool)return;
-    if(pool.host.toLowerCase()!==options.host.toLowerCase())throw Error('Pool belongs to a different host');
-    await writeLocalOnce(join(pool.root,'disabled.json'),{disabled:true});
-    await removePoolSmb(options);
     for(const e of await enrolled(pool)){
         await options.network.disableAccount(poolAccount(pool,e.workerCredential,false));
         await options.network.disableAccount(poolAccount(pool,e.managerCredential,true));

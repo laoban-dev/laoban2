@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 import {runCommander,runNodeCli} from '@laoban/cli-commander';
 import {registerCommand} from '@laoban/cli-transport';
-import {loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop,connectMachineShares,verifyMachine} from '@laoban/node-manager';
+import {windowsAdministrator,loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop,connectMachineShares,verifyMachine} from '@laoban/node-manager';
 import type {Machine} from '@laoban/node-manager';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
 import {localWorkerStore,acquireManagerOwnership} from '@laoban/node-worker';
 import {createWinSwServiceManager} from '@laoban/node-service';
 import type {ManagerAccess} from '@laoban/node-manager';
-const access:ManagerAccess={rename:renameLocalFile,acquireOwnership:acquireManagerOwnership,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
+const nativeAccess:ManagerAccess={rename:renameLocalFile,acquireOwnership:acquireManagerOwnership,workerStore:root=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),serviceManager:createWinSwServiceManager};
 
 runNodeCli(async(args,output)=>{
+    const access:ManagerAccess={...nativeAccess,administrator:windowsAdministrator,report:message=>output.writeOut(message+'\n')};
     let code=0;
     const result=await runCommander({name:'laoban-worker-manager',description:'Independent Laoban machine manager'},(cli,root)=>{
         const config={flags:'--config <path>',description:'Machine configuration',settings:{required:true}};

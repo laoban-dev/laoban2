@@ -1,12 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,rm,rename,readFile,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,rename,readFile,writeFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {errors,value} from '@laoban/errors';
-import {generateManagementKeys,evidenceCodec,filesystemManagerStore,signManagementRequest,runManager,requestManagerStop,recordWorkerExit,definition,installMachine,runWorkerRelease} from '../src';
+import {generateManagementKeys,evidenceCodec,filesystemManagerStore,signManagementRequest,runManager,requestManagerStop,recordWorkerExit,definition,installMachine,startMachine,uninstallMachine,runWorkerRelease} from '../src';
 import type {Machine,ManagerAccess} from '../src';
 
 async function fixture(t:import('node:test').TestContext){
@@ -131,4 +131,18 @@ test('managed launcher passes isolated generation only after registered child ex
         const generation=JSON.parse(await readFile(join(run,'cache-generation.json'),'utf8'));
         assert.equal(args[args.indexOf('--cache-directory')+1],join(run,generation.name));
     }finally{await writeFile(join(f.m.root,'exit-child'),'');assert.equal(await second,1);}
+});
+
+test('local machine mutations reject a non-administrator before staging releases or accessing services',async t=>{
+    const f=await fixture(t),messages:string[]=[];
+    const before=(await readdir(f.m.root,{recursive:true})).sort(),state=await readFile(join(f.m.root,'state.json'));
+    const denied:ManagerAccess={...f.access,administrator:async()=>false,report:m=>messages.push(m),
+        serviceManager:()=>{throw Error('must not access the service manager');}};
+    for(const operation of [()=>installMachine(f.m,'2.2.1',denied),()=>startMachine(f.m,denied),()=>uninstallMachine(f.m,denied)]){
+        messages.length=0;
+        await assert.rejects(operation(),/requires administrator privileges.*No changes were made/);
+        assert.deepEqual(messages,['Checking Windows administrator privileges','Windows administrator privileges: no']);
+        assert.deepEqual((await readdir(f.m.root,{recursive:true})).sort(),before);
+        assert.deepEqual(await readFile(join(f.m.root,'state.json')),state);
+    }
 });

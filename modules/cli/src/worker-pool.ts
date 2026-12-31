@@ -9,6 +9,7 @@ const releaseOptions=[
     {flags:'--manager-version <version>',description:'Exact published manager version'},
     {flags:'--winsw-sha256 <digest>',description:'Override with independently verified legacy WinSW 2.12 SHA256'}];
 export function registerWorkerPool<C>(cli:CliTypeclass<C>,worker:C,output:(s:string)=>void):void{
+    const nativePoolOptions=()=>reportedPoolOptions(output);
     const pool=cli.command(worker,'pool');cli.description(pool,'Provision and inspect the local Windows worker pool');
     registerCommand(cli,pool,{name:'init',description:'Create protected signing keys, SMB shares and private-network firewall rule',
         options:releaseOptions,action:async(_args:[],o:EnrollmentOptions)=>{const options={...nativePoolOptions(),report:(message:string)=>output(message+'\n')};
@@ -66,3 +67,5 @@ export function registerPoolManagementCommand<C,A extends readonly CliArgumentVa
         await spec.action(args,{...o,...defaults});
     }});
 }
+
+const reportedPoolOptions=(output:(s:string)=>void)=>({...nativePoolOptions(),report:(message:string)=>output(message+'\n')});

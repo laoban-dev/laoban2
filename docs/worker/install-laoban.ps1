@@ -4,6 +4,15 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][Alias('LaobanVersion')][string]$InstallerLaobanVersion,
     [ValidatePattern('^\d+\.\d+\.\d+$')][Alias('PnpmVersion')][string]$InstallerPnpmVersion = '12.30.1'
 )
+function Assert-LaobanAdministrator {
+    Write-Host 'Checking Windows administrator privileges'
+    $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Write-Host 'Windows administrator privileges: no'
+        throw 'This command requires administrator privileges. Run PowerShell as Administrator, then retry. No changes were made.'
+    }
+    Write-Host 'Windows administrator privileges: yes'
+}
 function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Executable returned $LASTEXITCODE" }
@@ -95,5 +104,6 @@ function Install-LaobanCli([string]$Version,[string]$Pnpm) {
 # installer can provision missing prerequisites without installing a dev CLI.
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference = 'Stop'
+    Assert-LaobanAdministrator
     Install-LaobanCli $InstallerLaobanVersion $InstallerPnpmVersion
 }

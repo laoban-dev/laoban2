@@ -47,7 +47,10 @@ laoban admin worker pool status
 laoban admin worker pool enrol worker1
 ```
 
-SMB setup requires an elevated PowerShell terminal (Run as Administrator).
+SMB setup, pool init/enrol/remove and local service installation require an
+elevated PowerShell terminal (Run as Administrator). Privileged mutations
+check the process token before making changes. Read-only status and signed
+manager requests continue to use the existing filesystem permissions.
 Use `--dry-run` to see the planned paths, directory protection, encrypted
 shares and firewall rule without changing the machine. The preview reports
 whether the current Windows token is elevated; it does not guarantee that

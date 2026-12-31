@@ -10,3 +10,5 @@ export * from './pool';
 export * from './service-network';
 export * from './pool-readiness';
 export * from './worker-setup';
+export {windowsAdministrator} from './pool-network';
+export * from './elevation';

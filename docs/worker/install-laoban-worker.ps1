@@ -18,8 +18,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'install-laoban.ps1')
-$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run in an elevated terminal.' }
+Assert-LaobanAdministrator
 # Enrolment is an administrator-controlled local directory, never an SMB share.
 # Do not echo its contents; it contains two limited SMB passwords and signing material.
 $enrolled = $null

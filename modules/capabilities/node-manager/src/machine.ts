@@ -1,4 +1,5 @@
 import {mkdir} from 'node:fs/promises';
+import {requireElevation} from './elevation';
 import {join} from 'node:path';
 import {valueOrThrow} from '@laoban/errors';
 import type {ManagerAccess} from './access';
@@ -28,6 +29,7 @@ async function install(services:ServiceManager,d:ServiceDefinition){
     if(valueOrThrow(await services.status(d.id))==='absent')valueOrThrow(await services.install(d));
 }
 export async function installMachine(m:Machine,version:string,access:ManagerAccess):Promise<void>{
+    await requireElevation(access);
     if(!validVersion(version))throw Error('Expected exact Laoban version');
     await mkdir(runDirectory(m),{recursive:true});
     if(await readJson(statePath(m))===undefined){await stageRelease(m,version,access.rename);await saveState(m,{version,desiredRunning:true},access.rename);}
@@ -36,10 +38,12 @@ export async function installMachine(m:Machine,version:string,access:ManagerAcce
     await install(services.worker,definition(m,false));await install(services.manager,definition(m,true));
 }
 export async function startMachine(m:Machine,access:ManagerAccess):Promise<void>{
+    await requireElevation(access);
     const services=machineServices(m,access);
     valueOrThrow(await services.manager.start(managerId(m)));
 }
 export async function uninstallMachine(m:Machine,access:ManagerAccess):Promise<void>{
+    await requireElevation(access);
     const services=machineServices(m,access);
     // First quiesce the independent manager so it cannot restart the worker.
     if(valueOrThrow(await services.manager.status(managerId(m)))!=='absent'){

@@ -20,6 +20,6 @@ export function registerSmbCommands<C>(cli:CliTypeclass<C>,admin:C,output:(text:
         options:[{flags:'--confirm',description:'Confirm no clients are using the shares'}],
         action:async(_args:[],o:{confirm?:boolean})=>{
             if(!o.confirm)throw Error('Stop clients using the shares first; use --confirm to remove SMB access');
-            await removePoolSmb(nativePoolOptions());output('SMB access removed; local data, accounts and keys retained.\n');
+            await removePoolSmb({...nativePoolOptions(),report:message=>output(message+'\n')});output('SMB access removed; local data, accounts and keys retained.\n');
         }});
 }
