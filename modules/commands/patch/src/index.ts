@@ -425,3 +425,5 @@ export {compactDeliveryHistoryRecord} from './evidence/impact-record';
 
 export {registerOnboardCommands} from './onboard-command';
 export type {OnboardAccess,OnboardServices} from './onboard-command';
+
+export {deliveryInspectionQuery} from './inspection';

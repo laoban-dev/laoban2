@@ -101,7 +101,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     ]);
     registerCommand(cli,root,{name:'version',description:'Show Laoban, runtime and project versions (also --version, -V)',
         action:async()=>{services.output(await versionReport(services));}});
-    registerServeCommand(cli,root,services);
+    registerServeCommand(cli,root,patches);
     registerScriptCommands(cli,root,services);
 }
 

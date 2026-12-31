@@ -7,8 +7,9 @@ import {request} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {listenWorkbench} from '../src/http';
 import {assetNames} from '../src/assets';
-import {pageFor,pageTitle,pages} from '../src/browser/navigation';
+import {pageFor,pageTitle,pages,selectionFor,detailHref} from '../src/browser/navigation';
 import type {SessionInspectionDetail,SessionHistoryOptions} from '@laoban/session';
+import type {DeliveryInspection} from '../src/delivery-inspection';
 import type {ProjectOverview} from '@laoban/module-discovery';
 
 const overview:ProjectOverview={project:{kind:'project',identity:{name:'actual-project',directory:'project',description:null},version:{value:'2.0.0'}},
@@ -30,6 +31,10 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
         commands:[],stages:[],invocations:[],events:[],logs:['logs/module-test/compile.log'],failureReport:false,warnings:[]
     };
     const sessionLogs:string[][]=[];
+    const head={revision:'a'.repeat(40),check:'inconclusive',dirty:true,headMoved:false};
+    let deliveryCalls=0,failDeliveries=false;
+    const deliveries:DeliveryInspection={tasks:{head,overview:{rows:[],failedScopes:[],otherActions:[],ignored:0},tasks:[]},
+        patches:{...head,items:[],actions:{},recent:[],recovered:[],links:[]},threads:[],next:'Inspect',commits:[],history:[],verification:[]};
     const server=await listenWorkbench(root,async()=>data,0,{
         pool:async()=>{if(failPool)throw Error('private filesystem path');return {observedAt:++workerCalls,summary:'Empty pool',live:[],expired:[]};},
         log:async(id,jcl)=>{logs.push([id,jcl??'']);return {kind:'console',sessionId:jcl??'latest',text:'test <script>',truncated:false};}
@@ -38,7 +43,7 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
         detail:async id=>id===sessionId?detail:undefined,
         log:async(id,path)=>{sessionLogs.push([id,path]);return {kind:'text',text:'<script>not HTML</script>',truncated:false};},
         failure:async()=>({kind:'unavailable',reason:'No report'})
-    });
+    },async()=>{deliveryCalls++;if(failDeliveries)throw Error('private filesystem path');return deliveries;});
     t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
     const address=server.address() as AddressInfo;
     assert.equal(address.address,'127.0.0.1');
@@ -78,6 +83,15 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     assert.equal((await fetch(url+'/api/sessions/'+sessionId+'/log?path=a&path=b')).status,400);
     assert.equal((await fetch(url+'/api/sessions/'+sessionId+'/log',{method:'POST'})).status,405);
     assert.deepEqual(await (await fetch(url+'/api/sessions/'+sessionId+'/failure')).json(),{kind:'unavailable',reason:'No report'});
+    assert.deepEqual(await (await fetch(url+'/api/deliveries')).json(),deliveries);
+    assert.equal((await fetch(url+'/api/deliveries?directory=other')).status,200);
+    assert.equal(deliveryCalls,2);
+    assert.equal((await fetch(url+'/api/deliveries',{method:'POST'})).status,405);
+    assert.equal((await fetch(url+'/api/deliveries/receive')).status,404);
+    failDeliveries=true;
+    const failedDelivery=await fetch(url+'/api/deliveries');
+    assert.equal(failedDelivery.status,500);
+    assert.doesNotMatch(await failedDelivery.text(),/private filesystem path/);
     data={...overview,git:{kind:'unavailable',reason:'no Git'}};
     assert.deepEqual(await (await fetch(url+'/api/project')).json(),data);
     for(const path of ['/secret.txt','/api/unknown','/../secret.txt','/.laoban/config.yaml'])
@@ -92,4 +106,14 @@ test('navigation uses stable identifiers and unknown fragments fall back to over
     for(const [id,title] of pages){assert.equal(pageFor('#'+id),id);assert.equal(pageTitle(id),title);}
     assert.equal(pageFor('#unknown'),'overview');
     assert.equal(pageFor(''),'overview');
+});
+
+test('exact detail links survive navigation and malformed encodings do not throw',()=>{
+    for(const [page,id] of [['sessions','2026-12-31-777-patch-receive'],['tasks','gui'],['git','a'.repeat(40)]] as const){
+        const hash=detailHref(page,id);assert.equal(pageFor(hash),page);assert.equal(selectionFor(hash),id);
+    }
+    assert.equal(selectionFor('#sessions/%E0%A4'),undefined);
+    assert.equal(selectionFor('#sessions/a/b'),undefined);
+    assert.equal(selectionFor('#sessions'),undefined);
+    assert.equal(pageFor('#unknown/a'),'overview');
 });

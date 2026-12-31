@@ -18,7 +18,7 @@ The command-line port overrides the configured value. No configuration is
 required for the common case. The selected project is fixed for the server
 lifetime; Refresh rereads its identity, version and Git observation.
 
-The Overview, Workers and Sessions pages are implemented; other navigation destinations
+The Overview, Workers, Sessions, Tasks, Patches and Git pages are implemented; other navigation destinations
 explicitly indicate that their inspection views are not yet implemented.
 Workers uses the same configured communication directory and heartbeat/JCL
 diagnostics as `laoban admin worker list`. It shows pool capacity, worker
@@ -39,6 +39,18 @@ recorded membership, not proof of a live process. Missing events, timing or
 completion evidence is explicitly unknown. The list and incomplete detail
 refresh every five seconds; selected log tails are bounded to 64 KiB.
 Completed details can be refreshed manually.
+
+Tasks and Patches use the same read-only planner and evidence projections as
+`laoban task status --all --json` and `laoban patch status --json`. Tasks shows
+active and incoming threads, outstanding actions, and optionally closed
+threads; open a task for recorded delivery attempts and resolution evidence.
+Patches shows admissions, rebase/failure/verification and ignored evidence,
+recommended next actions and recorded delivery history. Git shows the current
+working tree and the reachable commits observed by the planner, including
+delivery provenance where recorded. Follow exact Git revisions and session
+IDs between views, including sessions outside the recent history window.
+Refresh runs a new inspection. No delivery is received, verified, ignored,
+resolved or committed by the GUI.
 
 The workbench is not a
 remote service. Neither mutation endpoints nor arbitrary file serving are

@@ -2,6 +2,7 @@ import {useState} from 'react';
 import type {SessionInspectionList,SessionInspectionRow,SessionInspectionDetail,SessionTextObservation,SessionCommandObservation} from '@laoban/session';
 import {formatWorkerDuration} from '@laoban/worker';
 import {useQuery} from './query';
+import {detailHref} from './navigation';
 
 const refreshMs=5000;
 const statusText=(row:SessionInspectionRow)=>row.status==='unknown'?(row.activeMarker?'Active marker':'Incomplete'):row.status;
@@ -14,7 +15,7 @@ const endpoint=(id:string)=>'/api/sessions/'+encodeURIComponent(id);
 
 function Git({git}:{git:SessionInspectionRow['git']}){
     if(git?.kind!=='repository')return <span className="muted">Git not recorded / unavailable</span>;
-    return <><code title={git.commitSha??undefined}>{git.commitSha?.slice(0,12)??'No commit'}</code> · {git.dirty?'Modified':'Clean'}
+    return <><code>{git.commitSha?<a href={detailHref('git',git.commitSha)} title={git.commitSha}>{git.commitSha.slice(0,12)}</a>:'No commit'}</code> · {git.dirty?'Modified':'Clean'}
         {git.commitMessage&&<div title={git.commitMessage}>{git.commitMessage.split(/\r?\n/,1)[0]}</div>}</>;
 }
 function Warnings({warnings}:{warnings:readonly string[]}){
@@ -114,12 +115,12 @@ function SelectedSession({id,revision,close}:{id:string;revision:number;close:()
         {state.kind==='loading'?<p role="status">Loading session…</p>:state.kind==='error'?<p role="alert">{state.message}</p>:<Detail data={state.data} revision={revision}/>}
     </section>;
 }
-export function Sessions({revision}:{revision:number}){
-    const [status,setStatus]=useState(''),[last,setLast]=useState('50'),[selected,select]=useState<string>();
+export function Sessions({revision,selected}:{revision:number;selected:string|undefined}){
+    const [status,setStatus]=useState(''),[last,setLast]=useState('50');
     return <><div className="session-controls"><label>Status <select value={status} onChange={e=>setStatus(e.target.value)}>
         <option value="">All</option><option value="unknown">Incomplete / active marker</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="timed-out">Timed out</option></select></label>
         <label>Latest <select value={last} onChange={e=>setLast(e.target.value)}>{['10','50','100','200'].map(n=><option key={n}>{n}</option>)}</select></label>
         <span className="muted">Refreshes every 5 seconds</span></div>
-        <History key={status+last} revision={revision} status={status} last={last} selected={selected} select={row=>select(row.session)}/>
-        {selected&&<SelectedSession key={selected} id={selected} revision={revision} close={()=>select(undefined)}/>}</>;
+        {selected&&<SelectedSession key={selected} id={selected} revision={revision} close={()=>{location.hash='#sessions';}}/>}
+        <History key={status+last} revision={revision} status={status} last={last} selected={selected} select={row=>{location.hash=detailHref('sessions',row.session);}}/></>;
 }

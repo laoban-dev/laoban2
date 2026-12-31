@@ -1,7 +1,7 @@
-# Laoban engineering workbench (G1–G3)
+# Laoban engineering workbench (G1–G4)
 
 Express and React are delivery adapters. The CLI composition root injects a
-typed project overview, worker and session inspection queries and Git observation. The metadata operation lives
+typed project overview, worker, session and delivery inspection queries and Git observation. The metadata operation lives
 in module-discovery and is also used by the version command. The browser never
 accesses the project filesystem or invokes the CLI; the HTTP adapter exposes
 only the explicit asset routes and read-only API routes. Unknown Git is not clean.
@@ -47,6 +47,38 @@ using the same ordinary-entry rules as CLI replay. The failure route
 (`GET /api/sessions/:id/failure`) uses only the recorded report paths.
 Both return bounded text tails, never arbitrary file paths or HTML.
 Complete logs and reports remain available through `laoban admin log`.
+
+## Tasks, Patches and Git
+
+`GET /api/deliveries` acquires one snapshot of the existing patch attention
+planner for the selected project. The command-patch application operation
+shares the task and patch JSON projections with CLI status commands.
+The GUI receives these through its injected input contract, not through a
+runtime CLI dependency or subprocess. The planner uses the existing project
+configuration, inbox, Git ancestry, delivery sessions and verification
+evidence; no new history store or status rules are introduced.
+
+Tasks shows all known tasks (closed tasks without outstanding work are hidden
+until requested) and the same next actions as task status, with exact task
+details. Patches shows outstanding/ignored actions, receipt evidence, resolution
+links, recovery proofs and recorded sessions. Git combines the existing
+working-tree observation with the planner's reachable commit history; the
+observed HEAD is labelled separately because the project overview and planner
+are separate observations. Commit details include recorded verification observations and full original messages,
+including reserved delivery, supersession and resolution trailers when present.
+Ordinary commits have no delivery identity. Missing commits or sessions are
+not inferred from filenames or patch numbers. A shallow or incomplete history
+only shows the commits actually observed.
+
+Use the header Refresh for a new inspection; the delivery scan is not
+automatically repeated every five seconds. Links use exact task, revision
+and session identities, so a recorded session need not be in the current
+session list to open its evidence. The GUI cannot perform any lifecycle,
+intake, verification, resolution or Git operation. The same read-only
+applicability checks as CLI status may use disposable Git objects/temporary
+files; existing disposable history caches may be refreshed. The API is
+unavailable if the selected project has no usable Git HEAD or patch
+configuration; other workbench views remain independent.
 
 ## Development and release
 

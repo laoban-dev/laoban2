@@ -1,4 +1,6 @@
 import {identifyAttention} from '../../src/attention-identification';
+import {deliveryInspection} from '../../src/inspection';
+import {commitMessage} from '../../src/delivery/commit-trailers';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {AttentionItem,AttentionView,ChangeManifest,DeliveryHistoryRecord} from '../../src';
@@ -180,4 +182,19 @@ test('task status overview and details share receipt labels without relabelling 
     const actions=data.overview.rows.find((row:TaskOverviewRow)=>row.id==='tasks').actions;
     assert.equal(actions.find((a:{filename:string})=>a.filename==='blocked.zip').status,'blocked');
     assert.equal(actions.find((a:{filename:string})=>a.filename==='ready.zip').status,'ready');
+});
+
+test('workbench uses the exact shared CLI JSON projections and preserves Git provenance',async()=>{
+    const view=snapshot();
+    view.commits.set(revision(2),commitMessage({manifest:green.manifest!,message},{patchNumber:2,filename:green.filename}));
+    view.commits.set(revision(1),'Ordinary human commit');
+    const before=JSON.stringify(view);
+    const data=JSON.parse(JSON.stringify(await deliveryInspection(view)));
+    assert.deepEqual(data.tasks,JSON.parse(await tasks(view,undefined,{all:true,json:true})));
+    assert.deepEqual(data.patches,JSON.parse(await attention(view,{json:true})));
+    assert.ok(data.tasks.overview.rows.some((r:{id:string;closed:boolean})=>r.id==='closed'&&r.closed));
+    assert.equal(data.commits[0].delivery.patchNumber,2);
+    assert.equal(data.commits[0].delivery.thread,'speed');
+    assert.equal(data.commits[1].delivery,undefined);
+    assert.equal(JSON.stringify(view),before);
 });

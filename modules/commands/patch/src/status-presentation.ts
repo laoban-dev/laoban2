@@ -14,12 +14,16 @@ export async function presentAttention(view:AttentionView,o:StatusOptions,limit:
 export function presentThreads(view:AttentionView,o:StatusOptions,output:Output){
     renderThreads(projectThreads(view,o.all),o,output);
 }
-export async function presentTaskStatus(view:AttentionView,pattern:string|undefined,o:StatusOptions,output:Output){
+export async function taskStatusProjection(view:AttentionView,pattern:string|undefined,o:StatusOptions){
     const decision=resolutionDecision(view);
     const compact=pattern===undefined&&!o.full;
     const model=projectTaskStatus(view,pattern,!!o.all,decision,!compact&&!o.json);
     const recovered=compact?visibleRecoveries(view.items,await acquireRecoveries(view)):[];
     const overview=compact?projectTaskOverview(model.rows.map(r=>({...r,thread:view.threads.find(t=>t.id===r.id),lastDelivery:view.threadDeliveries.get(r.id)})),
         attentionOutcomes(view.items,view.links,view.history,decision),view.plan,recovered):undefined;
+    return {model,overview,recovered,decision};
+}
+export async function presentTaskStatus(view:AttentionView,pattern:string|undefined,o:StatusOptions,output:Output){
+    const {model,overview,recovered,decision}=await taskStatusProjection(view,pattern,o);
     renderTaskStatus(model,overview,recovered,decision,pattern,o,output);
 }
