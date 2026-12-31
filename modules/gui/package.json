@@ -3,6 +3,7 @@
   "description": "Local browser workbench and HTTP delivery adapter",
   "dependencies": {
     "@laoban/module-discovery": "workspace:*",
+    "@laoban/session": "workspace:*",
     "@laoban/worker": "workspace:*",
     "express": "5.1.0",
     "react": "19.1.0",

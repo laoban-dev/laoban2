@@ -8,6 +8,7 @@ import './style.css';
 import {useQuery} from './query';
 import type {Loading} from './query';
 import {Workers} from './workers';
+import {Sessions} from './sessions';
 
 function usePage(){
     const [page,setPage]=useState(()=>pageFor(location.hash));
@@ -38,6 +39,7 @@ function Navigation({page}:{page:Page}){
 }
 function Content({page,state,revision}:{page:Page;state:Loading<ProjectOverview>;revision:number}){
     if(page==='workers')return <Workers revision={revision}/>;
+    if(page==='sessions')return <Sessions revision={revision}/>;
     if(state.kind==='loading')return <p role="status">Loading project…</p>;
     if(state.kind==='error')return <p role="alert">{state.message}</p>;
     if(page==='overview')return <Overview data={state.data}/>;

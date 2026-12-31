@@ -18,7 +18,7 @@ The command-line port overrides the configured value. No configuration is
 required for the common case. The selected project is fixed for the server
 lifetime; Refresh rereads its identity, version and Git observation.
 
-The Overview and Workers pages are implemented; other navigation destinations
+The Overview, Workers and Sessions pages are implemented; other navigation destinations
 explicitly indicate that their inspection views are not yet implemented.
 Workers uses the same configured communication directory and heartbeat/JCL
 diagnostics as `laoban admin worker list`. It shows pool capacity, worker
@@ -28,7 +28,19 @@ every five seconds while the page is open. Click View log or Latest log
 to inspect the selected registration's accepted script console (last 64 KiB);
 the full replay/follow remains available through `laoban admin worker log`.
 Observing workers does not create a pool, remove expired registrations,
-dispatch jobs or request stops. The workbench is not a
+dispatch jobs or request stops.
+
+Sessions uses the same recorded history, timeout classification and log
+resolution as `laoban admin sessions`, `admin status` and `admin log`.
+Filter the latest sessions by status, command, session or commit; open one
+to inspect saved Git revisions, child invocations, observed workspace
+timings, command/module results and failure reports. Active markers indicate
+recorded membership, not proof of a live process. Missing events, timing or
+completion evidence is explicitly unknown. The list and incomplete detail
+refresh every five seconds; selected log tails are bounded to 64 KiB.
+Completed details can be refreshed manually.
+
+The workbench is not a
 remote service. Neither mutation endpoints nor arbitrary file serving are
 provided. The project metadata query is shared with `laoban version` and
 does not require loading the module graph or scripts.

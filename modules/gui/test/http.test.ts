@@ -8,6 +8,7 @@ import type {AddressInfo} from 'node:net';
 import {listenWorkbench} from '../src/http';
 import {assetNames} from '../src/assets';
 import {pageFor,pageTitle,pages} from '../src/browser/navigation';
+import type {SessionInspectionDetail,SessionHistoryOptions} from '@laoban/session';
 import type {ProjectOverview} from '@laoban/module-discovery';
 
 const overview:ProjectOverview={project:{kind:'project',identity:{name:'actual-project',directory:'project',description:null},version:{value:'2.0.0'}},
@@ -22,9 +23,21 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     let data=overview;
     let workerCalls=0,failPool=false;
     const logs:string[][]=[];
+    const queries:SessionHistoryOptions[]=[];
+    const sessionId='2026-12-31-001-check';
+    const detail:SessionInspectionDetail={
+        row:{session:sessionId,commandLine:'check',status:'unknown',started:null,completed:null,commandsSucceeded:null,evidenceSucceeded:null,git:null,activeMarker:true},
+        commands:[],stages:[],invocations:[],events:[],logs:['logs/module-test/compile.log'],failureReport:false,warnings:[]
+    };
+    const sessionLogs:string[][]=[];
     const server=await listenWorkbench(root,async()=>data,0,{
         pool:async()=>{if(failPool)throw Error('private filesystem path');return {observedAt:++workerCalls,summary:'Empty pool',live:[],expired:[]};},
         log:async(id,jcl)=>{logs.push([id,jcl??'']);return {kind:'console',sessionId:jcl??'latest',text:'test <script>',truncated:false};}
+    },{
+        list:async options=>{queries.push(options);return {rows:[detail.row],warnings:[]};},
+        detail:async id=>id===sessionId?detail:undefined,
+        log:async(id,path)=>{sessionLogs.push([id,path]);return {kind:'text',text:'<script>not HTML</script>',truncated:false};},
+        failure:async()=>({kind:'unavailable',reason:'No report'})
     });
     t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
     const address=server.address() as AddressInfo;
@@ -50,6 +63,21 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     assert.doesNotMatch(await failed.text(),/private filesystem path/);
     failPool=false;
     assert.equal((await fetch(url+'/api/workers')).status,200);
+    assert.deepEqual(await (await fetch(url+'/api/sessions?last=10&status=unknown')).json(),{rows:[detail.row],warnings:[]});
+    assert.deepEqual(queries,[{last:'10',status:'unknown'}]);
+    assert.deepEqual(await (await fetch(url+'/api/sessions/'+sessionId)).json(),detail);
+    assert.equal((await fetch(url+'/api/sessions/2026-missing')).status,404);
+    const path='logs/module-test/compile.log';
+    assert.deepEqual(await (await fetch(url+'/api/sessions/'+sessionId+'/log?path='+encodeURIComponent(path))).json(),
+        {kind:'text',text:'<script>not HTML</script>',truncated:false});
+    assert.deepEqual(sessionLogs,[[sessionId,path]]);
+    for(const invalid of ['?last=0','?last=201','?last=1.5','?status=wrong','?last=2&last=3'])
+        assert.equal((await fetch(url+'/api/sessions'+invalid)).status,400);
+    for(const invalid of ['../config.yaml','logs/module-test/../secret.log','/absolute.log'])
+        assert.equal((await fetch(url+'/api/sessions/'+sessionId+'/log?path='+encodeURIComponent(invalid))).status,400);
+    assert.equal((await fetch(url+'/api/sessions/'+sessionId+'/log?path=a&path=b')).status,400);
+    assert.equal((await fetch(url+'/api/sessions/'+sessionId+'/log',{method:'POST'})).status,405);
+    assert.deepEqual(await (await fetch(url+'/api/sessions/'+sessionId+'/failure')).json(),{kind:'unavailable',reason:'No report'});
     data={...overview,git:{kind:'unavailable',reason:'no Git'}};
     assert.deepEqual(await (await fetch(url+'/api/project')).json(),data);
     for(const path of ['/secret.txt','/api/unknown','/../secret.txt','/.laoban/config.yaml'])

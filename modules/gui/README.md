@@ -1,7 +1,7 @@
-# Laoban engineering workbench (G1–G2)
+# Laoban engineering workbench (G1–G3)
 
 Express and React are delivery adapters. The CLI composition root injects a
-typed project overview and worker inspection queries and Git observation. The metadata operation lives
+typed project overview, worker and session inspection queries and Git observation. The metadata operation lives
 in module-discovery and is also used by the version command. The browser never
 accesses the project filesystem or invokes the CLI; the HTTP adapter exposes
 only the explicit asset routes and read-only API routes. Unknown Git is not clean.
@@ -23,6 +23,30 @@ existing records; no arbitrary paths are accepted. The browser pins a selected
 console, displays text (not HTML), and polls only while its view is open.
 The tail is bounded to 64 KiB; use the CLI for complete replay/follow.
 No worker management or execution operations are exposed.
+
+## Sessions
+
+`GET /api/sessions?last=50&status=failed` uses the same history projection,
+filtering and ordering as `laoban admin sessions`. The page offers a window of
+10, 50, 100 or 200 matching sessions and a text filter within that window.
+The status filter applies before the limit. Saved Git observations are used
+instead of querying current HEAD.
+
+`GET /api/sessions/:id` inspects one exact session: root and child invocation
+outcomes, workspace elapsed observations (using the existing timeline
+aggregation), individual recorded status/profile identities, optional recent
+root events, instance log inventory and failure report availability.
+No timing is inferred from the current module graph. An active marker does
+not establish process liveness, and a timed-out session is not a failed
+execution. The existing history snapshot is a disposable cache; no session
+evidence is modified. The list and incomplete detail refresh every five seconds.
+
+`GET /api/sessions/:id/log?path=logs/...` accepts only validated
+session-relative instance log paths; every directory and file is checked
+using the same ordinary-entry rules as CLI replay. The failure route
+(`GET /api/sessions/:id/failure`) uses only the recorded report paths.
+Both return bounded text tails, never arbitrary file paths or HTML.
+Complete logs and reports remain available through `laoban admin log`.
 
 ## Development and release
 

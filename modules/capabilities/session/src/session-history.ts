@@ -259,7 +259,7 @@ export function retainedSessionIds(sessions:readonly SessionHistoryRecord[],obse
 export interface SessionDataAccess {
     history(root:string,options?:SessionHistoryReadOptions):Promise<ErrorsOr<readonly SessionHistoryRecord[]>>;
     invocation(root:string,session:string):Promise<unknown>;
-    activity(root:string,session:string,includeActive:boolean):Promise<SessionActivity>;
+    activity(root:string,session:string,includeActive:boolean,includeEvents?:boolean):Promise<SessionActivity>;
     invocationIds(root:string,session:string):Promise<readonly string[]>;
     invocationMetadata(root:string,session:string,invocation:string):Promise<unknown>;
     result(root:string,session:string,invocation?:string):Promise<unknown>;
@@ -297,13 +297,13 @@ export function filesystemSessionData(access:SessionHistoryAccess,store?:Session
     return {
         history:(root,options)=>readHistory(access,root,read,store,options,projectRecord),
         invocation:(root,id)=>readInvocation(access,root,id,read),
-        activity:async(root,id,includeActive)=>{
+        activity:async(root,id,includeActive,includeEvents=true)=>{
             try{
                 const parent=await directory(root,id);
                 if(!parent)return {active:false,events:[]};
                 const active=includeActive&&await access.inspect(access.paths.join(parent,'.active'))==='file';
                 const path=access.paths.join(parent,'events.jsonl'),events:unknown[]=[];
-                if(await access.inspect(path)==='file'){
+                if(includeEvents&&await access.inspect(path)==='file'){
                     for(const line of new TextDecoder().decode(await access.readBytes(path)).split('\n')){
                         try{events.push(JSON.parse(line));}catch{/* Partial or malformed event. */}
                     }

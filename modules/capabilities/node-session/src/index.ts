@@ -152,3 +152,4 @@ export {localObservationStore,historyFileName,historyRelativePath} from "./obser
 export * from './log-paths';
 export * from './process-session';
 export * from './session-snapshot-local';
+export * from './log-tail';

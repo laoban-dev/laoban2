@@ -2,9 +2,11 @@
   "name": "@laoban/session",
   "description": "Session lifecycle and operational evidence",
   "dependencies": {
+    "@laoban/config-discovery": "workspace:*",
     "@laoban/errors": "workspace:*",
     "@laoban/execution": "workspace:*",
     "@laoban/filesystem": "workspace:*",
+    "@laoban/module-discovery": "workspace:*",
     "@laoban/validate": "workspace:*"
   },
   "devDependencies": {

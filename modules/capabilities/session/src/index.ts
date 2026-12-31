@@ -216,3 +216,8 @@ export * from './observation-files';
 export * from './timeline';
 
 export * from './session-snapshot';
+
+export * from './session-query';
+export * from './session-git';
+export * from './session-logs';
+export * from './session-inspection';

@@ -4,6 +4,8 @@ language: typescript
 template: typescript
 component: execution
 links:
+- '@laoban/config-discovery'
+- '@laoban/module-discovery'
 - '@laoban/execution'
 - '@laoban/filesystem'
 - '@laoban/errors'

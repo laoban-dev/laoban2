@@ -468,6 +468,9 @@ importers:
 
   modules/capabilities/session:
     dependencies:
+      '@laoban/config-discovery':
+        specifier: workspace:*
+        version: link:../../config/contributions
       '@laoban/errors':
         specifier: workspace:*
         version: link:../../utils/errors
@@ -477,6 +480,9 @@ importers:
       '@laoban/filesystem':
         specifier: workspace:*
         version: link:../../utils/filesystem
+      '@laoban/module-discovery':
+        specifier: workspace:*
+        version: link:../../config/modules
       '@laoban/validate':
         specifier: workspace:*
         version: link:../../utils/validate
@@ -1503,6 +1509,9 @@ importers:
       '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../config/modules
+      '@laoban/session':
+        specifier: workspace:*
+        version: link:../capabilities/session
       '@laoban/worker':
         specifier: workspace:*
         version: link:../capabilities/worker

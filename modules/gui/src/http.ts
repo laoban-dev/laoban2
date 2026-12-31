@@ -3,6 +3,8 @@ import type {Express,Request,Response} from 'express';
 import {join} from 'node:path';
 import type {Server} from 'node:http';
 import {assetNames} from './assets';
+import type {SessionInspectionQueries} from '@laoban/session';
+import {registerSessionRoutes} from './session-http';
 import type {WorkerInspectionQueries} from '@laoban/worker';
 import type {ProjectOverviewQuery} from '@laoban/module-discovery';
 
@@ -11,7 +13,7 @@ const securityHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosn
     'Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"};
 const allowedMethod=(request:Request)=>request.method==='GET'||request.method==='HEAD';
 
-export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,workers:WorkerInspectionQueries):Express{
+export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries):Express{
     const app=express();
     app.disable('x-powered-by');
     app.use((request,response,next)=>{
@@ -34,6 +36,7 @@ export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,w
         try{response.json(await workers.log(request.params.id,jcl));}
         catch{response.status(500).json({error:'Worker console inspection failed; check the communication directory.'});}
     });
+    registerSessionRoutes(app,sessions);
     // Cache assets live below .laoban; only these literal filenames are exposed.
     const send=(file:string)=>(_request:Request,response:Response)=>response.sendFile(join(assets,file),{dotfiles:'allow'},error=>{
         if(error&&!response.headersSent)response.status(404).end();
@@ -44,8 +47,8 @@ export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,w
     return app;
 }
 
-export function listenWorkbench(assets:string,overview:ProjectOverviewQuery,port:number,workers:WorkerInspectionQueries):Promise<Server>{
-    const app=createWorkbenchApp(assets,overview,workers);
+export function listenWorkbench(assets:string,overview:ProjectOverviewQuery,port:number,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries):Promise<Server>{
+    const app=createWorkbenchApp(assets,overview,workers,sessions);
     return new Promise((resolve,reject)=>{
         const server=app.listen(port,'127.0.0.1');
         server.once('error',reject);

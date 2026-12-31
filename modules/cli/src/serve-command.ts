@@ -8,9 +8,11 @@ import type {WorkbenchRequest} from '@laoban/gui';
 import type {CommandServices} from './commands';
 import {workerShare} from './worker-command';
 import {inspectWorkerPool,inspectWorkerConsole} from '@laoban/node-worker';
+import {sessionInspectionQueries} from '@laoban/session';
+import {readSessionLogTail} from '@laoban/node-session';
 
 type Options={directory?:string;port?:string;open?:boolean};
-type Services=Pick<CommandServices,'configFiles'|'formats'|'cwd'|'defaultWorkers'|'gitSnapshot'|'output'|'error'|'serveWorkbench'|'workerCommunicationDirectory'|'discoverPool'|'observeWorkerStore'|'workerClock'>;
+type Services=Pick<CommandServices,'configFiles'|'formats'|'cwd'|'defaultWorkers'|'gitSnapshot'|'output'|'error'|'serveWorkbench'|'workerCommunicationDirectory'|'discoverPool'|'observeWorkerStore'|'workerClock'|'sessionData'|'observationSource'|'logPaths'|'cleanup'>;
 const unavailable=async():Promise<GitSnapshot>=>({kind:'unavailable',reason:'Git snapshot unavailable'});
 
 export async function serveRequest(services:Services,options:Options):Promise<WorkbenchRequest>{
@@ -32,7 +34,9 @@ export async function serveRequest(services:Services,options:Options):Promise<Wo
         pool:async()=>{const {store,settings}=await workerStore();return inspectWorkerPool(store,services.workerClock.now(),settings.expiryMs);},
         log:async(id:string,jcl?:string)=>{const {store}=await workerStore();return inspectWorkerConsole(store,id,jcl);}
     };
-    return {workers,port,open:options.open!==false,overview,git,output:services.output,error:services.error};
+    const sessions=sessionInspectionQueries({configFiles:files,list:directory=>services.cleanup.list(directory),sessionData:services.sessionData,
+        observationSource:services.observationSource,logPaths:services.logPaths,readTail:readSessionLogTail},root);
+    return {workers,sessions,port,open:options.open!==false,overview,git,output:services.output,error:services.error};
 }
 export function registerServeCommand<C>(cli:CliTypeclass<C>,root:C,services:Services):void{
     registerCommand(cli,root,{name:'serve',description:'Open the local read-only engineering workbench',

@@ -22,4 +22,6 @@ test('real browser build produces exactly the served entry assets at an installe
     assert.match(app,/\/api\/project/);
     assert.match(app,/\/api\/workers/);
     assert.match(app,/Last observed stage/);
+    assert.match(app,/\/api\/sessions/);
+    assert.match(app,/Recorded command and module results/);
 });
