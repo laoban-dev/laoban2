@@ -1,6 +1,6 @@
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {registerCommand} from '@laoban/cli-transport';
-import {nativePoolOptions,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb} from '@laoban/node-manager';
+import {nativePoolOptions,setupWorkerAccess,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb} from '@laoban/node-manager';
 
 /** The default Laoban SMB share set has a separate lifecycle. Pool init
  * composes the same provisioning operation; no service or key work here. */
@@ -12,8 +12,11 @@ export function registerSmbCommands<C>(cli:CliTypeclass<C>,admin:C,output:(text:
             const options={...nativePoolOptions(),report:(message:string)=>output(message+'\n')};
             if(o.dryRun)return previewPoolSmb(options);
             const p=await setupPoolSmb(options);
-            output('SMB shares ready: '+p.communication.unc+' and '+p.management.unc+'\n');
+            output('SMB shares ready: '+p.communication.unc+' and '+p.management.unc+'\nFor workgroup workers, run laoban admin smb access once.\n');
         }});
+    registerCommand(cli,smb,{name:'access',description:'Create or reuse one restricted execution-share account for workgroup workers',
+        action:async()=>{const access=await setupWorkerAccess({...nativePoolOptions(),report:message=>output(message+'\n')});
+            output('Worker SMB user: '+access.user+'\nPassword is in protected local file: '+access.file+'\n');}});
     registerCommand(cli,smb,{name:'status',description:'Inspect owned shares and private-network firewall rule',
         action:async()=>{output(JSON.stringify(await poolSmbStatus(nativePoolOptions()),null,2)+'\n');}});
     registerCommand(cli,smb,{name:'remove',description:'Remove owned shares and firewall rule; retain accounts, data and trust',

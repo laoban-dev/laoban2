@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {runCommander,runNodeCli} from '@laoban/cli-commander';
 import {registerCommand} from '@laoban/cli-transport';
-import {windowsAdministrator,loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop,connectMachineShares,verifyMachine} from '@laoban/node-manager';
+import {windowsAdministrator,loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop,connectMachineShares,verifyMachine,generateManagementKeys} from '@laoban/node-manager';
 import type {Machine} from '@laoban/node-manager';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
@@ -22,6 +22,9 @@ runNodeCli(async(args,output)=>{
             ['verify-machine',m=>verifyMachine(m,access)],['start-machine',m=>startMachine(m,access)],['uninstall-machine',m=>uninstallMachine(m,access)]];
         for(const [name,action] of actions)registerCommand(cli,root,{name,description:name.replace(/-/g,' '),options:[config],
             action:async(_args:[],o:{config:string})=>action(await loadMachine(o.config))});
+        registerCommand(cli,root,{name:'keygen',description:'Generate local manager signing keys',
+            options:[{flags:'--private-key <path>',description:'Private key output',settings:{required:true}},{flags:'--public-key <path>',description:'Public key output',settings:{required:true}}],
+            action:async(_args:[],o:{privateKey:string;publicKey:string})=>generateManagementKeys(o.privateKey,o.publicKey)});
         registerCommand(cli,root,{name:'install-machine',description:'Stage initial release and install both local services',
             options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
             action:async(_args:[],o:{config:string;version:string})=>installMachine(await loadMachine(o.config),o.version,access)});

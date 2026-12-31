@@ -23,7 +23,7 @@ export async function connectMachineShares(m:Machine,manager:boolean,run:PowerSh
     if(!credential)return; // existing domain / manually configured installations
     if(typeof credential.user!=='string'||!credential.user||typeof credential.password!=='string'||!credential.password)
         throw Error('Invalid service SMB credential');
-    const shares=manager?[m.communication,m.management]:[m.communication];
+    const shares=manager&&m.management.startsWith('\\\\')?[m.communication,m.management]:[m.communication];
     for(const share of shares){
         if(!/^\\\\[^\\]+\\[^\\]+$/.test(share))throw Error('Expected UNC share root for managed SMB authentication');
         try{await verify(share);continue;}catch{/* establish authenticated mapping below */}

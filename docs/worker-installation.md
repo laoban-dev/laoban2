@@ -119,203 +119,126 @@ If setup fails, read the reported failing operation and PowerShell error.
 Correct the cause and retry; an empty directory left by a failed setup
 does not need to be deleted. Never delete an existing pool containing data.
 
-### A4. Initialise worker trust
+### A4. Give the worker services access (Windows workgroup only)
+
+If your machines already have a domain/service identity with Modify access
+to the communication share, skip this step. For a typical fleet of home or
+office workgroup PCs, run once:
 
 ```powershell
-laoban.cmd admin worker pool init
+laoban.cmd admin smb access
 ```
+
+This creates or reuses one restricted local SMB account for the fleet. It
+can write to the communication share, not the management share or other
+administrative resources. It does not have administrator privileges. The
+command prints the username and the path of its protected credential file.
+On the host, view the password privately in elevated PowerShell:
 
 ```powershell
-laoban.cmd admin worker pool status
+Get-Content (Join-Path $env:ProgramData 'LaobanPool\worker-access.json')
 ```
 
-Expect the pool to be active, both shares and firewall ready, and
-`keys: true`. Pool init selects matching published Laoban and manager
-releases and pins the supported WinSW binary and its publisher checksum.
-It remembers these choices; there is nothing to enter by hand.
-
-### A5. Enrol the first worker
-
-```powershell
-laoban.cmd admin worker pool enrol worker1
-```
-
-Laoban prints the protected enrolment directory on this PC. It contains
-`enrolment.json`, companion signing keys and both installer scripts.
-A unique pair of restricted SMB accounts is created for this worker.
-
-Copy the **whole directory** to a local folder on the first worker PC
-using trusted administrator-controlled media. Do not put it on either
-worker share, in Git, in cloud sync or in email. It contains credentials
-and private signing material; keep the copy accessible only to authorised
-administrators. No password needs to be copied by hand.
+Do not paste the password into commands, chat, logs or either share. Enter
+it when prompted on each worker. The same account can be used for all six
+PCs; there is no individual enrolment, signing-key transfer or installation
+bundle. Only grant share access to trusted worker machines: they execute
+committed project code and can read and write job data.
 
 ## Part B — On each fresh worker PC
 
-### B1. Open an administrator PowerShell and select the enrolment
-
-Copy the directory produced in A5 to a protected local folder on the worker.
-Open Windows PowerShell as administrator, then paste this block and enter
-the full local directory path when prompted (without surrounding quotes):
+### B1. Open administrator PowerShell and check connectivity
 
 ```powershell
-$enrolmentDir = Read-Host 'Full local enrolment directory'
-Set-Location -LiteralPath $enrolmentDir -ErrorAction Stop
-$enrolment = Get-Content -LiteralPath .\enrolment.json -Raw -ErrorAction Stop | ConvertFrom-Json
-$shareHost = ($enrolment.communication -split '\\')[2]
-Remove-Variable enrolment
+$shareHost = Read-Host 'Computer name of development PC'
 Test-NetConnection -ComputerName $shareHost -Port 445
 ```
 
-Expect `TcpTestSucceeded : True`. If it is false, check the host name,
-network connection, Private network profile and the host's SMB status.
-This is a connectivity check, not proof that the service identities can
-authenticate. Do not print or share the enrolment JSON.
+Expect `TcpTestSucceeded : True`. This checks connectivity, not service
+authentication.
 
 ### B2. Install the ordinary toolchain
 
-Use the trusted installer included in the host's enrolment directory
-(the same script as the download in A2). Review its source before execution.
-The required Laoban version is read automatically from the enrolment:
+Download and review the installer as in A2, then run it:
 
 ```powershell
 .\install-laoban.ps1
 ```
 
-The installer also updates the PATH in this terminal. Verify the tools:
+Check `node --version`, `git --version` and `laoban.cmd --help`.
+Use published releases containing direct worker setup, including the
+matching worker-manager package.
+
+### B3. Install and start the worker
+
+On a Windows workgroup, paste:
 
 ```powershell
-node --version
-npm.cmd --version
-git --version
-pnpm.cmd --version
-laoban.cmd --help
+$shareHost = Read-Host 'Computer name of development PC'
+$smbUser = Read-Host 'Worker SMB username printed by admin smb access (HOST\user)'
+laoban.cmd admin worker setup --directory "\\$shareHost\worker-communication" --smb-user $smbUser
 ```
 
-### B3. Install and start the managed worker services
-
-In the same elevated terminal, still in the enrolment directory,
-execute the separate worker setup command:
+Enter the shared password at the secure prompt. If the services already
+have access through Windows authentication, omit `--smb-user`:
 
 ```powershell
-laoban.cmd admin worker setup
+laoban.cmd admin worker setup --directory "\\$shareHost\worker-communication"
 ```
 
-Setup reads `enrolment.json` in the current directory. This stages the pinned manager and worker release, verifies WinSW,
-installs two Windows services, sets up service-specific SMB credentials
-and confirms the matching worker registration. It does not provision the
-SMB host or install the ordinary CLI. Do not run a separate foreground
-worker or create services by hand.
+The worker uses its computer name by default. To choose a name, add
+`--name worker1`. Setup selects versions and the pinned WinSW checksum,
+installs the two services, and waits for the matching worker registration.
+The local manager supervises and restarts the worker automatically. It
+keeps privileged management local, separate from the execution share.
 
-Check the service state locally:
+Check local services:
 
 ```powershell
-laoban.cmd admin worker service-status --config (Join-Path $env:ProgramData 'LaobanWorker\manager.json')
+laoban.cmd admin worker service-status
 ```
 
-Expect the manager and worker services to be running. If setup fails,
-stop here and investigate the reported error. Local WinSW logs are under
-`%ProgramData%\LaobanWorker\services`.
+Both services should be running. If registration fails, inspect the
+reported error and the WinSW logs under
+`%ProgramData%\LaobanWorker\services`. Do not enable guest SMB or
+disable Windows security policy to work around a failure.
 
-## Part C — Verify from the development PC
+## Part C — Check from the development PC
 
-Run the following from a Laoban project checkout (not the enrolment folder).
-An explicit runtime `workers.directory` overrides the initialized pool
-default; update or remove that configuration if it points to an older pool.
+From a Laoban project checkout:
 
 ```powershell
 laoban.cmd admin worker list
-laoban.cmd admin worker manager list
-laoban.cmd admin worker manager diagnostics worker1
-```
-
-Expect an idle worker and a corresponding authenticated, online manager.
-Run a configured script against the worker from a clean, committed project.
-For a project with a check script:
-
-```powershell
+laoban.cmd pwd --worker
 laoban.cmd check --worker
 ```
 
-The script is offered to a worker; the worker checks out the committed
-revision locally and returns session and revision evidence. If your
-project also defines a `pwd` script, a quick smoke test is:
+Use `pwd` only if the project defines it. Expect an idle worker, then a
+successful job with the committed revision. Inspect its retained log using
+`laoban.cmd admin worker log <name>` (substitute the displayed worker
+name). An explicit runtime `workers.directory` takes precedence over the
+automatically discovered local SMB communication directory.
+
+Reboot the first worker and repeat the above checks before relying on
+unattended execution. Repeat Part B on each of your remaining PCs. There
+is nothing further to create on the host. When all six are idle, Laoban
+can dispatch jobs to them. Set `workers.dispatch: true` in the
+machine-local runtime configuration to opt in, or use `--worker` per
+script.
+
+## Service administration
+
+New direct installations keep management commands on the worker PC;
+ordinary dispatch, registration, logs and heartbeat diagnostics operate
+from the development PC. The manager's privileged control and evidence
+keys are generated locally, not exchanged with the execution pool.
+Existing signed remote manager installations remain supported. On each worker PC, use elevated PowerShell:
 
 ```powershell
-laoban.cmd pwd --worker
+laoban.cmd admin worker service-status
+laoban.cmd admin worker restart-service
+laoban.cmd admin worker stop-service
+laoban.cmd admin worker start-service
 ```
-
-You can inspect the retained remote console:
-
-```powershell
-laoban.cmd admin worker log worker1
-```
-
-Reboot the first worker PC and repeat the worker and manager list checks.
-Only after the service starts successfully again, run additional real
-project checks. Securely remove the temporary transfer copy after a
-successful installation; keep the protected host enrolment record.
-
-## Part D — Add the remaining five PCs
-
-On the development PC, create a **different enrolment for each machine**:
-
-```powershell
-laoban.cmd admin worker pool enrol worker2
-laoban.cmd admin worker pool enrol worker3
-laoban.cmd admin worker pool enrol worker4
-laoban.cmd admin worker pool enrol worker5
-laoban.cmd admin worker pool enrol worker6
-```
-
-Repeat Part B for each PC using its own directory. Never reuse one
-machine's credentials or enrolment on another PC. The SMB shares, pinned
-versions and pool keys are shared; only the worker-specific identities
-and enrolment are new.
-
-Back on the development PC:
-
-```powershell
-laoban.cmd admin worker list
-laoban.cmd admin worker manager list
-```
-
-The pool should show six idle workers when no jobs are running.
-Dispatch stays local by default. Use `--worker` for a single script, or
-set `workers.dispatch: true` in the project's machine-local
-`.laoban/config.yaml` when you want worker dispatch by default.
-
-## Everyday worker administration
-
-Use these from the development PC, as needed (not as part of installation).
-
-Restart a worker through its manager:
-
-```powershell
-laoban.cmd admin worker manager restart worker1
-```
-
-Stop and start are separate commands:
-
-```powershell
-laoban.cmd admin worker manager stop worker1
-```
-
-```powershell
-laoban.cmd admin worker manager start worker1
-```
-
-For an update, choose a published exact new Laoban version. The manager
-drains and verifies workers during the rolling update:
-
-```powershell
-$NewVersion = Read-Host 'Exact published new Laoban version'
-laoban.cmd admin worker manager update --all --version $NewVersion
-```
-
-Start with a single worker for a new release if you have not yet verified
-the update path. Managed worker recovery and real Windows service-context
-authentication must be validated on the first machine before relying on
-the fleet unattended.
 
 <script src="{{ '/assets/worker-copy.js' | relative_url }}" defer></script>

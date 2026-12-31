@@ -25,17 +25,16 @@ export interface Enrollment extends PoolRelease {
     readonly workerCredential:Credential;
     readonly managerCredential:Credential;
 }
-async function poolConfigured(pool:Pool):Promise<boolean>{
+export async function poolConfigured(pool:Pool):Promise<boolean>{
     return (await Promise.all(Object.values(pool.keys).map(exists))).every(Boolean);
 }
 async function poolActive(pool:Pool):Promise<boolean>{
     return await poolConfigured(pool)&&await smbEnabled(pool.root)&&!await exists(join(pool.root,'disabled.json'));
 }
-/** An absent identity is not a configured pool. Do not let an incomplete
- * setup or an unrelated folder change ordinary worker defaults. */
+/** Execution discovery needs only the owned SMB shares, not manager signing keys. */
 export async function defaultPool(root=nativePoolRoot()):Promise<Pool|undefined>{
     const pool=root?await readPool(root,'discovery'):undefined;
-    return pool&&await poolActive(pool)?pool:undefined;
+    return pool&&await smbEnabled(pool.root)?pool:undefined;
 }
 async function ensureKeys(privatePath:string,publicPath:string):Promise<void>{
     if(!await exists(privatePath)){
@@ -148,4 +147,20 @@ export async function removePool(options:PoolOptions):Promise<void>{
         await options.network.disableAccount(poolAccount(pool,e.managerCredential,true));
     }
     // Preserve all local files, keys, enrollment records and job evidence.
+}
+
+/** One reusable, restricted SMB identity for a trusted workgroup fleet.
+ * Credentials remain in the protected host root, outside both shares. */
+export async function setupWorkerAccess(options:PoolOptions):Promise<{user:string;file:string}>{
+    await requireElevation(options);
+    const pool=await readPool(options.root);
+    if(!pool||!await smbEnabled(pool.root)||pool.host.toLowerCase()!==options.host.toLowerCase())throw Error('Run laoban admin smb setup on the share host first');
+    const file=join(pool.root,'worker-access.json');
+    let saved=await readJson<Credential>(file);
+    if(!saved){saved=credential('w');await writeLocalOnce(file,saved);}
+    if(!validCredential(saved,'w'))throw Error('Invalid stored worker access credential');
+    await preparePoolNetwork(options.network,pool);
+    options.report?.('Create or verify restricted execution-share account '+saved.name);
+    await options.network.ensureAccount(poolAccount(pool,saved,false));
+    return {user:pool.host+'\\'+saved.name,file};
 }

@@ -9,159 +9,73 @@ service launcher selects a versioned Laoban release at startup. Each launch
 has a unique worker registration ID; the normal worker protocol, Git cache,
 draining, sessions and JCL evidence stay unchanged.
 
-## Quick start: three independent responsibilities
+## Quick start
 
-Use elevated PowerShell on each Windows machine. Work on a trusted private
-LAN (Windows network profile **Private**, TCP 445 reachable from the workers).
-Use published Laoban 2 releases containing these changes. Normal installation
-selects and pins compatible versions and the supported WinSW checksum automatically.
+Use elevated PowerShell and published matching Laoban 2 and worker-manager
+releases. See the [complete installation guide](../worker-installation.md).
 
-### 1. Install the ordinary toolchain (any Windows PC)
-
-Download [install-laoban.ps1](install-laoban.ps1) from a trusted release or the
-source checkout. It installs missing Node.js/npm and Git via winget, requires
-Node 24.7+, installs pinned pnpm and Laoban under
-`%ProgramFiles%\LaobanTools`, and adds their command directory to the machine
-PATH. It does not configure SMB, sign keys or install services.
-
-```powershell
-.\install-laoban.ps1
-```
-
-Open a new terminal afterwards. Repeat with identical versions to repair a
-partial install; a different version is refused rather than silently
-replacing the ordinary CLI. An already installed suitable Laoban and
-toolchain can be used instead. If PowerShell policy blocks the script or npm
-PowerShell shim, follow your normal administrator-approved script policy;
-the installer does not bypass it.
-
-### 2. Prepare SMB and worker trust (share host/development PC)
+On the development PC:
 
 ```powershell
 laoban admin smb setup --dry-run
 laoban admin smb setup
 laoban admin smb status
-
-laoban admin worker pool init
-laoban admin worker pool status
-laoban admin worker pool enrol worker1
+laoban admin smb access
 ```
 
-SMB setup, pool init/enrol/remove and local service installation require an
-elevated PowerShell terminal (Run as Administrator). Privileged mutations
-check the process token before making changes. Read-only status and signed
-manager requests continue to use the existing filesystem permissions.
-Use `--dry-run` to see the planned paths, directory protection, encrypted
-shares and firewall rule without changing the machine. The preview reports
-whether the current Windows token is elevated; it does not guarantee that
-Windows will allow every operation. Setup reports each operation before
-running it and includes native PowerShell errors for non-secret operations.
-If protection fails, an empty pool directory can be retried after correcting
-the cause; do not delete an existing pool containing data.
+The last command is needed for workgroup PCs without preconfigured service
+access. It creates one execution-only SMB identity for the fleet. The
+credential file is stored in the protected pool root, outside the shares.
+It is not an enrolment. Read the password privately on the host and enter
+it in each worker's secure prompt. Do not put credentials on the share.
 
-SMB setup only prepares Laoban's default share directories at
-`%ProgramData%\LaobanPool`, the encrypted shares
-`\\<computer>\worker-communication` and
-`\\<computer>\worker-management`, and a TCP 445 inbound firewall rule for
-the Private profile and local subnet only. It does not initialize worker
-trust, enrol accounts or install services. It does not change the network
-profile, open guest access, override existing firewall policy or adopt a
-foreign share. SMB status reports the shares and firewall independently.
-Pool init composes the same idempotent SMB setup (the first command can be
-omitted), then creates the signing keys and pins the initial release
-settings automatically. An incomplete setup or an SMB-only setup is not an active worker pool or a dispatch default. Ordinary worker commands continue to use their usual communication settings.
-Repeating init reuses the keys; explicitly supplied release defaults cannot
-change silently. Advanced users may override the Laoban or manager version and
-provide a legacy WinSW 2.12 checksum. New pools use the pinned WinSW 2.15.0 x64
-asset and publisher checksum; existing pools retain their recorded release.
-A later enrolment can explicitly select a different release for a new worker.
-
-Enrol creates two randomly named local accounts on the share host, using
-independent random passwords. The ordinary execution identity gets Change and
-Modify access only to the execution directory. The manager identity also gets
-management access. Neither account is added to Administrators. The protected
-enrolment directory contains both installation scripts, an enrolment JSON, control public
-key and evidence private key, **never the control private key**. Keep the
-directory private: it contains credentials and signing material. Do not send
-it by email, store it on the shares, or put it in Git. Transfer it to the
-worker using trusted administrator-controlled media, then run from an elevated
-PowerShell terminal inside that directory.
-
-### 3. Set up the worker (each worker PC)
+On each worker PC, after downloading and reviewing the ordinary installer:
 
 ```powershell
 .\install-laoban.ps1
-laoban admin worker setup
+$shareHost = Read-Host 'Computer name of development PC'
+$smbUser = Read-Host 'Worker SMB username (HOST\user)'
+laoban admin worker setup --directory "\\$shareHost\worker-communication" --smb-user $smbUser
 ```
 
-In a new elevated terminal, if necessary, change back to the enrolment
-directory. The setup command reads enrolment.json from the current folder by default; use
-`--enrolment` to select another local file. It uses the trusted scripts shipped with the
-installed CLI, not executable scripts supplied alongside the enrolment JSON.
-It checks that Node/npm and Git already exist and uses the existing worker
-installer to stage the private pnpm toolchain, manager, WinSW and versioned
-worker release. It does not install the ordinary CLI or provision the SMB host.
-An existing enrolment JSON and its companion key files from the preceding
-release also work with the new command; use the new standalone installer
-if needed. The direct bootstrap remains available as a compatibility entry
-point (`.\install-laoban-worker.ps1 -Enrollment .\enrolment.json`).
-It can provision missing Node/Git using the shared toolchain helper.
+Omit `--smb-user` if service-context authentication is already configured.
+Use a trusted private LAN. The host's SMB setup does not change the network
+profile, allow guest access or open the firewall outside the Private profile
+and local subnet. The worker's own service connects to the execution share;
+the installer verifies registration using the manager's independent
+connection. Local credentials are ACL-protected, not encrypted at rest.
 
-The worker installer installs both services. It stores the
-manager's SMB credential under the administrator/SYSTEM-only private directory;
-the worker's distinct execution credential is readable by NetworkService.
-These are local files protected by ACLs, **not encrypted at rest**. The
-actual service processes establish nonpersistent UNC SMB connections using
-their own credentials (not global mappings, interactive logins or drive
-letters). Startup checks actual create/rename/read/delete access. The
-administrator's bootstrap waits for the manager to report the matching worker
-registration; failures are reported rather than silently assumed successful.
-Windows policy may prohibit local-account network logons or SMB mapping in a
-service context; the real Windows pilot is necessary, and the installer
-does not weaken those policies.
-
-On the development PC, absent explicit runtime `workers.directory`, ordinary
-worker discovery and dispatch use the initialized pool's local communication
-directory. An existing explicit directory continues to win; remove or update
-it to use the new pool. Dispatch remains opt-in unless you explicitly set
-`workers.dispatch: true`. Management commands use the initialized local
-management directory and keys when omitted; explicit external pools still
-require their own keys.
+On the development PC:
 
 ```powershell
 laoban admin worker list
-laoban admin worker manager list
-laoban admin worker manager diagnostics worker1
 laoban pwd --worker
 laoban check --worker
-laoban admin worker manager restart worker1
 ```
 
-Run `pool enrol worker2` etc. only after the pilot succeeds. Repeating enrolment
-for a name and identical settings retains the exact same credentials and
-keys. Do not use the same enrolment on two computers. Securely remove the
-transfer copy after installation. Pool status reports owned shares, firewall,
-key pairing and enrolment access; manager list shows authenticated live
-heartbeats. Check local service logs if a worker fails registration.
+No separate registration or enrolment is required. The normal worker
+registration, heartbeat and JCL mechanisms are the pool membership.
+A local supervising manager uses local private signing keys and retains
+the existing automatic recovery mechanisms. Existing installations with
+signed remote management continue to operate; the direct setup path does
+not give the execution identity privileged management access.
 
-After draining and uninstalling the workers on their PCs,
-`laoban admin worker pool remove --confirm` removes only the owned shares and
-firewall rule, disables the enrolled SMB accounts, and retains all local
-configuration, evidence, keys and enrolment records. Reinitializing and
-reenrolling a worker restores the network access. This is not a key rotation
-or secure deletion command.
+Pilot the first real Windows worker, including reboot, before deploying the
+rest. Repeat setup on each remaining PC using its unique computer name or
+`--name`.
 
-To remove only the SMB shares and firewall, stop the clients first and use
-`laoban admin smb remove --confirm`. This preserves data, signing keys,
-enrolments and accounts, but suppresses local pool defaults until SMB setup
-succeeds again. After recreating the shares, rerun enrol for each worker to
-restore its share grants; no new credentials are issued. A removed worker
-pool stays disabled until explicit pool init, even if SMB alone is recreated.
+The following commands are available locally for direct installations:
 
-The remaining manual procedure is still supported, including domain-managed
-or separately authenticated shares.
+```powershell
+laoban admin worker service-status
+laoban admin worker restart-service
+laoban admin worker stop-service
+laoban admin worker start-service
+```
 
-## Prepare the pool
+The remaining advanced procedure is optional, not a prerequisite for ordinary worker execution.
+
+## Advanced: manually configure signed remote management
 
 1. Publish/install released versions of Laoban and the independent manager
    that contain this change. Use exact versions, not `latest`. Earlier
@@ -234,7 +148,7 @@ Services do not acquire remote share credentials automatically; check both
 service identities actually have access from the service context. A bootstrap
 success is not proof of remote registration.
 
-## Manage from the development PC
+## Manage a manually configured signed remote fleet
 
 ```powershell
 $pool = '\\devpc\worker-management'
@@ -293,7 +207,7 @@ confirming that the worker and its descendants stopped. Named unmanaged
 workers retain the original previous-boot-only recovery rules. Managed cache
 generation recovery requires a Laoban release supporting --cache-directory.
 
-## Local administration and troubleshooting
+## Legacy configuration and troubleshooting
 
 ```powershell
 laoban admin worker service-status --config C:/ProgramData/LaobanWorker/manager.json

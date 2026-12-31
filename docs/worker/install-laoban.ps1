@@ -55,11 +55,11 @@ function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolc
     return $data
 }
 
-# Prefer the enrolled release, then a previous installation, then a published
+# Prefer the previous installation, then a published
 # Laoban 2 worker release. Never install Laoban 1 or a mutable tag as a version.
 function Get-InstallerVersion([string]$Version,[string]$Prefix,$Toolchain) {
     if ($Version) { return $Version }
-    foreach ($path in @((Join-Path (Get-Location).Path 'enrolment.json'), (Join-Path $Prefix 'installation.json'))) {
+    foreach ($path in @((Join-Path $Prefix 'installation.json'))) {
         if (Test-Path -LiteralPath $path) {
             $value = (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).laobanVersion
             if ($value -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Invalid pinned Laoban version in $path" }

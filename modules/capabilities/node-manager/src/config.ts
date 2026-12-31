@@ -50,3 +50,16 @@ export const saveState=(m:Machine,s:ManagerState,rename:RenameFile)=>writeJson(s
 export const workerId=(m:Machine)=>'laoban-worker-'+m.name;
 export const managerId=(m:Machine)=>'laoban-manager-'+m.name;
 export const runDirectory=(m:Machine)=>join(m.root,'worker-run');
+
+/** Defaults are machine-local, never relative to the current project. */
+export function machineConfigPath(config?:string):string{
+    if(config)return config;
+    if(process.platform!=='win32'||!process.env.ProgramData)throw Error('Specify --config <path> for a non-default machine installation');
+    return join(process.env.ProgramData,'LaobanWorker','manager.json');
+}
+export function localManagerKeys(m:Machine,key?:string,evidenceKey?:string):{key:string;evidenceKey:string}{
+    const local=join(m.root,'manager-private');
+    if(m.management===join(local,'management'))return {key:key??join(local,'control-private.pem'),evidenceKey:evidenceKey??join(local,'evidence-public.pem')};
+    if(!key||!evidenceKey)throw Error('Legacy remote manager requires --key and --evidence-key');
+    return {key,evidenceKey};
+}
