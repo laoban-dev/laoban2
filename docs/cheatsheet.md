@@ -193,7 +193,7 @@ commit. Review incoming deliveries before receiving them.
 | `laoban release history` | List local version tags and revisions |
 | `laoban release show 2.4.0` | Inspect the changes introduced by a tagged release |
 | `laoban release changes --since 2.3.0` | Compare HEAD with an earlier release |
-| `laoban release patch 300` | Find local releases containing the recorded patch |
+| `laoban release patch 300` | Find local releases containing a patch recorded in Git or retained sessions |
 | `laoban release changes --prompt --clip` | Copy all commit descriptions as AI release-note input |
 | `laoban publish --dry-run` | Preview the configured publication workflow |
 | `laoban publish` | Execute publication (including configured Git and registry effects) |

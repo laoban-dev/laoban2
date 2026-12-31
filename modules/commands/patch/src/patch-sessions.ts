@@ -12,7 +12,7 @@ import {taskPatches,recordedDelivery} from './task-activity';
 import {positive} from './delivery/validation';
 import type {GitSnapshot} from '@laoban/module-discovery';
 import {defaultSessionRecording,runSession,selectSessionHistory} from '@laoban/session';
-import type {SessionDataAccess} from '@laoban/session';
+import type {SessionDataAccess,SessionHistoryReadOptions} from '@laoban/session';
 import type {ScriptCommandServices} from '@laoban/command-script';
 
 // Delivery bookkeeping is ordinary session evidence, not a second history store.
@@ -21,11 +21,11 @@ export function patchSessions(services:ScriptCommandServices & Pick<PatchService
         try{return await services.gitSnapshot?.(root)??{kind:'unavailable',reason:'No Git snapshot source'};}
         catch{return {kind:'unavailable',reason:'Git snapshot unavailable'};}
     };
-    const readDeliverySessions=async(root:string,project?:string,gitDirectory?:string):Promise<readonly DeliveryHistoryRecord[]>=>{
+    const readDeliverySessions=async(root:string,project?:string,gitDirectory?:string,options?:SessionHistoryReadOptions):Promise<readonly DeliveryHistoryRecord[]>=>{
         // Read the old counter before its session evidence: a concurrent
         // migration may only replace it after recording every assignment.
         const reserved=project?legacyNumbers(parsePatchIds(await services.patchAccess.readPatchIds(root,gitDirectory))):undefined;
-        const records=reportOutcome(await services.sessionData.history(root),services.error);
+        const records=reportOutcome(await services.sessionData.history(root,options),services.error);
         const rows=await Promise.all(records.map(async(record):Promise<DeliveryHistoryRecord>=>{
             const completedDelivery=recordedDelivery(record);
             if(!completedDelivery&&(!/-patch-(receive|verify|commit)$/.test(record.session)||record.completed!==null))return record;

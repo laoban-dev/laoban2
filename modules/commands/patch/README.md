@@ -1056,7 +1056,18 @@ Standalone checks and existing decision chains retain their own rules.
 The read-only `release history`, `release show <version>`, `release changes
 [--since <version>]` and `release patch <number>` commands reuse Git delivery
 trailers and exact-revision ancestry. They do not depend on the inbox,
-sessions, a Laoban project manifest or a new database. All commands support
+a Laoban project manifest or a new database. Retained receive/commit session
+records can enrich missing provenance using the exact integrated revision of
+a Git delivery, including failed checks after integration, and explicitly
+migrated numbers. Only recorded values are considered; the task-number
+allocation fallback is never used. Git trailers take precedence; the
+optional `sessionProvenance` object indicates recovered fields and source
+session IDs, while `delivery` continues to describe the commit trailers.
+When observations disagree about a missing field it stays unknown.
+`sessionEvidence` indicates whether session acquisition was available, not
+whether the retained history is complete. Missing/pruned sessions do not
+remove Git commits or prevent inspection and the command neither creates
+nor updates session snapshots. All commands support
 `--json` and the existing global `--clip`. `release changes --prompt --clip`
 provides every full commit description to an AI, even if there are no delivery
 trailers. A shallow clone or missing local tags can limit historical evidence.

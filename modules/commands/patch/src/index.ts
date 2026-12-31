@@ -8,7 +8,7 @@ import type {GlobalOptions,ClipboardWriter} from '@laoban/command-support';
 import {isDocumentObject} from '@laoban/config-discovery';
 import type {ExecutionContext,Output} from '@laoban/observability';
 import type {ScriptInvocationEvidence} from '@laoban/command-script';
-import type {SessionHistoryRecord} from '@laoban/session';
+import type {SessionHistoryRecord,SessionHistoryReadOptions} from '@laoban/session';
 import {compileSessionQuery} from '@laoban/command-history';
 import {presentAttention,presentThreads,presentTaskStatus} from './status-presentation';
 import {rebaseEvidence} from './attention';
@@ -100,7 +100,7 @@ export interface PatchServices extends ScopeServices,InboxServices {
     readonly copyToClipboard?:ClipboardWriter;
     readonly recordTaskHandover:(root:string,task:TaskIdentity,action:TaskHandoverAction,clock:()=>Date,work:()=>Promise<PreparedTaskHandover>)=>Promise<PreparedTaskHandover>;
     readonly recordResolution:(root:string,result:ResolutionResult,work:(session:string)=>Promise<void>)=>Promise<void>;
-    readonly readDeliverySessions:(root:string,project?:string,gitDirectory?:string)=>Promise<readonly DeliveryHistoryRecord[]>;
+    readonly readDeliverySessions:(root:string,project?:string,gitDirectory?:string,options?:SessionHistoryReadOptions)=>Promise<readonly DeliveryHistoryRecord[]>;
     readonly persistLegacyPatchNumbers:(root:string,history:readonly TaskPatch[])=>Promise<void>;
     readonly readPlannerEvidence?:(root:string,project:string,records?:readonly DeliveryHistoryRecord[],gitDirectory?:string,assessments?:import('./delivery/assessment').DeliveryAssessments)=>Promise<PlannerEvidence>;
     readonly deliveryHistory:(root:string,options:{all?:boolean;last?:string;failed?:boolean;json?:boolean},project:string,gitDirectory?:string)=>Promise<string>;

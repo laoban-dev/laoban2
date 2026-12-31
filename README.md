@@ -970,7 +970,16 @@ containing local releases and their earliest ancestral tags, and distinguishes
 unreleased commits from missing metadata. Local tags establish source
 membership, not registry visibility or whether a later commit reverted a
 change. Historical deliveries may not have patch numbers or ZIP names;
-ordinary commits are also included in every change range.
+ordinary commits are also included in every change range. Missing ZIP names
+or patch numbers may be recovered from retained receive/commit session evidence
+for the exact integrated Git revision of a delivery. Git trailers take
+precedence; JSON reports recovered values separately in `sessionProvenance`
+with the observed session IDs. No subject matching, fallback session counter,
+verification-only record or conflicting evidence is used to manufacture an
+attribution. Failed post-integration checks do not remove a committed delivery
+from a release. Pruning sessions may remove recovered information; all Git
+commits remain. The release commands do not modify session history, tags or Git
+commits.
 
 Use `--json` for complete structured records and full commit messages.
 `release changes --prompt --clip` copies the range as an AI release-note prompt,
