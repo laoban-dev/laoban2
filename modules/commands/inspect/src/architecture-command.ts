@@ -1,5 +1,5 @@
 import type {ArchitectureReport,ArchitectureSources,LanguageAcquirer} from '@laoban/architecture';
-import {parseArchitectureConfig} from '@laoban/architecture';
+import {parseArchitectureConfig,validateArchitecturePolicies} from '@laoban/architecture';
 import type {LoadedWorkspace} from '@laoban/module-discovery';
 import {errors,isValue,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
@@ -7,7 +7,7 @@ import type {ExecutionContext} from '@laoban/observability';
 import {reportOutcome} from '@laoban/command-support';
 import {architectureGrouping,renderArchitectureReport} from './architecture-report';
 import type {ArchitectureOptions} from './architecture-report';
-import {acquireArchitecture,architectureModules,loadQualitySettings,collectQuality,publishQualityOutcome} from './quality-command';
+import {acquireArchitecture,architectureComponentDefinitions,architectureModules,loadQualitySettings,collectQuality,publishQualityOutcome} from './quality-command';
 import type {QualityServices} from './quality-command';
 
 /** Legacy programmatic collector; no enforcement. */
@@ -16,7 +16,9 @@ export async function checkArchitecture(workspace:LoadedWorkspace,sources:Archit
     const project=workspace.projects[0];
     const parsed=parseArchitectureConfig(project.architecture);
     if(!isValue(parsed))return parsed;
-    return value(await acquireArchitecture(workspace,parsed.value,sources,languages));
+    const validated=validateArchitecturePolicies(parsed.value,parsed.value.policies,architectureComponentDefinitions(workspace));
+    if(!isValue(validated))return validated;
+    return value(await acquireArchitecture(workspace,validated.value,sources,languages));
 }
 export async function architectureCommand(context:ExecutionContext,services:QualityServices,options:ArchitectureOptions):Promise<void>{
     const get=<T>(r:ErrorsOr<T>)=>reportOutcome(r,services.error);

@@ -153,3 +153,60 @@ including ratchets, structured evidence, and session reports. See
 `laoban admin architecture --by module` and `laoban admin quality check --json`;
 no language adapters or source reads are needed. Initialise a new ratchet
 explicitly using `laoban admin quality ratchet --initial`.
+
+
+## Module conventions
+
+Two independent, opt-in policies reuse the module inventory, structured
+findings and quality lifecycle. They are language-independent and do not
+walk or parse source files.
+
+```yaml
+# .laoban/components.yaml
+domain:
+  description: Domain contracts and behaviour
+  directories: [modules/domain, legacy/domain]
+  dependsOn: []
+```
+
+```yaml
+# .laoban/laoban.yaml
+architecture:
+  requireComponent: true
+  requiredModuleFiles: [README.md, docs/contract.md]
+```
+
+```yaml
+# .laoban/metrics.yaml
+architecture:
+  membership: {enforcement: gate}
+  component-ownership: {enforcement: gate}
+  required-module-files: {enforcement: ratchet}
+```
+
+- `component-ownership` restricts a module's declared component to its
+  configured directory roots. When enabled all components must specify a
+  non-empty list. Roots are workspace-relative, case-sensitive canonical
+  paths; `.` explicitly denotes the whole workspace. Exact roots and
+  segment-aware descendants match. Overlap is allowed (the declared
+  membership remains authoritative); unknown and missing component
+  assignments belong to membership. One misplaced module is one finding
+  attributed to its declared component and descriptor.
+- `required-module-files` requires a non-empty list of module-relative
+  literal paths when enabled. Each missing or non-ordinary file is one
+  finding with its intended workspace-relative path. Empty regular files
+  satisfy the requirement. Files are inspected directly (not filtered by
+  ignore or source selection rules); roles, languages and dependency scope
+  selection have no effect. Root modules are included. The supplied
+  `ArchitectureSources.inspectFile` port is optional for existing clients,
+  but absence or failure when needed creates incomplete evidence, not debt
+  or a successful count. The local adapter checks ordinary file entries
+  without reading their contents.
+
+Paths must be portable slash-separated names: no globs, absolute paths,
+backslashes, template expressions, empty segments, traversal, or duplicate
+entries. Dot is allowed only as the entire component root. Configured
+invalid paths are rejected before measurement or ratchet mutation.
+Neither metric is enabled by default. Initialise ratchets explicitly with
+`laoban admin metrics ratchet --initial`; use `laoban admin architecture
+--json` for structured findings.

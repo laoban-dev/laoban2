@@ -8,11 +8,15 @@ import {cyclicComponents} from '@laoban/topological-sort';
 import {parseMembership,checkMembership} from './membership';
 import {object,parseDependencyPolicies,selectedComponentLink,checkRoleDependencies,forbiddenRoleLink} from './dependency-policies';
 import type {ComponentGraphSelection,DependencyPolicyConfig,RoleDependencies} from './dependency-policies';
+import {checkComponentOwnership,checkRequiredModuleFiles,componentDirectories,parseRequiredModuleFiles} from './module-conventions';
+import type {ModuleFileFacts} from './module-conventions';
 export {object} from './dependency-policies';
+export {isPortableArchitecturePath} from './module-conventions';
+export type {ModuleFileFacts} from './module-conventions';
 
-export const policies = ['components', 'membership', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance', 'publish-dependency', 'role-dependency'] as const;
+export const policies = ['components', 'membership', 'hexagonal', 'no-classes', 'no-implementation-inheritance', 'language-conformance', 'publish-dependency', 'role-dependency', 'component-ownership', 'required-module-files'] as const;
 export type Policy = typeof policies[number];
-export const requiresArchitectureSources=(policy:Policy):boolean=>!['components','membership','publish-dependency','role-dependency'].includes(policy);
+export const requiresArchitectureSources=(policy:Policy):boolean=>!['components','membership','publish-dependency','role-dependency','component-ownership','required-module-files'].includes(policy);
 export type Role = 'behaviour' | 'adapter' | 'composition';
 export type Scope = 'production' | 'peer' | 'development';
 export interface DependencyFact {readonly name:string; readonly scope:Scope}
@@ -41,6 +45,7 @@ export interface PolicyConfig extends DependencyPolicyConfig {
     readonly roles?:readonly string[];
     readonly requireRole?:boolean;
     readonly requireComponent?:boolean;
+    readonly requiredModuleFiles?:readonly string[];
 }
 export interface Violation {
     readonly policy:Policy;
@@ -69,7 +74,7 @@ export function parseArchitectureConfig(raw:unknown):ErrorsOr<PolicyConfig> {
     if(!Array.isArray(requested)||!requested.every(p=>typeof p==='string'&&allowed.has(p)))
         return errors('architecture.policies: expected an array of known policies: '+policies.join(', '));
     const problems:string[]=[];
-    for(const key of Object.keys(raw))if(!['policies','classWhitelist','inheritanceWhitelist','roles','requireRole','requireComponent','roleDependencies','componentGraph'].includes(key))
+    for(const key of Object.keys(raw))if(!['policies','classWhitelist','inheritanceWhitelist','roles','requireRole','requireComponent','roleDependencies','componentGraph','requiredModuleFiles'].includes(key))
         problems.push('architecture: unknown field '+key);
     const whitelist=(key:string):ClassException[]=>{
         if(!Object.hasOwn(raw,key))return [];
@@ -88,15 +93,25 @@ export function parseArchitectureConfig(raw:unknown):ErrorsOr<PolicyConfig> {
     if(!isValue(membership))problems.push(...membership.errors);
     const dependencyPolicies=parseDependencyPolicies(raw,isValue(membership)?membership.value.roles??[]:[]);
     if(!isValue(dependencyPolicies))problems.push(...dependencyPolicies.errors);
-    if(problems.length||!isValue(membership)||!isValue(dependencyPolicies))return errors(...problems);
-    const config={policies:[...new Set(requested as Policy[])],classWhitelist,inheritanceWhitelist,...membership.value,...dependencyPolicies.value};
+    const requiredFiles=parseRequiredModuleFiles(raw.requiredModuleFiles);
+    if(!isValue(requiredFiles))problems.push(...requiredFiles.errors);
+    if(problems.length||!isValue(membership)||!isValue(dependencyPolicies)||!isValue(requiredFiles))return errors(...problems);
+    const config={policies:[...new Set(requested as Policy[])],classWhitelist,inheritanceWhitelist,...membership.value,...dependencyPolicies.value,...(requiredFiles.value?{requiredModuleFiles:requiredFiles.value}:{})};
     return validateArchitecturePolicies(config,config.policies);
 }
 
 /** Metrics configuration owns policy selection when present. Validate before measuring or ratcheting. */
-export function validateArchitecturePolicies(config:PolicyConfig,enabled:readonly string[]):ErrorsOr<PolicyConfig>{
-    return enabled.includes('role-dependency')&&!config.roleDependencies?
-        errors('architecture.roleDependencies: required when role-dependency is enabled; configure it in .laoban/laoban.yaml'):value(config);
+export function validateArchitecturePolicies(config:PolicyConfig,enabled:readonly string[],
+                                             definitions?:ReadonlyMap<string,unknown>):ErrorsOr<PolicyConfig>{
+    if(enabled.includes('role-dependency')&&!config.roleDependencies)
+        return errors('architecture.roleDependencies: required when role-dependency is enabled; configure it in .laoban/laoban.yaml');
+    if(enabled.includes('required-module-files')&&!config.requiredModuleFiles?.length)
+        return errors('architecture.requiredModuleFiles: required when required-module-files is enabled; configure it in .laoban/laoban.yaml');
+    if(definitions){
+        const directories=componentDirectories(definitions,enabled.includes('component-ownership'));
+        if(!isValue(directories))return directories;
+    }
+    return value(config);
 }
 const issue=(policy:Policy,code:string,message:string,module?:ArchitectureModule,source?:SourceLocation):Violation=>({
     policy,code,message,...(module?{module:module.name,file:module.file}:{}),...(source?{file:source.file,line:source.line}:{})
@@ -233,7 +248,7 @@ function checkHexagonal(modules:readonly ArchitectureModule[],facts:ReadonlyMap<
 }
 
 export function evaluateArchitecture(config:PolicyConfig,modules:readonly ArchitectureModule[],definitions:ReadonlyMap<string,unknown>,
-                                     facts:ReadonlyMap<string,LanguageFacts>,acquisitionViolations:readonly Violation[]=[]):ArchitectureReport {
+                                     facts:ReadonlyMap<string,LanguageFacts>,acquisitionViolations:readonly Violation[]=[],moduleFiles:ModuleFileFacts=new Map()):ArchitectureReport {
     const violations:Violation[]=[...acquisitionViolations];
     const exceptions:ApprovedException[]=[];
     const enabled=new Set(config.policies);
@@ -242,6 +257,10 @@ export function evaluateArchitecture(config:PolicyConfig,modules:readonly Archit
         violations.push(...checked.violations);exceptions.push(...checked.exceptions);
     }
     if(enabled.has('membership'))violations.push(...checkMembership(config,modules,definitions));
+    if(enabled.has('component-ownership'))violations.push(...checkComponentOwnership(modules,definitions));
+    if(enabled.has('required-module-files'))violations.push(...(config.requiredModuleFiles?.length?
+        checkRequiredModuleFiles(modules,config.requiredModuleFiles,moduleFiles):
+        [issue('required-module-files','acquisition-failed','architecture.requiredModuleFiles: required when required-module-files is enabled')]));
     if(enabled.has('role-dependency'))violations.push(...(config.roleDependencies?checkRoleDependencies(modules,config.roleDependencies):
         [issue('role-dependency','acquisition-failed','architecture.roleDependencies: required when role-dependency is enabled')]));
     if(enabled.has('publish-dependency'))violations.push(...checkPublishDependencies(modules));

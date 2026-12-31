@@ -39,12 +39,15 @@ export function architectureModules(workspace:LoadedWorkspace):ArchitectureModul
 export async function loadQualitySettings(workspace:LoadedWorkspace,services:QualityServices):Promise<ErrorsOr<QualitySettings>>{
     const file=workspaceMarker(services.configFiles.paths,workspace.root,'metrics.yaml');
     const raw=workspace.projects[0].architecture;
+    const declared=architectureComponentDefinitions(workspace);
     try{
         const kind=await (services.configFiles.inspectEntry??services.configFiles.inspect)(file);
         if(kind===undefined){
             const parsed=parseArchitectureConfig(raw);
             if(!isValue(parsed))return parsed;
-            return value({file,architecture:parsed.value,config:{architecture:Object.fromEntries(
+            const validated=validateArchitecturePolicies(parsed.value,parsed.value.policies,declared);
+            if(!isValue(validated))return validated;
+            return value({file,architecture:validated.value,config:{architecture:Object.fromEntries(
                 parsed.value.policies.map(policy=>[policy,{enforcement:'gate' as const}]))}});
         }
         if(kind!=='file')return errors(file+': expected an ordinary file');
@@ -58,14 +61,17 @@ export async function loadQualitySettings(workspace:LoadedWorkspace,services:Qua
         const config=parseMetricsConfig(decoded.value,definitions);
         if(!isValue(config))return config;
         const active=configuredMetrics(config.value).filter(x=>x.family==='architecture'&&x.setting.enforcement!=='ignore');
-        const validated=validateArchitecturePolicies(acquisition.value,active.map(x=>x.metric));
+        const validated=validateArchitecturePolicies(acquisition.value,active.map(x=>x.metric),declared);
         return isValue(validated)?value({file,bytes,config:config.value,architecture:validated.value}):validated;
     }catch(e){return makeErrorFromException('Read '+file,e);}
 }
 
+export const architectureComponentDefinitions=(workspace:LoadedWorkspace)=>
+    new Map([...workspace.projects[0].componentDefinitions].map(([name,def])=>[name,def.authored]));
+
 export function acquireArchitecture(workspace:LoadedWorkspace,settings:PolicyConfig,sources:ArchitectureSources,
                                     languages:ReadonlyMap<string,LanguageAcquirer>):Promise<ArchitectureReport>{
-    const declared=new Map([...workspace.projects[0].componentDefinitions].map(([name,def])=>[name,def.authored]));
+    const declared=architectureComponentDefinitions(workspace);
     return acquireAndCheckArchitecture(settings,workspace.root,architectureModules(workspace),declared,sources,languages);
 }
 

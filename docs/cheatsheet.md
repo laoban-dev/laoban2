@@ -134,6 +134,39 @@ are checked independently. Run `laoban admin architecture --by module` to see
 the forbidden module and role pairs; `laoban admin quality check --json` shows
 measurements and enforcement decisions.
 
+### Physical ownership and required module files
+
+```yaml
+# .laoban/components.yaml
+core:
+  description: Reusable core
+  directories: [modules/core]
+  dependsOn: []
+```
+
+```yaml
+# .laoban/laoban.yaml
+architecture:
+  requireComponent: true
+  requiredModuleFiles: [README.md]
+```
+
+```yaml
+# .laoban/metrics.yaml
+architecture:
+  membership: {enforcement: gate}
+  component-ownership: {enforcement: gate}
+  required-module-files: {enforcement: gate}
+```
+
+Ownership requires explicit, non-empty directory lists for all declared
+components. Roots include their descendants, with exact case and slash
+separators; `.` permits the whole workspace. Required paths are literal paths
+relative to each module, including test and root modules. A directory or
+missing file does not satisfy the requirement. Neither check reads source
+contents or loads a language adapter. Use `laoban admin architecture --by module`
+or `laoban admin metrics check --json` to see findings and enforcement.
+
 ## Tasks, deliveries and workers
 
 | Command | Purpose |

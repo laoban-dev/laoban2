@@ -1,10 +1,28 @@
-import {isValue,makeErrorFromException} from '@laoban/errors';
+import {errors,isValue,makeErrorFromException} from '@laoban/errors';
 import {acquireSourceEvidence,discoverModuleSources,readSourceFacts} from '@laoban/source-analysis';
 import type {SourceFiles} from '@laoban/source-analysis';
+import type {ErrorsOr} from '@laoban/errors';
+import {moduleFilePath} from './module-conventions';
+import type {ModuleFileFacts} from './module-conventions';
 import {evaluateArchitecture,requiresArchitectureSources} from './policies';
 import type {ArchitectureModule,ArchitectureReport,PolicyConfig,LanguageAcquirer,LanguageFacts,Policy,Violation,DependencyFact,ClassFact,ImportFact,GlobalFact} from './policies';
 
-export type ArchitectureSources=SourceFiles;
+export interface ArchitectureSources extends SourceFiles {
+    /** Direct inspection, independent of source walker ignore rules or contents. */
+    readonly inspectFile?:(root:string,file:string)=>Promise<ErrorsOr<boolean>>;
+}
+async function acquireModuleFiles(config:PolicyConfig,root:string,modules:readonly ArchitectureModule[],
+                                  sources:ArchitectureSources):Promise<ModuleFileFacts>{
+    const facts=new Map<string,ErrorsOr<boolean>>();
+    if(!config.policies.includes('required-module-files'))return facts;
+    for(const module of modules)for(const required of config.requiredModuleFiles??[]){
+        const file=moduleFilePath(module,required);
+        if(facts.has(file))continue;
+        facts.set(file,await acquireSourceEvidence('Inspect '+file,()=>sources.inspectFile?.(root,file)??
+            errors('No required module file inspection configured for '+file)));
+    }
+    return facts;
+}
 /** Whole-project acquisition; language adapters only supply facts. Failed or
  * unsupported acquisition is visible even when other modules can be checked. */
 export async function acquireAndCheckArchitecture(config:PolicyConfig,root:string,modules:readonly ArchitectureModule[],
@@ -53,5 +71,5 @@ export async function acquireAndCheckArchitecture(config:PolicyConfig,root:strin
             facts.set(module.name,{dependencies,classes,imports,globals,nonConformingFiles});
         }
     }
-    return evaluateArchitecture(config,modules,definitions,facts,violations);
+    return evaluateArchitecture(config,modules,definitions,facts,violations,await acquireModuleFiles(config,root,modules,sources));
 }
