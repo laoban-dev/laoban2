@@ -1,13 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,cp,readFile,writeFile,rm,readdir} from 'node:fs/promises';
+import {mkdtemp,mkdir,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,posix} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {runCli} from '../test-support/cli-fixture.mjs';
-const {parse}=createRequire(import.meta.url)('yaml');
-const {publicationManifest}=createRequire(import.meta.url)('../../../capabilities/execution/src/publication');
+const require=createRequire(import.meta.url);
+const {parse}=require('yaml');
+const {publicationManifest}=require('../../../capabilities/execution/src/publication');
+const {localModuleSource}=require('@laoban/module-discovery/local');
+const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
+const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+const {standardFileFormats}=require('@laoban/config-discovery');
+const {yamlFileFormat}=require('@laoban/yaml-format');
+const {valueOrThrow}=require('@laoban/errors');
+const source=localModuleSource(localFileAccess,walkProjectFilesWith,standardFileFormats(yamlFileFormat));
 const workspace=fileURLToPath(new URL('../../../../',import.meta.url));
 const read=async p=>(p.endsWith('.yaml')?parse:JSON.parse)(await readFile(p,'utf8'));
 
@@ -17,11 +25,7 @@ test('self-hosted templates regenerate every manifest and compiler config, prese
     await mkdir(join(root,'.laoban'));
     for(const name of ['laoban.yaml','components.yaml','version.yaml','bundles','templates'])
         await cp(join(workspace,'.laoban',name),join(root,'.laoban',name),{recursive:true});
-    const folders=['modules/cli'];
-    for(const group of ['capabilities','config','utils','commands']){
-        for(const item of await readdir(join(workspace,'modules',group),{withFileTypes:true}))
-            if(item.isDirectory())folders.push('modules/'+group+'/'+item.name);
-    }
+    const folders=valueOrThrow(await source.findModuleFiles(workspace)).map(file=>posix.dirname(file));
     const expected=new Map();
     for(const directory of folders){
         await mkdir(join(root,directory),{recursive:true});
