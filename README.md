@@ -987,6 +987,36 @@ including commits without delivery trailers. Review the generated notes before
 publication; this command does not generate or publish notes itself.
 Uncommitted changes are excluded and flagged.
 
+### Prepare and review release notes
+
+```powershell
+laoban release notes prepare --clip
+laoban release notes prepare --version 2.5.0 --since 2.4.0 --json
+laoban release notes save C:\temp\reviewed-notes.md
+```
+
+Prepare defaults to the intended version in the root `.laoban/version.yaml`;
+use `--version` to override it or for a plain Git repository. It reuses
+`release changes` to capture the committed range at HEAD, including full
+messages, any available patch/ZIP provenance, baseline alternatives and
+history warnings. `--since` selects a different ancestral baseline.
+The default output is a Markdown-writing prompt for an AI of your choice:
+user-visible features, fixes, breaking changes/migration and internal work,
+with uncertainty made explicit. `--json` returns the same underlying evidence,
+including the intended version, exact revision and destination path.
+Neither option calls an AI service, generates a draft file, nor publishes.
+
+Review the AI's suggested Markdown yourself, checking the selected version,
+range and any subsequent changes at HEAD. Save it to a temporary Markdown file,
+then use `release notes save <file>` (with the same `--version` if overridden)
+to create `docs/releases/<version>.md` at the Git root. Relative input paths
+are interpreted from the invoking directory; `--directory` selects the target
+repository. Save does not replace existing notes or commit them automatically:
+edit and commit the reviewed file normally. This Markdown is useful as the
+source for future documentation or GitHub releases. Save records developer
+approval, not a verified association with a particular revision, and neither
+command tags, publishes or changes version configuration.
+
 ### One release version
 
 The single release source is the authored `.laoban/version.yaml`, committed

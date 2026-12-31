@@ -199,6 +199,12 @@ commit. Review incoming deliveries before receiving them.
 | `laoban publish` | Execute publication (including configured Git and registry effects) |
 | `laoban verifyPublish --build` | Check published versions for eligible packages |
 
+| Command | Purpose |
+| --- | --- |
+| `laoban release notes prepare --clip` | Copy the intended version and all committed change evidence as a structured AI prompt |
+| `laoban release notes prepare --version 2.5.0 --since 2.4.0 --json` | Inspect the exact evidence for the intended release |
+| `laoban release notes save reviewed.md` | Retain approved Markdown at `docs/releases/<version>.md` (create only) |
+
 These publication examples assume the standard npm-oriented workflows. Set the
 version separately; publication does not automatically bump it. Review Git
 status, credentials and registry settings before publishing.

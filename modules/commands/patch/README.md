@@ -1073,3 +1073,20 @@ provides every full commit description to an AI, even if there are no delivery
 trailers. A shallow clone or missing local tags can limit historical evidence.
 The release model and acquisition port are exported independently of CLI
 rendering for future UI and documentation consumers.
+
+
+### Release-note preparation
+
+`release notes prepare [--version <version>] [--since <version>] [--json]`
+uses the same comparison model as `release changes`; the planned version is
+separate from actual tagged releases. The prompt includes all commit evidence
+and asks for a human-reviewed Markdown draft grouped by user-facing outcomes.
+The existing global `--clip` copies the prompt. The version defaults to the
+authored version file. No AI service is called.
+
+`release notes save <file> [--version <version>]` validates the version with
+the shared SemVer parser, rejects empty Markdown and creates
+`docs/releases/<version>.md` using an exclusive, guarded file write.
+It never overwrites an existing file or changes the version, Git or publication
+state. The developer is responsible for reviewing the notes against the
+intended version and current change range before saving and committing them.
