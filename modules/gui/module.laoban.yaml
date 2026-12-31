@@ -6,6 +6,7 @@ component: gui
 role: adapter
 links:
 - '@laoban/module-discovery'
+- '@laoban/worker'
 publish: true
 contributions:
   package.json:

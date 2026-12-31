@@ -91,12 +91,17 @@ export function parseJcl(raw:unknown):Jcl {
     return {sessionId:j.sessionId,workerId:j.workerId,...(typeof j.workerName==='string'?{workerName:j.workerName}:{}),project:j.project,sha:j.sha,args:[...j.args],...(j.sync===undefined?{}:{sync:j.sync}),...(j.script?{script:j.script}:{})};
 }
 export const isLive=(heartbeat:Heartbeat,now:number,expiryMs:number)=>heartbeat.timestamp>now-expiryMs;
-export async function discoverWorkerPool(store:WorkerStore,now:number,expiryMs:number) {
+export type WorkerEvidenceStore=Pick<WorkerStore,'workers'|'job'|'jobs'|'state'|'jobDirectory'>;
+export async function observeWorkerPool(store:Pick<WorkerStore,'workers'>,now:number,expiryMs:number) {
     const views=await store.workers();
     const live=views.filter(v=>isLive(v.heartbeat,now,expiryMs));
     const expired=views.filter(v=>!isLive(v.heartbeat,now,expiryMs));
-    for(const v of expired)await store.removeExpired(v.registration.id,now-expiryMs);
     return {live,expired};
+}
+export async function discoverWorkerPool(store:WorkerStore,now:number,expiryMs:number) {
+    const pool=await observeWorkerPool(store,now,expiryMs);
+    for(const v of pool.expired)await store.removeExpired(v.registration.id,now-expiryMs);
+    return pool;
 }
 export async function discoverWorkers(store:WorkerStore,now:number,expiryMs:number):Promise<readonly WorkerView[]> {
     return (await discoverWorkerPool(store,now,expiryMs)).live;
@@ -207,3 +212,4 @@ export async function dispatchJob(store:WorkerStore,clock:WorkerClock,timing:Wor
         await clock.sleep(timing.pollMs);
     }
 }
+export * from './inspection';

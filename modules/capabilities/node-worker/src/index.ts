@@ -6,7 +6,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {nextSequenceNumber} from '@laoban/filesystem';
 import type {PathOperations,ReadDirectoryEntries,RenameFile} from '@laoban/filesystem';
 import {parseJcl,validId,validSha,runWorker} from '@laoban/worker';
-import type {Admission,Heartbeat,Jcl,JobResult,WorkerRegistration,WorkerStore,WorkerTiming,WorkerView,JobExecutor,WorkerCapabilities,WorkerConcurrency} from '@laoban/worker';
+import type {Admission,Heartbeat,Jcl,JobResult,WorkerRegistration,WorkerStore,WorkerTiming,WorkerView,JobExecutor,WorkerCapabilities,WorkerConcurrency,WorkerEvidenceStore} from '@laoban/worker';
 
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException)?.code==='ENOENT';
 const exists=(e:unknown)=>['EEXIST','ENOTEMPTY'].includes((e as NodeJS.ErrnoException)?.code??'');
@@ -62,10 +62,22 @@ function result(raw:unknown):JobResult|undefined {
  * Each published JCL is installed as a nonempty directory in one rename. */
 export interface WorkerFilesystem {readonly paths:PathOperations;readonly readDirectoryEntries:ReadDirectoryEntries;readonly rename:RenameFile}
 export async function localWorkerStore(root:string,files:WorkerFilesystem,clock=()=>new Date()):Promise<WorkerStore>{
+    await mkdir(files.paths.join(root,'workers'),{recursive:true});
+    await mkdir(files.paths.join(root,'jcl'),{recursive:true});
+    return workerStore(root,files,clock);
+}
+/** Inspect an existing pool without creating directories or exposing mutation methods. */
+export function observeLocalWorkerStore(root:string,files:WorkerFilesystem):WorkerEvidenceStore{
+    const {workers,job,jobs,state,jobDirectory}=workerStore(root,{...files,readDirectoryEntries:async directory=>{
+        try{return await files.readDirectoryEntries(directory);}
+        catch(error){if(missing(error))return [];throw error;}
+    }},()=>new Date());
+    return {workers,job,jobs,state,jobDirectory};
+}
+function workerStore(root:string,files:WorkerFilesystem,clock:()=>Date):WorkerStore{
     const {paths:{join},readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}=files;
     const write=atomicWriter(renameLocalFile);
     const workers=join(root,'workers'),jobs=join(root,'jcl');
-    await mkdir(workers,{recursive:true});await mkdir(jobs,{recursive:true});
     const worker=(name:string)=>join(workers,id(name));
     const job=(name:string)=>join(jobs,id(name));
     const entryExists=async(path:string)=>{
@@ -221,3 +233,6 @@ export * from './script-execution';
 export * from './diagnostics';
 
 export {acquireManagerOwnership} from './cache-lock';
+
+export * from './worker-inspection';
+export * from './worker-log-selection';

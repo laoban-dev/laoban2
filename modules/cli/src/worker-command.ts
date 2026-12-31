@@ -12,13 +12,13 @@ import {loadRuntimeConfig} from '@laoban/runtime-config';
 import type {EnvironmentWorkerSettings,RuntimeConfig} from '@laoban/runtime-config';
 import type {InspectCommandServices} from '@laoban/command-inspect';
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
-import {localWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,openWorkerRepositoryCache,executeWorkerScript} from '@laoban/node-worker';
+import {localWorkerStore,observeLocalWorkerStore,newWorkerRegistration,startLocalWorker,nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,openWorkerRepositoryCache,executeWorkerScript} from '@laoban/node-worker';
 import type {WorkerScriptLauncher} from '@laoban/node-worker';
 import {awaitJob,discoverWorkers,validId} from '@laoban/worker';
 import type {WorkerStore,WorkerRegistration} from '@laoban/worker';
 import {localGitSnapshot,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle,initialiseWorkerRepository,checkoutWorkerRepository} from '@laoban/node-git';
 
-export const nativeWorkerServices={discoverPool:()=>defaultPool(),workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
+export const nativeWorkerServices={discoverPool:()=>defaultPool(),workerStore:(root:string)=>localWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),observeWorkerStore:(root:string)=>observeLocalWorkerStore(root,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile}),workerRegistration:newWorkerRegistration,
     startWorker:async(store:WorkerStore,reg:WorkerRegistration,config:EnvironmentWorkerSettings,started:()=>void,workingDirectory:string|undefined,runtime:RuntimeConfig|undefined,launch:WorkerScriptLauncher)=>{
         const concurrency={localWorkers:runtime?.local.workers??1,
             ...(runtime?.pnpmWorkspaceConcurrency?{pnpmWorkspaceConcurrency:runtime.pnpmWorkspaceConcurrency}:{}),
@@ -37,6 +37,9 @@ export const nativeWorkerServices={discoverPool:()=>defaultPool(),workerStore:(r
     },
     workerClock:nativeWorkerClock,workerCommunicationDirectory,defaultWorkerWorkspace,workerGitHead,workerGitProjectConfig,planLocalWorkerBundle};
 export type WorkerCommandServices=typeof nativeWorkerServices & {readonly defaultWorkers:number};
+export async function workerShare(services:Pick<WorkerCommandServices,'workerCommunicationDirectory'|'discoverPool'>,directory:string,config:EnvironmentWorkerSettings){
+    return services.workerCommunicationDirectory(directory,await poolCommunicationDefault(config.directory,services.discoverPool));
+}
 type Services=WorkerCommandServices & Pick<InspectCommandServices,'configFiles'|'formats'|'cwd'|'output'|'error'>;
 function requireProjectName(config:unknown):string{
     if(!isDocumentObject(config)||typeof config.name!=='string'||!config.name.trim())
@@ -55,7 +58,7 @@ export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:S
         const explicit=o.config===undefined?undefined:paths.resolve(s.cwd(),o.config);
         const directory=explicit===undefined?await workspace(o):paths.dirname(explicit);
         const runtime=reportOutcome(await loadRuntimeConfig(s.configFiles,directory,s.formats,s.defaultWorkers,explicit),s.error),config=runtime.workers;
-        const shared=s.workerCommunicationDirectory(directory,await poolCommunicationDefault(config.directory,s.discoverPool));
+        const shared=await workerShare(s,directory,config);
         return {directory,config,runtime,store:await s.workerStore(shared)};
     };
     registerCommand(cli,worker,{name:'start',description:'Run a worker in the foreground (Git synchronisation and scripts)',

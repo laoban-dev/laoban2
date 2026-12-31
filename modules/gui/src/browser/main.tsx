@@ -5,24 +5,10 @@ import {pages,pageFor,pageTitle} from './navigation';
 import type {Page} from './navigation';
 import './style.css';
 
-type Loading={kind:'loading'}|{kind:'error';message:string}|{kind:'ready';data:ProjectOverview};
+import {useQuery} from './query';
+import type {Loading} from './query';
+import {Workers} from './workers';
 
-function useProject(){
-    const [state,setState]=useState<Loading>({kind:'loading'});
-    const [revision,refresh]=useState(0);
-    useEffect(()=>{
-        const controller=new AbortController();
-        setState({kind:'loading'});
-        fetch('/api/project',{signal:controller.signal}).then(response=>{
-            if(!response.ok)throw Error('Unable to inspect project ('+response.status+')');
-            return response.json() as Promise<ProjectOverview>;
-        }).then(data=>setState({kind:'ready',data})).catch(error=>{
-            if(!controller.signal.aborted)setState({kind:'error',message:String(error)});
-        });
-        return ()=>controller.abort();
-    },[revision]);
-    return {state,refresh:()=>refresh(n=>n+1)};
-}
 function usePage(){
     const [page,setPage]=useState(()=>pageFor(location.hash));
     useEffect(()=>{
@@ -50,7 +36,8 @@ function Overview({data}:{data:ProjectOverview}){
 function Navigation({page}:{page:Page}){
     return <nav aria-label="Workbench">{pages.map(([id,label])=><a key={id} href={'#'+id} aria-current={page===id?'page':undefined}>{label}</a>)}</nav>;
 }
-function Content({page,state}:{page:Page;state:Loading}){
+function Content({page,state,revision}:{page:Page;state:Loading<ProjectOverview>;revision:number}){
+    if(page==='workers')return <Workers revision={revision}/>;
     if(state.kind==='loading')return <p role="status">Loading project…</p>;
     if(state.kind==='error')return <p role="alert">{state.message}</p>;
     if(page==='overview')return <Overview data={state.data}/>;
@@ -58,10 +45,11 @@ function Content({page,state}:{page:Page;state:Loading}){
 }
 function App(){
     const page=usePage();
-    const {state,refresh}=useProject();
+    const [revision,refresh]=useState(0);
+    const state=useQuery<ProjectOverview>('/api/project',revision);
     const data=state.kind==='ready'?state.data:undefined;
     return <><header><strong>Laoban</strong><span>{data?.project.kind==='project'?data.project.identity.name:'Workbench'}</span>
-        <div className="revision">{data&&<Revision git={data.git}/>}<button onClick={refresh}>Refresh</button></div></header>
-        <div className="layout"><Navigation page={page}/><main><h1>{pageTitle(page)}</h1><Content page={page} state={state}/></main></div></>;
+        <div className="revision">{data&&<Revision git={data.git}/>}<button onClick={()=>refresh(n=>n+1)}>Refresh</button></div></header>
+        <div className="layout"><Navigation page={page}/><main><h1>{pageTitle(page)}</h1><Content page={page} state={state} revision={revision}/></main></div></>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

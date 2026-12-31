@@ -1,6 +1,6 @@
 import {open,stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import type {WorkerView,WorkerStore} from '@laoban/worker';
+import type {WorkerView,WorkerEvidenceStore,WorkerJobDiagnostics} from '@laoban/worker';
 
 export const ageMs=(now:number,timestamp:number)=>Math.max(0,now-timestamp);
 
@@ -11,24 +11,28 @@ const optional=async<T>(read:()=>Promise<T>):Promise<T|undefined>=>{
 };
 const singleLine=(value:unknown)=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,256):undefined;
 
-async function consoleProgress(directory:string,now:number){
+export async function readConsoleTail(directory:string,maxBytes:number){
     const file=await open(join(directory,'console.log'),'r');
     try{
         const info=await file.stat();
-        const offset=Math.max(0,info.size-8192);
+        const offset=Math.max(0,info.size-maxBytes);
         const buffer=Buffer.alloc(info.size-offset);
         const {bytesRead}=await file.read(buffer,0,buffer.length,offset);
-        const lines=buffer.subarray(0,bytesRead).toString('utf8').split(/\r?\n/);
-        if(offset)lines.shift(); // bounded read may start inside a line
-        // The compact validation reporter writes start and completion lines.
-        // Report the last observed marker, not a claim that this phase is still
-        // running (phases may overlap and the worker may be finalising evidence).
-        const marker=lines.reverse().find(line=>/^\s+\d+\.\d{2}s .+(?:…|: \d+\.\d{2}s)/.test(line));
-        return {lastOutputAgeMs:ageMs(now,info.mtimeMs),lastStage:singleLine(marker?.trim())};
+        return {text:buffer.subarray(0,bytesRead).toString('utf8'),truncated:offset>0,mtimeMs:info.mtimeMs};
     }finally{await file.close();}
 }
+async function consoleProgress(directory:string,now:number){
+    const tail=await readConsoleTail(directory,8192);
+    const lines=tail.text.split(/\r?\n/);
+    if(tail.truncated)lines.shift(); // bounded read may start inside a line
+    // The compact validation reporter writes start and completion lines.
+    // Report the last observed marker, not a claim that this phase is still
+    // running (phases may overlap and the worker may be finalising evidence).
+    const marker=lines.reverse().find(line=>/^\s+\d+\.\d{2}s .+(?:…|: \d+\.\d{2}s)/.test(line));
+    return {lastOutputAgeMs:ageMs(now,tail.mtimeMs),lastStage:singleLine(marker?.trim())};
+}
 
-export async function workerJobDiagnostics(store:WorkerStore,view:WorkerView,now:number){
+export async function workerJobDiagnostics(store:WorkerEvidenceStore,view:WorkerView,now:number):Promise<WorkerJobDiagnostics|undefined>{
     const id=view.heartbeat.sessionId;
     if(!id)return undefined;
     const directory=store.jobDirectory(id);

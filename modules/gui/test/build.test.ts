@@ -18,5 +18,8 @@ test('real browser build produces exactly the served entry assets at an installe
     const html=await readFile(join(output,'index.html'),'utf8');
     assert.match(html,/src="\/app\.js"/);
     assert.match(html,/href="\/app\.css"/);
-    assert.match(await readFile(join(output,'app.js'),'utf8'),/\/api\/project/);
+    const app=await readFile(join(output,'app.js'),'utf8');
+    assert.match(app,/\/api\/project/);
+    assert.match(app,/\/api\/workers/);
+    assert.match(app,/Last observed stage/);
 });

@@ -1503,6 +1503,9 @@ importers:
       '@laoban/module-discovery':
         specifier: workspace:*
         version: link:../config/modules
+      '@laoban/worker':
+        specifier: workspace:*
+        version: link:../capabilities/worker
       esbuild:
         specifier: 0.25.12
         version: 0.25.12

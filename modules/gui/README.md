@@ -1,11 +1,28 @@
-# Laoban engineering workbench (G1)
+# Laoban engineering workbench (G1–G2)
 
 Express and React are delivery adapters. The CLI composition root injects a
-typed project overview query and Git observation. The metadata operation lives
+typed project overview and worker inspection queries and Git observation. The metadata operation lives
 in module-discovery and is also used by the version command. The browser never
 accesses the project filesystem or invokes the CLI; the HTTP adapter exposes
-only the explicit asset routes and GET /api/project. Unknown Git is not clean.
+only the explicit asset routes and read-only API routes. Unknown Git is not clean.
 The remaining navigation pages are deliberately not implemented yet.
+
+## Workers
+
+`GET /api/workers` reports a fresh pool observation using the same runtime
+settings, pool discovery, expiry classification, capacity and job evidence as
+the CLI. Unlike the CLI list command, it never creates directories or cleans
+up expired registrations. Expired rows are evidence only, not available
+workers. An unavailable job or validation stage is not a claim of failure.
+The selected project's runtime settings and pool default are reread on refresh.
+
+`GET /api/workers/:id/log?jcl=<id>` reads the selected registration's accepted
+script console. Omitting the JCL selects the advertised job or latest accepted
+script job for that registration. IDs and ownership are validated against the
+existing records; no arbitrary paths are accepted. The browser pins a selected
+console, displays text (not HTML), and polls only while its view is open.
+The tail is bounded to 64 KiB; use the CLI for complete replay/follow.
+No worker management or execution operations are exposed.
 
 ## Development and release
 

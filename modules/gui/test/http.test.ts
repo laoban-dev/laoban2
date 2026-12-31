@@ -20,7 +20,12 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     await mkdir(root,{recursive:true});
     await Promise.all([...assetNames,'secret.txt'].map(file=>writeFile(join(root,file),file)));
     let data=overview;
-    const server=await listenWorkbench(root,async()=>data,0);
+    let workerCalls=0,failPool=false;
+    const logs:string[][]=[];
+    const server=await listenWorkbench(root,async()=>data,0,{
+        pool:async()=>{if(failPool)throw Error('private filesystem path');return {observedAt:++workerCalls,summary:'Empty pool',live:[],expired:[]};},
+        log:async(id,jcl)=>{logs.push([id,jcl??'']);return {kind:'console',sessionId:jcl??'latest',text:'test <script>',truncated:false};}
+    });
     t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
     const address=server.address() as AddressInfo;
     assert.equal(address.address,'127.0.0.1');
@@ -30,6 +35,21 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     assert.match(html.headers.get('content-security-policy')??'',/frame-ancestors 'none'/);
     assert.equal((await fetch(url+'/app.js',{method:'HEAD'})).status,200);
     assert.deepEqual(await (await fetch(url+'/api/project')).json(),overview);
+    assert.equal((await (await fetch(url+'/api/workers')).json()).observedAt,1);
+    assert.equal((await (await fetch(url+'/api/workers')).json()).observedAt,2);
+    assert.deepEqual(await (await fetch(url+'/api/workers/worker-1/log?jcl=job-1')).json(),
+        {kind:'console',sessionId:'job-1',text:'test <script>',truncated:false});
+    assert.deepEqual(logs,[['worker-1','job-1']]);
+    assert.equal((await fetch(url+'/api/workers/worker-1/log?jcl=a&jcl=b')).status,400);
+    assert.equal((await fetch(url+'/api/workers/worker-1/log',{method:'POST'})).status,405);
+    assert.equal((await fetch(url+'/api/workers/worker-1/stop')).status,404);
+    assert.equal((await fetch(url+'/api/workers/worker-1/log/secret')).status,404);
+    failPool=true;
+    const failed=await fetch(url+'/api/workers');
+    assert.equal(failed.status,500);
+    assert.doesNotMatch(await failed.text(),/private filesystem path/);
+    failPool=false;
+    assert.equal((await fetch(url+'/api/workers')).status,200);
     data={...overview,git:{kind:'unavailable',reason:'no Git'}};
     assert.deepEqual(await (await fetch(url+'/api/project')).json(),data);
     for(const path of ['/secret.txt','/api/unknown','/../secret.txt','/.laoban/config.yaml'])

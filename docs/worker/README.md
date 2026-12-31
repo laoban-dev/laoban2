@@ -53,6 +53,12 @@ laoban pwd --worker
 laoban check --worker
 ```
 
+For ongoing read-only inspection, run `laoban serve` on the development PC
+and choose Workers. This uses the same communication directory as the list
+command, refreshes current worker and JCL evidence every five seconds, and
+shows accepted script console tails. It never removes expired registrations
+or starts, stops or dispatches work; use the CLI for those operations.
+
 No separate registration or enrolment is required. The normal worker
 registration, heartbeat and JCL mechanisms are the pool membership.
 A local supervising manager uses local private signing keys and retains

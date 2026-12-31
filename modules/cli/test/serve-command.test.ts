@@ -1,9 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,writeFile,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import type {WorkerPoolDiagnostics} from '@laoban/worker';
 import type {WorkbenchRequest} from '@laoban/gui';
+import {localWorkerStore} from '@laoban/node-worker';
+import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
 import {runCli} from '../test-support/cli-fixture';
 
 test('serve selects a workspace, reuses version metadata, validates settings and reads fresh Git evidence',async t=>{
@@ -40,4 +43,36 @@ test('serve selects a workspace, reuses version metadata, validates settings and
     await writeFile(join(marker,'config.yaml'),'serve:\n  port: 0\n');
     assert.notEqual((await call()).status,0);
     assert.notEqual((await runCli(root,['serve'],overrides)).status,0);
+});
+
+test('serve uses the same configured pool as worker list without creating it or removing expired registrations',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-serve-workers-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const marker=join(root,'.laoban'),share=join(root,'shared');
+    await mkdir(marker);
+    await writeFile(join(marker,'laoban.yaml'),'name: project\n');
+    await writeFile(join(marker,'config.yaml'),'workers:\n  directory: shared\n');
+    let request:WorkbenchRequest|undefined;
+    const overrides={serveWorkbench:async(r:WorkbenchRequest)=>{request=r;}};
+    const started=await runCli(root,['serve','--no-open'],overrides);
+    assert.equal(started.status,0,started.stderr);
+    assert.ok(request);
+    assert.deepEqual((await request.workers.pool()).live,[]);
+    await assert.rejects(stat(share),{code:'ENOENT'});
+    const store=await localWorkerStore(share,{paths:nativePathOperations,readDirectoryEntries:readLocalDirectoryEntries,rename:renameLocalFile});
+    await store.publish({id:'expired',name:'old'},{timestamp:1,status:'idle',execution:true});
+    await store.publish({id:'ready',name:'ready'},{timestamp:Date.now(),status:'idle',execution:true});
+    for(let i=0;i<2;i++){
+        const observation:WorkerPoolDiagnostics=await request.workers.pool();
+        assert.equal(observation.live[0]?.registration.id,'ready');
+        assert.equal(observation.expired[0]?.registration.id,'expired');
+        assert.equal((await store.workers()).length,2);
+    }
+    const cli=await runCli(root,['admin','worker','list','--json']);
+    assert.equal(cli.status,0,cli.stderr);
+    assert.equal(JSON.parse(cli.stdout)[0].registration.id,'ready');
+    assert.equal((await store.workers()).length,1);
+    await writeFile(join(marker,'config.yaml'),'workers:\n  directory: new-share\n');
+    assert.deepEqual((await request.workers.pool()).live,[]);
+    await assert.rejects(stat(join(root,'new-share')),{code:'ENOENT'});
 });

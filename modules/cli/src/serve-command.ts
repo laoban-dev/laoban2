@@ -6,9 +6,11 @@ import {loadRuntimeConfig,validServePort} from '@laoban/runtime-config';
 import {valueOrThrow} from '@laoban/errors';
 import type {WorkbenchRequest} from '@laoban/gui';
 import type {CommandServices} from './commands';
+import {workerShare} from './worker-command';
+import {inspectWorkerPool,inspectWorkerConsole} from '@laoban/node-worker';
 
 type Options={directory?:string;port?:string;open?:boolean};
-type Services=Pick<CommandServices,'configFiles'|'formats'|'cwd'|'defaultWorkers'|'gitSnapshot'|'output'|'error'|'serveWorkbench'>;
+type Services=Pick<CommandServices,'configFiles'|'formats'|'cwd'|'defaultWorkers'|'gitSnapshot'|'output'|'error'|'serveWorkbench'|'workerCommunicationDirectory'|'discoverPool'|'observeWorkerStore'|'workerClock'>;
 const unavailable=async():Promise<GitSnapshot>=>({kind:'unavailable',reason:'Git snapshot unavailable'});
 
 export async function serveRequest(services:Services,options:Options):Promise<WorkbenchRequest>{
@@ -21,7 +23,16 @@ export async function serveRequest(services:Services,options:Options):Promise<Wo
     if(!validServePort(port)||options.port!==undefined&&!/^\d+$/.test(options.port))throw Error('--port must be an integer from 1 to 65535');
     const git=services.gitSnapshot??unavailable;
     const overview=projectOverviewQuery(files,root,formats,git);
-    return {port,open:options.open!==false,overview,git,output:services.output,error:services.error};
+    const workerStore=async()=>{
+        const settings=valueOrThrow(await loadRuntimeConfig(files,root,formats,services.defaultWorkers)).workers;
+        const store=services.observeWorkerStore(await workerShare(services,root,settings));
+        return {store,settings};
+    };
+    const workers={
+        pool:async()=>{const {store,settings}=await workerStore();return inspectWorkerPool(store,services.workerClock.now(),settings.expiryMs);},
+        log:async(id:string,jcl?:string)=>{const {store}=await workerStore();return inspectWorkerConsole(store,id,jcl);}
+    };
+    return {workers,port,open:options.open!==false,overview,git,output:services.output,error:services.error};
 }
 export function registerServeCommand<C>(cli:CliTypeclass<C>,root:C,services:Services):void{
     registerCommand(cli,root,{name:'serve',description:'Open the local read-only engineering workbench',
