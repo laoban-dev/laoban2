@@ -12,6 +12,6 @@ const {listProjectFiles}=createLocalWalker(readLocalDirectoryEntries,readLocalTe
 const {directoryDemoSource}=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
 const {initialisationPlan}=require('@laoban/init');
 const destination=fileURLToPath(new URL('../../modules/capabilities/node-init/dist/demos',import.meta.url));
-const source=directoryDemoSource(fileURLToPath(new URL('../../demos/',import.meta.url)));
+const source=directoryDemoSource(fileURLToPath(new URL('../../demos/',import.meta.url)),fileURLToPath(new URL('../../',import.meta.url)));
 const names=await packCatalogue(source,destination,{valueOrThrow,encodeArchive,initialisationPlan,digest});
 if(!process.argv.includes('--quiet'))console.log('Packaged demos: '+names.join(', '));

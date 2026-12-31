@@ -65,13 +65,13 @@ test('Haskell linked parent and target refused; outside directory untouched',asy
     assert.deepEqual(await readdir(outside),[]);await assert.rejects(stat(join(target,'.laoban')));
 });
 test('packaged sources match live selected bytes, no machine config or generated artifacts, digest checks before install',async t=>{
-    const root=await fixture(t),live=directoryDemoSource(fileURLToPath(new URL('../../../../demos/',import.meta.url)));
+    const root=await fixture(t),live=defaultDemoSource();
     const repository=fileURLToPath(new URL('../../../../',import.meta.url));
     const delivery=await readFile(join(repository,'.laoban','AI_DELIVERY.md'));
     const reviewPaths=await listProjectFiles(repository);
     assert.ok(reviewPaths.includes('.laoban/AI_DELIVERY.md'));
     for(const name of ['java','react','standard','typescript'])
-        assert.ok(reviewPaths.includes('demos/'+name+'/.laoban/AI_DELIVERY.md'),name+' review guide');
+        assert.ok(!reviewPaths.includes('demos/'+name+'/.laoban/AI_DELIVERY.md'),name+' must not duplicate root guide');
     const catalogue=join(root,'catalogue');
     const {packCatalogue}=await import('../scripts/pack-catalogue.mjs');
     await packCatalogue(live,catalogue,{valueOrThrow:require('@laoban/errors').valueOrThrow,encodeArchive:require('@laoban/zip-io').encodeArchive,initialisationPlan,digest});
@@ -81,10 +81,10 @@ test('packaged sources match live selected bytes, no machine config or generated
     for(const name of ['java','react','standard','typescript']){
         const a=(await initialisationPlan(live,name)).value,b=(await initialisationPlan(embedded,name)).value;
         assert.deepEqual(b.files.map(f=>f.path),a.files.map(f=>f.path));
-        for(const [i,f] of b.files.entries())assert.deepEqual(f.bytes,a.files[i].bytes,f.path);
+        for(const [i,f] of b.files.entries())assert.deepEqual(f.bytes,a.files[i].bytes,`${name}: packaged ${join(catalogue,name+'.zip')} resource ${f.path} differs from live source; rebuild catalogue`);
         assert.ok(b.files.some(f=>f.path.startsWith('.laoban/templates/')&&f.path.endsWith('/template.yaml')));
         const keep=Buffer.from(b.files.find(f=>f.path==='.laobanKeep').bytes).toString('utf8').split(/\r?\n/);
-        assert.deepEqual(Buffer.from(b.files.find(f=>f.path==='.laoban/AI_DELIVERY.md').bytes),delivery,name+' guide differs');
+        assert.deepEqual(Buffer.from(b.files.find(f=>f.path==='.laoban/AI_DELIVERY.md').bytes),delivery,`${name}: packaged ${join(catalogue,name+'.zip')} guide differs from ${join(repository,'.laoban','AI_DELIVERY.md')}; rebuild catalogue`);
         for(const path of ['/.laoban/components.yaml','/.laoban/debt-types.yaml','/.laoban/debt.yaml','/.laoban/AI_DELIVERY.md'])
             assert.ok(keep.includes(path),name+' packaged keep rules omit '+path);
         if(name==='standard'||name==='typescript')assert.ok(b.files.some(f=>f.path==='.laoban/config.example.yaml'));
@@ -111,6 +111,18 @@ test('demo packaging command uses sources and writes only the generated dist cat
         await writeFile(join(src,'.laobanKeep'),'/.laoban/laoban.yaml\n');
         await writeFile(join(src,'.laoban','laoban.yaml'),'name: '+name+'\n');
     }
+    await mkdir(join(root,'.laoban'),{recursive:true});
+    await writeFile(join(root,'.laoban','AI_DELIVERY.md'),'authoritative guide');
+    const live=directoryDemoSource(join(root,'demos'),root);
+    const guide=join(root,'.laoban','AI_DELIVERY.md');
+    await writeFile(guide,'updated authoritative guide');
+    for(const name of ['standard','typescript']){
+        const loaded=await live.loadDemo(name);
+        assert.equal(Buffer.from(loaded.value.find(f=>f.path==='.laoban/AI_DELIVERY.md').bytes).toString(),'updated authoritative guide');
+    }
+    await rm(guide);
+    assert.match((await live.loadDemo('standard')).errors[0],/Missing authoritative resource.*restore the root AI delivery guide/);
+    await writeFile(guide,'authoritative guide');
     const manifest=JSON.parse(await text(join(project,'package.json')));
     const [node,...args]=manifest.scripts['package-demos'].split(' ');
     assert.equal(node,'node');
@@ -124,7 +136,7 @@ test('demo packaging command uses sources and writes only the generated dist cat
     assert.equal(result.status,0,result.stderr||String(result.error));
     const catalogue=embeddedDemoSource(decodeArchive,join(module,'dist','demos'));
     assert.deepEqual((await catalogue.listDemos()).value,['standard','typescript']);
-    assert.ok((await catalogue.loadDemo('typescript')).value);
+    assert.equal(Buffer.from((await catalogue.loadDemo('typescript')).value.find(f=>f.path==='.laoban/AI_DELIVERY.md').bytes).toString(),'authoritative guide');
     await assert.rejects(stat(join(module,'src','demos')),{code:'ENOENT'});
 });
 

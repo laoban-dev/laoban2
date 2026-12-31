@@ -36,7 +36,7 @@ export function embeddedDemoSource(decodeArchive:(bytes:Uint8Array)=>readonly Ar
                 const entry=(await readCatalogue(root)).find(e=>e.name===name);
                 if(!entry)return errors('Unknown demo: '+name);
                 const bytes=await readFile(join(root,name+'.zip'));
-                if(digest(bytes)!==entry.sha256)return errors('Packaged demo checksum mismatch: '+name+'; rerun pnpm build');
+                if(digest(bytes)!==entry.sha256)return errors(`Packaged demo checksum mismatch: ${join(root,name+'.zip')}; expected ${entry.sha256}, actual ${digest(bytes)}; rebuild or reinstall Laoban`);
                 return value(decodeArchive(bytes));
             }catch(e){return makeErrorFromException('Read packaged demo '+name+' (run pnpm build)',e);}
         }
@@ -45,9 +45,9 @@ export function embeddedDemoSource(decodeArchive:(bytes:Uint8Array)=>readonly Ar
 
 export function createLocalInit(inspectLocalPath:InspectPath,readLocalDirectoryEntries:ReadDirectoryEntries,source:FileSource,decodeArchive:(bytes:Uint8Array)=>readonly ArchiveFile[]){
     function defaultDemoSource():DemoSource{
-        return basename(__dirname)==='src'?directoryDemoSource(defaultDemoRoot):embeddedDemoSource(decodeArchive);
+        return basename(__dirname)==='src'?directoryDemoSource(defaultDemoRoot,dirname(defaultDemoRoot)):embeddedDemoSource(decodeArchive);
     }
-    function directoryDemoSource(root:string):DemoSource{
+    function directoryDemoSource(root:string,sharedRoot?:string):DemoSource{
         const catalogue=async()=>{
             if(await inspectLocalPath(root)!=='directory')throw Error('Expected ordinary demo catalogue directory: '+root);
             return (await readLocalDirectoryEntries(root)).filter(e=>e.kind==='directory'&&validDemoName(e.name)).map(e=>e.name).sort(byName);
@@ -59,6 +59,13 @@ export function createLocalInit(inspectLocalPath:InspectPath,readLocalDirectoryE
                     if(!validDemoName(name)||!(await catalogue()).includes(name))return errors('Unknown demo: '+name);
                     const demo=join(root,name),result=[];
                     for(const path of await source.listFiles(demo))result.push({path,...await source.readFileContent(demo,path)});
+                    const guide='.laoban/AI_DELIVERY.md';
+                    if(sharedRoot!==undefined){
+                        const expected=join(sharedRoot,guide);
+                        if(await inspectLocalPath(expected)!=='file')return errors(`Missing authoritative resource ${expected} for demo ${demo}; restore the root AI delivery guide`);
+                        if(result.some(file=>file.path===guide))return errors(`Duplicate resource ${join(demo,guide)}; remove it and use ${expected}`);
+                        result.push({path:guide,...await source.readFileContent(sharedRoot,guide)});
+                    }
                     return value(result);
                 }catch(e){return makeErrorFromException('Read demo '+name,e);}
             }
