@@ -38,7 +38,15 @@ function Get-LaobanPrerequisites {
 function Install-LaobanPrerequisites {
     foreach ($tool in @(@{command='node.exe';id='OpenJS.NodeJS.LTS'},@{command='git.exe';id='Git.Git'})) {
         if (-not (Get-Command $tool.command -ErrorAction SilentlyContinue)) {
-            Invoke-Checked winget.exe @('install','--id',$tool.id,'--exact','--scope','machine','--silent','--accept-package-agreements','--accept-source-agreements') | Out-Host
+            # These packages are in the WinGet community repository, not the
+            # Microsoft Store. Do not search unrelated sources (or bypass TLS).
+            $arguments = @('install','--id',$tool.id,'--exact','--source','winget','--scope','machine','--silent','--accept-package-agreements','--accept-source-agreements')
+            Write-Host ('Installing ' + $tool.id + ': winget.exe ' + ($arguments -join ' '))
+            try {
+                Invoke-Checked winget.exe $arguments | Out-Host
+            } catch {
+                throw "Installing $($tool.id) from WinGet failed: $($_.Exception.Message). Resolve the reported WinGet error and retry the same Laoban installer command."
+            }
             $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
         }
     }
