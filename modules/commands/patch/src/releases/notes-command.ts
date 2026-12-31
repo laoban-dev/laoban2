@@ -2,43 +2,37 @@ import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {runWithObservability} from '@laoban/command-support';
 import type {GlobalOptions} from '@laoban/command-support';
-import type {Output} from '@laoban/observability';
-import type {ReleaseAccess} from './acquire';
-import type {ReleaseNotesAccess} from './notes';
+import {valueOrThrow} from '@laoban/errors';
+import {readProjectVersion} from '@laoban/module-discovery';
+import type {PatchServices} from '../index';
 import {acquireReleaseHistory} from './acquire';
-import {approvedMarkdown,plannedReleaseVersion,prepareReleaseNotes,preparedReleaseNotesPrompt,releaseNotesPath} from './notes';
+import type {ReleaseAccess} from './acquire';
+import {plannedReleaseVersion,prepareReleaseNotes} from './notes';
+import {prepareNotesHandover,presentNotesHandover} from './notes-handover';
 
-export interface ReleaseNotesCommandServices {
-    readonly releaseAccess:ReleaseAccess;readonly releaseNotesAccess:ReleaseNotesAccess;
-    readonly cwd:()=>string;readonly output:Output;
+export interface ReleaseNotesCommandServices extends Pick<PatchServices,
+    'patchAccess'|'configFiles'|'formats'|'defaultWorkers'|'cwd'|'output'|'error'|'copyToClipboard'|'rebaseArchive'> {
+    readonly releaseAccess:ReleaseAccess;
 }
 interface NotesOptions {directory?:string;version?:string;since?:string;json?:boolean}
 const options=[
     {flags:'--directory <path>',description:'Directory within the target Git repository'},
-    {flags:'--version <version>',description:'Intended release version (defaults to .laoban/version.yaml)'}
+    {flags:'--version <version>',description:'Intended release version (defaults to .laoban/version.yaml)'},
+    {flags:'--since <version>',description:'Compare against an explicit ancestral release'},
+    {flags:'--json',description:'Structured evidence only (no review ZIP or automatic clipboard)'}
 ];
 
 export function registerReleaseNotesCommands<C>(cli:CliTypeclass<C>,root:C,parent:C,s:ReleaseNotesCommandServices){
-    const notes=cli.command(parent,'notes');cli.description(notes,'Prepare and retain reviewed release notes');
-    const run=(o:NotesOptions,action:(directory:string,version:string)=>Promise<void>)=>
-        runWithObservability(cli.options<GlobalOptions>(root),s.output,async()=>{
-            const directory=await s.releaseNotesAccess.root(o.directory??s.cwd());
-            const version=plannedReleaseVersion(o.version??await s.releaseNotesAccess.configuredVersion(directory));
-            await action(directory,version);
-        });
-    registerCommand(cli,notes,{name:'prepare',description:'Prepare AI release-note input for the intended release',
-        options:[...options,{flags:'--since <version>',description:'Compare against an explicit ancestral release'},{flags:'--json',description:'Structured evidence for the intended release'}],
-        action:async(_args:[],o:NotesOptions)=>run(o,async(directory,version)=>{
+    const notes=cli.command(parent,'notes');cli.description(notes,'Prepare an AI delivery for release notes');
+    registerCommand(cli,notes,{name:'prepare',description:'Prepare review ZIP and copy AI release-note delivery instructions',
+        options,action:async(_args:[],o:NotesOptions)=>runWithObservability(cli.options<GlobalOptions>(root),s.output,async context=>{
+            if(!o.json&&cli.options<GlobalOptions&{clip?:boolean}>(root).clip)throw Error('release notes prepare copies the AI prompt automatically; omit --clip');
+            const directory=await s.patchAccess.root(o.directory??s.cwd());
+            const version=plannedReleaseVersion(o.version??valueOrThrow(await readProjectVersion(s.configFiles,directory,s.formats)));
             const history=await acquireReleaseHistory(s.releaseAccess,directory);
             const data=prepareReleaseNotes(history.changes(o.since),version);
-            s.output(o.json?JSON.stringify(data,null,2)+'\n':preparedReleaseNotesPrompt(data));
-        })});
-    registerCommand(cli,notes,{name:'save',description:'Save developer-approved Markdown without overwriting existing notes',
-        options,arguments:[{syntax:'<file>',description:'Reviewed Markdown file (relative to the invoking directory)'}],
-        action:async([file]:[string],o:NotesOptions)=>run(o,async(directory,version)=>{
-            const path=releaseNotesPath(version);
-            const markdown=approvedMarkdown(await s.releaseNotesAccess.readDraft(s.cwd(),file));
-            await s.releaseNotesAccess.createNotes(directory,path,markdown);
-            s.output('Saved reviewed release notes: '+path+'\n');
+            if(o.json){s.output(JSON.stringify(data,null,2)+'\n');return;}
+            const prepared=await prepareNotesHandover(s,context,directory,data);
+            await presentNotesHandover(s,data,prepared);
         })});
 }

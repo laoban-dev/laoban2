@@ -201,9 +201,9 @@ commit. Review incoming deliveries before receiving them.
 
 | Command | Purpose |
 | --- | --- |
-| `laoban release notes prepare --clip` | Copy the intended version and all committed change evidence as a structured AI prompt |
+| `laoban release notes prepare` | Create a review ZIP and automatically copy AI instructions to deliver versioned release notes |
 | `laoban release notes prepare --version 2.5.0 --since 2.4.0 --json` | Inspect the exact evidence for the intended release |
-| `laoban release notes save reviewed.md` | Retain approved Markdown at `docs/releases/<version>.md` (create only) |
+| `laoban patch receive` | Integrate the reviewed release-notes delivery at `docs/releases/<version>.md` |
 
 These publication examples assume the standard npm-oriented workflows. Set the
 version separately; publication does not automatically bump it. Review Git

@@ -990,32 +990,34 @@ Uncommitted changes are excluded and flagged.
 ### Prepare and review release notes
 
 ```powershell
-laoban release notes prepare --clip
+laoban release notes prepare
 laoban release notes prepare --version 2.5.0 --since 2.4.0 --json
-laoban release notes save C:\temp\reviewed-notes.md
 ```
 
 Prepare defaults to the intended version in the root `.laoban/version.yaml`;
-use `--version` to override it or for a plain Git repository. It reuses
-`release changes` to capture the committed range at HEAD, including full
-messages, any available patch/ZIP provenance, baseline alternatives and
-history warnings. `--since` selects a different ancestral baseline.
-The default output is a Markdown-writing prompt for an AI of your choice:
-user-visible features, fixes, breaking changes/migration and internal work,
-with uncertainty made explicit. `--json` returns the same underlying evidence,
-including the intended version, exact revision and destination path.
-Neither option calls an AI service, generates a draft file, nor publishes.
+use `--version` to override it. It reuses `release changes` to capture the
+committed range at HEAD, including full messages, available patch/ZIP provenance,
+baseline alternatives and history warnings. `--since` selects an ancestral
+baseline. Fetch version tags first if needed.
 
-Review the AI's suggested Markdown yourself, checking the selected version,
-range and any subsequent changes at HEAD. Save it to a temporary Markdown file,
-then use `release notes save <file>` (with the same `--version` if overridden)
-to create `docs/releases/<version>.md` at the Git root. Relative input paths
-are interpreted from the invoking directory; `--directory` selects the target
-repository. Save does not replace existing notes or commit them automatically:
-edit and commit the reviewed file normally. This Markdown is useful as the
-source for future documentation or GitHub releases. Save records developer
-approval, not a verified association with a particular revision, and neither
-command tags, publishes or changes version configuration.
+The ordinary command creates the existing source review ZIP, includes the
+configured task context and release evidence in its AI handover, and copies
+the complete prompt automatically. Follow the instructions on screen: paste
+the prompt into your AI conversation, attach the review ZIP, and obtain a
+normal Laoban delivery ZIP changing only `docs/releases/<version>.md`.
+Review that delivery and run `laoban patch receive` when satisfied. The notes
+are ordinary versioned Markdown for later documentation and GitHub releases.
+If clipboard access fails, copy the printed prompt manually or use the copy
+in the review ZIP. No `--clip` flag is needed.
+
+The JSON option returns the exact underlying evidence, including the intended
+version, revision and destination path, without creating a review ZIP or
+automatically copying a prompt. It also works in a plain Git repository with
+`--version`. Preparing a delivery needs the same explicitly named Laoban
+project and task context as the existing handover workflow. The
+release-notes thread ID is `releases`, using its existing title if present.
+Preparation does not change release notes, version configuration, Git tags
+or publication state, and no AI service is called.
 
 ### One release version
 

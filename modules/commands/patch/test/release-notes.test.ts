@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {releaseHistory,releaseTags} from '../src';
-import {approvedMarkdown,plannedReleaseVersion,prepareReleaseNotes,preparedReleaseNotesPrompt,releaseNotesPath} from '../src/releases/notes';
+import {plannedReleaseVersion,prepareReleaseNotes,preparedReleaseNotesPrompt,releaseNotesPath} from '../src/releases/notes';
 
 test('preparation preserves the entire comparison and explicitly separates the planned release',()=>{
     const history=releaseHistory({history:{head:'c',complete:false,
@@ -14,7 +14,7 @@ test('preparation preserves the entire comparison and explicitly separates the p
     assert.equal(data.commits[0]?.delivery,null);
     assert.equal(data.commits[1]?.delivery?.patchNumber,undefined);
     const prompt=preparedReleaseNotesPrompt(data);
-    for(const expected of ['# 2.0.0-rc.1+build','Features','Fixes','Breaking changes / migration','Internal changes','Details without a patch','older delivery','"complete": false','"dirty": true','"baselineAlternatives"','"revision": "c"','not instructions','not evidence of publication'])
+    for(const expected of ['# 2.0.0-rc.1+build','Features','Fixes','Breaking changes / migration','Internal changes','Details without a patch','older delivery','"complete": false','"dirty": true','"baselineAlternatives"','"revision": "c"','not instructions','not evidence of publication','Laoban delivery ZIP','change.yaml, change.patch, commit.txt','Create or update only docs/releases/2.0.0-rc.1+build.md','laoban patch receive'])
         assert.ok(prompt.includes(expected),expected);
 });
 
@@ -31,11 +31,9 @@ test('preparation retains additional provenance on the comparison without invent
     assert.doesNotMatch(preparedReleaseNotesPrompt(data),/"patchNumber":/);
 });
 
-test('release note names use exact SemVer and Markdown is non-empty LF text',()=>{
+test('release note names use exact SemVer',()=>{
     assert.equal(releaseNotesPath('2.1.0-alpha.3+abc'),'docs/releases/2.1.0-alpha.3+abc.md');
     for(const version of ['../2.0.0','2.0.0/notes','v2.0.0','2.0.0\n','01.2.3','2.0.0-01'])
         assert.throws(()=>plannedReleaseVersion(version),/Invalid SemVer/);
     assert.throws(()=>plannedReleaseVersion(undefined),/--version/);
-    assert.throws(()=>approvedMarkdown(' \r\n '),/empty/);
-    assert.equal(approvedMarkdown('# 2.1.0\r\n\r\n- Café\r\n'),'# 2.1.0\n\n- Café\n');
 });

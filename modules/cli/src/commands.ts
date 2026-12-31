@@ -2,7 +2,6 @@ import {registerServeCommand} from './serve-command';
 import {serveWorkbench} from '@laoban/gui';
 import type {WorkbenchRequest} from '@laoban/gui';
 import {versionReport} from './version';
-import {nativeReleaseNotesAccess} from './release-notes-access';
 import {registerSmbCommands} from './smb-command';
 import {nativeImpactService} from './impact-service';
 import {nativeScriptExecutor} from './worker-dispatch';
@@ -119,7 +118,7 @@ export const nativeCommandServices=(output:Output,error:Output,scriptOutput?:Byt
     const cleanup={...files,readText:readLocalTextFile,readBytes:readLocalBinaryFile,replaceText:replaceLocalTextFile};
     const init=createLocalInit(inspectLocalPath,readLocalDirectoryEntries,localFiles(listProjectFiles),decodeArchive);
     const patchAccess=nativeDeliveryAccess(gitProjectRoot);
-    const services:CommandServices={...nativeWorkerServices,discoverPool,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess,releaseAccess:{...patchAccess,releaseTags:localReleaseTags},releaseNotesAccess:nativeReleaseNotesAccess(formats),decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
+    const services:CommandServices={...nativeWorkerServices,discoverPool,impactService:nativeImpactService(localFileAccess,formats,discoverLocalProject),patchAccess,releaseAccess:{...patchAccess,releaseTags:localReleaseTags},decodeDelivery:decodeArchive,hasDeliveryManifest:file=>archiveContainsMember(file,'change.yaml'),
         rebaseArchive:async(context,directory,handover)=>{
             const modifiedAt=context.clock.currentTime(),extra=(handover?.members??[]).map(member=>({...member,modifiedAt}));
             if(handover?.sessionId&&/^[A-Za-z0-9_-]+$/.test(handover.sessionId)){

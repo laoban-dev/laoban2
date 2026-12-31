@@ -1080,13 +1080,12 @@ rendering for future UI and documentation consumers.
 `release notes prepare [--version <version>] [--since <version>] [--json]`
 uses the same comparison model as `release changes`; the planned version is
 separate from actual tagged releases. The prompt includes all commit evidence
-and asks for a human-reviewed Markdown draft grouped by user-facing outcomes.
-The existing global `--clip` copies the prompt. The version defaults to the
-authored version file. No AI service is called.
-
-`release notes save <file> [--version <version>]` validates the version with
-the shared SemVer parser, rejects empty Markdown and creates
-`docs/releases/<version>.md` using an exclusive, guarded file write.
-It never overwrites an existing file or changes the version, Git or publication
-state. The developer is responsible for reviewing the notes against the
-intended version and current change range before saving and committing them.
+and requests a normal Laoban delivery ZIP creating or updating only
+`docs/releases/<version>.md`. The existing review archive and configured task
+handover provide the source, genuine revision, project and `releases` thread
+identity. The prompt is copied automatically (manual fallback on failure);
+stdout gives developer instructions to attach the archive, review the AI
+delivery and use `patch receive`. JSON mode returns evidence only, without an
+archive or automatic clipboard. The version defaults to the authored version
+file. No AI service is called; nothing is committed, tagged or published by
+preparation.
