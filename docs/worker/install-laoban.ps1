@@ -17,6 +17,43 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Executable returned $LASTEXITCODE" }
 }
+# WinGet draws a rotating progress bar using terminal control sequences.
+# Keep that out of redirected/host output, but surface diagnostics on failure.
+function Invoke-QuietWinget([string[]]$Arguments) {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('laoban-winget-' + [Guid]::NewGuid())
+    New-Item -ItemType Directory -Path $directory | Out-Null
+    try {
+        $stdout = Join-Path $directory 'stdout.txt'
+        $stderr = Join-Path $directory 'stderr.txt'
+        $result = Start-Process -FilePath 'winget.exe' -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if ($result.ExitCode -ne 0) {
+            $diagnostic = (Get-Content -LiteralPath @($stdout,$stderr) -Tail 12 -ErrorAction SilentlyContinue) -join "`n"
+            $diagnostic = $diagnostic -replace '\x1b\[[0-?]*[ -/]*[@-~]','' -replace '[\x00-\x09\x0b-\x1f\x7f]',''
+            throw "winget.exe returned $($result.ExitCode). $diagnostic"
+        }
+    } finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+# npm installs both .cmd and .ps1 entry points. PowerShell prefers the latter,
+# even when scripts are disabled. Keep the command shims in our owned prefix
+# and remove only the two redundant generated PowerShell shims.
+function Enable-LaobanCommandShims([string]$Bin) {
+    foreach ($name in @('laoban','pnpm')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Bin "$name.cmd") -PathType Leaf)) {
+            throw "Missing installed command: $name.cmd"
+        }
+    }
+    foreach ($name in @('laoban','pnpm')) {
+        $shim = Join-Path $Bin "$name.ps1"
+        if (Test-Path -LiteralPath $shim) {
+            Remove-Item -LiteralPath $shim -Force
+        }
+    }
+}
+function Prepend-LaobanPath([string]$Bin,[string]$Path) {
+    return (@($Bin) + @($Path.Split(';') | Where-Object { $_ -and $_ -ne $Bin })) -join ';'
+}
 function Write-JsonOnce([string]$Path, $Value) {
     $json = ConvertTo-Json $Value -Depth 8
     if (Test-Path -LiteralPath $Path) {
@@ -43,7 +80,8 @@ function Install-LaobanPrerequisites {
             $arguments = @('install','--id',$tool.id,'--exact','--source','winget','--scope','machine','--silent','--accept-package-agreements','--accept-source-agreements')
             Write-Host ('Installing ' + $tool.id + ': winget.exe ' + ($arguments -join ' '))
             try {
-                Invoke-Checked winget.exe $arguments | Out-Host
+                Invoke-QuietWinget $arguments
+                Write-Host "$($tool.id) installed."
             } catch {
                 throw "Installing $($tool.id) from WinGet failed: $($_.Exception.Message). Resolve the reported WinGet error and retry the same Laoban installer command."
             }
@@ -56,7 +94,7 @@ function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolc
     $manifest = Join-Path $Prefix ("node_modules\" + $Package.Replace('/','\') + '\package.json')
     if (-not (Test-Path -LiteralPath $manifest)) {
         New-Item -ItemType Directory -Path $Prefix -Force | Out-Null
-        Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'install','--prefix',$Prefix,'--registry=https://registry.npmjs.org/','--ignore-scripts','--no-audit','--no-fund','--save-exact',"$Package@$Version") | Out-Host
+        Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'install','--prefix',$Prefix,'--registry=https://registry.npmjs.org/','--ignore-scripts','--no-audit','--no-fund','--no-progress','--color=false','--save-exact',"$Package@$Version") | Out-Host
     }
     $data = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
     if ($data.name -ne $Package -or $data.version -ne $Version) { throw "Installed package differs: $Package" }
@@ -98,19 +136,19 @@ function Install-LaobanCli([string]$Version,[string]$Pnpm) {
     $null = Install-Pinned 'pnpm' $Pnpm $prefix $toolchain
     $null = Install-Pinned 'laoban' $Version $prefix $toolchain
     $bin = Join-Path $prefix 'node_modules\.bin'
-    foreach ($command in @('laoban.cmd','pnpm.cmd')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $bin $command))) { throw "Missing installed command: $command" }
-    }
+    Enable-LaobanCommandShims $bin
     $machinePath = [Environment]::GetEnvironmentVariable('Path','Machine')
-    if ($machinePath.Split(';') -notcontains $bin) {
-        [Environment]::SetEnvironmentVariable('Path',($bin+';'+$machinePath),'Machine')
+    $newPath = Prepend-LaobanPath $bin $machinePath
+    if ($newPath -ne $machinePath) {
+        [Environment]::SetEnvironmentVariable('Path',$newPath,'Machine')
     }
-    if ($env:Path.Split(';') -notcontains $bin) { $env:Path = $bin+';'+$env:Path }
-    Write-Host "Laoban $Version and pnpm $Pnpm installed. Open a new terminal to use the machine PATH."
+    $env:Path = Prepend-LaobanPath $bin $env:Path
+    Write-Host "Laoban $Version and pnpm $Pnpm installed. Ready to use in this PowerShell window."
 }
 # Dot-sourcing exposes the shared functions only. The compatibility worker
 # installer can provision missing prerequisites without installing a dev CLI.
 if ($MyInvocation.InvocationName -ne '.') {
+    $ProgressPreference = 'SilentlyContinue'
     $ErrorActionPreference = 'Stop'
     Assert-LaobanAdministrator
     Install-LaobanCli $InstallerLaobanVersion $InstallerPnpmVersion

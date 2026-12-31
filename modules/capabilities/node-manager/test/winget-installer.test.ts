@@ -11,7 +11,7 @@ test('both prerequisite installations restrict WinGet to the community source an
     assert.match(script,/command='node\.exe';id='OpenJS\.NodeJS\.LTS'/);
     assert.match(script,/command='git\.exe';id='Git\.Git'/);
     assert.match(script,/\$arguments = @\('install','--id',\$tool\.id,'--exact','--source','winget','--scope','machine'/);
-    assert.match(script,/Invoke-Checked winget\.exe \$arguments/);
+    assert.match(script,/Invoke-QuietWinget \$arguments/);
     assert.match(script,/Write-Host \('Installing ' \+ \$tool\.id/);
     assert.match(script,/Installing \$\(\$tool\.id\) from WinGet failed/);
     assert.doesNotMatch(script,/--ignore-security-hash|--ignore-warnings|SkipCertificateCheck|BypassCertificatePinning/i);
@@ -31,8 +31,7 @@ function Get-Command($Name,$ErrorAction) {
     if ($script:installed[$Name]) { @{ Source=$Name } }
 }
 function Get-LaobanPrerequisites { 'ready' }
-function Invoke-Checked([string]$Executable,[string[]]$Arguments) {
-    if ($Executable -ne 'winget.exe') { throw 'unexpected executable' }
+function Invoke-QuietWinget([string[]]$Arguments) {
     if (($Arguments -join ' ') -notmatch '^install --id (OpenJS\.NodeJS\.LTS|Git\.Git) --exact --source winget --scope machine ') {
         throw "Unexpected options: $Arguments"
     }

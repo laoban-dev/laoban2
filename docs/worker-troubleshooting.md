@@ -16,7 +16,9 @@ The three entry points are ordinary downloadable PowerShell scripts:
 They share [bootstrap.ps1](https://laoban.dev/worker/bootstrap.ps1) and the
 [toolchain installer](https://laoban.dev/worker/install-laoban.ps1).
 Review the sources before executing downloaded code. They use HTTPS and
-do not change the Windows execution policy.
+do not change the Windows execution policy. You can run `laoban` and `pnpm`
+in the same PowerShell window after installation; rerun the same installer
+to repair a previous installation that reports a disabled PowerShell shim.
 
 Run the quick start in normal Windows PowerShell. Approve elevation for
 the installation and, on the host, the SMB setup. If approval is cancelled

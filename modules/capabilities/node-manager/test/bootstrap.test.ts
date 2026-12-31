@@ -19,6 +19,7 @@ test('quick start offers exactly three copyable HTTPS commands, each backed by a
         assert.match(wrapper,/https:\/\/laoban\.dev\/worker\/bootstrap\.ps1/);
         assert.match(wrapper,new RegExp('-Mode '+mode+'\\b'));
         assert.match(wrapper,/-MaximumRedirection 0 -ErrorAction Stop/);
+        assert.match(wrapper,/\$ProgressPreference = 'SilentlyContinue'/);
         assert.doesNotMatch(wrapper,/winget|npm install|Start-Process|Set-ExecutionPolicy/);
     }
 });
@@ -102,7 +103,7 @@ Assert-Sequence $script:events @('elevate:Install','refresh','admin worker setup
 $script:events.Clear()
 $script:administrator = $true
 Invoke-LaobanBootstrap Host $true
-Assert-Sequence $script:events @('download:install-laoban','install','admin smb setup')
+Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin smb setup')
 $script:events.Clear()
 try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'normal PowerShell') { throw } }
 Assert-Sequence $script:events @()
