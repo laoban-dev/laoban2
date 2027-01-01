@@ -50,9 +50,16 @@ refresh every five seconds; selected log tails are bounded to 64 KiB.
 Completed details can be refreshed manually.
 
 Tasks and Patches use the same read-only planner and evidence projections as
-`laoban task status --all --json` and `laoban patch status --json`. Tasks shows
-active and incoming threads, outstanding actions, and optionally closed
-threads; open a task for recorded delivery attempts and resolution evidence.
+`laoban task status --all --json` and `laoban patch status --json`. Tasks is a
+compact activity navigator: task IDs and integrated patch counts since the
+latest ancestral local release tag, with the selected task's commit subjects
+and outstanding actions beside it. Tasks without observed changes or actions
+are hidden by default; Show inactive tasks reveals them. Closed tasks with
+changes or outstanding actions remain visible. Expand recorded task evidence
+for full delivery attempts and resolution details. Counts use the same
+release comparison as `laoban release changes`, not inbox ZIPs, checks or
+publication records; without a local release tag they cover observed history.
+Incomplete/ambiguous history and unavailable counts are labelled.
 Patches shows admissions, rebase/failure/verification and ignored evidence,
 recommended next actions and recorded delivery history. Git shows the current
 working tree and the reachable commits observed by the planner, including

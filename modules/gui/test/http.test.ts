@@ -33,6 +33,7 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     const sessionLogs:string[][]=[];
     const head={revision:'a'.repeat(40),check:'inconclusive',dirty:true,headMoved:false};
     let deliveryCalls=0,failDeliveries=false;
+    const activityRequests:(boolean|undefined)[]=[];
     const deliveries:DeliveryInspection={tasks:{head,overview:{rows:[],failedScopes:[],otherActions:[],ignored:0},tasks:[]},
         patches:{...head,items:[],actions:{},recent:[],recovered:[],links:[]},threads:[],next:'Inspect',commits:[],history:[],verification:[]};
     const releaseEvidence={head:head.revision,complete:true,dirty:false,sessionEvidence:'available' as const,tagScope:'local' as const};
@@ -46,7 +47,7 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
         detail:async id=>id===sessionId?detail:undefined,
         log:async(id,path)=>{sessionLogs.push([id,path]);return {kind:'text',text:'<script>not HTML</script>',truncated:false};},
         failure:async()=>({kind:'unavailable',reason:'No report'})
-    },async()=>{deliveryCalls++;if(failDeliveries)throw Error('private filesystem path');return deliveries;},{
+    },async activity=>{deliveryCalls++;activityRequests.push(activity);if(failDeliveries)throw Error('private filesystem path');return deliveries;},{
         history:async()=>({...releaseEvidence,releases:[]}),
         changes:async since=>{releaseCalls.push(since??'automatic');return releaseDetail;},
         show:async version=>{releaseCalls.push(version);if(version==='1.0.0')throw Error('private '+version);return releaseDetail;},
@@ -96,6 +97,11 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     assert.deepEqual(await (await fetch(url+'/api/deliveries')).json(),deliveries);
     assert.equal((await fetch(url+'/api/deliveries?directory=other')).status,200);
     assert.equal(deliveryCalls,2);
+    assert.deepEqual(activityRequests,[false,false]);
+    assert.equal((await fetch(url+'/api/deliveries?activity=0')).status,400);
+    assert.equal((await fetch(url+'/api/deliveries?activity=1&activity=1')).status,400);
+    assert.deepEqual(await (await fetch(url+'/api/deliveries?activity=1')).json(),deliveries);
+    assert.deepEqual(activityRequests,[false,false,true]);
     assert.equal((await fetch(url+'/api/deliveries',{method:'POST'})).status,405);
     assert.equal((await fetch(url+'/api/deliveries/receive')).status,404);
     failDeliveries=true;

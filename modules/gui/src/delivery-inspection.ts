@@ -18,7 +18,7 @@ export interface ActionRow {
     filename:string;number?:Optional<number>;status:string;message?:Optional<string>;subject?:Optional<string>;
     session?:Optional<string>;deliverySession?:Optional<string>;taskId?:Optional<string>;task:string;nextAction:string;
 }
-interface OverviewAction {
+export interface OverviewAction {
     delivery:string;status:string;next:string;session?:Optional<string>;deliverySession?:Optional<string>;message?:Optional<string>;
 }
 interface OverviewRow {
@@ -35,7 +35,15 @@ export interface InspectionHead {
     revision:string;check:string;dirty:boolean;headMoved:boolean;session?:Optional<string>;
 }
 export interface CommitRow {revision:string;message:string;delivery?:Optional<{thread:string;change:string;attempt:number;patchNumber?:Optional<number>;filename?:Optional<string>}>}
+export type TaskActivityBoundary={kind:'unavailable'}|{kind:'recorded';head:string;tag:string|null;alternatives:readonly string[];complete:boolean};
+export interface TaskActivityCommit {revision:string;subject:string;number?:Optional<number>;attempt:number}
+export interface TaskActivityRow {
+    id:string;title:string;closed:boolean;patchCount:number|null;commits:readonly TaskActivityCommit[];
+    actions:readonly (OverviewAction & {subject?:Optional<string>})[];
+}
+export interface TaskActivityInspection {boundary:TaskActivityBoundary;rows:readonly TaskActivityRow[]}
 export interface DeliveryInspection {
+    activity?:Optional<TaskActivityInspection>;
     tasks:{head:InspectionHead;overview:{rows:readonly OverviewRow[];failedScopes:readonly string[];otherActions:readonly OverviewAction[];ignored:number};tasks:readonly TaskRow[]};
     patches:InspectionHead & {items:readonly DeliveryRow[];actions:Readonly<Record<string,readonly ActionRow[]>>;recent:readonly DeliveryRow[];recovered:readonly {patch:DeliveryRow;failureSession:string;proof:{session?:Optional<string>;revision:string}}[];links:readonly ResolutionLink[]};
     threads:readonly {id:string;title:string;state:string;revision?:Optional<string>;summary:string}[];
@@ -44,4 +52,4 @@ export interface DeliveryInspection {
     history:readonly DeliveryRow[];
     verification:readonly {revision:string;session?:Optional<string>;state:string;wholeProject?:Optional<boolean>}[];
 }
-export type DeliveryInspectionQuery=()=>Promise<DeliveryInspection>;
+export type DeliveryInspectionQuery=(includeActivity?:boolean)=>Promise<DeliveryInspection>;

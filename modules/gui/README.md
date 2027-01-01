@@ -84,9 +84,31 @@ runtime CLI dependency or subprocess. The planner uses the existing project
 configuration, inbox, Git ancestry, delivery sessions and verification
 evidence; no new history store or status rules are introduced.
 
-Tasks shows all known tasks (closed tasks without outstanding work are hidden
-until requested) and the same next actions as task status, with exact task
-details. Patches shows outstanding/ignored actions, receipt evidence, resolution
+Tasks requests `GET /api/deliveries?activity=1`. The application projects
+the CLI task overview and `release changes` model together using the planner's
+already-acquired HEAD ancestry and session evidence, plus a fresh read of local
+release tags. No extra complete Git history read or separate status policy.
+Other consumers of the deliveries endpoint do not request release activity.
+The task navigator shows IDs and counts of integrated delivery commits in the
+selected automatic ancestral release range, including commits with a delivery
+identity but no recorded patch number. Ordinary commits, inbox deliveries,
+failed receipts and verification sessions do not count as integrated patches.
+Historical tasks with commit evidence remain visible even without registry
+entries. With no ancestral tag the range is all observed reachable history;
+incomplete history, multiple ancestral baselines and unavailable comparison
+are explicitly labelled, with unknown counts shown as a dash. Local tags are
+not proof of publication.
+
+Tasks with recent integrated patches appear first, followed by tasks with
+outstanding actions, even if their count is zero. Idle tasks are hidden until
+requested; closed tasks with activity remain visible, and exact task links
+still open inactive tasks. Search IDs or titles. The selected task shows
+commit subjects, recorded patch numbers, exact Git links and the CLI's
+outstanding actions (using the proposed subject when available). Expand
+the recorded task evidence to inspect delivery attempts and resolutions.
+The large repeated HEAD status panel is left on Patches/Git and the Overview.
+Integrated patch counts describe the observed release range, not live work.
+Patches shows outstanding/ignored actions, receipt evidence, resolution
 links, recovery proofs and recorded sessions. Git combines the existing
 working-tree observation with the planner's reachable commit history; the
 observed HEAD is labelled separately because the project overview and planner

@@ -3,11 +3,12 @@ import type {ProjectOverview} from '@laoban/module-discovery';
 import type {DeliveryInspection,TaskRow,ActionRow} from '../delivery-inspection';
 import {detailHref} from './navigation';
 import {useQuery} from './query';
+import {TaskActivity} from './task-activity';
 import type {Loading} from './query';
 import {CommitLink,DeliveryTable,Head,Recoveries,ResolutionLinks,SessionLink} from './delivery-rows';
 
 function TaskDetail({task}:{task:TaskRow}){
-    return <section><h2>{task.title}</h2><p><a href="#tasks">All tasks</a> · {task.id}</p>
+    return <section>
         <h3>Outstanding and retained attention</h3><DeliveryTable rows={task.attention}/>
         <h3>Delivery history</h3><DeliveryTable rows={task.history}/>
         <ResolutionLinks links={task.links}/>
@@ -15,19 +16,12 @@ function TaskDetail({task}:{task:TaskRow}){
     </section>;
 }
 function Tasks({data,selected}:{data:DeliveryInspection;selected:string|undefined}){
-    const [all,setAll]=useState(false),[find,setFind]=useState('');
-    const rows=data.tasks.overview.rows.filter(r=>(all||!r.closed||r.actions.length>0)&&[r.id,r.title].some(v=>v.toLowerCase().includes(find.toLowerCase())));
-    const task=data.tasks.tasks.find(r=>r.id===selected);
-    if(selected)return task?<TaskDetail task={task}/>:<p>Task not found. <a href="#tasks">All tasks</a></p>;
-    return <><Head head={data.tasks.head} next={data.next}/>
-        <div className="session-controls"><label>Find task <input value={find} onChange={e=>setFind(e.target.value)}/></label>
-            <label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Include closed tasks</label></div>
-        {!rows.length?<p>No matching tasks.</p>:<div className="table-scroll"><table><thead><tr><th>Task</th><th>Delivery / result</th><th>Next action</th></tr></thead>
-            <tbody>{rows.map(r=><tr key={r.id}><td><a href={detailHref('tasks',r.id)}>{r.title}</a><div className="muted">{r.id} · {data.threads.find(t=>t.id===r.id)?.state??'Recorded history'}</div></td>
-                {r.actions.length?<><td colSpan={2}>{r.actions.map((a,i)=><div className="task-action" key={i}><strong>{a.delivery}</strong> · {a.status}<div>{a.next} · <SessionLink id={a.session}/></div></div>)}</td></>:<><td>{r.latest} · {r.result}</td><td>No outstanding action</td></>}</tr>)}</tbody></table></div>}
+    if(!data.activity)return <p role="alert">Task activity inspection unavailable. <a href="#patches">Inspect patches</a></p>;
+    const details=(id:string)=>{const task=data.tasks.tasks.find(r=>r.id===id);return task?<TaskDetail task={task}/>:null;};
+    return <><TaskActivity activity={data.activity} selected={selected} details={details}/>
         {!!data.tasks.overview.failedScopes.length&&<p className="warning">{data.tasks.overview.failedScopes.join('; ')}</p>}
-        {!!data.tasks.overview.otherActions.length&&<section><h3>Other project actions</h3><ul>{data.tasks.overview.otherActions.map((a,i)=><li key={i}>{a.delivery} · {a.status} · {a.next} · <SessionLink id={a.session}/></li>)}</ul></section>}
-        <p className="muted">{data.tasks.overview.ignored} ignored (evidence retained in Patches)</p></>;
+        {!!data.tasks.overview.otherActions.length&&<section><h3>Other project actions</h3><ul>{data.tasks.overview.otherActions.map((a,i)=><li key={i}>{a.message?.split(/\r?\n/,1)[0]??a.delivery} · {a.status} · {a.next} · <SessionLink id={a.session}/></li>)}</ul></section>}
+        {!!data.tasks.overview.ignored&&<p className="muted">{data.tasks.overview.ignored} ignored (evidence retained in Patches)</p>}</>;
 }
 const headings:Record<string,string>={incoming:'Incoming',needsResolution:'Needs resolution',resolutionRequested:'Resolution requested',resolutionReceived:'Resolution received',inProgress:'In progress',needsAttention:'Needs attention',ignored:'Ignored'};
 function Actions({stage,rows}:{stage:string;rows:readonly ActionRow[]}){
@@ -67,7 +61,7 @@ function GitHistory({data,selected}:{data:DeliveryInspection;selected:string|und
         {limit<rows.length&&<button onClick={()=>setLimit(n=>n+50)}>Show 50 more</button>}</>;
 }
 export function Deliveries({page,revision,selected}:{page:'tasks'|'patches'|'git';revision:number;selected:string|undefined}){
-    const state=useQuery<DeliveryInspection>('/api/deliveries',revision);
+    const state=useQuery<DeliveryInspection>(page==='tasks'?'/api/deliveries?activity=1':'/api/deliveries',revision);
     if(state.kind==='loading')return <p role="status">Inspecting delivery and Git evidence…</p>;
     if(state.kind==='error')return <p role="alert">{state.message}</p>;
     if(page==='git')return <GitHistory data={state.data} selected={selected}/>;

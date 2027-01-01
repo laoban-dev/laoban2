@@ -21,7 +21,7 @@ test('workbench and CLI share delivery assessments, Git provenance and refresh w
     await put('.laoban/laoban.yaml','name: inspection-project\n');
     await put('.laoban/config.yaml',JSON.stringify({patches:{directory:incoming}}));
     await put('source.txt','original\n');git('add','.');git('commit','-qm','Initial ordinary commit');
-    const base=git('rev-parse','HEAD');
+    const base=git('rev-parse','HEAD');git('tag','v1.0.0');
     await put('source.txt','changed\n');
     const patch=execFileSync('git',['-C',root,'diff','--binary'],{encoding:'utf8'});
     git('restore','source.txt');
@@ -36,6 +36,10 @@ test('workbench and CLI share delivery assessments, Git provenance and refresh w
     const sessions=()=>readdir(join(root,'.laoban','sessions')).catch(()=>[]);
     const originalSessions=await sessions();
     const observation=await request.deliveries();
+    assert.equal(observation.activity,undefined);
+    const initial=await request.deliveries(true);
+    assert.equal(initial.activity?.rows.find(r=>r.id==='gui')?.patchCount,0);
+    assert.equal(initial.activity?.rows.find(r=>r.id==='gui')?.actions[0]?.subject,'feat: inspection');
     assert.deepEqual(JSON.parse(JSON.stringify(observation.tasks)),JSON.parse(await cli('task','status','--all','--json')));
     assert.deepEqual(JSON.parse(JSON.stringify(observation.patches)),JSON.parse(await cli('patch','status','--json')));
     assert.ok(observation.patches.actions.incoming?.some(r=>r.filename==='incoming.zip'));
@@ -52,7 +56,7 @@ test('workbench and CLI share delivery assessments, Git provenance and refresh w
     assert.deepEqual(await sessions(),originalSessions);
     git('restore','source.txt');
     await cli('patch','receive','--defer-check');
-    const received=await request.deliveries();
+    const received=await request.deliveries(true);
     const integrated=git('rev-parse','HEAD');
     const recorded=received.history.find(r=>r.filename==='incoming.zip');
     assert.equal(recorded?.revision,integrated);
@@ -66,4 +70,14 @@ test('workbench and CLI share delivery assessments, Git provenance and refresh w
     assert.deepEqual(await sessions(),after);
     assert.equal(git('status','--porcelain'),status);
     assert.equal(git('rev-parse','HEAD'),integrated);
+    const changes=JSON.parse(await cli('release','changes','--json'));
+    assert.deepEqual(received.activity?.boundary,{kind:'recorded',head:integrated,tag:'v1.0.0',alternatives:[],complete:true});
+    assert.deepEqual(received.activity?.rows.find(r=>r.id==='gui')?.commits,
+        [{revision:integrated,subject:changes.commits[0].subject,number:recorded.number,attempt:1}]);
+    assert.equal(received.activity?.rows.find(r=>r.id==='gui')?.patchCount,1);
+    git('tag','v1.1.0');
+    const released=await request.deliveries(true);
+    assert.equal(released.activity?.rows.find(r=>r.id==='gui')?.patchCount,0);
+    assert.deepEqual(released.activity?.boundary,{kind:'recorded',head:integrated,tag:'v1.1.0',alternatives:[],complete:true});
+    assert.deepEqual(await sessions(),after);
 });

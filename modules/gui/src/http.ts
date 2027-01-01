@@ -46,8 +46,10 @@ export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,w
     });
     registerSessionRoutes(app,sessions);
     registerReleaseRoutes(app,releases);
-    app.get('/api/deliveries',async(_request,response)=>{
-        try{response.json(await deliveries());}
+    app.get('/api/deliveries',async(request,response)=>{
+        const activity=request.query.activity;
+        if(activity!==undefined&&activity!=='1'){response.status(400).json({error:'Expected activity=1'});return;}
+        try{response.json(await deliveries(activity==='1'));}
         catch{response.status(500).json({error:'Delivery inspection failed; check Git, configuration and the incoming directory.'});}
     });
     // Cache assets live below .laoban; only these literal filenames are exposed.

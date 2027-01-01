@@ -8,13 +8,17 @@ import {identifyAttention,resolveAttention} from './attention-identification';
 import {decideResolution} from './attention-selection';
 import type {ResolutionDecision} from './attention-selection';
 import {acquireAttentionEvidence} from './attention-evidence';
+import type {AttentionEvidence} from './attention-evidence';
 import {deliveryAttention,verificationAttention} from './attention-rows';
 
 /** Assemble the evidence, identified rows and one operational decision.
  * Only this boundary checks whether the inspected HEAD is still current. */
 export async function attention(s:PatchServices,q:Scope,knownThreads?:ThreadView[]){
+    return attentionFromEvidence(s,q,await acquireAttentionEvidence(s,q,knownThreads));
+}
+
+export async function attentionFromEvidence(s:PatchServices,q:Scope,facts:AttentionEvidence){
     const a=s.patchAccess;
-    const facts=await acquireAttentionEvidence(s,q,knownThreads);
     const {threads,history,resolutions,plan,candidates,evidence,ancestor,verification,threadDeliveries,commits,normalised}=facts;
     const deliveries=await deliveryAttention(s,q,facts);
     const items=await verificationAttention(s,q,facts,deliveries);

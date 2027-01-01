@@ -40,7 +40,7 @@ export async function serveRequest(services:Services,options:Options):Promise<Wo
     };
     const sessions=sessionInspectionQueries({configFiles:files,list:directory=>services.cleanup.list(directory),sessionData:services.sessionData,
         observationSource:services.observationSource,logPaths:services.logPaths,readTail:readSessionLogTail},root);
-    return {workers,sessions,health:projectHealthQuery(services,root),releases:releaseInspectionQueries(services,root),deliveries:deliveryInspectionQuery(services,root),port,open:options.open!==false,overview,git,output:services.output,error:services.error};
+    return {workers,sessions,health:projectHealthQuery(services,root),releases:releaseInspectionQueries(services,root),deliveries:deliveryInspectionQuery(services,root,services.releaseAccess),port,open:options.open!==false,overview,git,output:services.output,error:services.error};
 }
 export function registerServeCommand<C>(cli:CliTypeclass<C>,root:C,services:Services):void{
     registerCommand(cli,root,{name:'serve',description:'Open the local read-only engineering workbench',
