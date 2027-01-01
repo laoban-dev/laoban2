@@ -56,6 +56,12 @@ async function repairDescription(path:string,xml:string):Promise<void>{
     try{await rename(temp,path);}
     finally{await rm(temp,{force:true});}
 }
+/** The caller has confirmed that the owned SCM service is stopped. */
+export async function readStoppedDeployment(paths:Deployment,id:string):Promise<RecordedDeployment>{
+    const record=await readDeployment(paths,id,true);
+    if(record.legacyXml)await repairDescription(paths.xml,renderWinSwXml(record.definition,record.account));
+    return record;
+}
 export async function prepareDeployment(settings:WinSwSettings,paths:Deployment,definition:ServiceDefinition):Promise<void>{
     const account=settings.account??'LocalService';
     const xml=renderWinSwXml(definition,account);

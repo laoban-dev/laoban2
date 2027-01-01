@@ -41,9 +41,9 @@ async function fixture(t:TestContext){
         command:async(exe,command,timeout)=>{
             calls.push({exe,command,timeout});
             if(fail===command)throw Error('simulated command failure');
+            const xml=await readFile(join(deployed,'service.xml'),'utf8');
+            if(!/<description>[^<]+<\/description>/.test(xml))throw Error('<description> is missing in configuration XML');
             if(command==='install'){
-                const xml=await readFile(join(deployed,'service.xml'),'utf8');
-                if(!/<description>[^<]+<\/description>/.test(xml))throw Error('<description> is missing in configuration XML');
                 service={state:'stopped',pathName:'"'+executable+'"'};return;
             }
             if(command==='uninstall'){service=undefined;return;}
@@ -147,20 +147,28 @@ test('retry repairs only the missing description in an absent service deployment
     assert.equal(await readFile(f.executable,'utf8'),'test binary');
     ok(await m.start(definition.id));
 });
-test('a legacy-looking but altered XML or registered service is never silently repaired',async t=>{
+test('a stopped owned service can retry with the exact legacy XML; active or altered XML is not repaired',async t=>{
     const f=await fixture(t),m=f.manager,path=join(f.deployed,'service.xml');
     ok(await m.install(definition));
     const legacy=renderWinSwXml(definition).replace(/^  <description>.*<\/description>\n/m,'');
     await writeFile(path,legacy);
     error(await m.install(definition),/already installed/);
+    f.setService({state:'running',pathName:f.executable});
     error(await m.start(definition.id),/recorded definition/);
+    error(await m.stop(definition.id),/recorded definition/);
     assert.equal(await readFile(path,'utf8'),legacy);
-    f.setService(undefined);
+    f.setService({state:'stopped',pathName:f.executable});
+    ok(await m.start(definition.id));
+    assert.equal(await readFile(path,'utf8'),renderWinSwXml(definition));
+    ok(await m.stop(definition.id));
+    await writeFile(path,legacy);
+    ok(await m.uninstall(definition.id));
+    assert.equal(await readFile(path,'utf8'),renderWinSwXml(definition));
     const altered=legacy.replace('C:\\node.exe','C:\\other.exe');
     await writeFile(path,altered);
     error(await m.install(definition),/recorded definition/);
     assert.equal(await readFile(path,'utf8'),altered);
-    assert.deepEqual(f.calls.map(c=>c.command),['install']);
+    assert.deepEqual(f.calls.map(c=>c.command),['install','start','stop','uninstall']);
 });
 test('native query failures are errors, not absence or permission to deploy',async t=>{
     const f=await fixture(t);

@@ -40,7 +40,8 @@ If access fails, setup identifies the service, filesystem operation and path.
 Correct Windows permissions separately, then rerun the same command. Laoban
 never asks for or stores Windows credentials.
 Already installed? Run the same command to upgrade and repair a filesystem-only
-installation. See troubleshooting for migrating older managed services.
+installation, including an incomplete installation. See troubleshooting for
+migrating older managed services.
 
 Use a trusted private network and run only scripts from a source you trust.
 [Inspect the installer scripts or troubleshoot](worker-troubleshooting.html).

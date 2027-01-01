@@ -21,6 +21,58 @@ $ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
 . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $InstallerDirectory 'install-laoban.ps1'))))
 Assert-LaobanAdministrator
+# A manager may be replaced only before the worker has been verified and
+# while neither service nor a manager process is active. Never remove an
+# existing service, its account configuration, cache or logs to retry setup.
+function Test-IncompleteWorkerInstallation([string]$Root,[string]$Name) {
+    if (Test-Path -LiteralPath (Join-Path $Root 'worker-run\ready.json')) { return $false }
+    $statePath = Join-Path $Root 'state.json'
+    if (Test-Path -LiteralPath $statePath) {
+        $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        if ($state.pending -or $state.desiredRunning -ne $true) { return $false }
+    }
+    foreach ($role in @('worker','manager')) {
+        $id = "laoban-$role-$Name"
+        $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$id'" -ErrorAction Stop
+        if ($service) {
+            $expected = Join-Path $Root "services\service-$id\service.exe"
+            if ($service.PathName -ne $expected -and $service.PathName -ne ('"' + $expected + '"')) {
+                throw "Windows service $id belongs to another executable: $($service.PathName)"
+            }
+            if ($service.State -ne 'Stopped') { return $false }
+        }
+    }
+    Assert-InstallerNotRunning $Root
+    return $true
+}
+function Get-ManagedManagerSelection([string]$Root,[string]$Name,[string]$WorkerAccount,[string]$CommunicationDirectory,[string]$LaobanVersion) {
+    $existing = $null
+    $existingConfig = Join-Path $Root 'manager.json'
+    if (Test-Path -LiteralPath $existingConfig) {
+        $existing = Get-Content -LiteralPath $existingConfig -Raw | ConvertFrom-Json
+        if ($existing.poolAccess -ne 'windows' -or $existing.accessMode -ne 'filesystem' -or $existing.communication -ne $CommunicationDirectory -or $existing.name -ne $Name -or $existing.workerAccount -ne $WorkerAccount -or $existing.managerVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw 'Existing service configuration differs. Drain and uninstall the previous services, archive the old LaobanWorker directory, then retry.'
+        }
+    }
+    $bootstrapPath = Join-Path $Root 'bootstrap.json'
+    if (-not (Test-Path -LiteralPath $bootstrapPath)) { return @{version=$LaobanVersion;recover=$false} }
+    $bootstrap = Get-Content -LiteralPath $bootstrapPath -Raw | ConvertFrom-Json
+    if ($bootstrap.mode -ne 'windows-filesystem' -or $bootstrap.managerVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+        throw 'Archive the previous incomplete legacy installation before retrying.'
+    }
+    if ($bootstrap.name -ne $Name -or $bootstrap.workerAccount -ne $WorkerAccount) { throw 'Existing worker identity differs.' }
+    $version = if ($existing) { $existing.managerVersion } else { $bootstrap.managerVersion }
+    # Interrupted retries can have advanced one of the two records.
+    $recover = Test-IncompleteWorkerInstallation $Root $Name
+    if ($recover) {
+        $version = Select-NewerRelease $version $bootstrap.managerVersion
+        $version = Select-NewerRelease $version $LaobanVersion
+        Write-Host "Recovering incomplete installation with manager $version"
+    } elseif ($version -ne $LaobanVersion) {
+        Write-Host "Retaining independent manager $version (existing worker readiness or active services)"
+    }
+    return @{version=$version;recover=$recover}
+}
 $WinSwVersion = '2.12.0'
 $direct = $PSCmdlet.ParameterSetName -eq 'Direct'
 if ($direct) {
@@ -58,20 +110,16 @@ $toolchain = if ($RequirePrerequisites) { Get-LaobanPrerequisites } else { Insta
 $node = $toolchain.node
 $git = $toolchain.git
 $npmCli = $toolchain.npmCli
+$recoverManager = $false
 if ($direct) {
     $LaobanVersion = Get-InstallerVersion '' (Join-Path $env:ProgramFiles 'LaobanTools') $toolchain
     $ManagerVersion = $LaobanVersion
-    $existingConfig = Join-Path $Root 'manager.json'
-    if ($ManagedPool -and (Test-Path -LiteralPath $existingConfig)) {
-        $existing = Get-Content -LiteralPath $existingConfig -Raw | ConvertFrom-Json
-        if ($existing.poolAccess -ne 'windows' -or $existing.accessMode -ne 'filesystem' -or $existing.communication -ne $CommunicationDirectory) { throw 'Existing service configuration differs. Drain and uninstall the previous services, archive the old LaobanWorker directory, then retry.' }
-        $ManagerVersion = $existing.managerVersion
-    } elseif ($ManagedPool -and (Test-Path -LiteralPath (Join-Path $Root 'bootstrap.json'))) {
-        $bootstrap = Get-Content -LiteralPath (Join-Path $Root 'bootstrap.json') -Raw | ConvertFrom-Json
-        if ($bootstrap.mode -ne 'windows-filesystem' -or $bootstrap.managerVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Archive the previous incomplete legacy installation before retrying.' }
-        $ManagerVersion = $bootstrap.managerVersion
+    if ($ManagedPool) {
+        $selection = Get-ManagedManagerSelection $Root $Name $WorkerAccount $CommunicationDirectory $LaobanVersion
+        $ManagerVersion = $selection.version
+        $recoverManager = $selection.recover
     }
-    Write-Host "Installing $Name with Laoban $LaobanVersion; communication: $CommunicationDirectory"
+    Write-Host "Installing $Name with Laoban $LaobanVersion; manager $ManagerVersion; communication: $CommunicationDirectory"
 }
 New-Item -ItemType Directory -Path $Root -Force | Out-Null
 if ((Get-Item -LiteralPath $Root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Installation directory cannot be a reparse point.' }
@@ -80,7 +128,10 @@ $workerSid = if ($WorkerAccount -eq 'NetworkService') { '*S-1-5-20' } else { '*S
 Invoke-Checked icacls.exe @($Root,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F',"${workerSid}:(OI)(CI)RX")
 $bootstrapRecord = [ordered]@{name=$Name;workerAccount=$WorkerAccount}
 if ($ManagedPool) { $bootstrapRecord['mode']='windows-filesystem'; $bootstrapRecord['managerVersion']=$ManagerVersion }
-Write-JsonOnce (Join-Path $Root 'bootstrap.json') $bootstrapRecord
+$bootstrapPath = Join-Path $Root 'bootstrap.json'
+# Claim a fresh directory before any downloads. For a retry, advance the
+# retained version only after npm has verified the exact manager package.
+if (-not (Test-Path -LiteralPath $bootstrapPath)) { Write-JsonOnce $bootstrapPath $bootstrapRecord }
 $winsw = Join-Path $Root 'WinSW.exe'
 if (-not (Test-Path -LiteralPath $winsw)) {
     $temp = Join-Path $Root ('winsw-' + [Guid]::NewGuid() + '.tmp')
@@ -95,10 +146,14 @@ if ((Get-FileHash -LiteralPath $winsw -Algorithm SHA256).Hash -ne $WinSwSha256) 
 $tools = Join-Path $Root 'tools'
 $null = Install-Pinned 'pnpm' $PnpmVersion $tools $toolchain
 $managerPrefix = Join-Path $Root 'manager'
-$package = Install-Pinned '@laoban/worker-manager' $ManagerVersion $managerPrefix $toolchain
+if ($recoverManager -and -not (Test-IncompleteWorkerInstallation $Root $Name)) {
+    throw 'Worker services became active during setup. No manager package was replaced; retry the installer.'
+}
+$package = Install-Pinned '@laoban/worker-manager' $ManagerVersion $managerPrefix $toolchain -AllowUpgrade:$recoverManager
 $managerRoot = Join-Path $managerPrefix 'node_modules\@laoban\worker-manager'
 $managerEntry = [IO.Path]::GetFullPath((Join-Path $managerRoot $package.bin.'laoban-worker-manager'))
 if (-not $managerEntry.StartsWith($managerRoot + '\',[StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $managerEntry)) { throw 'Invalid manager entry point.' }
+Write-JsonOnce $bootstrapPath $bootstrapRecord -AllowManagerVersionChange:$recoverManager
 $cache = Join-Path $Root 'cache'
 $run = Join-Path $Root 'worker-run'
 foreach ($path in @($cache,$run)) {
@@ -140,7 +195,7 @@ if ($direct -and -not $ManagedPool) {
 $config = Join-Path $Root 'manager.json'
 $configuration = [ordered]@{name=$Name;communication=$CommunicationDirectory;management=$ManagementDirectory;node=$node;npmCli=$npmCli;git=$git;winsw=$winsw;managerEntry=$managerEntry;managerVersion=$ManagerVersion;managementPublicKey=$publicKey;evidencePrivateKey=$evidenceKey;workerConfig=$runtime;workerAccount=$WorkerAccount}
 if ($ManagedPool) { $configuration['poolAccess'] = 'windows'; $configuration['accessMode'] = 'filesystem' }
-Write-JsonOnce $config $configuration
+Write-JsonOnce $config $configuration -AllowManagerVersionChange:$recoverManager
 Invoke-Checked $node @($managerEntry,'install-machine','--config',$config,'--version',$LaobanVersion)
 $logs = Join-Path $Root "services\service-laoban-worker-$Name\logs"
 Invoke-Checked icacls.exe @($logs,'/grant:r',"${workerSid}:(OI)(CI)M")

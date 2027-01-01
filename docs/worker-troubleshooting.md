@@ -25,7 +25,12 @@ the installation and, on the host, the SMB setup. If approval is cancelled
 or a step fails, resolve its reported error and rerun the same command.
 Rerun the same quick-start command to upgrade to the published Laoban release
 or repair an existing installation. It retains the pnpm version and records the
-exact installed Laoban version. The manager drains accepted jobs before upgrading the worker release. An old
+exact installed Laoban version. If a filesystem-only worker has never registered
+successfully and its services and processes are inactive, setup refreshes the
+incomplete manager installation and initial worker release. It retains the
+selected host, service identities, keys, caches and logs. An already verified
+worker keeps its independent manager version; the manager drains accepted jobs
+before upgrading the worker release. An old
 sign-in worker must be drained before migrating; the installer disables only
 stopped Laoban-owned sign-in tasks, removing them after verified service setup.
 Do not use a separate global npm installation to upgrade Laoban.
@@ -90,7 +95,9 @@ For an older managed service installation, use
 `laoban admin worker uninstall-service` from elevated PowerShell to drain and
 uninstall it, then archive the old `C:\ProgramData\LaobanWorker` directory
 before rerunning the one-line installer. This ensures the independent manager
-is also replaced; ordinary reinstalls retain its pinned version. Keep the
+is also replaced; this is only needed for incompatible legacy installations
+or an intentional replacement of an established manager, not for a failed
+filesystem-only setup. Keep the
 archive protected because older releases may have stored credentials.
 
 From the worker, if the host cannot be reached:

@@ -26,7 +26,9 @@ different or incomplete deployment; uninstall retains logs and the deployment
 for inspection. Reinstalling the identical definition reuses the retained
 wrapper. If the service is absent and the retained XML exactly matches an older
 generated definition missing only its description, installation repairs that
-XML before retrying registration. Other modifications still fail closed. Archive the retained directory after uninstall before replacing the
+XML before retrying registration. The same exact repair is allowed when an
+owned service is registered but stopped, before start or uninstall; active
+services and other modifications still fail closed. Archive the retained directory after uninstall before replacing the
 definition or wrapper version. Do not put secrets into service arguments.
 
 Windows SCM state (including start/stop pending) and the registered executable

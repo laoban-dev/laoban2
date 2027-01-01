@@ -2,7 +2,7 @@ import {makeErrorFromException,value} from '@laoban/errors';
 import type {ErrorsOr} from '@laoban/errors';
 import type {ServiceManager,ServiceStatus} from '@laoban/service';
 import {sameWindowsPath,stopTimeout} from './configuration';
-import {deployment,prepareDeployment,readDeployment} from './deployment';
+import {deployment,prepareDeployment,readDeployment,readStoppedDeployment} from './deployment';
 import type {Deployment,WinSwSettings} from './deployment';
 import {nativeWinSwHost} from './host';
 import type {WinSwCommand,WinSwHost} from './host';
@@ -55,7 +55,7 @@ export function createWinSwServiceManager(settings:WinSwSettings,host:WinSwHost=
         start:id=>outcome('start',id,async()=>{
             const paths=deployment(settings,id),initial=await status(id,paths);
             if(initial==='absent'||initial==='stopping')throw Error('Cannot start service in state '+initial);
-            await readDeployment(paths,id);
+            await (initial==='stopped'?readStoppedDeployment(paths,id):readDeployment(paths,id));
             if(initial==='running')return;
             const deadline=host.now()+commandTimeout;
             if(initial==='stopped')await command(paths,'start',deadline);
@@ -64,7 +64,7 @@ export function createWinSwServiceManager(settings:WinSwSettings,host:WinSwHost=
         stop:id=>outcome('stop',id,async()=>{
             const paths=deployment(settings,id),initial=await status(id,paths);
             if(initial==='absent'||initial==='starting')throw Error('Cannot stop service in state '+initial);
-            const {definition}=await readDeployment(paths,id);
+            const {definition}=await (initial==='stopped'?readStoppedDeployment(paths,id):readDeployment(paths,id));
             if(initial==='stopped')return;
             const deadline=host.now()+stopTimeout(definition);
             // The explicit stoparguments mode asks WinSW to run the stop
@@ -76,7 +76,7 @@ export function createWinSwServiceManager(settings:WinSwSettings,host:WinSwHost=
             const paths=deployment(settings,id),initial=await status(id,paths);
             if(initial==='absent')return;
             if(initial!=='stopped')throw Error('Stop the service before uninstalling');
-            await readDeployment(paths,id);
+            await readStoppedDeployment(paths,id);
             const deadline=host.now()+commandTimeout;
             await command(paths,'uninstall',deadline);
             await waitFor(id,paths,'absent',deadline);

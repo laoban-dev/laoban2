@@ -54,14 +54,31 @@ function Enable-LaobanCommandShims([string]$Bin) {
 function Prepend-LaobanPath([string]$Bin,[string]$Path) {
     return (@($Bin) + @($Path.Split(';') | Where-Object { $_ -and $_ -ne $Bin })) -join ';'
 }
-function Write-JsonOnce([string]$Path, $Value) {
+function Write-JsonOnce([string]$Path, $Value, [switch]$AllowManagerVersionChange) {
     $json = ConvertTo-Json $Value -Depth 8
     if (Test-Path -LiteralPath $Path) {
-        $existing = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 8
-        if ($existing -ne $json) { throw "Existing configuration differs: $Path. Review it manually." }
-        return
+        $record = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+        if ((ConvertTo-Json $record -Depth 8) -eq $json) { return }
+        if ($AllowManagerVersionChange -and $record.managerVersion -match '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$' -and
+            (Select-NewerRelease $record.managerVersion $Value.managerVersion) -eq $Value.managerVersion) {
+            $record.managerVersion = $Value.managerVersion
+            if ((ConvertTo-Json $record -Depth 8) -eq $json) {
+                Write-JsonReplacement $Path $json
+                return
+            }
+        }
+        throw "Existing configuration differs: $Path. Review it manually."
     }
     [IO.File]::WriteAllText($Path, $json + "`n", [Text.UTF8Encoding]::new($false))
+}
+function Write-JsonReplacement([string]$Path,[string]$Json) {
+    $temporary = "$Path.$([Guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllText($temporary, $Json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Replace($temporary, $Path, [NullString]::Value)
+    } finally {
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    }
 }
 function Get-LaobanPrerequisites {
     $node = (Get-Command node.exe -ErrorAction Stop).Source
@@ -129,7 +146,9 @@ function Get-InstallerVersion([string]$Version,[string]$Prefix,$Toolchain,[switc
     if ($state -and -not $Refresh) { return $state.laobanVersion }
     $candidate = Get-PublishedInstallerVersion $Toolchain
     if (-not $state) { return $candidate }
-    $old = $state.laobanVersion
+    return Select-NewerRelease $state.laobanVersion $candidate
+}
+function Select-NewerRelease([string]$old,[string]$candidate) {
     $oldCore = [version]($old.Split('-')[0])
     $newCore = [version]($candidate.Split('-')[0])
     if ($newCore -gt $oldCore -or ($newCore -eq $oldCore -and $old.Contains('-') -and -not $candidate.Contains('-'))) { return $candidate }
@@ -148,13 +167,7 @@ function Write-InstallerState([string]$Prefix,[string]$Version,[string]$Pnpm) {
     if (-not (Test-Path -LiteralPath $path)) { Write-JsonOnce $path $state; return }
     $previous = Read-InstallerState $Prefix
     if ($previous.laobanVersion -eq $Version -and $previous.pnpmVersion -eq $Pnpm) { return }
-    $temporary = "$path.$([Guid]::NewGuid()).tmp"
-    try {
-        [IO.File]::WriteAllText($temporary, (ConvertTo-Json $state -Depth 8) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
-        [IO.File]::Replace($temporary, $path, [NullString]::Value)
-    } finally {
-        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
-    }
+    Write-JsonReplacement $path (ConvertTo-Json $state -Depth 8)
 }
 # A completed upgrade advances the installation record only after the exact
 # package and command shims have been verified. Interrupted upgrades are retryable.

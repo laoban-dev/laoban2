@@ -30,13 +30,25 @@ export function definition(m:Machine,manager:boolean):ServiceDefinition{
 async function install(services:ServiceManager,d:ServiceDefinition){
     if(valueOrThrow(await services.status(d.id))==='absent')valueOrThrow(await services.install(d));
 }
+/** Before first registration only, select the newer initial release. A
+ * verified worker or pending lifecycle transaction belongs to its manager. */
+async function retryInitialRelease(m:Machine,version:string,access:ManagerAccess,services:ReturnType<typeof machineServices>):Promise<void>{
+    const state=await readState(m);
+    const quiescent=(status:string)=>status==='absent'||status==='stopped';
+    const incomplete=m.poolAccess==='windows'&&m.accessMode==='filesystem'&&state.desiredRunning&&!state.pending&&
+        newerRelease(version,state.version)&&await readJson(join(runDirectory(m),'ready.json'))===undefined;
+    const advance=incomplete&&quiescent(valueOrThrow(await services.manager.status(managerId(m))))&&
+        quiescent(valueOrThrow(await services.worker.status(workerId(m))));
+    await stageRelease(m,advance?version:state.version,access.rename);
+    if(advance)await saveState(m,{...state,version},access.rename);
+}
 export async function installMachine(m:Machine,version:string,access:ManagerAccess):Promise<void>{
     await requireElevation(access);
     if(!validVersion(version))throw Error('Expected exact Laoban version');
     await mkdir(runDirectory(m),{recursive:true});
-    if(await readJson(statePath(m))===undefined){await stageRelease(m,version,access.rename);await saveState(m,{version,desiredRunning:true},access.rename);}
-    else await stageRelease(m,(await readState(m)).version,access.rename); // verify or repair the selected release, never overwrite the pointer
     const services=machineServices(m,access);
+    if(await readJson(statePath(m))===undefined){await stageRelease(m,version,access.rename);await saveState(m,{version,desiredRunning:true},access.rename);}
+    else await retryInitialRelease(m,version,access,services);
     await install(services.worker,definition(m,false));await install(services.manager,definition(m,true));
 }
 export async function startMachine(m:Machine,access:ManagerAccess):Promise<void>{

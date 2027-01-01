@@ -103,6 +103,44 @@ test('bootstrap install resumes after partial service install and preserves sele
     assert.deepEqual(installed,['laoban-worker-worker1','laoban-manager-worker1']);
     assert.deepEqual(JSON.parse(await readFile(join(f.m.root,'state.json'),'utf8')),{version:'2.2.1',desiredRunning:true});
 });
+test('an incomplete filesystem installation selects the new initial release only when services are quiescent',async t=>{
+    const f=await fixture(t),m:Machine={...f.m,poolAccess:'windows',accessMode:'filesystem'};
+    const old={version:'2.4.7',desiredRunning:true};
+    const path=join(m.root,'state.json'),ready=join(m.root,'worker-run','ready.json');
+    await createRelease(m,'2.4.7','old');
+    await createRelease(m,'2.4.8','new');
+    await writeFile(path,JSON.stringify(old));
+    let active=false;
+    const access:ManagerAccess={...f.access,serviceManager:()=>({
+        status:async id=>value(id.includes('worker-')?'stopped':active?'running':'absent'),
+        install:async()=>value(undefined),uninstall:async()=>value(undefined),
+        start:async()=>value(undefined),stop:async()=>value(undefined)
+    })};
+    await assert.rejects(installMachine(m,'2.4.8',{...access,rename:async()=>{throw Error('simulated pointer write failure');}}),/pointer write failure/);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')),old);
+    await installMachine(m,'2.4.8',access);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')),{...old,version:'2.4.8'});
+    await installMachine(m,'2.4.7',access);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')),{...old,version:'2.4.8'});
+    await writeFile(path,JSON.stringify(old));
+    active=true;
+    await installMachine(m,'2.4.8',access);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')),old);
+    active=false;
+    await writeFile(ready,JSON.stringify({id:'previously-verified'}));
+    await installMachine(m,'2.4.8',access);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')),old);
+    await rm(ready);
+    const pending={...old,pending:{previous:'2.4.7',target:'2.4.8',wasRunning:true}};
+    await writeFile(path,JSON.stringify(pending));
+    await installMachine(m,'2.4.8',access);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')),pending);
+    const stopped={...old,desiredRunning:false};
+    await writeFile(path,JSON.stringify(stopped));
+    await installMachine(m,'2.4.8',access);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')),stopped);
+    assert.equal(await readFile(join(m.root,'releases','2.4.7','node_modules','laoban','entry.js'),'utf8'),'old');
+});
 test('managed launcher passes isolated generation only after registered child exit',async t=>{
     const f=await fixture(t);
     await writeFile(join(f.m.root,'state.json'),JSON.stringify({version:'2.2.1',desiredRunning:true}));
