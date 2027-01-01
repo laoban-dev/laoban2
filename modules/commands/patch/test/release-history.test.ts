@@ -76,6 +76,26 @@ test('acquisition reuses HEAD history and reads only distinct off-branch release
     assert.deepEqual(acquired.show('9.0.0').commits.map(c=>c.revision),['other']);
 });
 
+test('failed acquisition waits for every started Git read before returning the original error',async()=>{
+    const failure=Error('Git repository unavailable');
+    let releaseTags!:()=>void,releaseStatus!:()=>void;
+    const tagsPending=new Promise<void>(resolve=>{releaseTags=resolve;});
+    const statusPending=new Promise<void>(resolve=>{releaseStatus=resolve;});
+    const access:ReleaseAccess={head:async()=>{throw failure;},
+        releaseTags:async()=>{await tagsPending;return tags;},
+        status:async()=>{await statusPending;return '';},
+        revisionHistory:async()=>{assert.fail('must not read history after acquisition failed');}};
+    let completed=false;
+    const acquisition=acquireReleaseHistory(access,'.');
+    const outcome=acquisition.then(()=>{completed=true;},error=>{completed=true;return error;});
+    const nextTurn=()=>new Promise<void>(resolve=>setImmediate(resolve));
+    try{
+        await nextTurn();assert.equal(completed,false,'tags and status are still reading');
+        releaseTags();await nextTurn();assert.equal(completed,false,'status is still reading');
+    }finally{releaseTags();releaseStatus();}
+    assert.equal(await outcome,failure);
+});
+
 test('merge after independent releases reports ambiguous baseline and allows explicit comparison',()=>{
     const merge={revision:'merge',parents:['d','other']};
     const merged=releaseHistory({history:{head:merge.revision,complete:true,revisions:[merge,...revisions],

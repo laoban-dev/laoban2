@@ -11,10 +11,17 @@ export interface ReleaseAccess {
     readonly deliverySessions?:(directory:string)=>Promise<readonly DeliveryHistoryRecord[]>;
 }
 
+function settledValue<T>(result:PromiseSettledResult<T>):T{
+    if(result.status==='rejected')throw result.reason;
+    return result.value;
+}
+
 /** Reuse the existing exact-revision history acquisition. Most repositories
  * need one read; also acquire histories of tagged releases off HEAD. */
 export async function acquireReleaseHistory(access:ReleaseAccess,directory:string){
-    const [head,observedTags,status]=await Promise.all([access.head(directory),access.releaseTags(directory),access.status(directory)]);
+    // Do not return while another Git read still owns resources in this directory.
+    const [headResult,tagsResult,statusResult]=await Promise.allSettled([access.head(directory),access.releaseTags(directory),access.status(directory)]);
+    const head=settledValue(headResult),observedTags=settledValue(tagsResult),status=settledValue(statusResult);
     const tags=releaseTags(observedTags);
     const sessions=await access.deliverySessions?.(directory).catch(()=>undefined);
     const revisions=new Map<string,RevisionHistory['revisions'][number]>();

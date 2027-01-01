@@ -9,7 +9,7 @@ import {runCli} from '../test-support/cli-fixture';
 
 test('dashboard health shares recorded CLI quality and release evidence, refreshes and does not measure or write',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-health-'));
-    t.after(()=>rm(root,{recursive:true,force:true}));
+    t.after(()=>rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100}));
     const git=(...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
     const put=(path:string,text:string)=>writeFile(join(root,path),text);
     await mkdir(join(root,'.laoban'));

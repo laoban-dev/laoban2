@@ -734,6 +734,17 @@ pnpm --filter laoban test --test-concurrency=10 --require $profile test/worker-s
 
 The stage checkpoints are inert without the preload. Failure teardown closes
 any active stage so that failed scenarios still provide timing evidence.
+The sync test allows a longer, bounded wait for native worker startup (including
+boot evidence and reopening cached repositories); job/heartbeat waits are
+unchanged. Startup failures identify the attempt, worker name and recent child
+output. To diagnose a startup or temporary-directory failure without repeating
+a full publication check, run the two affected CLI test files in isolation:
+
+```powershell
+pnpm --filter laoban test --test-concurrency=1 test/serve-health.test.ts test/worker-sync.test.ts
+```
+
+This is diagnosis, not a substitute for the complete release check.
 
 Completed process lifetimes are cumulative, not CPU time. Overlapping lifetimes may exceed elapsed time. A launched
 process that itself launches subprocesses is measured only at the launch
