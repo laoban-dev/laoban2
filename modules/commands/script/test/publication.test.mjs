@@ -1,17 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile, readdir} from 'node:fs/promises';
-import {join} from 'node:path';
+import {readFile} from 'node:fs/promises';
+import {join,posix} from 'node:path';
+import {createRequire} from 'node:module';
 import {parse, root, read, planForWithToken, reachable, parseVersionForPlan} from '../test-support/publication-fixture.mjs';
+const require=createRequire(import.meta.url);
+const {localModuleSource}=require('@laoban/module-discovery/local');
+const {localFileAccess,readLocalDirectoryEntries,readLocalTextFile}=require('@laoban/filesystem-local');
+const {walkProjectFilesWith}=require('@laoban/directory-walker-local').createLocalWalker(readLocalDirectoryEntries,readLocalTextFile);
+const {standardFileFormats}=require('@laoban/config-discovery');
+const {yamlFileFormat}=require('@laoban/yaml-format');
+const {valueOrThrow}=require('@laoban/errors');
+const source=localModuleSource(localFileAccess,walkProjectFilesWith,standardFileFormats(yamlFileFormat));
 
 test('publication manifests retain development exports but package only production entry points',async()=>{
     const master=await read(join(root,'package.json'));assert.equal(master.private,true);
     assert.equal(master.version,parse(await readFile(join(root,'.laoban','version.yaml'),'utf8')).version);
-    const folders=[join(root,'modules','cli')];
-    for(const group of ['capabilities','config','utils','commands']){
-        const base=join(root,'modules',group);
-        for(const entry of await readdir(base,{withFileTypes:true}))if(entry.isDirectory())folders.push(join(base,entry.name));
-    }
+    const folders=valueOrThrow(await source.findModuleFiles(root)).map(file=>join(root,posix.dirname(file)));
     const packages=await Promise.all(folders.map(d=>read(join(d,'package.json'))));
     const names=new Set(packages.map(p=>p.name));
     for(const pkg of packages){
@@ -27,6 +32,7 @@ test('publication manifests retain development exports but package only producti
         for(const [name,version] of Object.entries(pkg.dependencies??{}))if(version.startsWith('workspace:'))assert.ok(names.has(name),name);
         assert.ok(pkg.files.every(file=>file.startsWith('dist/')));
         assert.equal(pkg.files.includes('dist/demos'),pkg.name==='@laoban/node-init',pkg.name);
+        assert.equal(pkg.files.includes('dist/gui'),pkg.name==='@laoban/gui',pkg.name);
     }
 });
 
@@ -35,7 +41,7 @@ test('release lifecycle validates before committing, pushes before publishing, t
     const version='v'+parseVersionForPlan(commands);
     assert.deepEqual(commands,[
         'preflight-git',
-        'git fetch --tags origin',
+        'git fetch --no-tags origin "refs/tags/v*:refs/tags/v*"',
         'git show-ref --verify --quiet refs/tags/'+version+' && echo Release tag already exists: '+version+' && exit 1 || exit 0',
         'pnpm --silent laoban admin metrics check --record',
         'pnpm --silent laoban publishPackages --build --dry-run',

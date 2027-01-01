@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,writeFile,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {execFileSync} from 'node:child_process';
 import type {WorkerPoolDiagnostics} from '@laoban/worker';
 import type {WorkbenchRequest} from '@laoban/gui';
 import {localWorkerStore} from '@laoban/node-worker';
@@ -75,4 +76,31 @@ test('serve uses the same configured pool as worker list without creating it or 
     await writeFile(join(marker,'config.yaml'),'workers:\n  directory: new-share\n');
     assert.deepEqual((await request.workers.pool()).live,[]);
     await assert.rejects(stat(join(root,'new-share')),{code:'ENOENT'});
+});
+
+
+test('serve reads planned and tagged release notes through the same project and Git services as the release CLI',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'laoban-serve-releases-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const git=(...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+    git('init','-q','-b','main');git('config','user.name','Tester');git('config','user.email','test@example.invalid');git('config','commit.gpgSign','false');
+    const marker=join(root,'.laoban'),notes=join(root,'docs','releases');
+    await mkdir(marker);await mkdir(notes,{recursive:true});
+    await writeFile(join(marker,'laoban.yaml'),'name: release-fixture\n');
+    await writeFile(join(marker,'version.yaml'),'version: "2.0.0"\nalpha: 0\nbeta: 0\nrc: 0\n');
+    await writeFile(join(notes,'1.0.0.md'),'# 1.0.0\n');
+    await writeFile(join(notes,'2.0.0.md'),'# 2.0.0\n');
+    git('add','.');git('commit','-qm','first release');git('tag','v1.0.0');git('commit','-qm','next change','--allow-empty');
+    const before=git('status','--porcelain'),head=git('rev-parse','HEAD');
+    let request:WorkbenchRequest|undefined;
+    const started=await runCli(root,['serve','--no-open'],{serveWorkbench:async r=>{request=r;}});
+    assert.equal(started.status,0,started.stderr);assert.ok(request);
+    const changes=await request.releases.changes();
+    const cli=await runCli(root,['release','changes','--json']);
+    assert.equal(cli.status,0,cli.stderr);assert.deepEqual(changes.comparison,JSON.parse(cli.stdout));
+    assert.deepEqual(changes.notes,{kind:'recorded',version:'2.0.0',path:'docs/releases/2.0.0.md',text:'# 2.0.0\n'});
+    assert.deepEqual((await request.releases.show('1.0.0')).notes,{kind:'recorded',version:'1.0.0',path:'docs/releases/1.0.0.md',text:'# 1.0.0\n'});
+    assert.equal(git('status','--porcelain'),before);assert.equal(git('rev-parse','HEAD'),head);
+    await writeFile(join(marker,'version.yaml'),'version: "2.0.1"\nalpha: 0\nbeta: 0\nrc: 0\n');
+    assert.deepEqual((await request.releases.changes()).notes,{kind:'missing',version:'2.0.1',path:'docs/releases/2.0.1.md'});
 });

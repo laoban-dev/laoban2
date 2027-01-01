@@ -1140,8 +1140,10 @@ pnpm laoban verifyPublish
 Select the version separately (e.g. `pnpm laoban admin update --alpha`). Publication
 never bumps or resets it. Run from the project checkout on a branch with an
 `origin` remote. Before quality metrics, compilation or tests, the common
-bundle checks that Git can push the current branch, fetches tags and refuses
-an existing `v${version}`. The release policy requires main or master,
+bundle checks that Git can push the current branch, fetches only tags in the
+`v*` namespace without forcing updates, and refuses an existing `v${version}`.
+Moving `laoban/thread/*` tags are local development markers and must not be
+fetched or overwritten by release preflight. The release policy requires main or master,
 a resolved index and a configured Git committer. The initial push is a dry
 run; it does not run pre-push hooks or guarantee that the later push will
 succeed. The initial check permits uncommitted changes and local commits

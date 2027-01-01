@@ -8,7 +8,7 @@ import {publicationLifecycle} from '../src/publication-lifecycle';
 import {createFailureEvidence,renderPublicationNextSteps} from '../src/failure-report';
 
 const steps=[
-    ['releasePreflight',1,1,'git fetch --tags origin'],
+    ['releasePreflight',1,1,'git fetch --no-tags origin "refs/tags/v*:refs/tags/v*"'],
     ['publish',0,2,'laoban preparePublish --build'],
     ['commitRelease',3,1,'git add -A'],
     ['commitRelease',3,2,'git diff --cached --quiet || git commit -m "Release 1.2.3"'],
@@ -32,6 +32,7 @@ test('release journey reports all completed phases without asserting new registr
     const lifecycle=await outcome(undefined);
     assert.equal(lifecycle.summary,'Release 1.2.3 operations: all six phases completed.');
     assert.equal(lifecycle.operations.length,9);
+    assert.ok(lifecycle.operations.includes('Fetch release tags: 1 completed'));
     assert.deepEqual(lifecycle.recovery,[]);
 });
 test('each failure distinguishes completed, failed and unexecuted operations and gives stage-specific recovery',async()=>{

@@ -49,7 +49,7 @@ function labelFor(c:ReadyCandidate,phase:Phase|undefined):string{
         if(c.action.command.includes(' admin metrics check '))return 'Check quality metrics';
         if(c.action.command==='preflight-git')return 'Check release Git preflight';
         if(c.action.command.includes(' symbolic-ref '))return 'Check Git branch';
-        if(c.action.command==='git fetch --tags origin')return 'Fetch release tags';
+        if(['git fetch --tags origin','git fetch --no-tags origin "refs/tags/v*:refs/tags/v*"'].includes(c.action.command))return 'Fetch release tags';
         if(c.action.command.startsWith('git show-ref --verify '))return 'Check release tag';
         if(c.action.command.endsWith(' publishPackages --build --dry-run'))return 'Preview package uploads';
         if(c.action.command.endsWith(' cleanupRelease --build --dry-run'))return 'Preview cleanup';
