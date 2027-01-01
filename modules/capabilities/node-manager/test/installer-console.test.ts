@@ -22,7 +22,7 @@ test('the shared installer suppresses progress, keeps command shims and updates 
     assert.match(script,/-RedirectStandardOutput \$stdout -RedirectStandardError \$stderr/);
     assert.match(script,/\$result.ExitCode -ne 0/);
     assert.match(script,/--no-progress','--color=false/);
-    assert.match(script,/Enable-LaobanCommandShims \$bin/);
+    assert.match(script,/Enable-LaobanCommandShims \(Join-Path \$Prefix/);
     assert.match(script,/\$env:Path = Prepend-LaobanPath \$bin \$env:Path/);
     assert.match(launcher,/Get-Command \$name -ErrorAction Stop/);
     assert.match(launcher,/\$paths = \$bin \+ ';'/);
@@ -107,4 +107,93 @@ try {
     Remove-Item -LiteralPath $root -Recurse -Force
 }
 `);
+});
+
+test('ordinary installation refreshes releases and advances the recorded version after package checks',async()=>{
+    const script=await readFile(installer,'utf8');
+    assert.match(script,/Get-InstallerVersion \$Version \$prefix \$toolchain -Refresh/);
+    assert.match(script,/Install-Pinned 'laoban' \$Version \$Prefix \$Toolchain -AllowUpgrade/);
+    assert.match(script,/Install-Pinned 'pnpm' \$Pnpm \$Prefix \$Toolchain\n/);
+    assert.match(script,/Enable-LaobanCommandShims[^\n]+\n    Write-InstallerState \$Prefix \$Version \$Pnpm/);
+    assert.match(script,/Assert-InstallerNotRunning \$Prefix/);
+});
+
+test('rerunning the installer selects and verifies an exact upgrade, preserves the old record on failure, and protects active workers',{skip:!available},()=>{
+    const output=run(String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+    . `+quote(installer)+String.raw`
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('laoban-upgrade-' + [Guid]::NewGuid())
+    New-Item -ItemType Directory $root | Out-Null
+    try {
+        $toolchain = @{node='node';npmCli='npm-cli.js'}
+        $script:tags = '{"latest":"2.4.1"}'
+        $script:installs = @()
+        $script:failure = $false
+        $script:running = $false
+        function Get-CimInstance {
+            param($ClassName,$Filter,$ErrorAction)
+            if ($script:running) { @{CommandLine="node.exe $root/node_modules/laoban/index.js"} }
+        }
+        function Invoke-Checked([string]$Executable,[string[]]$Arguments) {
+            if ($Arguments -contains 'view') { return $script:tags }
+            if ($Arguments -notcontains '--save-exact') { throw 'expected exact pin' }
+            $package,$version = $Arguments[-1].Split('@')
+            $script:installs += $Arguments[-1]
+            if ($script:failure) { throw 'npm failed' }
+            $directory = Join-Path $root "node_modules/$package"
+            New-Item -ItemType Directory $directory -Force | Out-Null
+            @{name=$package;version=$version} | ConvertTo-Json | Set-Content (Join-Path $directory 'package.json')
+            $bin = Join-Path $root 'node_modules/.bin'
+            New-Item -ItemType Directory $bin -Force | Out-Null
+            foreach ($extension in @('cmd','ps1')) {
+                Set-Content (Join-Path $bin "$package.$extension") 'shim'
+            }
+        }
+        function Assert-Equal($actual,$expected) {
+            if ($actual -cne $expected) { throw "Expected $expected, got $actual" }
+        }
+        $pnpm = '12.30.1'
+        Assert-Equal (Get-InstallerVersion '' $root $toolchain -Refresh) '2.4.1'
+        Install-OrdinaryPackages '2.4.1' $pnpm $root $toolchain
+        Assert-Equal ((Read-InstallerState $root).laobanVersion) '2.4.1'
+        Assert-Equal ($script:installs -join ',') 'pnpm@12.30.1,laoban@2.4.1'
+        $script:tags = '{"latest":"2.4.5"}'
+        Assert-Equal (Get-InstallerVersion '' $root $toolchain) '2.4.1'
+        Assert-Equal (Get-InstallerVersion '' $root $toolchain -Refresh) '2.4.5'
+        try { Install-Pinned 'laoban' '2.4.5' $root $toolchain; throw 'expected refusal' }
+        catch { if ($_.Exception.Message -notmatch 'Installed package differs') { throw } }
+        $script:running = $true
+        try { Install-OrdinaryPackages '2.4.5' $pnpm $root $toolchain; throw 'expected refusal' }
+        catch { if ($_.Exception.Message -notmatch 'drain the worker') { throw } }
+        Assert-Equal ($script:installs.Count) 2
+        $script:running = $false
+        $script:failure = $true
+        try { Install-OrdinaryPackages '2.4.5' $pnpm $root $toolchain; throw 'expected failure' }
+        catch { if ($_.Exception.Message -ne 'npm failed') { throw } }
+        Assert-Equal ((Read-InstallerState $root).laobanVersion) '2.4.1'
+        $script:failure = $false
+        Install-OrdinaryPackages '2.4.5' $pnpm $root $toolchain
+        Assert-Equal ((Read-InstallerState $root).laobanVersion) '2.4.5'
+        Assert-Equal ((Read-InstallerState $root).pnpmVersion) $pnpm
+        Assert-Equal (Test-Path (Join-Path $root 'node_modules/.bin/laoban.ps1')) $false
+        Assert-Equal (Test-Path (Join-Path $root 'node_modules/.bin/laoban.cmd')) $true
+        Install-OrdinaryPackages '2.4.5' $pnpm $root $toolchain
+        Assert-Equal ($script:installs -join ',') 'pnpm@12.30.1,laoban@2.4.1,laoban@2.4.5,laoban@2.4.5'
+        $script:tags = '{"latest":"2.4.3"}'
+        Assert-Equal (Get-InstallerVersion '' $root $toolchain -Refresh) '2.4.5'
+        Assert-Equal (Get-InstallerVersion '2.4.2' $root $toolchain -Refresh) '2.4.2'
+        Write-InstallerState $root '2.5.0-rc.1' $pnpm
+        $script:tags = '{"latest":"2.5.0"}'
+        Assert-Equal (Get-InstallerVersion '' $root $toolchain -Refresh) '2.5.0'
+    } finally { Remove-Item $root -Recurse -Force }
+    Write-Output 'UPGRADE-TEST-COMPLETE'
+    exit 0
+} catch {
+    Write-Output $_.Exception.Message
+    exit 1
+}
+`);
+    assert.match(output,/UPGRADE-TEST-COMPLETE/);
 });

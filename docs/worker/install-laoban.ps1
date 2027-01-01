@@ -90,9 +90,11 @@ function Install-LaobanPrerequisites {
     }
     Get-LaobanPrerequisites
 }
-function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolchain) {
+function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolchain,[switch]$AllowUpgrade) {
     $manifest = Join-Path $Prefix ("node_modules\" + $Package.Replace('/','\') + '\package.json')
-    if (-not (Test-Path -LiteralPath $manifest)) {
+    $installed = if (Test-Path -LiteralPath $manifest) { Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json }
+    if ($installed -and $installed.name -ne $Package) { throw "Installed package differs: $Package" }
+    if (-not $installed -or ($AllowUpgrade -and $installed.version -ne $Version)) {
         New-Item -ItemType Directory -Path $Prefix -Force | Out-Null
         Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'install','--prefix',$Prefix,'--registry=https://registry.npmjs.org/','--ignore-scripts','--no-audit','--no-fund','--no-progress','--color=false','--save-exact',"$Package@$Version") | Out-Host
     }
@@ -101,23 +103,73 @@ function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolc
     return $data
 }
 
-# Prefer the previous installation, then a published
-# Laoban 2 worker release. Never install Laoban 1 or a mutable tag as a version.
-function Get-InstallerVersion([string]$Version,[string]$Prefix,$Toolchain) {
-    if ($Version) { return $Version }
-    foreach ($path in @((Join-Path $Prefix 'installation.json'))) {
-        if (Test-Path -LiteralPath $path) {
-            $value = (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).laobanVersion
-            if ($value -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Invalid pinned Laoban version in $path" }
-            return $value
-        }
-    }
+# Resolve an exact published version, never install Laoban 1 or a mutable tag.
+function Get-PublishedInstallerVersion($Toolchain) {
     $tags = Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'view','laoban','dist-tags','--json','--registry=https://registry.npmjs.org/') | Out-String | ConvertFrom-Json
     foreach ($tag in @('latest','next','rc','beta','alpha')) {
         $candidate = $tags.$tag
         if ($candidate -match '^2\.(?:[4-9]|[1-9]\d+)\.\d+(-[0-9A-Za-z.-]+)?$') { return $candidate }
     }
-    throw 'No published Laoban 2.4+ worker release found; publish Laoban first.'
+    throw 'No published Laoban 2.4+ worker release found. Publish the new release on your development PC, then retry the same installer command.'
+}
+function Read-InstallerState([string]$Prefix) {
+    $path = Join-Path $Prefix 'installation.json'
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $state = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    if ($state.laobanVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$' -or $state.pnpmVersion -notmatch '^\d+\.\d+\.\d+$') {
+        throw "Invalid installation record in $path"
+    }
+    return $state
+}
+# Keep the ordinary installer current without changing the pinned legacy
+# service provisioner. Never implicitly downgrade an installed release.
+function Get-InstallerVersion([string]$Version,[string]$Prefix,$Toolchain,[switch]$Refresh) {
+    if ($Version) { return $Version }
+    $state = Read-InstallerState $Prefix
+    if ($state -and -not $Refresh) { return $state.laobanVersion }
+    $candidate = Get-PublishedInstallerVersion $Toolchain
+    if (-not $state) { return $candidate }
+    $old = $state.laobanVersion
+    $oldCore = [version]($old.Split('-')[0])
+    $newCore = [version]($candidate.Split('-')[0])
+    if ($newCore -gt $oldCore -or ($newCore -eq $oldCore -and $old.Contains('-') -and -not $candidate.Contains('-'))) { return $candidate }
+    return $old
+}
+function Assert-InstallerNotRunning([string]$Prefix) {
+    $running = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction Stop |
+        Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($Prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0 }
+    if ($running) {
+        throw 'Laoban is running from this installation. On the development PC, use laoban admin worker list and laoban admin worker stop <registration-id> to drain the worker, or close the running Laoban command, then retry this same installer command.'
+    }
+}
+function Write-InstallerState([string]$Prefix,[string]$Version,[string]$Pnpm) {
+    $path = Join-Path $Prefix 'installation.json'
+    $state = [ordered]@{laobanVersion=$Version;pnpmVersion=$Pnpm}
+    if (-not (Test-Path -LiteralPath $path)) { Write-JsonOnce $path $state; return }
+    $previous = Read-InstallerState $Prefix
+    if ($previous.laobanVersion -eq $Version -and $previous.pnpmVersion -eq $Pnpm) { return }
+    $temporary = "$path.$([Guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllText($temporary, (ConvertTo-Json $state -Depth 8) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Replace($temporary, $path, [NullString]::Value)
+    } finally {
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    }
+}
+# A completed upgrade advances the installation record only after the exact
+# package and command shims have been verified. Interrupted upgrades are retryable.
+function Install-OrdinaryPackages([string]$Version,[string]$Pnpm,[string]$Prefix,$Toolchain) {
+    $state = Read-InstallerState $Prefix
+    $manifest = Join-Path $Prefix 'node_modules\laoban\package.json'
+    $installed = if (Test-Path -LiteralPath $manifest) { Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json }
+    if ($state -and ($state.laobanVersion -ne $Version -or $installed.version -ne $Version -or -not (Test-Path -LiteralPath (Join-Path $Prefix 'node_modules\pnpm\package.json')))) {
+        Assert-InstallerNotRunning $Prefix
+    }
+    if (-not $state) { Write-InstallerState $Prefix $Version $Pnpm }
+    $null = Install-Pinned 'pnpm' $Pnpm $Prefix $Toolchain
+    $null = Install-Pinned 'laoban' $Version $Prefix $Toolchain -AllowUpgrade
+    Enable-LaobanCommandShims (Join-Path $Prefix 'node_modules\.bin')
+    Write-InstallerState $Prefix $Version $Pnpm
 }
 function Install-LaobanCli([string]$Version,[string]$Pnpm) {
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -127,16 +179,21 @@ function Install-LaobanCli([string]$Version,[string]$Pnpm) {
     if ((Test-Path -LiteralPath $prefix) -and (Get-ChildItem -LiteralPath $prefix -Force | Select-Object -First 1) -and -not (Test-Path -LiteralPath (Join-Path $prefix 'installation.json'))) {
         throw 'Refusing to adopt an unrelated nonempty LaobanTools directory.'
     }
-    $Version = Get-InstallerVersion $Version $prefix $toolchain
-    Write-Host "Installing Laoban $Version and pnpm $Pnpm"
+    if ((Test-Path -LiteralPath $prefix) -and ((Get-Item -LiteralPath $prefix).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Installation directory cannot be a reparse point.' }
+    $state = Read-InstallerState $prefix
+    $Version = Get-InstallerVersion $Version $prefix $toolchain -Refresh
+    if ($state) {
+        $Pnpm = $state.pnpmVersion
+        if ($state.laobanVersion -ne $Version) {
+            Write-Host "Updating Laoban $($state.laobanVersion) to $Version"
+        }
+    }
+    Write-Host "Installing or repairing Laoban $Version and pnpm $Pnpm"
     New-Item -ItemType Directory -Path $prefix -Force | Out-Null
     if ((Get-Item -LiteralPath $prefix).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Installation directory cannot be a reparse point.' }
     Invoke-Checked icacls.exe @($prefix,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F','*S-1-5-32-545:(OI)(CI)RX')
-    Write-JsonOnce (Join-Path $prefix 'installation.json') ([ordered]@{laobanVersion=$Version;pnpmVersion=$Pnpm})
-    $null = Install-Pinned 'pnpm' $Pnpm $prefix $toolchain
-    $null = Install-Pinned 'laoban' $Version $prefix $toolchain
+    Install-OrdinaryPackages $Version $Pnpm $prefix $toolchain
     $bin = Join-Path $prefix 'node_modules\.bin'
-    Enable-LaobanCommandShims $bin
     $machinePath = [Environment]::GetEnvironmentVariable('Path','Machine')
     $newPath = Prepend-LaobanPath $bin $machinePath
     if ($newPath -ne $machinePath) {

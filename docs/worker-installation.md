@@ -34,6 +34,7 @@ irm https://laoban.dev/worker.ps1 | iex
 
 Installs the tools, asks for the development PC name and starts a worker.
 It starts again at Windows sign-in. No enrolment or Laoban-managed password.
+Already installed? Run the same command to upgrade and repair the installation.
 
 Use a trusted private network and run only scripts from a source you trust.
 [Inspect the installer scripts or troubleshoot](worker-troubleshooting.html).

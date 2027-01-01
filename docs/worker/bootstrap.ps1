@@ -85,7 +85,7 @@ function Invoke-LaobanBootstrap([string]$Action,[bool]$IsElevatedPhase = $false)
     if ($Action -eq 'Worker') {
         $helpText = Invoke-BootstrapLaoban @('admin','worker','setup','--help') | Out-String
         if ($helpText -notmatch 'Windows sign-in') {
-            throw 'The installed Laoban release predates sign-in worker setup. Publish/install a release containing this change before retrying.'
+            throw 'The available Laoban release does not yet support Windows sign-in worker setup. On the development PC, publish the new Laoban release. Then on this PC run: irm https://laoban.dev/worker.ps1 | iex . No separate npm install is needed.'
         }
         Invoke-BootstrapLaoban @('admin','worker','setup')
     }

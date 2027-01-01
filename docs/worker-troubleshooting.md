@@ -23,13 +23,19 @@ to repair a previous installation that reports a disabled PowerShell shim.
 Run the quick start in normal Windows PowerShell. Approve elevation for
 the installation and, on the host, the SMB setup. If approval is cancelled
 or a step fails, resolve its reported error and rerun the same command.
-The installer remembers its selected published Laoban and pnpm versions;
-rerunning repairs missing installation steps rather than upgrading a running
-worker. A release containing sign-in worker setup must be published first.
+Rerun the same quick-start command to upgrade to the published Laoban release
+or repair an existing installation. It retains the pnpm version and records the
+exact installed Laoban version. If a worker is running, drain it using
+`laoban admin worker stop <registration-id>` on the development PC before
+upgrading. The installer does not interrupt running jobs.
+Do not use a separate global npm installation to upgrade Laoban.
+If you need to use npm independently in PowerShell, use `npm.cmd`; this avoids
+the blocked npm PowerShell shim without changing execution policy.
 
 If winget is missing, install or update Microsoft's App Installer. Laoban
 requires Node 24.7 or later. If an existing installation predates sign-in
-worker setup, update that installation before retrying. If Git or Node was
+worker setup and no suitable release is published, publish the new release on
+the development PC and retry the same quick-start command. If Git or Node was
 installed separately, the toolchain installer checks the existing tools.
 
 ## Share access

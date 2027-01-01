@@ -98,7 +98,7 @@ Assert-Sequence $script:events @('elevate:Install')
 $script:events.Clear()
 $script:failElevation = $false
 $script:oldRelease = $true
-try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'predates sign-in') { throw } }
+try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'publish the new Laoban release.*irm https://laoban.dev/worker.ps1') { throw } }
 Assert-Sequence $script:events @('elevate:Install','refresh','admin worker setup --help')
 $script:events.Clear()
 $script:administrator = $true
