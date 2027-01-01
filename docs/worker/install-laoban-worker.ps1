@@ -13,13 +13,18 @@ param(
     [Parameter(ParameterSetName="Direct")][string]$SmbUser,
     [string]$WinSwPath,
     [switch]$RequirePrerequisites,
+    [Parameter(ParameterSetName="Direct")][switch]$ManagedPool,
+    [Parameter(ParameterSetName="Direct")][ValidateSet("worker","manager")][string]$ConfigureAccess,
+    [string]$InstallerDirectory = $PSScriptRoot,
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$PnpmVersion = '12.30.1',
     [string]$Root = "$env:ProgramData\LaobanWorker",
     [ValidateSet('LocalService','NetworkService')][string]$WorkerAccount = 'NetworkService'
 )
+$ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'install-laoban.ps1')
+. ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $InstallerDirectory 'install-laoban.ps1'))))
 Assert-LaobanAdministrator
+if ($ManagedPool) { . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $InstallerDirectory 'configure-laoban-service-access.ps1')))) }
 # Enrolment is an administrator-controlled local directory, never an SMB share.
 # Do not echo its contents; it contains two limited SMB passwords and signing material.
 $enrolled = $null
@@ -62,11 +67,39 @@ if ($Enrollment) {
 }
 $Root = [IO.Path]::GetFullPath($Root)
 if ($Root -notmatch '^[A-Za-z]:\\.+' -or $Root -eq $env:windir -or $Root -eq $env:ProgramData) { throw 'Choose a dedicated local installation directory.' }
-if ($direct) { $ManagementDirectory = Join-Path $Root 'manager-private\management' }
+if ($direct) {
+    $ManagementDirectory = Join-Path $Root 'manager-private\management'
+    if ($ManagedPool) {
+        if ($CommunicationDirectory -notmatch '^\\\\([^\\]+)\\worker-communication$') { throw 'Use the development PC name or its worker-communication share.' }
+        $server = $Matches[1]
+        $ManagementDirectory = "\\$server\worker-management"
+    }
+}
 if ($CommunicationDirectory -notmatch '^\\\\' -or (-not $direct -and $ManagementDirectory -notmatch '^\\\\') ) { throw 'Use separate UNC shares, not mapped drives.' }
 if ($CommunicationDirectory.TrimEnd('\') -eq $ManagementDirectory.TrimEnd('\')) { throw 'Management and execution shares must be separate.' }
+if ((Test-Path -LiteralPath $Root) -and ((Get-Item -LiteralPath $Root).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Installation directory cannot be a reparse point.' }
 if ((Test-Path -LiteralPath $Root) -and (Get-ChildItem -LiteralPath $Root -Force | Select-Object -First 1) -and -not (Test-Path -LiteralPath (Join-Path $Root 'bootstrap.json'))) {
     throw 'Refusing to take ownership of a nonempty directory that is not a Laoban installation.'
+}
+if ($ConfigureAccess) {
+    if (-not $ManagedPool -or -not (Test-Path -LiteralPath (Join-Path $Root 'manager.json'))) { throw 'Install the managed Windows services first.' }
+    if ((Get-Item -LiteralPath $Root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Installation directory cannot be a reparse point.' }
+    $privateDir = Join-Path $Root 'manager-private'
+    if (-not (Test-Path -LiteralPath $privateDir -PathType Container) -or ((Get-Item -LiteralPath $privateDir).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid local manager directory.' }
+    Set-LaobanServiceAccess $Root $server $ConfigureAccess
+    Write-Host 'Windows access configured. Rerun worker setup to verify the connection.'
+    return
+}
+if ($ManagedPool) {
+    $tasks = @(Get-ScheduledTask -TaskPath '\' | Where-Object {
+        $_.TaskName -match '^Laoban Worker S-1-[0-9-]+$' -and $_.Description -eq 'Laoban environment worker (current Windows user)'
+    })
+    foreach ($task in $tasks) {
+        if ($task.State -eq 'Running') {
+            throw 'A previous sign-in worker is still running. Drain it using laoban admin worker stop on the development PC, then retry this installer.'
+        }
+        Disable-ScheduledTask -InputObject $task | Out-Null
+    }
 }
 $toolchain = if ($RequirePrerequisites) { Get-LaobanPrerequisites } else { Install-LaobanPrerequisites }
 $node = $toolchain.node
@@ -75,6 +108,16 @@ $npmCli = $toolchain.npmCli
 if ($direct) {
     $LaobanVersion = Get-InstallerVersion '' (Join-Path $env:ProgramFiles 'LaobanTools') $toolchain
     $ManagerVersion = $LaobanVersion
+    $existingConfig = Join-Path $Root 'manager.json'
+    if ($ManagedPool -and (Test-Path -LiteralPath $existingConfig)) {
+        $existing = Get-Content -LiteralPath $existingConfig -Raw | ConvertFrom-Json
+        if ($existing.poolAccess -ne 'windows' -or $existing.communication -ne $CommunicationDirectory) { throw 'Existing service configuration differs. Drain and uninstall the previous services, archive the old LaobanWorker directory, then retry.' }
+        $ManagerVersion = $existing.managerVersion
+    } elseif ($ManagedPool -and (Test-Path -LiteralPath (Join-Path $Root 'bootstrap.json'))) {
+        $bootstrap = Get-Content -LiteralPath (Join-Path $Root 'bootstrap.json') -Raw | ConvertFrom-Json
+        if ($bootstrap.mode -ne 'windows' -or $bootstrap.managerVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Archive the previous incomplete legacy installation before retrying.' }
+        $ManagerVersion = $bootstrap.managerVersion
+    }
     Write-Host "Installing $Name with Laoban $LaobanVersion; communication: $CommunicationDirectory"
 }
 New-Item -ItemType Directory -Path $Root -Force | Out-Null
@@ -82,7 +125,9 @@ if ((Get-Item -LiteralPath $Root).Attributes -band [IO.FileAttributes]::ReparseP
 $workerSid = if ($WorkerAccount -eq 'NetworkService') { '*S-1-5-20' } else { '*S-1-5-19' }
 # Protect code, launcher and state; only worker data/logs receive Modify.
 Invoke-Checked icacls.exe @($Root,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F',"${workerSid}:(OI)(CI)RX")
-Write-JsonOnce (Join-Path $Root 'bootstrap.json') ([ordered]@{name=$Name;workerAccount=$WorkerAccount})
+$bootstrapRecord = [ordered]@{name=$Name;workerAccount=$WorkerAccount}
+if ($ManagedPool) { $bootstrapRecord['mode']='windows'; $bootstrapRecord['managerVersion']=$ManagerVersion }
+Write-JsonOnce (Join-Path $Root 'bootstrap.json') $bootstrapRecord
 $winsw = Join-Path $Root 'WinSW.exe'
 if (-not (Test-Path -LiteralPath $winsw)) {
     $temp = Join-Path $Root ('winsw-' + [Guid]::NewGuid() + '.tmp')
@@ -114,7 +159,15 @@ $privateDir = Join-Path $Root 'manager-private'
 New-Item -ItemType Directory -Path $privateDir -Force | Out-Null
 Invoke-Checked icacls.exe @($privateDir,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
 $evidenceKey = Join-Path $privateDir 'evidence-private.pem'
-if ($direct) {
+if ($ManagedPool) {
+    $localManagement = Join-Path $privateDir 'management'
+    New-Item -ItemType Directory -Path $localManagement -Force | Out-Null
+    foreach ($pair in @(@((Join-Path $privateDir 'local-control-private.pem'),(Join-Path $privateDir 'local-control-public.pem')), @((Join-Path $privateDir 'local-evidence-private.pem'),(Join-Path $privateDir 'local-evidence-public.pem')))) {
+        if (-not (Test-Path -LiteralPath $pair[0])) { Invoke-Checked $node @($managerEntry,'keygen','--private-key',$pair[0],'--public-key',$pair[1]) }
+        if (-not (Test-Path -LiteralPath $pair[1])) { throw 'Incomplete local manager signing keys.' }
+    }
+}
+if ($direct -and -not $ManagedPool) {
     New-Item -ItemType Directory -Path $ManagementDirectory -Force | Out-Null
     $controlKey = Join-Path $privateDir 'control-private.pem'
     $evidencePublic = Join-Path $privateDir 'evidence-public.pem'
@@ -140,7 +193,7 @@ if ($direct) {
         }
         Write-JsonOnce (Join-Path $privateDir 'network.json') ([ordered]@{user=$credential.user;password=$credential.password})
     }
-} else {
+} elseif (-not $ManagedPool) {
     if (-not (Test-Path -LiteralPath $publicKey)) { Copy-Item -LiteralPath $ManagementPublicKey -Destination $publicKey }
     if ((Get-FileHash -LiteralPath $publicKey).Hash -ne (Get-FileHash -LiteralPath $ManagementPublicKey).Hash) { throw 'Management public key differs.' }
     if (-not (Test-Path -LiteralPath $evidenceKey)) { Copy-Item -LiteralPath $EvidencePrivateKey -Destination $evidenceKey }
@@ -151,14 +204,44 @@ if ($enrolled) {
     Write-JsonOnce (Join-Path $privateDir 'network.json') ([ordered]@{user=($server+'\'+$enrolled.managerCredential.name);password=$enrolled.managerCredential.password})
 }
 $config = Join-Path $Root 'manager.json'
-Write-JsonOnce $config ([ordered]@{name=$Name;communication=$CommunicationDirectory;management=$ManagementDirectory;node=$node;npmCli=$npmCli;git=$git;winsw=$winsw;managerEntry=$managerEntry;managerVersion=$ManagerVersion;managementPublicKey=$publicKey;evidencePrivateKey=$evidenceKey;workerConfig=$runtime;workerAccount=$WorkerAccount})
+$configuration = [ordered]@{name=$Name;communication=$CommunicationDirectory;management=$ManagementDirectory;node=$node;npmCli=$npmCli;git=$git;winsw=$winsw;managerEntry=$managerEntry;managerVersion=$ManagerVersion;managementPublicKey=$publicKey;evidencePrivateKey=$evidenceKey;workerConfig=$runtime;workerAccount=$WorkerAccount}
+if ($ManagedPool) { $configuration['poolAccess'] = 'windows' }
+Write-JsonOnce $config $configuration
 Invoke-Checked $node @($managerEntry,'install-machine','--config',$config,'--version',$LaobanVersion)
 $logs = Join-Path $Root "services\service-laoban-worker-$Name\logs"
 Invoke-Checked icacls.exe @($logs,'/grant:r',"${workerSid}:(OI)(CI)M")
-Invoke-Checked $node @($managerEntry,'start-machine','--config',$config)
-
-if ($enrolled -or $direct) {
-    Write-Host "Waiting for worker registration on $CommunicationDirectory"
-    Invoke-Checked $node @($managerEntry,'verify-machine','--config',$config)
+function Start-AndVerifyMachine {
+    Invoke-Checked $node @($managerEntry,'start-machine','--config',$config)
+    if ($enrolled -or $direct) {
+        Write-Host "Waiting for worker registration on $CommunicationDirectory"
+        Invoke-Checked $node @($managerEntry,'verify-machine','--config',$config)
+    }
 }
-Write-Host "Installed $Name. Verify manager and worker registrations from the development PC; share access is identity-specific."
+if ($ManagedPool) {
+    $configured = @{}
+    for ($attempt=0; $attempt -lt 3; $attempt++) {
+        foreach ($file in @('manager-access.json','worker-run\worker-access.json')) {
+            $path = Join-Path $Root $file
+            if ((Test-Path -LiteralPath $path) -and -not (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).ok) { Remove-Item -LiteralPath $path -Force }
+        }
+        try { Start-AndVerifyMachine; break }
+        catch {
+            $repair = $false
+            foreach ($role in @('manager','worker')) {
+                $statusFile = if ($role -eq 'manager') { Join-Path $Root 'manager-access.json' } else { Join-Path $Root 'worker-run\worker-access.json' }
+                if ((Test-Path -LiteralPath $statusFile) -and -not (Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json).ok) {
+                    Write-Host ((Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json).message)
+                    if ($configured[$role] -or (Read-Host "Configure Windows SMB credentials for $role now? [y/N]") -notmatch '^[yY]$') { throw }
+                    Set-LaobanServiceAccess $Root $server $role
+                    $configured[$role] = $true
+                    $repair = $true
+                }
+            }
+            if (-not $repair -or $attempt -eq 2) { throw }
+            Write-Host 'Retrying access with the configured Windows identity.'
+        }
+    }
+    Invoke-Checked $node @($managerEntry,'ensure-machine','--config',$config,'--version',$LaobanVersion)
+    foreach ($task in $tasks) { Unregister-ScheduledTask -InputObject $task -Confirm:$false }
+} else { Start-AndVerifyMachine }
+Write-Host "Installed $Name. Both Windows services verified; inspect them with laoban admin worker service-status."

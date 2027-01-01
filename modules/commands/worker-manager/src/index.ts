@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {runCommander,runNodeCli} from '@laoban/cli-commander';
 import {registerCommand} from '@laoban/cli-transport';
-import {windowsAdministrator,loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop,connectMachineShares,verifyMachine,generateManagementKeys} from '@laoban/node-manager';
+import {windowsAdministrator,loadMachine,installMachine,startMachine,uninstallMachine,runManager,requestManagerStop,runWorkerRelease,requestWorkerStop,connectMachineShares,verifyMachine,generateManagementKeys,ensureMachineVersion} from '@laoban/node-manager';
 import type {Machine} from '@laoban/node-manager';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
@@ -25,7 +25,10 @@ runNodeCli(async(args,output)=>{
         registerCommand(cli,root,{name:'keygen',description:'Generate local manager signing keys',
             options:[{flags:'--private-key <path>',description:'Private key output',settings:{required:true}},{flags:'--public-key <path>',description:'Public key output',settings:{required:true}}],
             action:async(_args:[],o:{privateKey:string;publicKey:string})=>generateManagementKeys(o.privateKey,o.publicKey)});
-        registerCommand(cli,root,{name:'install-machine',description:'Stage initial release and install both local services',
+        registerCommand(cli,root,{name:'ensure-machine',description:'Start or upgrade through the local manager',
+            options:[config,{flags:'--version <version>',description:'Exact selected Laoban version',settings:{required:true}}],
+            action:async(_args:[],o:{config:string;version:string})=>ensureMachineVersion(await loadMachine(o.config),o.version,access,message=>output.writeOut(message+'\n'))});
+        registerCommand(cli,root,{name:'install-machine' ,description:'Stage initial release and install both local services',
             options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
             action:async(_args:[],o:{config:string;version:string})=>installMachine(await loadMachine(o.config),o.version,access)});
     },args,output);

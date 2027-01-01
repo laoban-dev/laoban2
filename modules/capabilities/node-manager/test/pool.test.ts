@@ -311,7 +311,7 @@ test('both installers check elevation using the common helper before their first
     assert.match(ordinary,/IsInRole.*Administrator/);
     assert.match(ordinary,/requires administrator privileges.*Run PowerShell as Administrator.*No changes were made/);
     assert.match(ordinary,/\$ErrorActionPreference = 'Stop'\n    Assert-LaobanAdministrator\n    Install-LaobanCli/);
-    assert.match(worker,/\$ErrorActionPreference = 'Stop'\n\. \(Join-Path \$PSScriptRoot 'install-laoban.ps1'\)\nAssert-LaobanAdministrator/);
+    assert.match(worker,/\$ErrorActionPreference = 'Stop'\n\. \(\[ScriptBlock\]::Create\(\[IO.File\]::ReadAllText\(\(Join-Path \$InstallerDirectory 'install-laoban.ps1'\)\)\)\)\nAssert-LaobanAdministrator/);
     assert.ok(worker.indexOf('Assert-LaobanAdministrator')<worker.indexOf('New-Item -ItemType Directory'));
 });
 

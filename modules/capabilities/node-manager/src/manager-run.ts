@@ -5,9 +5,9 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {handleRequest} from '@laoban/manager';
-import type {MachineMetrics,ManagerHeartbeat} from '@laoban/manager';
+import type {MachineMetrics,ManagerHeartbeat,ManagerStore} from '@laoban/manager';
 import type {Machine} from './config';
-import {readState} from './config';
+import {readState,localManagementDirectory} from './config';
 import {workerLifecycle} from './machine';
 import {filesystemManagerStore,localRequestJournal} from './store';
 import {verifyManagementRequest,evidenceCodec} from './signing';
@@ -39,6 +39,9 @@ export async function runManager(m:Machine,access:ManagerAccess,report:(message:
 }
 async function runOwnedManager(m:Machine,access:ManagerAccess,report:(message:string)=>void):Promise<void>{
     const store=filesystemManagerStore(m.management,access.rename,await evidenceCodec(m.evidencePrivateKey,true),report),journal=localRequestJournal(join(m.root,'receipts'),access.rename);
+    const local=m.poolAccess==='windows'?filesystemManagerStore(localManagementDirectory(m),access.rename,
+        await evidenceCodec(join(m.root,'manager-private','local-evidence-private.pem'),true),report):undefined;
+    const channels=local?[{store,key:m.managementPublicKey},{store:local,key:join(m.root,'manager-private','local-control-public.pem')}]:[{store,key:m.managementPublicKey}];
     const worker=workerLifecycle(m,access),run={id:randomUUID(),pid:process.pid};
     await writeJson(runFile(m),run,access.rename);
     let active:string|undefined,lastError:string|undefined,restarts=0,done=false,nextMonitor=0,previousCpu=cpuTimes();
@@ -46,7 +49,8 @@ async function runOwnedManager(m:Machine,access:ManagerAccess,report:(message:st
     const heartbeat=async()=>{
         const h:ManagerHeartbeat={name:m.name,timestamp:Date.now(),managerVersion:m.managerVersion,
             ...(active?{activeRequest:active}:{}),...(lastError?{lastError}:{})};
-        await store.publish(h);
+        await Promise.all(channels.map(async c=>c.store.publish(h)));
+        if(local)await writeJson(join(m.root,'manager-ready.json'),{id:run.id,timestamp:h.timestamp},access.rename);
     };
     const metrics=async()=>{
         const now=cpuTimes(),delta=now.total-previousCpu.total;
@@ -55,7 +59,7 @@ async function runOwnedManager(m:Machine,access:ManagerAccess,report:(message:st
         const disk=await statfs(m.root),state=await readState(m);
         const snapshot:MachineMetrics={timestamp:Date.now(),logicalCores:availableParallelism(),cpuPercent,totalMemory:totalmem(),freeMemory:freemem(),
             freeDisk:disk.bavail*disk.bsize,workerStatus:await worker.status(),version:state.version,desiredRunning:state.desiredRunning,restarts,...(state.pending?{pendingUpdate:{previous:state.pending.previous,target:state.pending.target}}:{}),...(lastError?{lastError}:{})};
-        await store.publishMetrics(m.name,snapshot);
+        await Promise.all(channels.map(c=>c.store.publishMetrics(m.name,snapshot)));
     };
     function background(task:()=>Promise<void>,interval:number){
         let pending:Promise<void>|undefined;
@@ -65,11 +69,11 @@ async function runOwnedManager(m:Machine,access:ManagerAccess,report:(message:st
     }
     const stopHeartbeat=background(heartbeat,2000),stopMetrics=background(metrics,60_000);
     const stopRequested=async()=>done||(await readJson<{id:string}>(stopFile(m)))?.id===run.id;
-    async function processRequests(recoveryBlocked:boolean){
+    async function processRequests(recoveryBlocked:boolean,store:ManagerStore,key:string){
         try{
             for(const request of await store.requests(m.name)){
                 if(await stopRequested())break;
-                try{await verifyManagementRequest(request,m.managementPublicKey,Date.now(),true);}
+                try{await verifyManagementRequest(request,key,Date.now(),true);}
                 catch(e){fail(e);continue;}
                 active=request.id;
                 try{
@@ -94,7 +98,7 @@ async function runOwnedManager(m:Machine,access:ManagerAccess,report:(message:st
                     if(await worker.monitor())restarts++;
                 }
             }catch(e){fail(e);recoveryBlocked=true;}
-            await processRequests(recoveryBlocked);
+            for(const c of channels)await processRequests(recoveryBlocked,c.store,c.key);
             await sleep(1000);
         }
     }finally{

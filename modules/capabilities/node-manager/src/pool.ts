@@ -1,3 +1,4 @@
+import {setupPoolRoles} from './pool-network';
 import {requireElevation} from './elevation';
 import {createPrivateKey,createPublicKey,randomBytes} from 'node:crypto';
 import {copyFile,lstat,readFile,readdir,rm,writeFile} from 'node:fs/promises';
@@ -163,4 +164,13 @@ export async function setupWorkerAccess(options:PoolOptions):Promise<{user:strin
     options.report?.('Create or verify restricted execution-share account '+saved.name);
     await options.network.ensureAccount(poolAccount(pool,saved,false));
     return {user:pool.host+'\\'+saved.name,file};
+}
+
+/** Managers are a trusted role in this pool; the shared evidence key never enters the execution share. */
+export async function publishManagedPool(pool:Pool,roles=setupPoolRoles):Promise<void>{
+    await roles(pool);
+    const trust=join(pool.management.directory,'trust');
+    await ensureDirectory(trust);
+    await copyOnce(pool.keys.controlPublic,join(trust,'control-public.pem'));
+    await copyOnce(pool.keys.evidence,join(trust,'evidence-private.pem'));
 }

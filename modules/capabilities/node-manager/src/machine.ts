@@ -6,9 +6,10 @@ import type {ManagerAccess} from './access';
 import {lifecycle,validVersion} from '@laoban/manager';
 import type {ServiceDefinition,ServiceManager} from '@laoban/service';
 import type {Machine} from './config';
-import {managerId,readState,saveState,statePath,workerId,runDirectory} from './config';
+import {managerId,readState,saveState,statePath,workerId,runDirectory,localManagerKeys,localManagementDirectory} from './config';
 import {readJson} from './files';
 import {stageRelease} from './releases';
+import {requestManagers} from './client';
 import {awaitWorkerReady,workerLaunchIdentity} from './worker';
 export function machineServices(m:Machine,access:ManagerAccess){
     const directory=join(m.root,'services');
@@ -54,4 +55,20 @@ export async function uninstallMachine(m:Machine,access:ManagerAccess):Promise<v
         valueOrThrow(await services.worker.stop(workerId(m)));
         valueOrThrow(await services.worker.uninstall(workerId(m)));
     }
+}
+
+export async function ensureMachineVersion(m:Machine,version:string,access:ManagerAccess,report:(message:string)=>void):Promise<void>{
+    await requireElevation(access);
+    if(m.poolAccess!=='windows'||!validVersion(version))throw Error('Expected managed pool and exact version');
+    const state=await readState(m),keys=localManagerKeys(m);
+    const request=(action:'update'|'start',target?:string)=>requestManagers(localManagementDirectory(m),action,m.name,false,target,keys.key,keys.evidenceKey,access.rename,r=>report(r.message));
+    if(newerRelease(version,state.version))await request('update',version);
+    await request('start');
+}
+
+export function newerRelease(candidate:string,current:string):boolean{
+    const parts=(v:string)=>v.split('-')[0]!.split('.').map(Number);
+    const a=parts(candidate),b=parts(current);
+    for(let index=0;index<3;index++)if(a[index]!==b[index])return a[index]!>b[index]!;
+    return current.includes('-')&&!candidate.includes('-');
 }

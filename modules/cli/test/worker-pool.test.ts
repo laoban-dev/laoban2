@@ -16,7 +16,7 @@ test('worker pool commands are registered and destructive removal needs confirma
 test('SMB and worker setup are separate CLI commands with safe default inputs',async t=>{
     const root=await mkdtemp(join(tmpdir(),'setup-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
     const smb=await runCli(root,['admin','smb','--help']);
-    assert.equal(smb.status,0,smb.stderr);assert.match(smb.stdout,/setup/);assert.match(smb.stdout,/status/);
+    assert.equal(smb.status,0,smb.stderr);assert.match(smb.stdout,/setup/);assert.match(smb.stdout,/status/);assert.match(smb.stdout,/grant/);assert.match(smb.stdout,/connect/);
     const preview=await runCli(root,['admin','smb','setup','--help']);
     assert.equal(preview.status,0,preview.stderr);assert.match(preview.stdout,/--dry-run/);
     const remove=await runCli(root,['admin','smb','remove']);
@@ -26,16 +26,16 @@ test('SMB and worker setup are separate CLI commands with safe default inputs',a
     for(const command of ['install-service','uninstall-service','service-status','start-service','stop-service','restart-service'])
         assert.match(management.stdout,new RegExp('^ +'+command+'[^\\n]+Low-level:', 'm'));
     const worker=await runCli(root,['admin','worker','setup','--help']);
-    assert.equal(worker.status,0,worker.stderr);assert.match(worker.stdout,/--directory/);assert.match(worker.stdout,/Windows sign-in/);assert.doesNotMatch(worker.stdout,/--enrolment|--smb-user|--winsw/);
+    assert.equal(worker.status,0,worker.stderr);assert.match(worker.stdout,/--directory/);assert.match(worker.stdout,/Windows services/);assert.doesNotMatch(worker.stdout,/--enrolment|--smb-user|--winsw/);
     const init=await runCli(root,['admin','worker','pool','init','--help']);
     assert.equal(init.status,0,init.stderr);assert.match(init.stdout,/--laoban-version/);assert.match(init.stdout,/--winsw-sha256/);
     const calls:(string|undefined)[]=[];
-    const setupLoginWorker:NonNullable<Parameters<typeof runCli>[2]>['setupLoginWorker']=async(directory,_default,_store,report)=>{
+    const setupManagedWorker:NonNullable<Parameters<typeof runCli>[2]>['setupManagedWorker']=async(directory,report)=>{
         calls.push(directory);report('worker registered\n');
     };
-    const setup=await runCli(root,['admin','worker','setup'],{setupLoginWorker});
+    const setup=await runCli(root,['admin','worker','setup'],{setupManagedWorker});
     assert.equal(setup.status,0,setup.stderr);assert.match(setup.stdout,/worker registered/);
-    const explicit=await runCli(root,['admin','worker','setup','--directory','DEVPC'],{setupLoginWorker});
+    const explicit=await runCli(root,['admin','worker','setup','--directory','DEVPC'],{setupManagedWorker});
     assert.equal(explicit.status,0,explicit.stderr);
     assert.deepEqual(calls,[undefined,'DEVPC']);
 

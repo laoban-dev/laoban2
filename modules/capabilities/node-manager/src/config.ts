@@ -17,6 +17,7 @@ export interface MachineConfig {
     readonly managementPublicKey:string;
     readonly evidencePrivateKey:string;
     readonly workerConfig:string;
+    readonly poolAccess?:'windows';
     readonly workerAccount:'LocalService'|'NetworkService';
 }
 export interface Machine extends MachineConfig {readonly root:string;readonly config:string}
@@ -31,7 +32,7 @@ function validateMachinePaths(raw:MachineConfig,root:string):void{
 }
 export async function loadMachine(file:string):Promise<Machine>{
     const config=resolve(file),raw=await readJson<MachineConfig>(config);
-    if(!raw||!validName(raw.name)||!validVersion(raw.managerVersion)||!['LocalService','NetworkService'].includes(raw.workerAccount))
+    if(!raw||!validName(raw.name)||!validVersion(raw.managerVersion)||!['LocalService','NetworkService'].includes(raw.workerAccount)||(raw.poolAccess!==undefined&&raw.poolAccess!=='windows'))
         throw Error('Invalid machine configuration: '+config);
     const root=dirname(config);
     validateMachinePaths(raw,root);
@@ -57,8 +58,10 @@ export function machineConfigPath(config?:string):string{
     if(process.platform!=='win32'||!process.env.ProgramData)throw Error('Specify --config <path> for a non-default machine installation');
     return join(process.env.ProgramData,'LaobanWorker','manager.json');
 }
+export const localManagementDirectory=(m:Machine)=>join(m.root,'manager-private','management');
 export function localManagerKeys(m:Machine,key?:string,evidenceKey?:string):{key:string;evidenceKey:string}{
     const local=join(m.root,'manager-private');
+    if(m.poolAccess==='windows')return {key:key??join(local,'local-control-private.pem'),evidenceKey:evidenceKey??join(local,'local-evidence-public.pem')};
     if(m.management===join(local,'management'))return {key:key??join(local,'control-private.pem'),evidenceKey:evidenceKey??join(local,'evidence-public.pem')};
     if(!key||!evidenceKey)throw Error('Legacy remote manager requires --key and --evidence-key');
     return {key,evidenceKey};

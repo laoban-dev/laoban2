@@ -9,15 +9,18 @@ layout: default
 
 ## Managed Windows services
 
-The existing WinSW service manager is optional. It runs separately from
-Laoban and can supervise service state, drain and roll out versions.
-For a direct managed service installation, the low-level commands remain
-`admin smb access` and `admin worker setup-service`; use these only if
-you deliberately need a separate service identity before Windows sign-in.
+The standard one-line worker installer installs WinSW services for the worker
+and independent manager. The manager supervises service state, drains and
+rolls out versions. It starts automatically at boot, without sign-in.
+Use the quick start and troubleshooting guide for ordinary setup; the
+manual bootstrap below is retained for existing/advanced installations.
 
-Existing signed remote manager installations remain supported. The manager
-service runs automatically; worker service state, registration, JCL and
-evidence are unchanged.
+The ordinary host installer publishes the control public key and shared
+manager evidence private key in an administrator-owned, manager-read-only
+trust directory under the management share. It never publishes the control
+private key. Managers are trusted peers, and workers must have no management
+share access. Windows groups control access; no common worker password or
+enrolment file is needed.
 
 ## Advanced: manually configure signed remote management
 

@@ -24,7 +24,9 @@ Installs Node.js (with npm), Git, pnpm and Laoban.
 irm https://laoban.dev/host.ps1 | iex
 ```
 
-Installs the tools and sets up the shared filesystem.
+Installs the tools, sets up the shared filesystem and Windows role groups, and
+initialises signed manager control. For standalone PCs without existing network
+identities, [configure Windows role access on the host](worker-troubleshooting.html#share-access).
 
 ### Each worker PC
 
@@ -32,8 +34,10 @@ Installs the tools and sets up the shared filesystem.
 irm https://laoban.dev/worker.ps1 | iex
 ```
 
-Installs the tools, asks for the development PC name and starts a worker.
-It starts again at Windows sign-in. No enrolment or Laoban-managed password.
+Installs the tools, asks for the development PC name, and installs and verifies
+the Laoban Worker and Laoban Manager Windows services. Both run without sign-in.
+If Windows access is missing, setup offers a Windows credential prompt for the
+relevant service role. No enrolment files or shared Laoban password.
 Already installed? Run the same command to upgrade and repair the installation.
 
 Use a trusted private network and run only scripts from a source you trust.

@@ -40,7 +40,7 @@ function Invoke-BootstrapLaoban([string[]]$Arguments) {
 function Invoke-BootstrapElevated([string]$Action) {
     # Re-fetch a fixed HTTPS endpoint in the elevated process. Do not run
     # a script from the original user's writable temporary directory as admin.
-    if ($Action -notin @('Install','Host')) { throw 'Only installation and host setup require elevation.' }
+    if ($Action -notin @('Install','Host','Worker')) { throw 'Invalid installation phase.' }
     $command = @"
 try {
     `$ProgressPreference = 'SilentlyContinue'
@@ -61,34 +61,30 @@ try {
 
 function Invoke-LaobanBootstrap([string]$Action,[bool]$IsElevatedPhase = $false) {
     $administrator = Test-BootstrapAdministrator
-    if ($IsElevatedPhase -and (-not $administrator -or $Action -eq 'Worker')) {
-        throw 'Invalid elevated installation phase.'
-    }
-    if ($Action -eq 'Worker' -and $administrator) {
-        throw 'Run the worker installer in normal PowerShell, not as Administrator. It will request elevation for the tools only.'
-    }
+    if ($IsElevatedPhase -and -not $administrator) { throw 'Invalid elevated installation phase.' }
     if ($administrator) {
         & (Get-BootstrapScript 'install-laoban')
         Update-BootstrapPath
         if ($Action -eq 'Host') {
-            Invoke-BootstrapLaoban @('admin','smb','setup')
+            $supported = $false
+            try { $supported = (Invoke-BootstrapLaoban @('admin','smb','grant','--help') | Out-String) -match 'Windows identity' } catch {}
+            if (-not $supported) { throw 'Publish the Laoban release supporting Windows SMB roles on your development PC, then retry the same host installer command.' }
+            Invoke-BootstrapLaoban @('admin','worker','pool','init')
+        }
+        if ($Action -eq 'Worker') {
+            $helpText = Invoke-BootstrapLaoban @('admin','worker','setup','--help') | Out-String
+            if ($helpText -notmatch 'Windows services') {
+                throw 'Publish the Laoban release supporting Windows services on your development PC, then retry the same worker installer command.'
+            }
+            Invoke-BootstrapLaoban @('admin','worker','setup')
         }
         return
     }
-    # Host setup runs with the installer in the elevated child; worker setup
-    # deliberately runs only after returning to the original Windows identity.
-    $elevatedAction = if ($Action -eq 'Host') { 'Host' } else { 'Install' }
-    Invoke-BootstrapElevated $elevatedAction
+    Invoke-BootstrapElevated $Action
     Update-BootstrapPath
     if ($Action -eq 'Host') { Write-Host "Worker share host ready: $env:COMPUTERNAME" }
     if ($Action -eq 'Install') { Write-Host 'Laoban installed and ready to use in this PowerShell window.' }
-    if ($Action -eq 'Worker') {
-        $helpText = Invoke-BootstrapLaoban @('admin','worker','setup','--help') | Out-String
-        if ($helpText -notmatch 'Windows sign-in') {
-            throw 'The available Laoban release does not yet support Windows sign-in worker setup. On the development PC, publish the new Laoban release. Then on this PC run: irm https://laoban.dev/worker.ps1 | iex . No separate npm install is needed.'
-        }
-        Invoke-BootstrapLaoban @('admin','worker','setup')
-    }
+    if ($Action -eq 'Worker') { Write-Host 'Worker services installed and verified.' }
 }
 
 # Dot sourcing is for tests and inspectable local use; the entry points invoke

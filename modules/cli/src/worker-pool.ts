@@ -1,6 +1,6 @@
 import type {CliTypeclass,CliArgumentValue,CommandDefinition} from '@laoban/cli-transport';
 import {registerCommand} from '@laoban/cli-transport';
-import {poolConfigured,poolRelease,resolvePoolRelease,initPool,nativePoolOptions,poolStatus,removePool} from '@laoban/node-manager';
+import {poolConfigured,poolRelease,resolvePoolRelease,initPool,publishManagedPool,nativePoolOptions,poolStatus,removePool} from '@laoban/node-manager';
 import type {Pool} from '@laoban/node-manager';
 export type DiscoverPool=()=>Promise<Pool|undefined>;
 type ReleaseOptions={laobanVersion?:string;managerVersion?:string;winswSha256?:string};
@@ -13,9 +13,10 @@ export function registerWorkerPool<C>(cli:CliTypeclass<C>,worker:C,output:(s:str
     const pool=cli.command(worker,'pool');cli.description(pool,'Provision and inspect the local Windows worker pool');
     registerCommand(cli,pool,{name:'init',description:'Advanced: initialize signed remote management and SMB shares',
         options:releaseOptions,action:async(_args:[],o:ReleaseOptions)=>{const options={...nativePoolOptions(),report:(message:string)=>output(message+'\n')};
-            const release=await resolvePoolRelease(o,await poolRelease(options.root));
-            output('Worker releases: Laoban '+release.laobanVersion+', manager '+release.managerVersion+', WinSW '+(release.winSwVersion??'2.12.0')+'\n');
-            const p=await initPool(options,release);output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');}});
+            const release=Object.values(o).some(Boolean)?await resolvePoolRelease(o,await poolRelease(options.root)):undefined;
+            const p=await initPool(options,release);
+            await publishManagedPool(p);
+            output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');}});
     registerCommand(cli,pool,{name:'status',description:'Inspect legacy signed management pool and SMB shares',
         action:async()=>{output(JSON.stringify(await poolStatus(nativePoolOptions()),null,2)+'\n');}});
     registerCommand(cli,pool,{name:'remove',description:'Remove owned shares and firewall rule; disable legacy accounts; retain evidence and keys',

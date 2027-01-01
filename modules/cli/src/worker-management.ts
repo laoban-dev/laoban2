@@ -1,7 +1,7 @@
 import {registerWorkerPool,registerPoolManagementCommand} from './worker-pool';
 import type {DiscoverPool} from './worker-pool';
 import type {CliTypeclass,CliArgumentValue,CommandDefinition} from '@laoban/cli-transport';
-import {windowsAdministrator,setupWorker,loadMachine,machineConfigPath,localManagerKeys,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
+import {windowsAdministrator,setupWorker,loadMachine,machineConfigPath,localManagerKeys,localManagementDirectory,readAccessStatus,installMachine,startMachine,uninstallMachine,machineServices,managerId,workerId,readState,filesystemManagerStore,requestManagers,generateManagementKeys,evidenceCodec} from '@laoban/node-manager';
 import {valueOrThrow} from '@laoban/errors';
 
 import {nativePathOperations,readLocalDirectoryEntries,renameLocalFile} from '@laoban/filesystem-local';
@@ -27,28 +27,29 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
             {flags:'--smb-user <user>',description:'Restricted SMB account; prompt for password securely'},
             {flags:'--winsw-path <path>',description:'Optional trusted local WinSW executable'}],
         action:async(_args:[],o:{directory?:string;name?:string;smbUser?:string;winSwPath?:string})=>setupWorker(o,output,error)});
-    registerCommand(cli,worker,{name:'install-service',description:'Low-level: install local worker and manager services (use worker setup for ordinary sign-in workers)',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
+    registerCommand(cli,worker,{name:'install-service',description:'Low-level: install local worker and manager services (use worker setup for ordinary service workers)',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
         action:async(_args:[],o:Options)=>installMachine(await loadMachine(o.config),o.version!,access)});
     registerCommand(cli,worker,{name:'uninstall-service',description:'Low-level: drain and uninstall both local services',options:[localConfig],
         action:async(_args:[],o:Options)=>uninstallMachine(await loadMachine(machineConfigPath(o.config)),access)});
     registerCommand(cli,worker,{name:'service-status',description:'Low-level: inspect local service states and installed version',options:[localConfig],
         action:async(_args:[],o:Options)=>{
             const m=await loadMachine(machineConfigPath(o.config)),services=machineServices(m,access);
-            output(JSON.stringify({manager:valueOrThrow(await services.manager.status(managerId(m))),worker:valueOrThrow(await services.worker.status(workerId(m))),state:await readState(m)},null,2)+'\n');
+            output(JSON.stringify({manager:valueOrThrow(await services.manager.status(managerId(m))),worker:valueOrThrow(await services.worker.status(workerId(m))),state:await readState(m),...(m.poolAccess==='windows'?{access:{manager:await readAccessStatus(m,true),worker:await readAccessStatus(m,false)}}:{})},null,2)+'\n');
         }});
     for(const action of ['start','stop','restart'] as const)registerCommand(cli,worker,{name:action+'-service',description:'Low-level: '+action+' a local managed worker (use worker manager commands for normal control)',options:[localConfig,{...key,settings:{required:false}},{...evidenceKey,settings:{required:false}}],
         action:async(_args:[],o:Options)=>{
             const m=await loadMachine(machineConfigPath(o.config));
             const credentials=localManagerKeys(m,o.key,o.evidenceKey);
+            const management=m.poolAccess==='windows'?localManagementDirectory(m):m.management;
             if(action==='start'){
                 await startMachine(m,access);
                 // Allow a freshly started manager to publish its first heartbeat.
                 for(let i=0;i<20;i++){
-                    if((await filesystemManagerStore(m.management,access.rename,await evidenceCodec(credentials.evidenceKey)).managers()).some(v=>v.heartbeat.name===m.name&&Date.now()-v.heartbeat.timestamp<10_000))break;
+                    if((await filesystemManagerStore(management,access.rename,await evidenceCodec(credentials.evidenceKey)).managers()).some(v=>v.heartbeat.name===m.name&&Date.now()-v.heartbeat.timestamp<10_000))break;
                     await new Promise(resolve=>setTimeout(resolve,500));
                 }
             }
-            await requestManagers(m.management,action,m.name,false,undefined,credentials.key,credentials.evidenceKey,access.rename,report);
+            await requestManagers(management,action,m.name,false,undefined,credentials.key,credentials.evidenceKey,access.rename,report);
         }});
     registerWorkerPool(cli,worker,output);
     const manager=cli.command(worker,'manager');cli.description(manager,'Control worker managers through the trusted filesystem pool');

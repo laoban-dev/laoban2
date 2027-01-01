@@ -27,11 +27,11 @@ test('quick start offers exactly three copyable HTTPS commands, each backed by a
 test('shared installer reuses existing toolchain and CLI without passwords or policy changes',async()=>{
     const bootstrap=await source('worker/bootstrap.ps1');
     assert.match(bootstrap,/Get-BootstrapScript 'install-laoban'/);
-    assert.match(bootstrap,/Invoke-BootstrapLaoban @\('admin','smb','setup'\)/);
+    assert.match(bootstrap,/Invoke-BootstrapLaoban @\('admin','worker','pool','init'\)/);
     assert.match(bootstrap,/Invoke-BootstrapLaoban @\('admin','worker','setup'\)/);
     assert.match(bootstrap,/-Verb RunAs.*-Wait -PassThru/);
     assert.match(bootstrap,/\$result.ExitCode -ne 0/);
-    assert.match(bootstrap,/Windows sign-in/);
+    assert.match(bootstrap,/Windows services/);
     assert.doesNotMatch(bootstrap,/Set-ExecutionPolicy|ExecutionPolicy Bypass|enrolment|--smb-user|WinSW|worker-manager|\$env:TEMP/i);
 });
 
@@ -42,11 +42,13 @@ const runPowerShell=(script:string)=>{
     const result=spawnSync(shell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
         {encoding:'utf8',timeout:30_000});
     assert.equal(result.status,0,result.stderr+'\n'+result.stdout);
+    assert.match(result.stdout,/BOOTSTRAP-COMPLETE/);
 };
 
 test('PowerShell executes all three entry points and the same orchestration; failure never proceeds to worker setup',{skip:!available},()=>{
     runPowerShell(String.raw`
 $ErrorActionPreference = 'Stop'
+try {
 $docs = `+psQuote(docs)+String.raw`
 function Assert-Sequence($actual,$expected) {
     if (($actual -join '|') -cne ($expected -join '|')) {
@@ -80,7 +82,7 @@ function Invoke-BootstrapElevated($Action) {
 function Update-BootstrapPath { $script:events.Add('refresh') }
 function Invoke-BootstrapLaoban([string[]]$Arguments) {
     $script:events.Add(($Arguments -join ' '))
-    if ($Arguments -contains '--help' -and -not $script:oldRelease) { 'Windows sign-in' }
+    if ($Arguments -contains '--help' -and -not $script:oldRelease) { if ($Arguments -contains 'grant') { 'Windows identity' } else { 'Windows services' } }
 }
 Invoke-LaobanBootstrap Install
 Assert-Sequence $script:events @('elevate:Install','refresh')
@@ -90,22 +92,28 @@ Assert-Sequence $script:events @('elevate:Host','refresh')
 $script:events.Clear()
 Invoke-LaobanBootstrap Worker
 Invoke-LaobanBootstrap Worker
-Assert-Sequence $script:events @('elevate:Install','refresh','admin worker setup --help','admin worker setup','elevate:Install','refresh','admin worker setup --help','admin worker setup')
+Assert-Sequence $script:events @('elevate:Worker','refresh','elevate:Worker','refresh')
 $script:events.Clear()
 $script:failElevation = $true
 try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -ne 'Elevation failed') { throw } }
-Assert-Sequence $script:events @('elevate:Install')
+Assert-Sequence $script:events @('elevate:Worker')
 $script:events.Clear()
 $script:failElevation = $false
+$script:administrator = $true
 $script:oldRelease = $true
-try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'publish the new Laoban release.*irm https://laoban.dev/worker.ps1') { throw } }
-Assert-Sequence $script:events @('elevate:Install','refresh','admin worker setup --help')
+try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'Publish the Laoban release supporting Windows services') { throw } }
+Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin worker setup --help')
 $script:events.Clear()
 $script:administrator = $true
+$script:oldRelease = $false
 Invoke-LaobanBootstrap Host $true
-Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin smb setup')
+Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin smb grant --help','admin worker pool init')
 $script:events.Clear()
-try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'normal PowerShell') { throw } }
-Assert-Sequence $script:events @()
+$script:oldRelease = $false
+Invoke-LaobanBootstrap Worker $true
+Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin worker setup --help','admin worker setup')
+Write-Output 'BOOTSTRAP-COMPLETE'
+exit 0
+} catch { Write-Output $_.Exception.Message; exit 1 }
 `);
 });

@@ -146,3 +146,30 @@ test('local machine mutations reject a non-administrator before staging releases
         assert.deepEqual(await readFile(join(f.m.root,'state.json')),state);
     }
 });
+
+test('managed Windows manager uses both authenticated channels and never accepts a local signature remotely',async t=>{
+    const f=await fixture(t),m={...f.m,poolAccess:'windows' as const},privateDir=join(m.root,'manager-private');
+    await mkdir(privateDir);
+    const localKey=join(privateDir,'local-control-private.pem'),localPublic=join(privateDir,'local-control-public.pem');
+    const localEvidence=join(privateDir,'local-evidence-private.pem'),localEvidencePublic=join(privateDir,'local-evidence-public.pem');
+    await generateManagementKeys(localKey,localPublic);await generateManagementKeys(localEvidence,localEvidencePublic);
+    const local=filesystemManagerStore(join(privateDir,'management'),rename,await evidenceCodec(localEvidencePublic));
+    const reports:string[]=[];
+    const running=runManager(m,f.access,e=>reports.push(e));
+    try{
+        await until(async()=>(await local.managers())[0]);
+        await until(async()=>(await f.store.managers())[0]);
+        const request=await signManagementRequest({id:randomUUID(),worker:m.name,action:'diagnostics',issuedAt:Date.now()},localKey);
+        await local.submit(request);
+        assert.equal((await until(()=>local.result(m.name,request.id))).status,'succeeded');
+        // Distinct ID avoids conflating the two journals; the local key cannot authorise remote requests.
+        const wrong=await signManagementRequest({...request,id:randomUUID()},localKey);
+        await f.store.submit(wrong);
+        await until(async()=>reports.some(e=>e.includes('Unauthenticated management request: '+wrong.id))?true:undefined);
+        assert.equal(await f.store.result(m.name,wrong.id),undefined);
+        const remote=await f.request('diagnostics');await f.store.submit(remote);
+        assert.equal((await until(()=>f.store.result(m.name,remote.id))).status,'succeeded');
+        const proof=JSON.parse(await readFile(join(m.root,'manager-ready.json'),'utf8'));
+        assert.equal(proof.id,JSON.parse(await readFile(join(m.root,'manager-run.json'),'utf8')).id);
+    }finally{await requestManagerStop(m,f.access);await running;}
+});

@@ -27,3 +27,15 @@ export const runPoolPowerShell:PowerShellInput=(operation,script,input,diagnosti
         child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify(input));
     });
 };
+
+/** Run a Windows administration prompt; inputs here are non-secret identifiers.
+ * The password is collected by Windows PowerShell in this process only. */
+export const runInteractivePoolPowerShell:PowerShellInput=(operation,script,input)=>{
+    if(process.platform!=='win32')throw Error('Windows account provisioning requires Windows');
+    const parameters=JSON.stringify(input).replace(/'/g,"''");
+    const command="$ErrorActionPreference='Stop'; try { $p='"+parameters+"' | ConvertFrom-Json; "+script+"; exit 0 } catch { Write-Host $_.Exception.Message; exit 1 }";
+    return new Promise((resolve,reject)=>{
+        const child=spawn('powershell.exe',['-NoProfile','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{stdio:'inherit'});
+        child.once('error',reject);child.once('close',code=>code===0?resolve(''):reject(Error(operation+' failed (PowerShell exit '+code+')')));
+    });
+};

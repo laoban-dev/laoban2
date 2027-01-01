@@ -10,6 +10,7 @@ export * from './pool';
 export * from './service-network';
 export * from './pool-readiness';
 export * from './worker-setup';
-export {windowsAdministrator} from './pool-network';
+export {windowsAdministrator,setupPoolRoles,grantPoolRole,createPoolRoleAccount,poolRoleNames} from './pool-network';
 export * from './elevation';
 export * from './login-worker';
+export type {PoolRole} from './pool-network';
