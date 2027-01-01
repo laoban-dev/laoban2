@@ -19,8 +19,9 @@ The ordinary host installer publishes the control public key and shared
 manager evidence private key in an administrator-owned, manager-read-only
 trust directory under the management share. It never publishes the control
 private key. Managers are trusted peers, and workers must have no management
-share access. Windows groups control access; no common worker password or
-enrolment file is needed.
+share access. Windows controls access independently of Laoban; no account, group, password
+or enrolment provisioning is performed. See troubleshooting for filesystem
+permissions.
 
 ## Advanced: manually configure signed remote management
 
@@ -91,9 +92,8 @@ It installs both services through the service adapter, grants log access
 and starts the manager. Rerunning with identical inputs reuses the
 installation and does not overwrite an active worker release. The manager
 version remains pinned until deliberately serviced by an administrator.
-Services do not acquire remote share credentials automatically; check both
-service identities actually have access from the service context. A bootstrap
-success is not proof of remote registration.
+Services use their Windows logon context, and setup reports access failures.
+The ordinary installer also verifies registration before reporting success.
 
 ## Manage a manually configured signed remote fleet
 

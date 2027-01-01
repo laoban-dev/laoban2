@@ -8,6 +8,7 @@ import type {ServiceDefinition,ServiceManager} from '@laoban/service';
 import type {Machine} from './config';
 import {managerId,readState,saveState,statePath,workerId,runDirectory,localManagerKeys,localManagementDirectory} from './config';
 import {readJson} from './files';
+import {readAccessStatus} from './service-network';
 import {stageRelease} from './releases';
 import {requestManagers} from './client';
 import {awaitWorkerReady,workerLaunchIdentity} from './worker';
@@ -41,7 +42,12 @@ export async function installMachine(m:Machine,version:string,access:ManagerAcce
 export async function startMachine(m:Machine,access:ManagerAccess):Promise<void>{
     await requireElevation(access);
     const services=machineServices(m,access);
-    valueOrThrow(await services.manager.start(managerId(m)));
+    try{valueOrThrow(await services.manager.start(managerId(m)));}
+    catch(e){
+        const status=await readAccessStatus(m,true).catch(()=>undefined);
+        if(status&&!status.ok)throw Error(status.message+' (service start failed)');
+        throw e;
+    }
 }
 export async function uninstallMachine(m:Machine,access:ManagerAccess):Promise<void>{
     await requireElevation(access);

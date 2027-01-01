@@ -24,9 +24,8 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
     registerCommand(cli,worker,{name:'setup-service',description:'Low-level: install a managed Windows service worker',
         options:[{flags:'--directory <path>',description:'Worker communication UNC share',settings:{required:true}},
             {flags:'--name <name>',description:'Worker name (default: computer name)'},
-            {flags:'--smb-user <user>',description:'Restricted SMB account; prompt for password securely'},
             {flags:'--winsw-path <path>',description:'Optional trusted local WinSW executable'}],
-        action:async(_args:[],o:{directory?:string;name?:string;smbUser?:string;winSwPath?:string})=>setupWorker(o,output,error)});
+        action:async(_args:[],o:{directory?:string;name?:string;winSwPath?:string})=>setupWorker(o,output,error)});
     registerCommand(cli,worker,{name:'install-service',description:'Low-level: install local worker and manager services (use worker setup for ordinary service workers)',options:[config,{flags:'--version <version>',description:'Exact initial Laoban version',settings:{required:true}}],
         action:async(_args:[],o:Options)=>installMachine(await loadMachine(o.config),o.version!,access)});
     registerCommand(cli,worker,{name:'uninstall-service',description:'Low-level: drain and uninstall both local services',options:[localConfig],
@@ -34,7 +33,7 @@ export function registerWorkerManagement<C>(cli:CliTypeclass<C>,worker:C,output:
     registerCommand(cli,worker,{name:'service-status',description:'Low-level: inspect local service states and installed version',options:[localConfig],
         action:async(_args:[],o:Options)=>{
             const m=await loadMachine(machineConfigPath(o.config)),services=machineServices(m,access);
-            output(JSON.stringify({manager:valueOrThrow(await services.manager.status(managerId(m))),worker:valueOrThrow(await services.worker.status(workerId(m))),state:await readState(m),...(m.poolAccess==='windows'?{access:{manager:await readAccessStatus(m,true),worker:await readAccessStatus(m,false)}}:{})},null,2)+'\n');
+            output(JSON.stringify({manager:valueOrThrow(await services.manager.status(managerId(m))),worker:valueOrThrow(await services.worker.status(workerId(m))),state:await readState(m),access:{manager:await readAccessStatus(m,true),worker:await readAccessStatus(m,false)}},null,2)+'\n');
         }});
     for(const action of ['start','stop','restart'] as const)registerCommand(cli,worker,{name:action+'-service',description:'Low-level: '+action+' a local managed worker (use worker manager commands for normal control)',options:[localConfig,{...key,settings:{required:false}},{...evidenceKey,settings:{required:false}}],
         action:async(_args:[],o:Options)=>{

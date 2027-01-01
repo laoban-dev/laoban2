@@ -25,8 +25,7 @@ test('native error diagnostics are opt-in and secret-bearing operations remain m
     await protectPoolDirectory('test',run);
     await network.ensureShare(share,'owner');
     await network.ensureFirewall('owner');
-    await network.ensureAccount({name:'account',owner:'owner',password:'secret',shares:[share]});
-    assert.deepEqual(calls,['safe','safe','safe',undefined]);
+    assert.deepEqual(calls,['safe','safe','safe']);
 });
 
 test('an unavailable token check fails closed with useful diagnostic output',async()=>{

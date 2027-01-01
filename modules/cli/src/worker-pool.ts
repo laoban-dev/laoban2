@@ -11,15 +11,16 @@ const releaseOptions=[
 export function registerWorkerPool<C>(cli:CliTypeclass<C>,worker:C,output:(s:string)=>void):void{
     const nativePoolOptions=()=>reportedPoolOptions(output);
     const pool=cli.command(worker,'pool');cli.description(pool,'Provision and inspect the local Windows worker pool');
-    registerCommand(cli,pool,{name:'init',description:'Advanced: initialize signed remote management and SMB shares',
+    registerCommand(cli,pool,{name:'init',description:'Initialize signed remote management and SMB shares (Windows access managed separately)',
         options:releaseOptions,action:async(_args:[],o:ReleaseOptions)=>{const options={...nativePoolOptions(),report:(message:string)=>output(message+'\n')};
             const release=Object.values(o).some(Boolean)?await resolvePoolRelease(o,await poolRelease(options.root)):undefined;
             const p=await initPool(options,release);
             await publishManagedPool(p);
-            output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');}});
-    registerCommand(cli,pool,{name:'status',description:'Inspect legacy signed management pool and SMB shares',
+            output('Worker pool ready: '+p.communication.unc+' and '+p.management.unc+'\n');
+            output('Windows share access is administered separately. Worker services need communication read/write; managers also need management/managers read/write and management/trust read-only. Keep management inaccessible to workers.\n');}});
+    registerCommand(cli,pool,{name:'status',description:'Inspect signed management pool and SMB shares',
         action:async()=>{output(JSON.stringify(await poolStatus(nativePoolOptions()),null,2)+'\n');}});
-    registerCommand(cli,pool,{name:'remove',description:'Remove owned shares and firewall rule; disable legacy accounts; retain evidence and keys',
+    registerCommand(cli,pool,{name:'remove',description:'Remove owned shares and firewall rule; retain evidence and keys',
         options:[{flags:'--confirm',description:'Confirm all workers have been stopped and uninstalled'}],
         action:async(_args:[],o:{confirm?:boolean})=>{
             if(!o.confirm)throw Error('Stop and uninstall all workers first; use --confirm to remove pool network access');

@@ -18,6 +18,7 @@ export interface MachineConfig {
     readonly evidencePrivateKey:string;
     readonly workerConfig:string;
     readonly poolAccess?:'windows';
+    readonly accessMode?:'filesystem';
     readonly workerAccount:'LocalService'|'NetworkService';
 }
 export interface Machine extends MachineConfig {readonly root:string;readonly config:string}

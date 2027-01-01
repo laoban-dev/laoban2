@@ -147,6 +147,16 @@ test('local machine mutations reject a non-administrator before staging releases
     }
 });
 
+test('manager startup surfaces filesystem diagnostics even if SCM never confirms Running',async t=>{
+    const f=await fixture(t),access:ManagerAccess={...f.access,serviceManager:()=>({
+        ...f.access.serviceManager({directory:f.m.root,wrapperExecutable:f.m.winsw,account:'LocalSystem'}),
+        start:async()=>errors('SCM startup failed')
+    })};
+    await assert.rejects(startMachine(f.m,access),/SCM startup failed/);
+    await writeFile(join(f.m.root,'manager-access.json'),JSON.stringify({ok:false,message:'manager service: share access denied'}));
+    await assert.rejects(startMachine(f.m,access),/share access denied.*service start failed/);
+});
+
 test('managed Windows manager uses both authenticated channels and never accepts a local signature remotely',async t=>{
     const f=await fixture(t),m={...f.m,poolAccess:'windows' as const},privateDir=join(m.root,'manager-private');
     await mkdir(privateDir);

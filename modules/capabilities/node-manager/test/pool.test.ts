@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import type {PoolNetwork,PoolAccount,PoolShare} from '@laoban/manager';
-import {initPool,enrolPoolWorker,poolStatus,removePool,readPool,defaultPool,poolBootstrapPath,connectMachineShares,serviceCredentialFile,poolRelease,verifyMachine,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb,poolToolInstallerPath,setupWorker,setupWorkerAccess,localManagerKeys,resolvePoolRelease,defaultWinSw} from '../src';
+import type {PoolNetwork,PoolShare} from '@laoban/manager';
+import {initPool,poolStatus,removePool,readPool,defaultPool,poolBootstrapPath,poolRelease,verifyMachine,setupPoolSmb,previewPoolSmb,poolSmbStatus,removePoolSmb,poolToolInstallerPath,setupWorker,localManagerKeys,resolvePoolRelease,defaultWinSw} from '../src';
 import type {PoolOptions,Machine,ManagerAccess} from '../src';
 import {value} from '@laoban/errors';
 import {windowsPoolNetwork} from '../src/pool-network';
 
 async function fixture(t:import('node:test').TestContext){
     const temp=await mkdtemp(join(tmpdir(),'laoban pool '));t.after(()=>rm(temp,{recursive:true,force:true}));
-    const shares=new Map<string,PoolShare>(),accounts=new Map<string,PoolAccount>(),disabled=new Set<string>();
-    const trace:string[]=[];let firewall=false,failed=false;
+    const shares=new Map<string,PoolShare>();
+    const trace:string[]=[];let firewall=false;
     const network:PoolNetwork={
         ensureShare:async s=>{shares.set(s.name,s);},
         inspectShare:async s=>shares.has(s.name),
@@ -20,15 +20,12 @@ async function fixture(t:import('node:test').TestContext){
         ensureFirewall:async()=>{firewall=true;},
         inspectFirewall:async()=>firewall,
         removeFirewall:async()=>{firewall=false;},
-        ensureAccount:async a=>{trace.push(a.name);accounts.set(a.name,a);disabled.delete(a.name);if(failed){failed=false;throw Error('simulated partial provisioning');}},
-        inspectAccount:async a=>accounts.has(a.name)&&!disabled.has(a.name),
-        disableAccount:async a=>{disabled.add(a.name);}
     };
     const root=join(temp,'pool'),options:PoolOptions={root,host:'DEVPC',network,protect:async path=>{assert.equal(path,root);trace.push('protect');}};
     const bootstrap=join(temp,'installer.ps1');
     await writeFile(bootstrap,'trusted script');
     const setup={laobanVersion:'2.3.1',managerVersion:'2.3.1',winSwSha256:'a'.repeat(64),bootstrap};
-    return {temp,root,options,setup,shares,accounts,disabled,trace,fail:()=>{failed=true;}};
+    return {temp,root,options,setup,shares,trace};
 }
 test('initializes once, protects before keys, preserves identity and reports two shares',async t=>{
     const f=await fixture(t);
@@ -38,7 +35,7 @@ test('initializes once, protects before keys, preserves identity and reports two
     assert.deepEqual(f.trace,['protect']);
     const second=await initPool(f.options);assert.deepEqual(first,second);
     assert.deepEqual(await readFile(second.keys.control),key);
-    assert.deepEqual(await poolStatus(f.options),{initialized:true,active:true,host:'DEVPC',communication:true,management:true,firewall:true,keys:true,workers:[]});
+    assert.deepEqual(await poolStatus(f.options),{initialized:true,active:true,host:'DEVPC',communication:true,management:true,firewall:true,keys:true});
 });
 test('refuses foreign pool directory and renamed pool host',async t=>{
     const f=await fixture(t);
@@ -56,81 +53,37 @@ test('reconstructs a missing public key without rotating signing identity',async
     assert.deepEqual(await readFile(p.keys.controlPublic),expected);
     await rm(p.keys.control);await assert.rejects(initPool(f.options),/private key is missing/);
 });
-test('enrolment retries same credentials after partial provisioning, never exports control-private',async t=>{
+
+test('removal preserves keys, evidence and legacy files without inspecting or changing accounts',async t=>{
     const f=await fixture(t),p=await initPool(f.options);
-    f.fail();await assert.rejects(enrolPoolWorker(f.options,'worker1',f.setup),/partial provisioning/);
-    const dir=await enrolPoolWorker(f.options,'worker1',f.setup);
-    const saved=await readFile(join(dir,'enrolment.json'),'utf8');
-    const data=JSON.parse(saved);
-    assert.equal(f.trace[1],f.trace[2]);
-    assert.notEqual(data.workerCredential.password,data.managerCredential.password);
-    assert.deepEqual(f.accounts.get(data.workerCredential.name)?.shares,[p.communication]);
-    assert.deepEqual(f.accounts.get(data.managerCredential.name)?.shares,[p.communication,p.management]);
-    assert.deepEqual((await readdir(dir)).sort(),['control-public.pem','enrolment.json','evidence-private.pem','install-laoban-worker.ps1','install-laoban.ps1']);
-    assert.deepEqual(await readFile(join(dir,'evidence-private.pem')),await readFile(p.keys.evidence));
-    await enrolPoolWorker(f.options,'worker1',f.setup);
-    assert.equal(await readFile(join(dir,'enrolment.json'),'utf8'),saved);
-    assert.doesNotMatch(JSON.stringify(await poolStatus(f.options)),/password|private.pem/);
-    await assert.rejects(enrolPoolWorker(f.options,'worker1',{...f.setup,laobanVersion:'2.4.0'}),/different release/);
-    await assert.rejects(enrolPoolWorker(f.options,'../bad',f.setup),/valid worker name/);
-    await assert.rejects(enrolPoolWorker(f.options,'worker2',{...f.setup,managerVersion:'latest'}),/exact versions/);
-});
-test('removal is retryable, preserves keys and job evidence, disables accounts',async t=>{
-    const f=await fixture(t),p=await initPool(f.options),dir=await enrolPoolWorker(f.options,'worker1',f.setup);
+    await mkdir(join(f.root,'enrol','old'),{recursive:true});
+    await writeFile(join(f.root,'enrol','old','enrolment.json'),'not a valid enrolment');
     await writeFile(join(p.communication.directory,'job'),'evidence');
     await removePool(f.options);await removePool(f.options);
-    assert.equal(f.shares.size,0);assert.equal(f.disabled.size,2);
+    assert.equal(f.shares.size,0);
     assert.equal(await readFile(join(p.communication.directory,'job'),'utf8'),'evidence');
-    assert.ok(await readPool(f.root));assert.ok(await readFile(join(dir,'enrolment.json')));
+    assert.equal(await readFile(join(f.root,'enrol','old','enrolment.json'),'utf8'),'not a valid enrolment');
     assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
-    await assert.rejects(enrolPoolWorker(f.options,'worker2',f.setup),/Initialize/);
-    await initPool(f.options);await enrolPoolWorker(f.options,'worker1',f.setup);
-    assert.equal(f.disabled.size,0);
+    await initPool(f.options);
+    assert.equal(f.shares.size,2);
 });
 test('Windows network adapter passes input separately, scopes firewall and checks owned share before removal',async()=>{
     const calls:{op:string;script:string;input:unknown}[]=[];
     const network=windowsPoolNetwork(async(op,script,input)=>{calls.push({op,script,input});return 'true';});
     const share={name:'worker-communication',directory:'C:\\pool\\communication',unc:'\\\\dev\\worker-communication'};
     await network.ensureShare(share,'owner');await network.ensureFirewall('owner');
-    const account={name:'lbworker',password:'secret!$()',owner:'owner',shares:[share]};
-    await network.ensureAccount(account);assert.equal(await network.inspectAccount(account),true);
     await network.removeShare(share,'owner');
     assert.match(calls[0]!.script,/-EncryptData \$true -CachingMode None/);
     assert.match(calls[1]!.script,/-RemoteAddress LocalSubnet -Profile Private/);
-    assert.doesNotMatch(calls[2]!.script,/secret/);
-    assert.deepEqual(calls[2]!.input,account);
-    assert.match(calls[4]!.script,/Foreign share[\s\S]*Remove-SmbShare/);
-});
-test('service networking authenticates inside role with separate account and checks actual access',async t=>{
-    const f=await fixture(t);
-    const m={root:f.temp,communication:'\\\\DEVPC\\worker-communication',management:'\\\\DEVPC\\worker-management'} as Machine;
-    await mkdir(join(f.temp,'manager-private'));
-    await writeFile(serviceCredentialFile(f.temp,false),JSON.stringify({user:'worker',password:'one'}));
-    await writeFile(serviceCredentialFile(f.temp,true),JSON.stringify({user:'manager',password:'two'}));
-    const calls:unknown[]=[],accessible=new Set<string>();
-    const run=async(_op:string,script:string,input:unknown)=>{
-        assert.match(script,/-Persistent \$false/);assert.doesNotMatch(script,/one|two|GlobalMapping/);
-        calls.push(input);accessible.add((input as {share:string}).share);return '';
-    };
-    const probe=async(path:string)=>{if(!accessible.has(path))throw Error('denied');};
-    await connectMachineShares(m,false,run,probe);
-    assert.deepEqual(calls,[{share:m.communication,user:'worker',password:'one'}]);
-    accessible.clear();calls.length=0;
-    await connectMachineShares(m,true,run,probe);
-    assert.deepEqual(calls,[{share:m.communication,user:'manager',password:'two'},{share:m.management,user:'manager',password:'two'}]);
-    accessible.clear();calls.length=0;
-    await connectMachineShares({...m,management:join(f.temp,'manager-private','management')},true,run,probe);
-    assert.deepEqual(calls,[{share:m.communication,user:'manager',password:'two'}]);
-    accessible.clear();await assert.rejects(connectMachineShares(m,false,async()=>'',probe),/denied/);
-    await rm(serviceCredentialFile(f.temp,false));await connectMachineShares(m,false,async()=>{throw Error('must not map');},probe);
-});
-test('source bootstrap contains enrolment and verifies service registration',async()=>{
-    const script=await readFile(await poolBootstrapPath(),'utf8');
-    assert.match(script,/ParameterSetName="Enrolment"/);
-    assert.match(script,/worker-network.json/);assert.match(script,/Join-Path \$privateDir 'network.json'/);
-    assert.match(script,/verify-machine/);
+    assert.doesNotMatch(calls.map(c=>c.script).join('\n'),/LocalUser|LocalGroup|Grant-SmbShareAccess/);
+    assert.match(calls[2]!.script,/Foreign share[\s\S]*Remove-SmbShare/);
 });
 
+test('source bootstrap verifies service registration, without enrolment or credential handling',async()=>{
+    const script=await readFile(await poolBootstrapPath(),'utf8');
+    assert.doesNotMatch(script,/Enrollment|SmbUser|Get-Credential|New-SmbMapping|network\.json|DPAPI|Read-Host/i);
+    assert.match(script,/verify-machine/);
+});
 test('pool pins release choices once and rejects inconsistent defaults',async t=>{
     const f=await fixture(t);
     await assert.rejects(initPool(f.options,{...f.setup,managerVersion:'latest'}),/exact/);
@@ -162,22 +115,16 @@ test('SMB setup is independent of pool trust and service enrolment',async t=>{
     const p=await setupPoolSmb(f.options);
     assert.deepEqual(await poolSmbStatus(f.options),{initialized:true,host:'DEVPC',active:true,communication:true,management:true,firewall:true});
     assert.deepEqual((await readdir(f.root)).sort(),['communication','management','pool.json']);
-    assert.equal(f.accounts.size,0);
     assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
-    await assert.rejects(enrolPoolWorker(f.options,'worker1',f.setup),/Initialize/);
     const full=await initPool(f.options);
     assert.deepEqual(p,full);assert.equal(f.trace.filter(x=>x==='protect').length,1);
-    await enrolPoolWorker(f.options,'worker1',f.setup);
     const key=await readFile(full.keys.control);
     await removePoolSmb(f.options);await removePoolSmb(f.options);
-    assert.equal(f.disabled.size,0);assert.equal(f.shares.size,0);
+    assert.equal(f.shares.size,0);
     assert.deepEqual(await readFile(full.keys.control),key);
     assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
-    await assert.rejects(enrolPoolWorker(f.options,'worker2',f.setup),/Initialize/);
     await setupPoolSmb(f.options);
-    await enrolPoolWorker(f.options,'worker1',f.setup);
     assert.deepEqual(await readFile(full.keys.control),key);
-    assert.equal(f.accounts.size,2);
 });
 test('SMB recreation does not reactivate a removed pool',async t=>{
     const f=await fixture(t);
@@ -185,23 +132,18 @@ test('SMB recreation does not reactivate a removed pool',async t=>{
     await removePool(f.options);
     await setupPoolSmb(f.options);
     assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
-    await assert.rejects(enrolPoolWorker(f.options,'worker1',f.setup),/Initialize/);
 });
-test('worker setup uses trusted shipped script, checks toolchain only, and forwards exit errors',async t=>{
-    const f=await fixture(t);
-    const enrolment=join(f.temp,'enrol with spaces & signs.json');
-    await writeFile(enrolment,'{"secret":"not an argument"}');
-    const calls:string[][]=[];
-    const output:string[]=[],errors:string[]=[];
+test('worker setup forwards installer output and errors without supplying credentials',async t=>{
+    const f=await fixture(t),directory='\\\\DEVPC\\worker-communication';
+    const calls:string[][]=[],output:string[]=[],errors:string[]=[];
     const script=await poolBootstrapPath(),winSwPath=join(f.temp,'trusted WinSW.exe');
-    const run=async(args:readonly string[],out:(s:string)=>void,err:(s:string)=>void)=>{
+    await setupWorker({directory,name:'worker1',winSwPath},s=>output.push(s),s=>errors.push(s),async(args,out,err)=>{
         calls.push([...args]);out('setup started');err('diagnostic');
-    };
-    await setupWorker({enrolment,winSwPath},s=>output.push(s),s=>errors.push(s),run);
-    assert.deepEqual(calls,[['-NoProfile','-NonInteractive','-File',script,'-RequirePrerequisites','-WinSwPath',winSwPath,'-Enrollment',enrolment]]);
-    assert.deepEqual(output,['Checking Windows administrator privileges\n','Windows administrator privileges: yes\n','setup started']);assert.deepEqual(errors,['diagnostic']);
-    await assert.rejects(setupWorker({enrolment},()=>{},()=>{},async()=>{throw Error('installer failed');}),/installer failed/);
-    await assert.rejects(setupWorker({enrolment:f.temp},()=>{},()=>{},run),/ordinary enrolment/);
+    });
+    assert.deepEqual(calls,[['-NoProfile','-NonInteractive','-File',script,'-RequirePrerequisites','-WinSwPath',winSwPath,'-Name','worker1','-CommunicationDirectory',directory]]);
+    assert.deepEqual(output,['Checking Windows administrator privileges\n','Windows administrator privileges: yes\n','setup started']);
+    assert.deepEqual(errors,['diagnostic']);
+    await assert.rejects(setupWorker({directory},()=>{},()=>{},async()=>{throw Error('installer failed');}),/installer failed/);
 });
 test('ordinary installation script has no SMB or worker service operations; compatibility bootstrap shares its helpers',async()=>{
     const ordinary=await readFile(await poolToolInstallerPath(),'utf8');
@@ -223,7 +165,6 @@ test('failed SMB provisioning stays disabled until a successful retry',async t=>
     const network:PoolNetwork={...f.options.network,ensureFirewall:async()=>{throw Error('firewall blocked');}};
     await assert.rejects(setupPoolSmb({...f.options,network}),/firewall blocked/);
     assert.match(JSON.stringify(await poolSmbStatus(f.options)),/"active":false/);
-    assert.equal(f.accounts.size,0);
     await setupPoolSmb(f.options);
     assert.match(JSON.stringify(await poolSmbStatus(f.options)),/"active":true/);
     assert.match(JSON.stringify(await poolStatus(f.options)),/"active":false/);
@@ -247,7 +188,7 @@ test('SMB setup checks elevation before any mutation and preview works unelevate
     assert.ok(messages.some(s=>s.includes('worker-management')&&s.includes(join(f.root,'management'))));
     assert.ok(messages.some(s=>s.includes('TCP 445, Private profile, LocalSubnet only')));
     assert.deepEqual(await readdir(f.temp),['installer.ps1']);
-    assert.deepEqual(f.trace,[]);assert.equal(f.shares.size,0);assert.equal(f.accounts.size,0);
+    assert.deepEqual(f.trace,[]);assert.equal(f.shares.size,0);
 });
 test('SMB setup reports the failing step and retries an empty directory after failed ACL protection',async t=>{
     const f=await fixture(t),messages:string[]=[];
@@ -281,28 +222,22 @@ test('SMB preview and setup refuse to adopt a nonempty foreign directory',async 
     assert.deepEqual(f.trace,[]);assert.equal(f.shares.size,0);
 });
 
-test('unelevated pool administration never changes identity, enrolments, keys, SMB or accounts',async t=>{
+test('unelevated pool administration never changes identity, keys or SMB',async t=>{
     const f=await fixture(t),messages:string[]=[];
     const denied:PoolOptions={...f.options,administrator:async()=>false,report:s=>messages.push(s)};
     const expected=/requires administrator privileges.*Run PowerShell as Administrator.*No changes were made/;
     await assert.rejects(initPool(denied,f.setup),expected);
     assert.deepEqual(await readdir(f.temp),['installer.ps1']);
-    assert.deepEqual(f.trace,[]);
     await initPool(f.options,f.setup);
-    await enrolPoolWorker(f.options,'worker1',f.setup);
     const before=await poolStatus(f.options),entries=(await readdir(f.root,{recursive:true})).sort();
-    const trace=[...f.trace],accounts=[...f.accounts],shares=[...f.shares];
-    const credentials=await readFile(join(f.root,'enrol','worker1','enrolment.json'));
-    for(const operation of [()=>enrolPoolWorker(denied,'worker2',f.setup),()=>removePool(denied),()=>removePoolSmb(denied)]){
+    const shares=[...f.shares];
+    for(const operation of [()=>removePool(denied),()=>removePoolSmb(denied)]){
         messages.length=0;
         await assert.rejects(operation(),expected);
         assert.deepEqual(messages,['Checking Windows administrator privileges','Windows administrator privileges: no']);
         assert.deepEqual((await readdir(f.root,{recursive:true})).sort(),entries);
         assert.deepEqual(await poolStatus(denied),before);
-        assert.equal(messages.length,2);
-        assert.deepEqual(await readFile(join(f.root,'enrol','worker1','enrolment.json')),credentials);
-        assert.deepEqual(f.trace,trace);assert.deepEqual([...f.accounts],accounts);assert.deepEqual([...f.shares],shares);
-        assert.equal(f.disabled.size,0);
+        assert.deepEqual([...f.shares],shares);
     }
 });
 test('both installers check elevation using the common helper before their first changes',async()=>{
@@ -336,19 +271,12 @@ test('passive discovery ignores missing identity but never adopts foreign data o
     assert.equal(await defaultPool(f.root),undefined);
 });
 
-test('argument-free release selection pins the pool and propagates to each protected enrolment',async t=>{
+test('argument-free release selection pins the pool without worker-specific records',async t=>{
     const f=await fixture(t),release=await resolvePoolRelease({},undefined,async()=>'2.4.0-alpha.2');
     await initPool(f.options,release);
     const selected=await resolvePoolRelease({},await poolRelease(f.root),async()=>{throw Error('unexpected lookup');});
-    for(const name of ['worker1','worker2']){
-        const dir=await enrolPoolWorker(f.options,name,{...selected,bootstrap:f.setup.bootstrap});
-        const file=join(dir,'enrolment.json'),first=await readFile(file,'utf8'),e=JSON.parse(first);
-        assert.equal(e.laobanVersion,'2.4.0-alpha.2');assert.equal(e.managerVersion,e.laobanVersion);
-        assert.equal(e.winSwVersion,defaultWinSw.winSwVersion);assert.equal(e.winSwSha256,defaultWinSw.winSwSha256);
-        await enrolPoolWorker(f.options,name,{...selected,bootstrap:f.setup.bootstrap});
-        assert.equal(await readFile(file,'utf8'),first);
-    }
-    assert.equal(f.accounts.size,4);
+    assert.deepEqual(selected,release);
+    assert.ok(!(await readdir(f.root)).includes('enrol'));
 });
 test('direct setup requires only a UNC share, ignores enrolment files and preserves cwd',async t=>{
     const f=await fixture(t),cwd=process.cwd(),calls:string[][]=[];
@@ -358,31 +286,12 @@ test('direct setup requires only a UNC share, ignores enrolment files and preser
     const directory='\\\\DEVPC\\worker-communication';
     await setupWorker({directory,name:'worker1'},()=>{},()=>{},run,f.temp);
     assert.deepEqual(calls,[['-NoProfile','-NonInteractive','-File',await poolBootstrapPath(),'-RequirePrerequisites','-Name','worker1','-CommunicationDirectory',directory]]);
-    await setupWorker({directory,name:'worker2',smbUser:'DEVPC\\fleet'},()=>{},()=>{},run,f.temp);
-    assert.ok(!calls[1]!.includes('-NonInteractive'));
-    assert.deepEqual(calls[1]!.slice(-2),['-SmbUser','DEVPC\\fleet']);
     await assert.rejects(setupWorker({directory},()=>{},()=>{},run,f.temp,async()=>false),/No changes were made/);
     await assert.rejects(setupWorker({directory:'Z:\\'},()=>{},()=>{},run,f.temp),/UNC share/);
-    assert.equal(calls.length,2);
+    assert.equal(calls.length,1);
     assert.equal(process.cwd(),cwd);
 });
-test('workgroup account is provisioned once and never gains management access',async t=>{
-    const f=await fixture(t);
-    await assert.rejects(setupWorkerAccess(f.options),/smb setup/);
-    await setupPoolSmb(f.options);
-    await assert.rejects(setupWorkerAccess({...f.options,administrator:async()=>false}),/No changes were made/);
-    assert.equal(f.accounts.size,0);
-    f.fail();await assert.rejects(setupWorkerAccess(f.options),/partial provisioning/);
-    const saved=await readFile(join(f.root,'worker-access.json'));
-    const first=await setupWorkerAccess(f.options),bytes=await readFile(first.file);
-    assert.deepEqual(bytes,saved);
-    assert.deepEqual(await setupWorkerAccess(f.options),first);
-    assert.deepEqual(await readFile(first.file),bytes);
-    assert.equal(f.accounts.size,1);
-    assert.deepEqual([...f.accounts.values()][0]!.shares.map(s=>s.name),['worker-communication']);
-    assert.equal(await defaultPool(f.root)!=null,true);
-    assert.ok(!JSON.stringify(first).includes(JSON.parse(bytes.toString()).password));
-});
+
 test('shipped installers discover exact versions and verify both new and retained WinSW binaries',async()=>{
     const ordinary=await readFile(await poolToolInstallerPath(),'utf8'),worker=await readFile(await poolBootstrapPath(),'utf8');
     assert.match(ordinary,/Get-InstallerVersion \$Version \$prefix \$toolchain/);
@@ -404,7 +313,6 @@ test('direct manager control defaults stay local and legacy remote managers stil
     assert.throws(()=>localManagerKeys(remote),/--key and --evidence-key/);
     assert.deepEqual(localManagerKeys(remote,'control','evidence'),{key:'control',evidenceKey:'evidence'});
     const script=await readFile(await poolBootstrapPath(),'utf8');
-    assert.match(script,/Read-Host "SMB password for \$SmbUser" -AsSecureString/);
-    assert.match(script,/if \(\$enrolled -or \$direct\)[\s\S]*verify-machine/);
+    assert.match(script,/if \(\$direct\)[\s\S]*verify-machine/);
     assert.match(script,/\$direct[\s\S]*manager-private\\management/);
 });

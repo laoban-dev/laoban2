@@ -47,56 +47,51 @@ laoban.cmd admin smb status
 laoban.cmd admin smb setup --dry-run
 ```
 
-The host network must be Private and trusted. The firewall rule is scoped to
-the Private profile and local subnet. Windows controls authentication; Laoban
-uses the **Laoban Workers** and **Laoban Managers** local groups on the host.
-Grant existing, restricted Windows identities (not administrator accounts) from
-an elevated terminal on the host:
+The host network must be Private and trusted. Windows owns authentication
+and authorization. Laoban neither creates Windows identities or groups nor
+stores passwords or creates SMB mappings. Setup initially creates shares
+accessible to the installing administrator; it does not grant remote access
+or change existing share permissions on rerun.
+
+Configure access using your existing Windows administration tools or identity
+infrastructure. These are the filesystem permissions required:
+
+| Path on the host | Worker service | Manager service |
+| --- | --- | --- |
+| worker-communication | Read, create, rename, delete | Read, create, rename, delete |
+| worker-management | No access | Read/traverse |
+| worker-management/managers | No access | Read, create, rename, delete |
+| worker-management/trust | No access | Read only |
+
+Only host administrators should be able to modify the trust folder and its
+parents. Keep the host signing keys outside both shares. Do not enable guest
+SMB or grant broad access to bypass errors.
+
+The default Windows service identities are NetworkService (worker) and
+LocalSystem (manager). Windows may present the same machine identity on the
+network for both, or neither may authenticate on a standalone workgroup PC.
+If the defaults cannot provide the required access separation, configure
+appropriate service logon identities using Windows Services and your existing
+Windows authentication infrastructure. They must also have the local
+permissions needed for their respective services. Signing in interactively
+or mapping a drive in your shell does not prove service access.
+
+The service processes test actual file access and report the current identity,
+path, failing operation and native error. On the worker:
 
 ```powershell
-laoban admin smb grant 'DEVPC\worker1-exec' --role worker
-laoban admin smb grant 'DEVPC\worker1-mgr' --role manager
+laoban admin worker service-status
 ```
 
-For standalone workgroup PCs without suitable identities, create distinct
-restricted Windows accounts on the **host** with a Windows password prompt:
-
-```powershell
-laoban admin smb grant worker1-exec --role worker --create
-laoban admin smb grant worker1-mgr --role manager --create
-```
-
-Choose account names per PC; no matching interactive Windows logins are needed.
-The role command does not retain passwords. On the worker use the hosted
-one-line installer. When prompted, enter the corresponding host Windows
-identity (for example DEVPC\worker1-exec or DEVPC\worker1-mgr), not your
-administrator login. If the service already has Windows authentication, no
-credential is needed. Optional credentials are Windows DPAPI-protected on the
-worker with role-specific local ACLs, not stored as plaintext configuration.
-They are not a Laoban-wide pool password.
-
-The worker identity must not be able to read the management share. The
-manager has access to execution and management, including read-only signed
-pool trust material. All managers in this pool are trusted peers; the
-existing common evidence signing key remains protected from execution jobs.
-For domain installations where both built-in service identities map to the
-same computer account, supply distinct authorised Windows network credentials
-or arrange equivalent separate service access through infrastructure.
-
-Change group membership on the host to correct authorisation. To change an
-existing worker's Windows credentials, run on the worker in administrator
-PowerShell:
-
-```powershell
-laoban admin smb connect worker
-laoban admin smb connect manager
-```
-
-Supply only the role that needs repair. If an old connection is still active,
-drain/restart the affected service to apply the new credentials, then rerun
-worker setup. Removing a Windows identity from its host group revokes its role
-after the Windows authentication session is refreshed.
-Never enable guest SMB to work around permissions.
+Correct the Windows access, then rerun the same worker installation command.
+No access changes are performed by Laoban. Existing Windows accounts, groups
+and credentials from older versions are not modified or used by the new code.
+For an older managed service installation, use
+`laoban admin worker uninstall-service` from elevated PowerShell to drain and
+uninstall it, then archive the old `C:\ProgramData\LaobanWorker` directory
+before rerunning the one-line installer. This ensures the independent manager
+is also replaced; ordinary reinstalls retain its pinned version. Keep the
+archive protected because older releases may have stored credentials.
 
 From the worker, if the host cannot be reached:
 

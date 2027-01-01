@@ -32,6 +32,7 @@ test('shared installer reuses existing toolchain and CLI without passwords or po
     assert.match(bootstrap,/-Verb RunAs.*-Wait -PassThru/);
     assert.match(bootstrap,/\$result.ExitCode -ne 0/);
     assert.match(bootstrap,/Windows services/);
+    assert.ok(bootstrap.includes('Windows\\s+access\\s+managed\\s+separately'));
     assert.doesNotMatch(bootstrap,/Set-ExecutionPolicy|ExecutionPolicy Bypass|enrolment|--smb-user|WinSW|worker-manager|\$env:TEMP/i);
 });
 
@@ -82,7 +83,7 @@ function Invoke-BootstrapElevated($Action) {
 function Update-BootstrapPath { $script:events.Add('refresh') }
 function Invoke-BootstrapLaoban([string[]]$Arguments) {
     $script:events.Add(($Arguments -join ' '))
-    if ($Arguments -contains '--help' -and -not $script:oldRelease) { if ($Arguments -contains 'grant') { 'Windows identity' } else { 'Windows services' } }
+    if ($Arguments -contains '--help' -and -not $script:oldRelease) { if ($Arguments -contains 'init') { ('Windows access managed'+[Environment]::NewLine+'separately') } else { 'Windows access managed separately; Windows services' } }
 }
 Invoke-LaobanBootstrap Install
 Assert-Sequence $script:events @('elevate:Install','refresh')
@@ -101,13 +102,13 @@ $script:events.Clear()
 $script:failElevation = $false
 $script:administrator = $true
 $script:oldRelease = $true
-try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'Publish the Laoban release supporting Windows services') { throw } }
+try { Invoke-LaobanBootstrap Worker; throw 'Should fail' } catch { if ($_.Exception.Message -notmatch 'Publish the Laoban release supporting filesystem-only Windows services') { throw } }
 Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin worker setup --help')
 $script:events.Clear()
 $script:administrator = $true
 $script:oldRelease = $false
 Invoke-LaobanBootstrap Host $true
-Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin smb grant --help','admin worker pool init')
+Assert-Sequence $script:events @('download:install-laoban','install','refresh','admin worker pool init --help','admin worker pool init')
 $script:events.Clear()
 $script:oldRelease = $false
 Invoke-LaobanBootstrap Worker $true

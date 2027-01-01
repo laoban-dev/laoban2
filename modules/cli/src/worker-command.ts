@@ -49,7 +49,7 @@ function requireProjectName(config:unknown):string{
 type Options={directory?:string;config?:string;name?:string;registrationId?:string;cacheDirectory?:string;json?:boolean;follow?:boolean;jcl?:string};
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
     const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
-    registerCommand(cli,worker,{name:'setup',description:'Install and verify Windows services (automatic startup without signing in)',
+    registerCommand(cli,worker,{name:'setup',description:'Install and verify Windows services (Windows access managed separately; automatic startup without signing in)',
         options:[{flags:'--directory <path>',description:'Shared communication folder or host name (prompted once if unknown)'}],
         action:async(_args:[],o:{directory?:string})=>s.setupManagedWorker(o.directory,s.output,s.error)});
     registerWorkerManagement(cli,worker,s.output,s.error,s.discoverPool);

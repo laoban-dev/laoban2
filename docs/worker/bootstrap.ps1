@@ -67,14 +67,14 @@ function Invoke-LaobanBootstrap([string]$Action,[bool]$IsElevatedPhase = $false)
         Update-BootstrapPath
         if ($Action -eq 'Host') {
             $supported = $false
-            try { $supported = (Invoke-BootstrapLaoban @('admin','smb','grant','--help') | Out-String) -match 'Windows identity' } catch {}
-            if (-not $supported) { throw 'Publish the Laoban release supporting Windows SMB roles on your development PC, then retry the same host installer command.' }
+            try { $supported = (Invoke-BootstrapLaoban @('admin','worker','pool','init','--help') | Out-String) -match 'Windows\s+access\s+managed\s+separately' } catch {}
+            if (-not $supported) { throw 'Publish the Laoban release supporting filesystem-only worker access on your development PC, then retry the same host installer command.' }
             Invoke-BootstrapLaoban @('admin','worker','pool','init')
         }
         if ($Action -eq 'Worker') {
             $helpText = Invoke-BootstrapLaoban @('admin','worker','setup','--help') | Out-String
-            if ($helpText -notmatch 'Windows services') {
-                throw 'Publish the Laoban release supporting Windows services on your development PC, then retry the same worker installer command.'
+            if ($helpText -notmatch 'Windows\s+access\s+managed\s+separately') {
+                throw 'Publish the Laoban release supporting filesystem-only Windows services on your development PC, then retry the same worker installer command.'
             }
             Invoke-BootstrapLaoban @('admin','worker','setup')
         }

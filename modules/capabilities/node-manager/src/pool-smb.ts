@@ -84,11 +84,11 @@ export async function previewPoolSmb(options:PoolOptions):Promise<void>{
     for(const share of Object.values(definitions))report(directoryDescription(share.directory));
     for(const share of Object.values(definitions))report(shareSetupDescription(share));
     report(firewallSetupDescription);
-    report('Mark SMB setup complete; no accounts, signing keys or services will be created');
+    report('Mark SMB setup complete; Windows access is managed separately; no signing keys or services will be created');
 }
 
 /** Own only the local directories, SMB shares and narrowly scoped firewall.
- * The pool's trust, enrolments and release settings are separate. */
+ * The pool's trust and release settings are separate. */
 export async function setupPoolSmb(options:PoolOptions):Promise<Pool>{
     const report=options.report??(()=>{});
     await requireElevation(options);
