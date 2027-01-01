@@ -6,11 +6,11 @@ import {once} from 'node:events';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,realpath} from 'node:fs/promises';
 import {join,isAbsolute,normalize} from 'node:path';
 import {tmpdir} from 'node:os';
-import {setTimeout as delay} from 'node:timers/promises';
 import {nativeWorkerServices} from '../src/worker-command';
 import {nativeScriptExecutor} from '../src/worker-dispatch';
 import {invokeScript} from '@laoban/command-script';
 import {runCli} from '../test-support/cli-fixture';
+import {waitForWorkerStartup} from '../test-support/worker-startup';
 import {nativeDeliveryAccess,gitProjectRoot} from '@laoban/node-git';
 import {encodeArchive} from '@laoban/zip-io';
 import {testStages} from '../../../.laoban/tools/test-stage-profile';
@@ -41,23 +41,18 @@ test('named scripts share worker dispatch, evidence, overrides and pinned delive
     }
     const first=await commit('echo worker-marker');
     stage('worker startup and readiness');
+    const store=await nativeWorkerServices.workerStore(shared);
     const child=spawn(process.execPath,['--conditions=development','--require',require.resolve('ts-node/register/transpile-only'),join(__dirname,'../test-support/worker-entry.ts'),'admin','worker','start','--directory',project,'--name','checker'],{stdio:['ignore','pipe','pipe']});
-    let stderr='';child.stderr?.on('data',d=>stderr+=String(d));child.stdout?.resume();
     t.after(async()=>{
         stage('fixture cleanup');
         try{
-            if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill('SIGKILL');await exited;}
-            await rm(root,{recursive:true,force:true});
+            if(child.pid!==undefined&&child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill('SIGKILL');await exited;}
+            await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100});
         }finally{stage();}
     });
-    const store=await nativeWorkerServices.workerStore(shared);
-    let workerId='';
-    const end=Date.now()+20000;
-    while(!workerId){
-        if(child.exitCode!==null||Date.now()>end)throw Error(stderr||'Worker did not start');
-        workerId=(await store.workers()).find(w=>w.heartbeat.execution)?.registration.id??'';
-        if(!workerId)await delay(30);
-    }
+    const ready=await waitForWorkerStartup(child,()=>store.workers(),w=>w.registration.name==='checker'&&
+        w.heartbeat.status==='idle'&&w.heartbeat.execution===true,'script worker startup (checker)');
+    const workerId=ready.registration.id;
     stage('default local check');
     const defaultLocal=await runCli(project,['check','--all']);
     assert.equal(defaultLocal.status,0,defaultLocal.stderr);assert.doesNotMatch(defaultLocal.stdout,/Offered check/);

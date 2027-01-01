@@ -10,15 +10,13 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {nativeWorkerServices} from '../src/worker-command';
 import type {WorkerView} from '@laoban/worker';
 import {runCli} from '../test-support/cli-fixture';
+import {waitForWorkerStartup} from '../test-support/worker-startup';
 import {testStages} from '../../../.laoban/tools/test-stage-profile';
 
 const git=(root:string,...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8',windowsHide:true}).trim();
-// Startup includes loading the source CLI, native boot evidence and (for a
-// restart) reading the retained Git caches. Keep ordinary job waits separate.
-const startupTimeout=60000;
-async function until<T>(f:()=>Promise<T|undefined>,timeout=20000,describe=()=> 'worker observation'):Promise<T>{
+async function until<T>(f:()=>Promise<T|undefined>,timeout=20000):Promise<T>{
     const end=Date.now()+timeout;
-    for(;;){const result=await f();if(result!==undefined)return result;if(Date.now()>=end)throw Error('Timed out after '+timeout+'ms waiting for '+describe());await delay(30);}
+    for(;;){const result=await f();if(result!==undefined)return result;if(Date.now()>=end)throw Error('Timed out after '+timeout+'ms waiting for worker observation');await delay(30);}
 }
 test('native CLI sync: two projects, full/delta/none, persistent and temporary cache lifecycles; no command execution', {timeout:180000},async t=>{
     const stage=testStages();
@@ -58,17 +56,8 @@ test('native CLI sync: two projects, full/delta/none, persistent and temporary c
             join(__dirname,'../src/index.ts'),'admin','worker','start','--config',machineConfig,...(name===undefined?[]:['--name',name])],
             {env:{...process.env,TMPDIR:temporaryParent,TMP:temporaryParent,TEMP:temporaryParent},stdio:['ignore','pipe','pipe']});
         children.push(child);
-        let output='',errors='',spawnError:Error|undefined,observed:readonly WorkerView[]=[];
-        child.stdout?.on('data',d=>output=(output+String(d)).slice(-2000));
-        child.stderr?.on('data',d=>errors=(errors+String(d)).slice(-2000));
-        child.on('error',error=>{spawnError=error;});
-        const description=()=> 'worker startup '+children.length+' ('+(name??'unnamed')+')\nobserved workers: '+JSON.stringify(observed.map(w=>({name:w.registration.name,status:w.heartbeat.status})))+'\nstdout: '+(output||'(empty)')+'\nstderr: '+(errors||'(empty)');
-        const view=await until(async()=>{
-            if(spawnError)throw Error(description(),{cause:spawnError});
-            if(child.exitCode!==null||child.signalCode!==null)throw Error('Worker exited before readiness ('+(child.exitCode??child.signalCode)+'): '+description());
-            observed=await store.workers();
-            return observed.find(w=>w.heartbeat.status==='idle');
-        },startupTimeout,description);
+        const view=await waitForWorkerStartup(child,()=>store.workers(),w=>w.heartbeat.status==='idle'&&
+            w.registration.name===(name??w.registration.id),'sync worker startup '+children.length+' ('+(name??'unnamed')+')');
         return {child,view};
     }
     async function stop(child:ChildProcess,view:WorkerView){
