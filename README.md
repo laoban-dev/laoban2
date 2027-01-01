@@ -992,9 +992,9 @@ commits remain. The release commands do not modify session history, tags or Git
 commits.
 
 Use `--json` for complete structured records and full commit messages.
-`release changes --prompt --clip` copies the range as an AI release-note prompt,
-including commits without delivery trailers. Review the generated notes before
-publication; this command does not generate or publish notes itself.
+`release changes --prompt --clip` copies the range as AI drafting evidence,
+including commits without delivery trailers. It does not prepare a delivery;
+use `release notes prepare` for the downloadable ZIP workflow below.
 Uncommitted changes are excluded and flagged.
 
 ### Prepare and review release notes
@@ -1013,10 +1013,16 @@ baseline. Fetch version tags first if needed.
 The ordinary command creates the existing source review ZIP, includes the
 configured task context and release evidence in its AI handover, and copies
 the complete prompt automatically. Follow the instructions on screen: paste
-the prompt into your AI conversation, attach the review ZIP, and obtain a
-normal Laoban delivery ZIP changing only `docs/releases/<version>.md`.
-Review that delivery and run `laoban patch receive` when satisfied. The notes
-are ordinary versioned Markdown for later documentation and GitHub releases.
+the prompt into your AI conversation and attach the review ZIP. The prompt's
+**Delivery requirements** explicitly request an actual downloadable
+`laoban-release-notes-<version>.zip` with a download link, containing the
+normal three Laoban delivery files and changing only
+`docs/releases/<version>.md` (UTF-8, LF). Uncertainties and outstanding
+review items belong in the notes themselves, not just in the AI response.
+Inline Markdown, code blocks and standalone Markdown files are not the
+delivery. Review the downloaded ZIP and run `laoban patch receive` when
+satisfied. The notes are ordinary versioned Markdown for later documentation
+and GitHub releases.
 If clipboard access fails, copy the printed prompt manually or use the copy
 in the review ZIP. No `--clip` flag is needed.
 

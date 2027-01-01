@@ -33,7 +33,7 @@ export function registerReleaseCommands<C>(cli:CliTypeclass<C>,root:C,s:ReleaseC
         arguments:[{syntax:'<version>',description:'Exact release version (without v)'}],
         action:async([version]:[string],o:Options)=>run(o,h=>h.show(version),formatReleaseComparison)});
     registerCommand(cli,parent,{name:'changes',description:'Inspect commits since the previous reachable release',
-        options:[...common,{flags:'--since <version>',description:'Compare against an explicit ancestral release'},{flags:'--prompt',description:'Prepare AI release-note input from all commits'}],
+        options:[...common,{flags:'--since <version>',description:'Compare against an explicit ancestral release'},{flags:'--prompt',description:'AI drafting evidence only; use release notes prepare for a delivery'}],
         action:async(_args:[],o:Options)=>run(o,h=>h.changes(o.since),o.prompt?releaseNotesPrompt:formatReleaseComparison)});
     registerCommand(cli,parent,{name:'patch',description:'Find which tagged releases contain an integrated patch',options:common,
         arguments:[{syntax:'<number>',description:'Recorded patch number'}],

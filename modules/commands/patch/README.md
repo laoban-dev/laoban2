@@ -1070,7 +1070,9 @@ remove Git commits or prevent inspection and the command neither creates
 nor updates session snapshots. All commands support
 `--json` and the existing global `--clip`. `release changes --prompt --clip`
 provides every full commit description to an AI, even if there are no delivery
-trailers. A shallow clone or missing local tags can limit historical evidence.
+trailers. This is drafting evidence only; use `release notes prepare` to
+request a downloadable Laoban delivery ZIP. A shallow clone or missing local
+tags can limit historical evidence.
 The release model and acquisition port are exported independently of CLI
 rendering for future UI and documentation consumers.
 
@@ -1080,8 +1082,12 @@ rendering for future UI and documentation consumers.
 `release notes prepare [--version <version>] [--since <version>] [--json]`
 uses the same comparison model as `release changes`; the planned version is
 separate from actual tagged releases. The prompt includes all commit evidence
-and requests a normal Laoban delivery ZIP creating or updating only
-`docs/releases/<version>.md`. The existing review archive and configured task
+and explicitly requires a download link to the actual
+`laoban-release-notes-<version>.zip` delivery (not inline Markdown, a code
+block or a standalone Markdown file). The ZIP contains the three standard
+delivery members and creates or updates only `docs/releases/<version>.md`
+as UTF-8 Markdown with LF line endings, including review uncertainties
+in the notes. The existing review archive and configured task
 handover provide the source, genuine revision, project and `releases` thread
 identity. The prompt is copied automatically (manual fallback on failure);
 stdout gives developer instructions to attach the archive, review the AI

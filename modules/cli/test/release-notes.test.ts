@@ -36,6 +36,13 @@ async function readHandover(output:string){
     };
 }
 
+function assertDownloadableDelivery(prompt:string,version:string){
+    assert.match(prompt,/## Delivery requirements\n\n/);
+    assert.ok(prompt.includes('laoban-release-notes-'+version+'.zip containing exactly change.yaml, change.patch, commit.txt at its root'));
+    assert.ok(prompt.includes('docs/releases/'+version+'.md as UTF-8 Markdown with LF line endings'));
+    assert.match(prompt,/Return a download link to the actual ZIP file, not merely Markdown inline/);
+}
+
 test('prepare reuses the exact Git range, the authored version and the existing clipboard',async t=>{
     const {root,git,commit,ok,run}=await repository(t);
     await configureProject(root);git('add','.');
@@ -69,6 +76,8 @@ test('prepare reuses the exact Git range, the authored version and the existing 
     assert.doesNotMatch(result.stdout,/Manual body/);
     const archive=await readHandover(result.stdout);
     assert.equal(archive('.laoban/handover/FOR_AI.md'),prompt);
+    assertDownloadableDelivery(prompt,'1.2.0');
+    assert.match(result.stdout,/Download the actual Laoban delivery ZIP \(not inline Markdown\)/);
     assert.deepEqual(JSON.parse(archive('.laoban/handover/task.json')),{version:1,project:'@test/releases',thread:{id:'releases',title:'releases'}});
     assert.equal(JSON.parse(archive('.laoban/review.json')).commitSha,head);
     assert.equal(archive('.laoban/handover/context/.laoban/AI_DELIVERY.md'),'Return a Laoban delivery ZIP.\n');
@@ -112,6 +121,8 @@ test('clipboard failure provides complete prompt, archive, and next steps withou
     const archive=await readHandover(result.stdout);
     const prompt=archive('.laoban/handover/FOR_AI.md');
     assert.ok(result.stdout.includes(prompt));
+    assertDownloadableDelivery(prompt,'2.0.0-rc.1');
+    assert.match(result.stdout,/Download the actual Laoban delivery ZIP \(not inline Markdown\)/);
     assert.match(result.stdout,/laoban patch receive/);
     assert.equal(JSON.parse(archive('.laoban/review.json')).commitSha,head);
     assert.equal(git('status','--porcelain'),'');

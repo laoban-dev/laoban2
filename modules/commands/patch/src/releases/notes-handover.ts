@@ -35,7 +35,7 @@ export async function presentNotesHandover(s:ReleaseNotesCommandServices,data:Pr
     }
     s.output('1. Open your AI conversation and paste the prompt.\n'+
         '2. Attach the review ZIP above without extracting it.\n'+
-        '3. Download the returned Laoban delivery ZIP and inspect the proposed release notes.\n'+
+        '3. Download the actual Laoban delivery ZIP (not inline Markdown) and inspect the proposed release notes.\n'+
         '4. When satisfied, run laoban patch receive from the project to integrate the notes.\n'+
         '5. Publish when ready using the normal release workflow.\n');
 }

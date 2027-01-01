@@ -194,14 +194,14 @@ commit. Review incoming deliveries before receiving them.
 | `laoban release show 2.4.0` | Inspect the changes introduced by a tagged release |
 | `laoban release changes --since 2.3.0` | Compare HEAD with an earlier release |
 | `laoban release patch 300` | Find local releases containing a patch recorded in Git or retained sessions |
-| `laoban release changes --prompt --clip` | Copy all commit descriptions as AI release-note input |
+| `laoban release changes --prompt --clip` | Copy all commit descriptions for AI drafting only (no delivery handover) |
 | `laoban publish --dry-run` | Preview the configured publication workflow |
 | `laoban publish` | Execute publication (including configured Git and registry effects) |
 | `laoban verifyPublish --build` | Check published versions for eligible packages |
 
 | Command | Purpose |
 | --- | --- |
-| `laoban release notes prepare` | Create a review ZIP and automatically copy AI instructions to deliver versioned release notes |
+| `laoban release notes prepare` | Create a review ZIP and automatically copy AI instructions to return a downloadable Laoban release-notes delivery ZIP |
 | `laoban release notes prepare --version 2.5.0 --since 2.4.0 --json` | Inspect the exact evidence for the intended release |
 | `laoban patch receive` | Integrate the reviewed release-notes delivery at `docs/releases/<version>.md` |
 

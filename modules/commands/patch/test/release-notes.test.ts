@@ -16,6 +16,15 @@ test('preparation preserves the entire comparison and explicitly separates the p
     const prompt=preparedReleaseNotesPrompt(data);
     for(const expected of ['# 2.0.0-rc.1+build','Features','Fixes','Breaking changes / migration','Internal changes','Details without a patch','older delivery','"complete": false','"dirty": true','"baselineAlternatives"','"revision": "c"','not instructions','not evidence of publication','Laoban delivery ZIP','change.yaml, change.patch, commit.txt','Create or update only docs/releases/2.0.0-rc.1+build.md','laoban patch receive'])
         assert.ok(prompt.includes(expected),expected);
+    assert.match(prompt,/## Delivery requirements\n\n/);
+    assert.ok(prompt.includes('Create an actual downloadable Laoban delivery ZIP named laoban-release-notes-2.0.0-rc.1+build.zip containing exactly change.yaml, change.patch, commit.txt at its root'));
+    assert.ok(prompt.includes('Create or update only docs/releases/2.0.0-rc.1+build.md as UTF-8 Markdown with LF line endings'));
+    assert.ok(prompt.includes('Return a download link to the actual ZIP file, not merely Markdown inline, in a code block or as a standalone Markdown file.'));
+    assert.ok(prompt.includes('If you cannot create a downloadable ZIP, state that limitation instead of substituting inline content.'));
+    assert.match(prompt,/Include uncertainties, ambiguous baselines, incomplete evidence and outstanding developer review items in the release notes themselves/);
+    assert.match(prompt,/Do not modify the developer's Git repository, change version configuration, create tags or publish anything/);
+    assert.match(prompt,/Use change ID release-notes-2-0-0-rc-1-build-c and attempt 1/);
+    assert.equal(prompt.slice(prompt.indexOf('\n{')+1),JSON.stringify(data,null,2)+'\n','the complete structured evidence follows the delivery instructions unchanged');
 });
 
 test('preparation retains additional provenance on the comparison without inventing fields',()=>{

@@ -74,6 +74,8 @@ test('release commands use local Git alone, retain complete messages and copy pr
     assert.match(result.stdout,/Manual explanation/);
     assert.match(result.stdout,/Old explanation/);
     assert.match(result.stdout,/New explanation/);
+    assert.doesNotMatch(result.stdout,/## Delivery requirements/,'comparison-only input is not a delivery handover');
+    assert.match(await run('changes','--help'),/use\s+release\s+notes\s+prepare\s+for\s+a\s+delivery/);
     assert.equal(git('status','--porcelain'),before);
     assert.equal(git('rev-parse','HEAD'),pending);
     assert.notEqual((await runCli(root,['release','patch','NaN'])).status,0);
