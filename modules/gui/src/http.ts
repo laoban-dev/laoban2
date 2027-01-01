@@ -1,3 +1,4 @@
+import type {ProjectHealthQuery} from './health-inspection';
 import {registerReleaseRoutes} from './release-http';
 import type {ReleaseInspectionQueries} from './release-inspection';
 import express from 'express';
@@ -16,7 +17,7 @@ const securityHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosn
     'Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"};
 const allowedMethod=(request:Request)=>request.method==='GET'||request.method==='HEAD';
 
-export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery,releases:ReleaseInspectionQueries):Express{
+export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery,releases:ReleaseInspectionQueries,health:ProjectHealthQuery):Express{
     const app=express();
     app.disable('x-powered-by');
     app.use((request,response,next)=>{
@@ -24,6 +25,10 @@ export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,w
         if(!loopbackHost.test(request.headers.host??'')){response.status(403).end();return;}
         if(!allowedMethod(request)){response.set('Allow','GET, HEAD').status(405).end();return;}
         next();
+    });
+    app.get('/api/health',async(_request,response)=>{
+        try{response.json(await health());}
+        catch{response.status(500).json({error:'Project health evidence unavailable.'});}
     });
     app.get('/api/project',async(_request,response)=>{
         try{response.json(await overview());}
@@ -55,8 +60,8 @@ export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,w
     return app;
 }
 
-export function listenWorkbench(assets:string,overview:ProjectOverviewQuery,port:number,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery,releases:ReleaseInspectionQueries):Promise<Server>{
-    const app=createWorkbenchApp(assets,overview,workers,sessions,deliveries,releases);
+export function listenWorkbench(assets:string,overview:ProjectOverviewQuery,port:number,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery,releases:ReleaseInspectionQueries,health:ProjectHealthQuery):Promise<Server>{
+    const app=createWorkbenchApp(assets,overview,workers,sessions,deliveries,releases,health);
     return new Promise((resolve,reject)=>{
         const server=app.listen(port,'127.0.0.1');
         server.once('error',reject);

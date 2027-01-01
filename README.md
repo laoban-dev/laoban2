@@ -20,6 +20,15 @@ lifetime; Refresh rereads its identity, version and Git observation.
 
 The Overview, Workers, Sessions, Tasks, Patches, Git and Releases pages are implemented; other navigation destinations
 explicitly indicate that their inspection views are not yet implemented.
+Overview is a compact health dashboard. It links to the existing inspection
+views, shows the planner's verification and outstanding action count, enabled
+threads, available workers, the latest recorded workspace quality measurement
+and committed changes since a local ancestral release tag. A recorded check
+is not evidence for a different or dirty working tree; local tags are not
+proof of publication. Missing evidence is unavailable, not zero. Refresh
+rereads observations without running tests or quality measurements. Project
+metadata is in expandable details; full commit messages remain on Git.
+
 Workers uses the same configured communication directory and heartbeat/JCL
 diagnostics as `laoban admin worker list`. It shows pool capacity, worker
 availability, expired heartbeats, concurrency, current project/revision,

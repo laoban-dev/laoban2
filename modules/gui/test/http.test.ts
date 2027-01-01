@@ -51,7 +51,7 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
         changes:async since=>{releaseCalls.push(since??'automatic');return releaseDetail;},
         show:async version=>{releaseCalls.push(version);if(version==='1.0.0')throw Error('private '+version);return releaseDetail;},
         patch:async number=>({number,head:head.revision,complete:false,dirty:true,tagScope:'local',sessionEvidence:'unavailable',commitsWithoutPatchNumber:2,matches:[]})
-    });
+    },async()=>({quality:{kind:'unavailable'},release:{kind:'unavailable'}}));
     t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
     const address=server.address() as AddressInfo;
     assert.equal(address.address,'127.0.0.1');
@@ -61,6 +61,8 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     assert.match(html.headers.get('content-security-policy')??'',/frame-ancestors 'none'/);
     assert.equal((await fetch(url+'/app.js',{method:'HEAD'})).status,200);
     assert.deepEqual(await (await fetch(url+'/api/project')).json(),overview);
+    assert.deepEqual(await (await fetch(url+'/api/health')).json(),{quality:{kind:'unavailable'},release:{kind:'unavailable'}});
+    assert.equal((await fetch(url+'/api/health',{method:'POST'})).status,405);
     assert.equal((await (await fetch(url+'/api/workers')).json()).observedAt,1);
     assert.equal((await (await fetch(url+'/api/workers')).json()).observedAt,2);
     assert.deepEqual(await (await fetch(url+'/api/workers/worker-1/log?jcl=job-1')).json(),

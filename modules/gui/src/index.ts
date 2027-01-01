@@ -8,3 +8,4 @@ export function serveWorkbench(request:WorkbenchRequest):Promise<void>{
     return host.serveWorkbench(request);
 }
 export type {ReleaseInspectionQueries,ReleaseNotes} from './release-inspection';
+export type {ProjectHealthQuery,QualityHealth,ReleaseHealth} from './health-inspection';

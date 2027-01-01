@@ -7,6 +7,7 @@ import './style.css';
 
 import {useQuery} from './query';
 import type {Loading} from './query';
+import {Dashboard} from './dashboard';
 import {Releases} from './releases';
 import {Workers} from './workers';
 import {Sessions} from './sessions';
@@ -25,17 +26,6 @@ function Revision({git}:Pick<ProjectOverview,'git'>){
     if(git.kind==='unavailable')return <span>Git unavailable</span>;
     return <span title={git.commitSha??undefined}><code>{git.commitSha?.slice(0,12)??'No commit'}</code> <span className={git.dirty?'warning':'muted'}>{git.dirty?'Modified':'Clean'}</span></span>;
 }
-function Overview({data}:{data:ProjectOverview}){
-    const {project,git}=data;
-    if(project.kind!=='project')return <p role="alert">{project.reason}</p>;
-    const version='errors' in project.version?'Unavailable: '+project.version.errors.join('; '):project.version.value??'Unversioned';
-    return <><p className="description">{project.identity.description}</p><dl className="facts">
-        <dt>Project directory</dt><dd>{project.identity.directory}</dd>
-        <dt>Version</dt><dd>{version}</dd>
-        <dt>Git revision</dt><dd><Revision git={git}/></dd>
-        {git.kind==='repository'&&<><dt>Commit message</dt><dd>{git.commitMessage??'No commit'}</dd><dt>Changed files</dt><dd>{git.changedFiles.length}</dd></>}
-    </dl></>;
-}
 function Navigation({page}:{page:Page}){
     return <nav aria-label="Workbench">{pages.map(([id,label])=><a key={id} href={'#'+id} aria-current={page===id?'page':undefined}>{label}</a>)}</nav>;
 }
@@ -47,7 +37,7 @@ function Content({page,state,revision,selected}:{page:Page;state:Loading<Project
     if(page==='git')return <GitView state={state} revision={revision} selected={selected}/>;
     if(state.kind==='loading')return <p role="status">Loading project…</p>;
     if(state.kind==='error')return <p role="alert">{state.message}</p>;
-    if(page==='overview')return <Overview data={state.data}/>;
+    if(page==='overview')return <Dashboard data={state.data} revision={revision}/>;
     return <p className="muted">This view is not implemented yet.</p>;
 }
 function App(){

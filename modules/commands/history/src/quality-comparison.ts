@@ -86,15 +86,22 @@ export function compareQualityCounts(previous:Counts,current:Counts):{counts:Com
     }));
     return {counts,rates};
 }
+/** Select the same single measurement for history comparison and read-only
+ * health summaries; do not scan earlier sessions or run a new measurement. */
+export async function latestQualitySample(files:LocalFileAccess,root:string,statuses:readonly StatusRecord[],session?:string):Promise<ErrorsOr<QualitySample>>{
+    const id=session??latestMetricSession(statuses);
+    const candidates=qualityRecords(statuses).filter(r=>r.session===id);
+    if(candidates.length!==1)return errors((id??'No session')+': expected exactly one workspace quality measurement; found '+candidates.length);
+    return value(await readSample(files,root,candidates[0]!));
+}
 /** One observed quality report per session. Summing repeated workspace
  * snapshots would fabricate a regression. Automatic baselines require a
  * successful, clean, unchanged recorded revision, not just a commit label. */
 export async function compareQualityHistory(files:LocalFileAccess,root:string,statuses:readonly StatusRecord[],
                                             session?:string,against?:string):Promise<ErrorsOr<QualityComparison>>{
-    const records=qualityRecords(statuses),id=session??latestMetricSession(statuses);
-    const candidates=records.filter(r=>r.session===id);
-    if(candidates.length!==1)return errors((id??'No session')+': expected exactly one workspace quality measurement; found '+candidates.length);
-    const current=await readSample(files,root,candidates[0]!);
+    const selected=await latestQualitySample(files,root,statuses,session);
+    if(!isValue(selected))return selected;
+    const current=selected.value,id=current.session,records=qualityRecords(statuses);
     const older=records.filter(r=>r.session!==id&&r.attribution?.project===current.project&&compareTime(r.finishedAt,current.finishedAt)<0)
         .sort((a,b)=>compareTime(b.finishedAt,a.finishedAt)||compare(b.session,a.session));
     if(against!==undefined){

@@ -99,3 +99,5 @@ export * from './session-history-command';
 export * from './log-command';
 
 export {historyTable} from './history-format';
+
+export {latestQualitySample} from './quality-comparison';

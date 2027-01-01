@@ -1,11 +1,37 @@
 # Laoban engineering workbench
 
 Express and React are delivery adapters. The CLI composition root injects a
-typed project overview, worker, session, delivery and release inspection queries and Git observation. The metadata operation lives
+typed project overview, worker, session, delivery, release and health inspection queries and Git observation. The metadata operation lives
 in module-discovery and is also used by the version command. The browser never
 accesses the project filesystem or invokes the CLI; the HTTP adapter exposes
 only the explicit asset routes and read-only API routes. Unknown Git is not clean.
 The remaining navigation pages are deliberately not implemented yet.
+
+## Overview
+
+The health grid requests the existing project, deliveries and worker APIs
+on demand and presents their observations rather than inventing a new
+attention or availability policy. Outstanding actions count the CLI's
+non-ignored action groups; enabled threads count the existing active state,
+not evidence of live development. Worker availability uses the same
+scheduler predicate and live pool as the CLI. Each indicator links to its
+relevant detailed view, including the existing Releases page. The separate
+Quality page is populated by the quality delivery.
+
+`GET /api/health` projects the latest single recorded workspace
+`qualityCheck` sample using the selection/revision evidence shared with
+`admin metrics --compare`, and the existing `release changes` comparison
+(count of committed changes and baseline alternatives only). No quality
+measurement is run, no report is created and no publication is inferred.
+These independent observations can be unavailable separately. The dashboard
+labels dirty/moved/different revisions, historical quality checks and
+incomplete/ambiguous local ancestry instead of presenting them as current
+verified evidence. The recorded quality check links to its exact session.
+
+Project metadata is collapsed by default; full commit messages are on Git.
+Refresh is manual for this increment, not automatic polling of expensive
+Git/release history. Current activity, task recency, component metrics and
+historical trends are separate dashboard increments.
 
 ## Workers
 

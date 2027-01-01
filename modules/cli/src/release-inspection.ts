@@ -1,9 +1,11 @@
 import {acquireReleaseHistory,releaseNotesPath} from '@laoban/command-patch';
 import type {ReleaseCommandServices,ReleaseComparison} from '@laoban/command-patch';
+import {readProjectVersion} from '@laoban/module-discovery';
+import {valueOrThrow} from '@laoban/errors';
 import type {LocalFileAccess} from '@laoban/config-discovery';
 import type {ReleaseInspectionQueries,ReleaseNotes} from '@laoban/gui';
 
-type Services=ReleaseCommandServices & {readonly configFiles:LocalFileAccess};
+type Services=ReleaseCommandServices;
 
 async function readNotes(files:LocalFileAccess,root:string,version:string):Promise<ReleaseNotes>{
     const path=releaseNotesPath(version),parts=path.split('/');
@@ -19,8 +21,8 @@ async function readNotes(files:LocalFileAccess,root:string,version:string):Promi
 }
 async function notes(services:Services,root:string,version?:string):Promise<ReleaseNotes>{
     try{
-        const gitRoot=await services.releaseNotesAccess.root(root);
-        const selected=version??await services.releaseNotesAccess.configuredVersion(gitRoot);
+        const gitRoot=await services.patchAccess.root(root);
+        const selected=version??valueOrThrow(await readProjectVersion(services.configFiles,gitRoot,services.formats));
         return selected===undefined?{kind:'missing'}:await readNotes(services.configFiles,gitRoot,selected);
     }catch{return {kind:'unavailable',...(version?{version}:{})};}
 }

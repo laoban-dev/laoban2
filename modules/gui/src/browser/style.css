@@ -15,3 +15,18 @@ dt:nth-last-child(2),dd:last-child{border-bottom:0}
 .session-controls{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin:.6rem 0 1rem}input,select{font:inherit;border:1px solid #acbac5;border-radius:5px;padding:.3rem .5rem;background:white;color:inherit}input[type=checkbox]{vertical-align:middle}.selected-session{background:#e7f4f1}.session-detail{margin-top:1.5rem;border-top:1px solid #d8dfe5;padding-top:.8rem}.session-detail h3{font-size:1.05rem;margin:1.2rem 0 .5rem}.session-detail td button,.log-list button{max-width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left}.log-list{padding-left:1.2rem;max-height:18rem;overflow:auto}.log-list li{margin:.25rem 0}details{margin:.65rem 0}
 .task-action+.task-action{border-top:1px solid #e5eaee;margin-top:.65rem;padding-top:.65rem}
 main a{color:#146a64}
+
+/* Overview uses the existing navigation and deliberately compact cards. */
+.dashboard-identity{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem}
+.dashboard-identity strong{font-size:1.2rem}.dashboard-identity p{margin:.2rem 0}
+.tree-state{border:1px solid #d8dfe5;padding:.4rem .7rem;border-radius:5px;background:white}
+.project-details{margin:.5rem 0 1.4rem;color:#596b79}.project-details summary{cursor:pointer;width:max-content}.project-details .facts{color:#1b2937}
+.health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+@media(max-width:1050px){.health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.health-grid{grid-template-columns:1fr}}
+main a.health-card{display:flex;flex-direction:column;gap:.45rem;color:inherit;background:white;text-decoration:none;border:1px solid #d8dfe5;border-left:4px solid #a4b3be;border-radius:7px;padding:1rem;min-width:0;overflow-wrap:anywhere}
+main a.health-card:hover{border-color:#146a64;background:#f8fbfa}
+main a.health-good{border-left-color:#146a64}main a.health-attention{border-left-color:#b66b14}
+.health-label{font-size:.9rem;font-weight:600;color:#596b79}.health-value{font-size:1.55rem;line-height:1.2;letter-spacing:-.02em}
+.health-good .health-value{color:#146a64}.health-attention .health-value{color:#9a5200}
+.health-detail{font-size:.85rem;color:#596b79}.health-alert{margin-top:1rem;padding:1rem;border:1px solid #e4c8a5;border-radius:7px;background:#fff9ef}
