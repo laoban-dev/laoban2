@@ -31,9 +31,10 @@ main a.health-good{border-left-color:#146a64}main a.health-attention{border-left
 .health-good .health-value{color:#146a64}.health-attention .health-value{color:#9a5200}
 .health-detail{font-size:.85rem;color:#596b79}.health-alert{margin-top:1rem;padding:1rem;border:1px solid #e4c8a5;border-radius:7px;background:#fff9ef}
 
-/* Task activity: compact IDs and counts, with one selected task's history. */
-.task-workbench{display:grid;grid-template-columns:minmax(180px,240px) minmax(0,1fr);gap:1rem;align-items:start}
-.task-navigator,.task-summary{background:#fff;border:1px solid #d8dfe5;border-radius:7px;min-width:0}
+/* Three-pane task activity: tasks, selected task, release-scoped Git history. */
+main.tasks-page{max-width:none}
+.task-workbench{display:grid;grid-template-columns:minmax(150px,210px) minmax(0,1.2fr) minmax(235px,1fr);gap:1rem;align-items:start}
+.task-navigator,.task-summary,.task-git-history{background:#fff;border:1px solid #d8dfe5;border-radius:7px;min-width:0}
 .task-nav-heading,.task-navigator a{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.55rem .75rem}
 .task-nav-heading{font-size:.8rem;color:#596b79;font-weight:600;background:#edf2f5}
 .task-navigator a{color:inherit;text-decoration:none;overflow-wrap:anywhere;border-top:1px solid #e5eaee}
@@ -44,4 +45,12 @@ main a.health-good{border-left-color:#146a64}main a.health-attention{border-left
 .task-summary p{margin:.35rem 0}.task-activity-list{list-style:none;margin:0;padding:0}
 .task-activity-list li{padding:.55rem 0;border-bottom:1px solid #e5eaee}.task-activity-list li:last-child{border-bottom:0}
 .task-activity-list small{display:block;color:#596b79}.task-status{color:#9a5200}
-@media(max-width:850px){.task-workbench{grid-template-columns:1fr}}
+.task-summary,.task-git-history{max-height:calc(100vh - 13rem);overflow:auto}
+.task-git-history{padding:.9rem 1rem;overflow-wrap:anywhere}
+.task-git-history h2{font-size:1.15rem;margin:0}.task-git-history p{margin:.5rem 0}
+.task-git-history li{padding:0}.task-git-history li a,.task-commit-select{display:block;padding:.5rem;color:inherit;text-decoration:none;border-radius:4px}
+.task-related{background:#f0f7f5}.task-git-history a[aria-current=true],.task-commit-select[aria-current=true]{background:#d9eeeb;outline:1px solid #146a64}
+.task-git-history li a:hover,.task-commit-select:hover{background:#edf2f5}
+.task-commit-select{padding:.15rem 0}
+@media(max-width:1100px){.task-workbench{grid-template-columns:minmax(150px,200px) minmax(0,1fr)}.task-git-history{grid-column:2;max-height:none}.task-summary{max-height:none}}
+@media(max-width:750px){.task-workbench{grid-template-columns:1fr}.task-git-history{grid-column:1}}

@@ -47,6 +47,6 @@ function App(){
     const data=state.kind==='ready'?state.data:undefined;
     return <><header><strong>Laoban</strong><span>{data?.project.kind==='project'?data.project.identity.name:'Workbench'}</span>
         <div className="revision">{data&&<Revision git={data.git}/>}<button onClick={()=>refresh(n=>n+1)}>Refresh</button></div></header>
-        <div className="layout"><Navigation page={page}/><main><h1>{pageTitle(page)}</h1><Content page={page} state={state} revision={revision} selected={selectionFor(hash)}/></main></div></>;
+        <div className="layout"><Navigation page={page}/><main className={page==='tasks'?'tasks-page':undefined}><h1>{pageTitle(page)}</h1><Content page={page} state={state} revision={revision} selected={selectionFor(hash)}/></main></div></>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

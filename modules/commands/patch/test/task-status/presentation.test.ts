@@ -70,6 +70,20 @@ test('resolution request and ignore change actions, not retained delivery eviden
     assert.match(await tasks(view),/1 ignored/);
     assert.doesNotMatch(await tasks(view),/task resolve 1(?:\s|$)/);
     assert.equal(view.history.find(p=>p.key===red.key)?.state,'rebase required');
+    const present:AttentionItem={...item(green),state:'present',ignoredPresent:true,reason:'Exact change already present',matchedRevision:revision(2)};
+    const independent:AttentionItem={filename:'laoban check',thread:'rebase',state:'check failed',number:1,inspectSession:'check',ignoredPresent:true};
+    view.items.push(present,independent);
+    const data=await deliveryInspection(view);
+    assert.equal(data.ignored.length,data.tasks.overview.ignored);
+    assert.deepEqual(data.ignored.map(i=>[i.row.filename,i.taskId,i.kind,i.ignoreSession]),[
+        ['conflict.zip','rebase','investigation','resolve'],
+        ['green.zip','speed','already-present',green.session],
+        ['laoban check',undefined,'already-present',undefined]
+    ]);
+    assert.equal(data.ignored[1]?.row.matchedRevision,revision(2));
+    assert.equal(data.ignored[1]?.row.reason,'Exact change already present');
+    assert.equal(data.ignored[2]?.row.inspectSession,'check');
+    assert.deepEqual(data.ignored.map(i=>i.row.filename),data.patches.actions.ignored.map(i=>i.filename));
 });
 
 test('incoming, blocked and retained thread rows display from evidence',async()=>{

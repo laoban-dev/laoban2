@@ -53,13 +53,18 @@ Tasks and Patches use the same read-only planner and evidence projections as
 `laoban task status --all --json` and `laoban patch status --json`. Tasks is a
 compact activity navigator: task IDs and integrated patch counts since the
 latest ancestral local release tag, with the selected task's commit subjects
-and outstanding actions beside it. Tasks without observed changes or actions
+and outstanding actions in the middle and the same release range's Git history
+on the right. Select an integrated patch or commit to synchronise both panes
+by exact revision; ordinary commits remain visible without a task. Tasks without observed changes or actions
 are hidden by default; Show inactive tasks reveals them. Closed tasks with
 changes or outstanding actions remain visible. Expand recorded task evidence
 for full delivery attempts and resolution details. Counts use the same
 release comparison as `laoban release changes`, not inbox ZIPs, checks or
 publication records; without a local release tag they cover observed history.
-Incomplete/ambiguous history and unavailable counts are labelled.
+Incomplete/ambiguous history and unavailable counts are labelled. Click the
+project or selected-task ignored count to inspect that exact retained evidence
+in Patches, including recorded sessions, reason and Git references where known.
+Ignored items are not outstanding actions or verification.
 Patches shows admissions, rebase/failure/verification and ignored evidence,
 recommended next actions and recorded delivery history. Git shows the current
 working tree and the reachable commits observed by the planner, including

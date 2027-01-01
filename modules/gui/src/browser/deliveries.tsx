@@ -4,6 +4,8 @@ import type {DeliveryInspection,TaskRow,ActionRow} from '../delivery-inspection'
 import {detailHref} from './navigation';
 import {useQuery} from './query';
 import {TaskActivity} from './task-activity';
+import {IgnoredDeliveries,IgnoredLink} from './ignored-deliveries';
+import {ignoredScope} from './ignored-delivery-model';
 import type {Loading} from './query';
 import {CommitLink,DeliveryTable,Head,Recoveries,ResolutionLinks,SessionLink} from './delivery-rows';
 
@@ -18,10 +20,10 @@ function TaskDetail({task}:{task:TaskRow}){
 function Tasks({data,selected}:{data:DeliveryInspection;selected:string|undefined}){
     if(!data.activity)return <p role="alert">Task activity inspection unavailable. <a href="#patches">Inspect patches</a></p>;
     const details=(id:string)=>{const task=data.tasks.tasks.find(r=>r.id===id);return task?<TaskDetail task={task}/>:null;};
-    return <><TaskActivity activity={data.activity} selected={selected} details={details}/>
+    return <><TaskActivity activity={data.activity} selected={selected} details={details} ignored={data.ignored}/>
         {!!data.tasks.overview.failedScopes.length&&<p className="warning">{data.tasks.overview.failedScopes.join('; ')}</p>}
         {!!data.tasks.overview.otherActions.length&&<section><h3>Other project actions</h3><ul>{data.tasks.overview.otherActions.map((a,i)=><li key={i}>{a.message?.split(/\r?\n/,1)[0]??a.delivery} · {a.status} · {a.next} · <SessionLink id={a.session}/></li>)}</ul></section>}
-        {!!data.tasks.overview.ignored&&<p className="muted">{data.tasks.overview.ignored} ignored (evidence retained in Patches)</p>}</>;
+        </>;
 }
 const headings:Record<string,string>={incoming:'Incoming',needsResolution:'Needs resolution',resolutionRequested:'Resolution requested',resolutionReceived:'Resolution received',inProgress:'In progress',needsAttention:'Needs attention',ignored:'Ignored'};
 function Actions({stage,rows}:{stage:string;rows:readonly ActionRow[]}){
@@ -35,7 +37,8 @@ function Patches({data}:{data:DeliveryInspection}){
     const rows=data.history.filter(r=>[r.filename,r.manifest?.thread.id,r.revision,String(r.number)].some(v=>v?.toLowerCase().includes(find.toLowerCase())));
     return <><Head head={patches} next={data.next}/>
         {!patches.items.length&&<p>No outstanding deliveries.</p>}
-        {Object.entries(patches.actions).map(([stage,rows])=><Actions key={stage} stage={stage} rows={rows}/>)}
+        {Object.entries(patches.actions).filter(([stage])=>stage!=='ignored').map(([stage,rows])=><Actions key={stage} stage={stage} rows={rows}/>)}
+        {!!data.ignored.length&&<p><IgnoredLink rows={data.ignored}/></p>}
         <details><summary>Attention evidence ({patches.items.length})</summary><DeliveryTable rows={patches.items}/></details>
         <ResolutionLinks links={patches.links}/><Recoveries rows={patches.recovered}/>
         {!!patches.recent.length&&<section><h3>Recently verified</h3><ul>{patches.recent.map((r,i)=><li key={i}>#{r.number} {r.filename} · <CommitLink sha={r.revision}/> · <SessionLink id={r.session}/></li>)}</ul></section>}
@@ -65,7 +68,9 @@ export function Deliveries({page,revision,selected}:{page:'tasks'|'patches'|'git
     if(state.kind==='loading')return <p role="status">Inspecting delivery and Git evidence…</p>;
     if(state.kind==='error')return <p role="alert">{state.message}</p>;
     if(page==='git')return <GitHistory data={state.data} selected={selected}/>;
-    return page==='tasks'?<Tasks data={state.data} selected={selected}/>:<Patches data={state.data}/>;
+    if(page==='tasks')return <Tasks data={state.data} selected={selected}/>;
+    const scope=ignoredScope(selected);
+    return scope?<IgnoredDeliveries rows={state.data.ignored} {...(scope.taskId===undefined?{}:{taskId:scope.taskId})}/>:<Patches data={state.data}/>;
 }
 export function GitView({state,revision,selected}:{state:Loading<ProjectOverview>;revision:number;selected:string|undefined}){
     const git=state.kind==='ready'?state.data.git:undefined;

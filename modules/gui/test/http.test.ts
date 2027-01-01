@@ -34,7 +34,7 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     const head={revision:'a'.repeat(40),check:'inconclusive',dirty:true,headMoved:false};
     let deliveryCalls=0,failDeliveries=false;
     const activityRequests:(boolean|undefined)[]=[];
-    const deliveries:DeliveryInspection={tasks:{head,overview:{rows:[],failedScopes:[],otherActions:[],ignored:0},tasks:[]},
+    const deliveries:DeliveryInspection={ignored:[{row:{filename:'ignored.zip',state:'present',number:1},taskId:'gui',task:'GUI',status:'present',kind:'already-present',responses:[]}],tasks:{head,overview:{rows:[],failedScopes:[],otherActions:[],ignored:1},tasks:[]},
         patches:{...head,items:[],actions:{},recent:[],recovered:[],links:[]},threads:[],next:'Inspect',commits:[],history:[],verification:[]};
     const releaseEvidence={head:head.revision,complete:true,dirty:false,sessionEvidence:'available' as const,tagScope:'local' as const};
     const releaseDetail={comparison:{...releaseEvidence,revision:head.revision,target:null,baseline:null,baselineAlternatives:[],commits:[]},notes:{kind:'missing' as const}};
@@ -140,7 +140,7 @@ test('navigation uses stable identifiers and unknown fragments fall back to over
 });
 
 test('exact detail links survive navigation and malformed encodings do not throw',()=>{
-    for(const [page,id] of [['sessions','2026-12-31-777-patch-receive'],['tasks','gui'],['git','a'.repeat(40)],['releases','2.0.0+build'],['releases','patch:301']] as const){
+    for(const [page,id] of [['sessions','2026-12-31-777-patch-receive'],['tasks','gui'],['tasks','commit:a'],['patches','ignored:gui'],['git','a'.repeat(40)],['releases','2.0.0+build'],['releases','patch:301']] as const){
         const hash=detailHref(page,id);assert.equal(pageFor(hash),page);assert.equal(selectionFor(hash),id);
     }
     assert.equal(selectionFor('#sessions/%E0%A4'),undefined);

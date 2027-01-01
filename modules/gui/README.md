@@ -106,8 +106,21 @@ still open inactive tasks. Search IDs or titles. The selected task shows
 commit subjects, recorded patch numbers, exact Git links and the CLI's
 outstanding actions (using the proposed subject when available). Expand
 the recorded task evidence to inspect delivery attempts and resolutions.
+The right pane uses the same release comparison's ordered commits, including
+ordinary commits without delivery identity. Click an integrated patch subject
+or a Git entry to select its exact revision in both panes; click a task to
+select its history and highlight its related commits. Ordinary commits have
+no associated task. Exact URL selections support back/forward navigation;
+missing or out-of-range commits are labelled instead of selecting another task.
+The Git link opens full reachable history. Narrow screens stack the panes.
 The large repeated HEAD status panel is left on Patches/Git and the Overview.
 Integrated patch counts describe the observed release range, not live work.
+Click the project-wide or task-specific ignored count to open a filtered
+Patches view. Its rows come directly from the same CLI ignored outcome group,
+not a second ignore rule or a join by patch number. The evidence retains
+underlying status, ignore kind, recorded reason, exact revision/session and
+response links where available. Unattributed ignored observations are included
+in the project scope. No ignore is interpreted as successful verification.
 Patches shows outstanding/ignored actions, receipt evidence, resolution
 links, recovery proofs and recorded sessions. Git combines the existing
 working-tree observation with the planner's reachable commit history; the

@@ -10,6 +10,10 @@ const patchCommit=(commit:ReleaseCommit):ActivityCommit=>{
     const number=releasePatchNumber(commit);
     return {revision:commit.revision,subject:commit.subject,attempt:commit.delivery!.attempt,...(number===undefined?{}:{number})};
 };
+const historyCommit=(commit:ReleaseCommit)=>commit.delivery?
+    {...patchCommit(commit),taskId:commit.delivery.thread}:
+    {revision:commit.revision,subject:commit.subject};
+
 function groupedCommits(comparison:ReleaseComparison|undefined){
     const commits=new Map<string,ActivityCommit[]>();
     for(const commit of comparison?.commits??[]){
@@ -39,7 +43,7 @@ export function taskActivityProjection(tasks:readonly Task[],comparison:ReleaseC
     });
     // Map insertion order is the shared release history's newest-first order.
     // Pending-only tasks precede idle tasks, even with zero integrated patches.
-    return {boundary:boundary(comparison),rows:[...rows.filter(r=>r.commits.length),...rows.filter(r=>!r.commits.length&&r.actions.length),
+    return {boundary:boundary(comparison),history:(comparison?.commits??[]).map(historyCommit),rows:[...rows.filter(r=>r.commits.length),...rows.filter(r=>!r.commits.length&&r.actions.length),
         ...rows.filter(r=>!r.commits.length&&!r.actions.length).sort((a,b)=>a.id.localeCompare(b.id))]};
 }
 export type TaskActivityInspection=ReturnType<typeof taskActivityProjection>;

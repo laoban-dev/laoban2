@@ -50,3 +50,13 @@ test('no release tag counts all observed history; a new tag at the same HEAD exc
     const tagged=taskActivityProjection(rows,releaseHistory({history,tags:releaseTags([{tag:'v2.0.0',revision:'e',date:'2027-01-01T00:00:00Z'}]),dirty:false}).changes());
     assert.deepEqual(tagged.rows.map(r=>[r.id,r.patchCount]),[['pending',0],['gui',0],['idle',0],['old',0]]);
 });
+
+test('Git pane uses the exact ordered release range, including ordinary commits without delivery identity',()=>{
+    const data=taskActivityProjection(rows,comparison);
+    assert.deepEqual(data.history,[
+        {revision:'e',subject:'feat: latest',number:7,attempt:2,taskId:'gui'},
+        {revision:'d',subject:'fix: older unnumbered',attempt:2,taskId:'retired'},
+        {revision:'c',subject:'Manual commit'}
+    ]);
+    assert.deepEqual(taskActivityProjection(rows,undefined).history,[]);
+});

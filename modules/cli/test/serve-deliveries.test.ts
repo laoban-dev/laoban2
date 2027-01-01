@@ -75,9 +75,18 @@ test('workbench and CLI share delivery assessments, Git provenance and refresh w
     assert.deepEqual(received.activity?.rows.find(r=>r.id==='gui')?.commits,
         [{revision:integrated,subject:changes.commits[0].subject,number:recorded.number,attempt:1}]);
     assert.equal(received.activity?.rows.find(r=>r.id==='gui')?.patchCount,1);
+    assert.deepEqual(received.activity?.history,[{revision:integrated,subject:changes.commits[0].subject,number:recorded.number,attempt:1,taskId:'gui'}]);
+    git('commit','--allow-empty','-qm','docs: ordinary commit');
+    const manual=git('rev-parse','HEAD');
+    const mixed=await request.deliveries(true);
+    const mixedCli=JSON.parse(await cli('release','changes','--json'));
+    assert.deepEqual(mixed.activity?.history.map(c=>[c.revision,c.subject]),mixedCli.commits.map((c:{revision:string;subject:string})=>[c.revision,c.subject]));
+    assert.deepEqual(mixed.activity?.history[0],{revision:manual,subject:'docs: ordinary commit'});
+    assert.equal(mixed.activity?.rows.find(r=>r.id==='gui')?.patchCount,1);
     git('tag','v1.1.0');
     const released=await request.deliveries(true);
     assert.equal(released.activity?.rows.find(r=>r.id==='gui')?.patchCount,0);
-    assert.deepEqual(released.activity?.boundary,{kind:'recorded',head:integrated,tag:'v1.1.0',alternatives:[],complete:true});
+    assert.deepEqual(released.activity?.boundary,{kind:'recorded',head:manual,tag:'v1.1.0',alternatives:[],complete:true});
+    assert.deepEqual(released.activity?.history,[]);
     assert.deepEqual(await sessions(),after);
 });

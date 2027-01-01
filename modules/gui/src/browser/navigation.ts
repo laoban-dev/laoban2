@@ -10,6 +10,6 @@ export function selectionFor(hash:string):string|undefined{
     if(parts.length!==2||!parts[1])return;
     try{return decodeURIComponent(parts[1]);}catch{return;}
 }
-export const detailHref=(page:'sessions'|'tasks'|'git'|'releases',id:string)=>'#'+page+'/'+encodeURIComponent(id);
+export const detailHref=(page:'sessions'|'tasks'|'patches'|'git'|'releases',id:string)=>'#'+page+'/'+encodeURIComponent(id);
 
 export const pageTitle=(page:Page)=>pages.find(([id])=>id===page)![1];

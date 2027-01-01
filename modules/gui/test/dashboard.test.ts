@@ -8,7 +8,7 @@ import {deliveryCards,placeholder,qualityCard,releaseCard,verificationCard,worke
 const revision='a'.repeat(40),other='b'.repeat(40),session='2027-01-01-001-check';
 const git:ProjectOverview['git']={kind:'repository',commitSha:revision,dirty:false,commitMessage:'Long commit',changedFiles:[]};
 const inspection=(head:InspectionHead):DeliveryInspection=>({
-    tasks:{head,overview:{rows:[],failedScopes:[],otherActions:[],ignored:1},tasks:[]},
+    ignored:[],tasks:{head,overview:{rows:[],failedScopes:[],otherActions:[],ignored:1},tasks:[]},
     patches:{...head,items:[],actions:{incoming:[{filename:'next.zip',status:'incoming',task:'gui',nextAction:'Receive'}],
         ignored:[{filename:'ignored.zip',status:'ignored',task:'gui',nextAction:'None'}]},recent:[],recovered:[],links:[]},
     threads:[{id:'gui',title:'GUI',state:'active',summary:''},{id:'closed',title:'Closed',state:'closed',summary:''},{id:'incoming',title:'Incoming',state:'incoming',summary:''}],

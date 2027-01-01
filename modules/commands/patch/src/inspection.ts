@@ -15,6 +15,7 @@ import {releaseHistory,releaseTags} from './releases/history';
 import type {ReleaseComparison} from './releases/history';
 import type {ReleaseAccess} from './releases/acquire';
 import {taskActivityProjection} from './task-activity-inspection';
+import {ignoredDeliveryEvidence} from './ignored-delivery-inspection';
 
 /** One planner snapshot, shared with the command line. No receipt, lifecycle,
  * verification or session mutation is performed by this query. */
@@ -24,9 +25,10 @@ function verificationRows(view:AttentionView){
 }
 export async function deliveryInspection(view:AttentionView){
     const {model,overview,recovered,decision}=await taskStatusProjection(view,undefined,{all:true,json:true});
-    const patches=patchStatusJson(projectPatchStatus(view,recovered,5));
+    const patchModel=projectPatchStatus(view,recovered,5);
+    const patches=patchStatusJson(patchModel);
     const tasks=taskStatusJson(model,overview!,recovered,decision);
-    return {tasks,patches,threads:projectThreads(view,true),next:formatRecommendation(model.next).trim()||formatHeadAdvice(headAdvice(model.head)),history:view.history,verification:verificationRows(view),
+    return {tasks,patches,ignored:ignoredDeliveryEvidence(patchModel.outcomes.ignored),threads:projectThreads(view,true),next:formatRecommendation(model.next).trim()||formatHeadAdvice(headAdvice(model.head)),history:view.history,verification:verificationRows(view),
         commits:[...view.commits].map(([revision,message])=>({revision,message,delivery:deliveryCommitDetails(message)}))};
 }
 

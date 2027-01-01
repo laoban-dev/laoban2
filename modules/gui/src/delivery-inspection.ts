@@ -41,9 +41,15 @@ export interface TaskActivityRow {
     id:string;title:string;closed:boolean;patchCount:number|null;commits:readonly TaskActivityCommit[];
     actions:readonly (OverviewAction & {subject?:Optional<string>})[];
 }
-export interface TaskActivityInspection {boundary:TaskActivityBoundary;rows:readonly TaskActivityRow[]}
+export interface ActivityHistoryCommit {revision:string;subject:string;taskId?:Optional<string>;number?:Optional<number>;attempt?:Optional<number>}
+export interface TaskActivityInspection {boundary:TaskActivityBoundary;rows:readonly TaskActivityRow[];history:readonly ActivityHistoryCommit[]}
+export interface IgnoredDelivery {
+    row:DeliveryRow;taskId?:Optional<string>;task:string;status:string;
+    kind:'already-present'|'investigation';ignoreSession?:Optional<string>;responses:readonly ResolutionLink[];
+}
 export interface DeliveryInspection {
     activity?:Optional<TaskActivityInspection>;
+    ignored:readonly IgnoredDelivery[];
     tasks:{head:InspectionHead;overview:{rows:readonly OverviewRow[];failedScopes:readonly string[];otherActions:readonly OverviewAction[];ignored:number};tasks:readonly TaskRow[]};
     patches:InspectionHead & {items:readonly DeliveryRow[];actions:Readonly<Record<string,readonly ActionRow[]>>;recent:readonly DeliveryRow[];recovered:readonly {patch:DeliveryRow;failureSession:string;proof:{session?:Optional<string>;revision:string}}[];links:readonly ResolutionLink[]};
     threads:readonly {id:string;title:string;state:string;revision?:Optional<string>;summary:string}[];
