@@ -71,6 +71,7 @@ export function renderWinSwXml(definition:ServiceDefinition,account:WinSwAccount
     return [
         '<?xml version="1.0" encoding="UTF-8"?>','<service>',
         element('id',definition.id),element('name',definition.displayName),
+        element('description',definition.displayName),
         element('executable',definition.process.executable),element('startarguments',windowsArguments(definition.process.args)),
         element('workingdirectory',definition.process.workingDirectory),
         element('stopexecutable',stop.executable),element('stoparguments',windowsArguments(stop.args)),

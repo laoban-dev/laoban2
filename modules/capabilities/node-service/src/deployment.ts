@@ -1,5 +1,6 @@
 import {constants} from 'node:fs';
-import {copyFile,lstat,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {copyFile,lstat,mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
 import type {ServiceDefinition} from '@laoban/service';
 import {renderWinSwXml,stopTimeout,validServiceId} from './configuration';
@@ -36,15 +37,24 @@ async function isDirectory(path:string):Promise<boolean>{
 async function ordinaryFile(path:string):Promise<void>{
     if(!(await lstat(path)).isFile())throw Error('Not an ordinary service file: '+path);
 }
-export async function readDeployment(paths:Deployment,id:string):Promise<{definition:ServiceDefinition;account:WinSwAccount}>{
+interface RecordedDeployment {definition:ServiceDefinition;account:WinSwAccount;legacyXml:boolean}
+export async function readDeployment(paths:Deployment,id:string,allowMissingDescription=false):Promise<RecordedDeployment>{
     if(!await isDirectory(paths.directory))throw Error('Missing WinSW deployment for '+id);
     await Promise.all([paths.executable,paths.xml,paths.definition].map(ordinaryFile));
     const record=JSON.parse(await readFile(paths.definition,'utf8')) as {definition:ServiceDefinition;account:WinSwAccount};
     if((record.account!=='LocalService'&&record.account!=='NetworkService'&&record.account!=='LocalSystem')||
-        record.definition.id.toLowerCase()!==id.toLowerCase()||
-        await readFile(paths.xml,'utf8')!==renderWinSwXml(record.definition,record.account))
-        throw Error('WinSW deployment does not match its recorded definition: '+id);
-    return record;
+        record.definition.id.toLowerCase()!==id.toLowerCase())throw Error('WinSW deployment does not match its recorded definition: '+id);
+    const actual=await readFile(paths.xml,'utf8'),expected=renderWinSwXml(record.definition,record.account);
+    // Only the exact previously generated document is eligible for repair.
+    const legacyXml=allowMissingDescription&&actual===expected.replace(/^  <description>.*<\/description>\n/m,'');
+    if(actual!==expected&&!legacyXml)throw Error('WinSW deployment does not match its recorded definition: '+id);
+    return {...record,legacyXml};
+}
+async function repairDescription(path:string,xml:string):Promise<void>{
+    const temp=path+'.'+randomUUID()+'.tmp';
+    await writeFile(temp,xml,{flag:'wx'});
+    try{await rename(temp,path);}
+    finally{await rm(temp,{force:true});}
 }
 export async function prepareDeployment(settings:WinSwSettings,paths:Deployment,definition:ServiceDefinition):Promise<void>{
     const account=settings.account??'LocalService';
@@ -55,9 +65,11 @@ export async function prepareDeployment(settings:WinSwSettings,paths:Deployment,
     try{await mkdir(paths.directory);}
     catch(e){
         if((e as NodeJS.ErrnoException)?.code!=='EEXIST')throw e;
-        const existing=await readDeployment(paths,definition.id);
+        // install calls this only after confirming the service is absent.
+        const existing=await readDeployment(paths,definition.id,true);
         if(renderWinSwXml(existing.definition,existing.account)!==xml||stopTimeout(existing.definition)!==stopTimeout(definition))
             throw Error('Existing WinSW deployment differs; uninstall and archive it before installing a changed definition');
+        if(existing.legacyXml)await repairDescription(paths.xml,xml);
         if(!await isDirectory(paths.logs))await mkdir(paths.logs);
         return;
     }

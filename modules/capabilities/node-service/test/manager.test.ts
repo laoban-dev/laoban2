@@ -9,6 +9,7 @@ import type {ErrorsOr} from '@laoban/errors';
 import {restartService} from '@laoban/service';
 import type {ServiceDefinition} from '@laoban/service';
 import {createWinSwServiceManager} from '../src';
+import {renderWinSwXml} from '../src/configuration';
 import type {WinSwHost,WindowsService} from '../src';
 import type {WinSwCommand} from '../src/host';
 
@@ -40,7 +41,11 @@ async function fixture(t:TestContext){
         command:async(exe,command,timeout)=>{
             calls.push({exe,command,timeout});
             if(fail===command)throw Error('simulated command failure');
-            if(command==='install'){service={state:'stopped',pathName:'"'+executable+'"'};return;}
+            if(command==='install'){
+                const xml=await readFile(join(deployed,'service.xml'),'utf8');
+                if(!/<description>[^<]+<\/description>/.test(xml))throw Error('<description> is missing in configuration XML');
+                service={state:'stopped',pathName:'"'+executable+'"'};return;
+            }
             if(command==='uninstall'){service=undefined;return;}
             service={state:command==='start'?'starting':'stopping',pathName:'"'+executable+'"'};
             completion={...service,state:command==='start'?'running':'stopped'};
@@ -124,6 +129,37 @@ test('a failed install retains deployment; invalid configuration and tampering c
     await writeFile(join(f.deployed,'service.xml'),'<service/>');
     error(await m.start(definition.id),/recorded definition/);
     error(await m.uninstall(definition.id),/recorded definition/);
+    assert.deepEqual(f.calls.map(c=>c.command),['install']);
+});
+test('retry repairs only the missing description in an absent service deployment',async t=>{
+    const f=await fixture(t),m=f.manager,path=join(f.deployed,'service.xml');
+    ok(await m.install(definition));ok(await m.uninstall(definition.id));
+    const expected=renderWinSwXml(definition),legacy=expected.replace(/^  <description>.*<\/description>\n/m,'');
+    await writeFile(path,legacy);
+    const record=await readFile(join(f.deployed,'definition.json'));
+    const log=join(f.deployed,'logs','old.log');await writeFile(log,'retained evidence');
+    error(await m.install({...definition,displayName:'different'}),/deployment differs/);
+    assert.equal(await readFile(path,'utf8'),legacy);
+    ok(await m.install(definition));
+    assert.equal(await readFile(path,'utf8'),expected);
+    assert.deepEqual(await readFile(join(f.deployed,'definition.json')),record);
+    assert.equal(await readFile(log,'utf8'),'retained evidence');
+    assert.equal(await readFile(f.executable,'utf8'),'test binary');
+    ok(await m.start(definition.id));
+});
+test('a legacy-looking but altered XML or registered service is never silently repaired',async t=>{
+    const f=await fixture(t),m=f.manager,path=join(f.deployed,'service.xml');
+    ok(await m.install(definition));
+    const legacy=renderWinSwXml(definition).replace(/^  <description>.*<\/description>\n/m,'');
+    await writeFile(path,legacy);
+    error(await m.install(definition),/already installed/);
+    error(await m.start(definition.id),/recorded definition/);
+    assert.equal(await readFile(path,'utf8'),legacy);
+    f.setService(undefined);
+    const altered=legacy.replace('C:\\node.exe','C:\\other.exe');
+    await writeFile(path,altered);
+    error(await m.install(definition),/recorded definition/);
+    assert.equal(await readFile(path,'utf8'),altered);
     assert.deepEqual(f.calls.map(c=>c.command),['install']);
 });
 test('native query failures are errors, not absence or permission to deploy',async t=>{

@@ -22,6 +22,7 @@ test('WinSW 2.x XML uses explicit start/stop arguments, escapes text and only re
     const xml=renderWinSwXml(definition);
     assert.match(xml,/<id>laoban-worker1<\/id>/);
     assert.ok(xml.includes('<name>Phil &amp; &lt;worker&gt; &quot;one&quot;</name>'));
+    assert.ok(xml.includes('<description>Phil &amp; &lt;worker&gt; &quot;one&quot;</description>'));
     assert.ok(xml.includes('<startarguments>&quot;C:\\laoban &amp; tools\\index.js&quot;'));
     assert.ok(xml.includes('<workingdirectory>C:\\laoban &amp; tools</workingdirectory>'));
     assert.ok(xml.includes('<stopexecutable>C:\\Program Files\\nodejs\\node.exe</stopexecutable>'));
@@ -35,6 +36,8 @@ test('WinSW 2.x XML uses explicit start/stop arguments, escapes text and only re
     const other=renderWinSwXml({...manual,startup:'manual'},'NetworkService');
     assert.match(other,/<startmode>Manual<\/startmode>/);
     assert.match(other,/<user>NetworkService<\/user>/);
+    assert.match(other,/<description>[^<]+<\/description>/);
+    assert.match(renderWinSwXml(definition,'LocalSystem'),/<description>[^<]+<\/description>/);
     assert.doesNotMatch(other,/<onfailure/);
 });
 

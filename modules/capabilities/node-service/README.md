@@ -24,7 +24,9 @@ the configured startup/restart policy. WinSW writes service logs to the dedicate
 service account write access only there, not to the wrapper or configuration. Installation refuses to overwrite a
 different or incomplete deployment; uninstall retains logs and the deployment
 for inspection. Reinstalling the identical definition reuses the retained
-wrapper. Archive the retained directory after uninstall before replacing the
+wrapper. If the service is absent and the retained XML exactly matches an older
+generated definition missing only its description, installation repairs that
+XML before retrying registration. Other modifications still fail closed. Archive the retained directory after uninstall before replacing the
 definition or wrapper version. Do not put secrets into service arguments.
 
 Windows SCM state (including start/stop pending) and the registered executable
