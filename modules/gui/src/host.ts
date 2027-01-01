@@ -1,3 +1,4 @@
+import type {ReleaseInspectionQueries} from './release-inspection';
 import type {DeliveryInspectionQuery} from './delivery-inspection';
 import {spawn} from 'node:child_process';
 import type {Server} from 'node:http';
@@ -14,6 +15,7 @@ export interface WorkbenchRequest {
     readonly overview:ProjectOverviewQuery;
     readonly workers:WorkerInspectionQueries;
     readonly sessions:SessionInspectionQueries;
+    readonly releases:ReleaseInspectionQueries;
     readonly deliveries:DeliveryInspectionQuery;
     readonly git:GitObservation;
     readonly output:(message:string)=>void;
@@ -39,7 +41,7 @@ function untilClosed(server:Server):Promise<void>{
     });
 }
 async function runServer(request:WorkbenchRequest,assets:AssetLease):Promise<void>{
-    const server=await listenWorkbench(assets.directory,request.overview,request.port,request.workers,request.sessions,request.deliveries);
+    const server=await listenWorkbench(assets.directory,request.overview,request.port,request.workers,request.sessions,request.deliveries,request.releases);
     const closed=untilClosed(server);
     const url='http://127.0.0.1:'+request.port;
     request.output('Laoban workbench: '+url+'\n');

@@ -7,6 +7,7 @@ import './style.css';
 
 import {useQuery} from './query';
 import type {Loading} from './query';
+import {Releases} from './releases';
 import {Workers} from './workers';
 import {Sessions} from './sessions';
 import {Deliveries,GitView} from './deliveries';
@@ -39,6 +40,7 @@ function Navigation({page}:{page:Page}){
     return <nav aria-label="Workbench">{pages.map(([id,label])=><a key={id} href={'#'+id} aria-current={page===id?'page':undefined}>{label}</a>)}</nav>;
 }
 function Content({page,state,revision,selected}:{page:Page;state:Loading<ProjectOverview>;revision:number;selected:string|undefined}){
+    if(page==='releases')return <Releases revision={revision} selected={selected}/>;
     if(page==='workers')return <Workers revision={revision}/>;
     if(page==='sessions')return <Sessions revision={revision} selected={selected}/>;
     if(page==='tasks'||page==='patches')return <Deliveries key={page} page={page} revision={revision} selected={selected}/>;

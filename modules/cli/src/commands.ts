@@ -61,9 +61,10 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     cli.option(root,'--clip','Copy output to clipboard');
     const patches={...services,...patchSessions(services)};
     registerPatchCommands(cli,root,patches);
-    registerReleaseCommands(cli,root,{...services,releaseAccess:{...services.releaseAccess,
+    const releaseAccess={...services.releaseAccess,
         // Omit project/registry numbering and avoid creating a history snapshot.
-        deliverySessions:async directory=>patches.readDeliverySessions(await patches.patchAccess.root(directory),undefined,undefined,{bypassSnapshot:true})}});
+        deliverySessions:async (directory:string)=>patches.readDeliverySessions(await patches.patchAccess.root(directory),undefined,undefined,{bypassSnapshot:true})};
+    registerReleaseCommands(cli,root,{...services,releaseAccess});
     const admin=cli.command(root,'admin');
     cli.description(admin,'Inspect and maintain Laoban projects');
     registerOnboardCommands(cli,root,admin,patches);
@@ -104,7 +105,7 @@ export function registerCommands<C>(cli:CliTypeclass<C>,root:C,services:CommandS
     ]);
     registerCommand(cli,root,{name:'version',description:'Show Laoban, runtime and project versions (also --version, -V)',
         action:async()=>{services.output(await versionReport(services));}});
-    registerServeCommand(cli,root,patches);
+    registerServeCommand(cli,root,{...patches,releaseAccess});
     registerScriptCommands(cli,root,services);
 }
 

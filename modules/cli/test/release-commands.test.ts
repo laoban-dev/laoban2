@@ -1,10 +1,18 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,mkdir,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
+import type {WorkbenchRequest} from '@laoban/gui';
 import {runCli} from '../test-support/cli-fixture';
+
+async function workbench(root:string){
+    let request:WorkbenchRequest|undefined;
+    const result=await runCli(root,['serve','--no-open'],{serveWorkbench:async r=>{request=r;}});
+    assert.equal(result.status,0,result.stderr);assert.ok(request);
+    return request.releases;
+}
 
 test('release commands use local Git alone, retain complete messages and copy prompt without writes',async t=>{
     const root=await mkdtemp(join(tmpdir(),'laoban-release-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -20,6 +28,11 @@ test('release commands use local Git alone, retain complete messages and copy pr
     git('checkout','-qb','maintenance',initial);
     const maintenance=commit('fix: maintenance branch');git('tag','v1.0.1');git('checkout','-q','main');
     await mkdir(join(root,'nested'));await writeFile(join(root,'dirty.txt'),'uncommitted');
+    await mkdir(join(root,'.laoban'));await writeFile(join(root,'.laoban','laoban.yaml'),'name: demo\n');
+    await writeFile(join(root,'.laoban','version.yaml'),'version: "2.1.0"\nalpha: 0\nbeta: 0\nrc: 0\n');
+    await mkdir(join(root,'docs','releases'),{recursive:true});
+    await writeFile(join(root,'docs','releases','2.0.0.md'),'# 2.0.0\n<script>not HTML</script>\n');
+    await writeFile(join(root,'docs','releases','2.1.0.md'),'# Planned 2.1.0\n');
     const before=git('status','--porcelain');
     const run=async(...args:string[])=>{
         const result=await runCli(root,['release',...args]);assert.equal(result.status,0,result.stderr);return result.stdout;
@@ -35,6 +48,22 @@ test('release commands use local Git alone, retain complete messages and copy pr
     const changes=JSON.parse(await run('changes','--json','--directory',join(root,'nested')));
     assert.deepEqual(new Set(changes.commits.map((c:{revision:string})=>c.revision)),new Set([manual,pending]));
     assert.equal(changes.dirty,true);
+    const gui=await workbench(root);
+    assert.deepEqual(await gui.history(),history);
+    assert.deepEqual((await gui.show('2.0.0')).comparison,show);
+    assert.deepEqual((await gui.changes()).comparison,changes);
+    assert.deepEqual((await gui.changes('1.0.0')).comparison,JSON.parse(await run('changes','--since','1.0.0','--json')));
+    assert.deepEqual(await gui.patch(300),JSON.parse(await run('patch','300','--json')));
+    assert.deepEqual(await gui.patch(301),JSON.parse(await run('patch','301','--json')));
+    assert.deepEqual(await gui.patch(999),JSON.parse(await run('patch','999','--json')));
+    assert.deepEqual((await gui.show('1.0.1')).comparison,JSON.parse(await run('show','1.0.1','--json')));
+    assert.deepEqual((await gui.show('2.0.0')).notes,{kind:'recorded',version:'2.0.0',path:'docs/releases/2.0.0.md',text:'# 2.0.0\n<script>not HTML</script>\n'});
+    assert.equal((await gui.changes()).notes.kind,'recorded');
+    assert.equal((await gui.show('1.0.1')).notes.kind,'missing');
+    await assert.rejects(gui.show('../secret'));
+    await assert.rejects(gui.changes('1.0.1'),/not an ancestor/);
+    await writeFile(join(root,'docs','releases','2.1.0.md'),'# Updated draft\n');
+    assert.deepEqual((await gui.changes()).notes,{kind:'recorded',version:'2.1.0',path:'docs/releases/2.1.0.md',text:'# Updated draft\n'});
     assert.match(await run('patch','300'),/First ancestral release\(s\): v2.0.0/);
     assert.match(await run('patch','301'),/no containing local release tag/);
     assert.match(await run('patch','999'),/No matching patch number in available Git history/);
@@ -51,6 +80,13 @@ test('release commands use local Git alone, retain complete messages and copy pr
     assert.notEqual((await runCli(root,['release','show','7.0.0'])).status,0);
     assert.match((await runCli(root,['release','changes','--since','1.0.1'])).stderr,/not an ancestor/);
     assert.notEqual((await runCli(root,['release','changes','--json','--prompt'])).status,0);
+    await rm(join(root,'docs'),{recursive:true});
+    await mkdir(join(root,'private','releases'),{recursive:true});
+    await writeFile(join(root,'private','releases','2.0.0.md'),'secret');
+    await symlink(join(root,'private'),join(root,'docs'),'junction');
+    assert.equal((await gui.show('2.0.0')).notes.kind,'unavailable');
+    git('tag','v2.1.0');
+    assert.equal((await gui.history()).releases.some(t=>t.version==='2.1.0'),true);
 });
 
 test('shallow repository reports partial evidence rather than known absence',async t=>{
@@ -63,11 +99,13 @@ test('shallow repository reports partial evidence rather than known absence',asy
     // file: URL forces actual shallow transport rather than a local hardlink.
     const {pathToFileURL}=await import('node:url');
     git(root,'clone','--quiet','--depth','1',pathToFileURL(origin).href,clone);
+    await mkdir(join(clone,'.laoban'));await writeFile(join(clone,'.laoban','laoban.yaml'),'name: shallow\n');
     const result=await runCli(clone,['release','changes','--json']);
     assert.equal(result.status,0,result.stderr);
     const data=JSON.parse(result.stdout);
     assert.equal(data.complete,false);assert.equal(data.baseline,null);
     assert.equal(data.commits.length,1);
+    assert.deepEqual((await (await workbench(clone)).changes()).comparison,data);
     assert.match((await runCli(clone,['release','patch','300'])).stdout,/Shallow Git history/);
 });
 
@@ -100,6 +138,8 @@ test('release commands recover only recorded historical provenance from the repo
         const entries=files.filter(f=>f.isFile()).map(f=>join(f.parentPath,f.name)).sort();
         return Promise.all(entries.map(async path=>[path,await readFile(path,'utf8')]));
     };
+    await writeFile(join(root,'.laoban','laoban.yaml'),'name: demo\n');
+    const gui=await workbench(root);
     const before=await evidence(),head=git('rev-parse','HEAD'),status=git('status','--porcelain'),refs=git('show-ref','--head');
     const run=async(...args:string[])=>{
         const result=await runCli(root,['release',...args,'--directory',nested]);assert.equal(result.status,0,result.stderr);return result.stdout;
@@ -108,6 +148,8 @@ test('release commands recover only recorded historical provenance from the repo
     assert.equal(found.commit.revision,recovered);
     assert.deepEqual(found.commit.sessionProvenance,{patchNumber:93,filename:'original.zip',sessions:[observed]});
     assert.equal(found.commit.delivery.patchNumber,undefined);
+    assert.deepEqual(await gui.patch(93),JSON.parse(await run('patch','93','--json')));
+    assert.deepEqual((await gui.show('2.0.0')).comparison,JSON.parse(await run('show','2.0.0','--json')));
     assert.match(await run('patch','93'),/recovered from session/);
     assert.equal(JSON.parse(await run('patch','17','--json')).matches.length,0);
     assert.equal(JSON.parse(await run('patch','18','--json')).matches.length,0);
@@ -120,4 +162,5 @@ test('release commands recover only recorded historical provenance from the repo
     const pruned=JSON.parse(await run('changes','--since','1.0.0','--json'));
     assert.deepEqual(new Set(pruned.commits.map((c:{revision:string})=>c.revision)),new Set([recovered,missing,manual]));
     assert.equal(JSON.parse(await run('patch','93','--json')).matches.length,0);
+    assert.equal((await gui.patch(93)).matches.length,0);
 });

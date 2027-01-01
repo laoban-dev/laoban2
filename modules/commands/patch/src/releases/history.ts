@@ -13,7 +13,7 @@ export interface Release extends ReleaseTag {readonly version:string}
 type GitCommit=NonNullable<RevisionHistory['commits']>[number];
 export interface ReleaseCommit {
     readonly revision:string;readonly subject:string;readonly message:string;
-    readonly delivery:ReturnType<typeof deliveryCommitDetails>|null;
+    readonly delivery:NonNullable<ReturnType<typeof deliveryCommitDetails>>|null;
     readonly sessionProvenance?:SessionProvenance;
 }
 export interface ReleaseSnapshot {

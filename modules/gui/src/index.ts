@@ -7,3 +7,4 @@ export function serveWorkbench(request:WorkbenchRequest):Promise<void>{
     const host=require('./host') as typeof import('./host');
     return host.serveWorkbench(request);
 }
+export type {ReleaseInspectionQueries,ReleaseNotes} from './release-inspection';

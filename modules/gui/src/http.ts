@@ -1,3 +1,5 @@
+import {registerReleaseRoutes} from './release-http';
+import type {ReleaseInspectionQueries} from './release-inspection';
 import express from 'express';
 import type {DeliveryInspectionQuery} from './delivery-inspection';
 import type {Express,Request,Response} from 'express';
@@ -14,7 +16,7 @@ const securityHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosn
     'Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"};
 const allowedMethod=(request:Request)=>request.method==='GET'||request.method==='HEAD';
 
-export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery):Express{
+export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery,releases:ReleaseInspectionQueries):Express{
     const app=express();
     app.disable('x-powered-by');
     app.use((request,response,next)=>{
@@ -38,6 +40,7 @@ export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,w
         catch{response.status(500).json({error:'Worker console inspection failed; check the communication directory.'});}
     });
     registerSessionRoutes(app,sessions);
+    registerReleaseRoutes(app,releases);
     app.get('/api/deliveries',async(_request,response)=>{
         try{response.json(await deliveries());}
         catch{response.status(500).json({error:'Delivery inspection failed; check Git, configuration and the incoming directory.'});}
@@ -52,8 +55,8 @@ export function createWorkbenchApp(assets:string,overview:ProjectOverviewQuery,w
     return app;
 }
 
-export function listenWorkbench(assets:string,overview:ProjectOverviewQuery,port:number,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery):Promise<Server>{
-    const app=createWorkbenchApp(assets,overview,workers,sessions,deliveries);
+export function listenWorkbench(assets:string,overview:ProjectOverviewQuery,port:number,workers:WorkerInspectionQueries,sessions:SessionInspectionQueries,deliveries:DeliveryInspectionQuery,releases:ReleaseInspectionQueries):Promise<Server>{
+    const app=createWorkbenchApp(assets,overview,workers,sessions,deliveries,releases);
     return new Promise((resolve,reject)=>{
         const server=app.listen(port,'127.0.0.1');
         server.once('error',reject);

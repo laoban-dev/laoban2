@@ -28,7 +28,7 @@ function Evidence({row}:{row:DeliveryRow}){
 }
 export function DeliveryTable({rows}:{rows:readonly DeliveryRow[]}){
     return rows.length?<div className="table-scroll"><table><thead><tr><th>Delivery</th><th>Result</th><th>Git</th><th>Session evidence</th></tr></thead>
-        <tbody>{rows.map((r,i)=><tr key={i}><td>{r.number===undefined?'':'#'+r.number+' '}{r.filename}<Manifest row={r}/>
+        <tbody>{rows.map((r,i)=><tr key={i}><td>{r.number!==undefined&&<><a href={detailHref('releases','patch:'+r.number)}>#{r.number}</a>{' '}</>}{r.filename}<Manifest row={r}/>
             {(r.message||r.subject)&&<details><summary>{(r.message??r.subject)?.split(/\r?\n/,1)[0]}</summary><pre>{r.message??r.subject}</pre></details>}</td>
             <td>{r.state}{r.reason&&<div>{r.reason}</div>}</td><td><CommitLink sha={r.revision}/>
                 {r.checkedRevision&&<div>Checked: <CommitLink sha={r.checkedRevision}/></div>}

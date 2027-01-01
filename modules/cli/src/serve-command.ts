@@ -1,3 +1,4 @@
+import {releaseInspectionQueries} from './release-inspection';
 import {registerCommand} from '@laoban/cli-transport';
 import type {CliTypeclass} from '@laoban/cli-transport';
 import {readProjectMetadata,projectOverviewQuery} from '@laoban/module-discovery';
@@ -14,7 +15,7 @@ import {deliveryInspectionQuery} from '@laoban/command-patch';
 import type {PatchServices} from '@laoban/command-patch';
 
 type Options={directory?:string;port?:string;open?:boolean};
-type Services=PatchServices & Pick<CommandServices,'configFiles'|'formats'|'cwd'|'defaultWorkers'|'gitSnapshot'|'output'|'error'|'serveWorkbench'|'workerCommunicationDirectory'|'discoverPool'|'observeWorkerStore'|'workerClock'|'sessionData'|'observationSource'|'logPaths'|'cleanup'>;
+type Services=PatchServices & Pick<CommandServices,'releaseAccess'|'releaseNotesAccess'|'configFiles'|'formats'|'cwd'|'defaultWorkers'|'gitSnapshot'|'output'|'error'|'serveWorkbench'|'workerCommunicationDirectory'|'discoverPool'|'observeWorkerStore'|'workerClock'|'sessionData'|'observationSource'|'logPaths'|'cleanup'>;
 const unavailable=async():Promise<GitSnapshot>=>({kind:'unavailable',reason:'Git snapshot unavailable'});
 
 export async function serveRequest(services:Services,options:Options):Promise<WorkbenchRequest>{
@@ -38,7 +39,7 @@ export async function serveRequest(services:Services,options:Options):Promise<Wo
     };
     const sessions=sessionInspectionQueries({configFiles:files,list:directory=>services.cleanup.list(directory),sessionData:services.sessionData,
         observationSource:services.observationSource,logPaths:services.logPaths,readTail:readSessionLogTail},root);
-    return {workers,sessions,deliveries:deliveryInspectionQuery(services,root),port,open:options.open!==false,overview,git,output:services.output,error:services.error};
+    return {workers,sessions,releases:releaseInspectionQueries(services,root),deliveries:deliveryInspectionQuery(services,root),port,open:options.open!==false,overview,git,output:services.output,error:services.error};
 }
 export function registerServeCommand<C>(cli:CliTypeclass<C>,root:C,services:Services):void{
     registerCommand(cli,root,{name:'serve',description:'Open the local read-only engineering workbench',

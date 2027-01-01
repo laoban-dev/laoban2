@@ -18,7 +18,7 @@ The command-line port overrides the configured value. No configuration is
 required for the common case. The selected project is fixed for the server
 lifetime; Refresh rereads its identity, version and Git observation.
 
-The Overview, Workers, Sessions, Tasks, Patches and Git pages are implemented; other navigation destinations
+The Overview, Workers, Sessions, Tasks, Patches, Git and Releases pages are implemented; other navigation destinations
 explicitly indicate that their inspection views are not yet implemented.
 Workers uses the same configured communication directory and heartbeat/JCL
 diagnostics as `laoban admin worker list`. It shows pool capacity, worker
@@ -51,6 +51,16 @@ delivery provenance where recorded. Follow exact Git revisions and session
 IDs between views, including sessions outside the recent history window.
 Refresh runs a new inspection. No delivery is received, verified, ignored,
 resolved or committed by the GUI.
+
+Releases shares the local Git history, comparison and patch membership
+queries with `laoban release history/show/changes/patch`. Inspect version tags,
+including off-branch releases, changes at HEAD since an ancestral release,
+and recorded patch provenance. Follow exact commit, task and recovered
+session links. Local Markdown release notes are displayed from the existing
+`docs/releases/<version>.md` convention, including the intended configured
+version for HEAD. They are working-tree files, not proof of publication.
+Refresh rereads local evidence; no tags, notes, sessions or release state are
+modified.
 
 The workbench is not a
 remote service. Neither mutation endpoints nor arbitrary file serving are

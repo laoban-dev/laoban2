@@ -1,7 +1,7 @@
-# Laoban engineering workbench (G1–G4)
+# Laoban engineering workbench
 
 Express and React are delivery adapters. The CLI composition root injects a
-typed project overview, worker, session and delivery inspection queries and Git observation. The metadata operation lives
+typed project overview, worker, session, delivery and release inspection queries and Git observation. The metadata operation lives
 in module-discovery and is also used by the version command. The browser never
 accesses the project filesystem or invokes the CLI; the HTTP adapter exposes
 only the explicit asset routes and read-only API routes. Unknown Git is not clean.
@@ -79,6 +79,34 @@ applicability checks as CLI status may use disposable Git objects/temporary
 files; existing disposable history caches may be refreshed. The API is
 unavailable if the selected project has no usable Git HEAD or patch
 configuration; other workbench views remain independent.
+
+## Releases
+
+The composition root supplies the same `acquireReleaseHistory` operation
+and retained-session acquisition as the release CLI. No GUI ancestry or
+provenance inference is performed. Routes are read-only:
+
+- `GET /api/releases`: local version tags and HEAD reachability.
+- `GET /api/releases/changes?since=<version>`: committed changes at HEAD
+  since an explicit ancestral release (automatic nearest ancestor if omitted).
+- `GET /api/releases/show/<version>`: changes introduced by a tagged release.
+- `GET /api/releases/patch/<number>`: all matching commits and containing
+  releases, including earliest ancestral tags.
+
+The view distinguishes incomplete history, dirty working trees, ambiguous
+baselines, missing delivery identities and session-recovered provenance.
+Commit messages are retained verbatim as returned by the CLI; ordinary Git
+commits are included. Follow exact task, Git and recovered session links;
+patch numbers link to the release membership lookup. Off-branch commit
+messages remain visible here even when the HEAD-only Git view cannot show them.
+
+Comparison responses also include the existing local Markdown notes file
+for the tagged or configured intended version, if present. The path is
+derived using the CLI's release-notes convention, and every path component
+must be ordinary (no symlinks). Text is displayed without interpreting HTML.
+These are working-tree notes, not historical tagged notes or proof of
+publication. No save, prepare, publish, fetch or tag operation is exposed.
+Refresh acquires new observations; there is no release history cache.
 
 ## Development and release
 

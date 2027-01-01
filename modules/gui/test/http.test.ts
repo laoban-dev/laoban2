@@ -35,6 +35,9 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     let deliveryCalls=0,failDeliveries=false;
     const deliveries:DeliveryInspection={tasks:{head,overview:{rows:[],failedScopes:[],otherActions:[],ignored:0},tasks:[]},
         patches:{...head,items:[],actions:{},recent:[],recovered:[],links:[]},threads:[],next:'Inspect',commits:[],history:[],verification:[]};
+    const releaseEvidence={head:head.revision,complete:true,dirty:false,sessionEvidence:'available' as const,tagScope:'local' as const};
+    const releaseDetail={comparison:{...releaseEvidence,revision:head.revision,target:null,baseline:null,baselineAlternatives:[],commits:[]},notes:{kind:'missing' as const}};
+    const releaseCalls:string[]=[];
     const server=await listenWorkbench(root,async()=>data,0,{
         pool:async()=>{if(failPool)throw Error('private filesystem path');return {observedAt:++workerCalls,summary:'Empty pool',live:[],expired:[]};},
         log:async(id,jcl)=>{logs.push([id,jcl??'']);return {kind:'console',sessionId:jcl??'latest',text:'test <script>',truncated:false};}
@@ -43,7 +46,12 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
         detail:async id=>id===sessionId?detail:undefined,
         log:async(id,path)=>{sessionLogs.push([id,path]);return {kind:'text',text:'<script>not HTML</script>',truncated:false};},
         failure:async()=>({kind:'unavailable',reason:'No report'})
-    },async()=>{deliveryCalls++;if(failDeliveries)throw Error('private filesystem path');return deliveries;});
+    },async()=>{deliveryCalls++;if(failDeliveries)throw Error('private filesystem path');return deliveries;},{
+        history:async()=>({...releaseEvidence,releases:[]}),
+        changes:async since=>{releaseCalls.push(since??'automatic');return releaseDetail;},
+        show:async version=>{releaseCalls.push(version);if(version==='1.0.0')throw Error('private '+version);return releaseDetail;},
+        patch:async number=>({number,head:head.revision,complete:false,dirty:true,tagScope:'local',sessionEvidence:'unavailable',commitsWithoutPatchNumber:2,matches:[]})
+    });
     t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
     const address=server.address() as AddressInfo;
     assert.equal(address.address,'127.0.0.1');
@@ -92,6 +100,21 @@ test('HTTP routes serve real queries, refresh evidence, and expose only the inte
     const failedDelivery=await fetch(url+'/api/deliveries');
     assert.equal(failedDelivery.status,500);
     assert.doesNotMatch(await failedDelivery.text(),/private filesystem path/);
+    const release=await (await fetch(url+'/api/releases')).json();
+    assert.deepEqual(release.releases,[]);
+    assert.deepEqual(await (await fetch(url+'/api/releases/changes')).json(),releaseDetail);
+    assert.deepEqual(await (await fetch(url+'/api/releases/changes?since=2.0.0%2Bbuild')).json(),releaseDetail);
+    assert.deepEqual(await (await fetch(url+'/api/releases/show/2.0.0%2Bbuild')).json(),releaseDetail);
+    assert.deepEqual(releaseCalls,['automatic','2.0.0+build','2.0.0+build']);
+    assert.equal((await fetch(url+'/api/releases/patch/42')).status,200);
+    assert.equal((await fetch(url+'/api/releases/patch/0')).status,400);
+    assert.equal((await fetch(url+'/api/releases/patch/9007199254740992')).status,400);
+    assert.equal((await fetch(url+'/api/releases/changes?since=a&since=b')).status,400);
+    assert.equal((await fetch(url+'/api/releases/show/'+encodeURIComponent('../secret'))).status,400);
+    const failure=await fetch(url+'/api/releases/show/1.0.0');
+    assert.equal(failure.status,500);assert.doesNotMatch(await failure.text(),/private/);
+    assert.equal((await fetch(url+'/api/releases/notes/save',{method:'POST'})).status,405);
+    assert.equal((await fetch(url+'/api/releases/notes/save')).status,404);
     data={...overview,git:{kind:'unavailable',reason:'no Git'}};
     assert.deepEqual(await (await fetch(url+'/api/project')).json(),data);
     for(const path of ['/secret.txt','/api/unknown','/../secret.txt','/.laoban/config.yaml'])
@@ -109,7 +132,7 @@ test('navigation uses stable identifiers and unknown fragments fall back to over
 });
 
 test('exact detail links survive navigation and malformed encodings do not throw',()=>{
-    for(const [page,id] of [['sessions','2026-12-31-777-patch-receive'],['tasks','gui'],['git','a'.repeat(40)]] as const){
+    for(const [page,id] of [['sessions','2026-12-31-777-patch-receive'],['tasks','gui'],['git','a'.repeat(40)],['releases','2.0.0+build'],['releases','patch:301']] as const){
         const hash=detailHref(page,id);assert.equal(pageFor(hash),page);assert.equal(selectionFor(hash),id);
     }
     assert.equal(selectionFor('#sessions/%E0%A4'),undefined);

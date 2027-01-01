@@ -434,3 +434,4 @@ export type {ReleaseAccess} from './releases/acquire';
 export {releaseHistory,releaseTags} from './releases/history';
 export type {ReleaseHistory,ReleaseSnapshot,ReleaseComparison,ReleaseTag,ReleaseCommit,Release} from './releases/history';
 export {releaseNotesPrompt} from './releases/presentation';
+export {releaseNotesPath} from './releases/notes';
