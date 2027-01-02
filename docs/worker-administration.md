@@ -19,9 +19,11 @@ The ordinary host installer publishes the control public key and shared
 manager evidence private key in an administrator-owned, manager-read-only
 trust directory under the management share. It never publishes the control
 private key. Managers are trusted peers, and workers must have no management
-share access. Windows controls access independently of Laoban; no account, group, password
-or enrolment provisioning is performed. See troubleshooting for filesystem
-permissions.
+share access. Windows controls authentication and authorisation. For standalone PCs,
+the explicit `admin worker access` commands configure host role permissions
+and authorise dedicated accounts; ordinary pool initialisation remains
+independent. See the quick start for setup and troubleshooting for filesystem
+permissions. No custom enrolment or stored Laoban passwords are used.
 
 ## Advanced: manually configure signed remote management
 

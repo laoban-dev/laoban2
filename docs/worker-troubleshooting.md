@@ -53,10 +53,24 @@ laoban.cmd admin smb setup --dry-run
 ```
 
 The host network must be Private and trusted. Windows owns authentication
-and authorization. Laoban neither creates Windows identities or groups nor
-stores passwords or creates SMB mappings. Setup initially creates shares
-accessible to the installing administrator; it does not grant remote access
-or change existing share permissions on rerun.
+and authorization. Ordinary SMB setup creates shares accessible to the
+installing administrator, without changing Windows accounts or existing share
+permissions. On a standalone host the explicit access commands can configure
+the role permissions and accounts for you:
+
+```powershell
+laoban admin worker access setup
+laoban admin worker access status
+laoban admin worker access add worker01
+```
+
+On the worker run elevated `laoban admin worker setup --access worker01` and
+enter the same Windows passwords as on the host. The setup uses local Windows
+service logons, not user sign-in, drive mappings or a Laoban password store.
+If a worker was already authorised, the host add command retains its passwords.
+Use a distinct access name and passwords per machine. To revoke access after
+stopping the worker, run `laoban admin worker access remove worker01 --confirm`
+on the host; existing authenticated SMB sessions may need to be disconnected.
 
 Configure access using your existing Windows administration tools or identity
 infrastructure. These are the filesystem permissions required:
@@ -89,8 +103,9 @@ laoban admin worker service-status
 ```
 
 Correct the Windows access, then rerun the same worker installation command.
-No access changes are performed by Laoban. Existing Windows accounts, groups
-and credentials from older versions are not modified or used by the new code.
+The explicit workgroup access path only creates or repairs its dedicated
+accounts. It does not take ownership of unrelated existing Windows accounts,
+remove old credentials or weaken Windows network policy.
 For an older managed service installation, use
 `laoban admin worker uninstall-service` from elevated PowerShell to drain and
 uninstall it, then archive the old `C:\ProgramData\LaobanWorker` directory

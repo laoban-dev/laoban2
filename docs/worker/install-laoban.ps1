@@ -113,7 +113,7 @@ function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolc
     if ($installed -and $installed.name -ne $Package) { throw "Installed package differs: $Package" }
     if (-not $installed -or ($AllowUpgrade -and $installed.version -ne $Version)) {
         New-Item -ItemType Directory -Path $Prefix -Force | Out-Null
-        Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'install','--prefix',$Prefix,'--registry=https://registry.npmjs.org/','--ignore-scripts','--no-audit','--no-fund','--no-progress','--color=false','--save-exact',"$Package@$Version") | Out-Host
+        Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'install','--prefix',$Prefix,'--registry=https://registry.npmjs.org/','--ignore-scripts','--no-audit','--no-fund','--no-progress','--color=false','--prefer-online','--save-exact',"$Package@$Version") | Out-Host
     }
     $data = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
     if ($data.name -ne $Package -or $data.version -ne $Version) { throw "Installed package differs: $Package" }
@@ -122,7 +122,7 @@ function Install-Pinned([string]$Package,[string]$Version,[string]$Prefix,$Toolc
 
 # Resolve an exact published version, never install Laoban 1 or a mutable tag.
 function Get-PublishedInstallerVersion($Toolchain) {
-    $tags = Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'view','laoban','dist-tags','--json','--registry=https://registry.npmjs.org/') | Out-String | ConvertFrom-Json
+    $tags = Invoke-Checked $Toolchain.node @($Toolchain.npmCli,'view','laoban','dist-tags','--json','--prefer-online','--registry=https://registry.npmjs.org/') | Out-String | ConvertFrom-Json
     foreach ($tag in @('latest','next','rc','beta','alpha')) {
         $candidate = $tags.$tag
         if ($candidate -match '^2\.(?:[4-9]|[1-9]\d+)\.\d+(-[0-9A-Za-z.-]+)?$') { return $candidate }

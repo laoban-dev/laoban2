@@ -50,8 +50,9 @@ type Options={directory?:string;config?:string;name?:string;registrationId?:stri
 export function registerWorkerCommands<C>(cli:CliTypeclass<C>,root:C,admin:C,s:Services,launch:WorkerScriptLauncher):void{
     const worker=cli.command(admin,'worker');cli.description(worker,'Manage filesystem environment workers');
     registerCommand(cli,worker,{name:'setup',description:'Install and verify Windows services (Windows access managed separately; automatic startup without signing in)',
-        options:[{flags:'--directory <path>',description:'Shared communication folder or host name (prompted once if unknown)'}],
-        action:async(_args:[],o:{directory?:string})=>s.setupManagedWorker(o.directory,s.output,s.error)});
+        options:[{flags:'--directory <path>',description:'Shared communication folder or host name (prompted once if unknown)'},
+            {flags:'--access <name>',description:'Configure or repair Windows workgroup service accounts for a host-authorised access name'}],
+        action:async(_args:[],o:{directory?:string;access?:string})=>s.setupManagedWorker(o.directory,s.output,s.error,o.access)});
     registerWorkerManagement(cli,worker,s.output,s.error,s.discoverPool);
     const options=[{flags:'--directory <path>',description:'Start workspace discovery here'},
         {flags:'--config <path>',description:'Explicit machine runtime configuration (no workspace discovery required)'}];

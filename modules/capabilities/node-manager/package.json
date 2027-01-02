@@ -21,7 +21,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node -e \"for (const name of ['install-laoban-worker.ps1','install-laoban.ps1']) require('node:fs').copyFileSync('../../../docs/worker/'+name,'dist/'+name)\"",
+    "build": "tsc -p tsconfig.json --pretty false --diagnostics > tsc-results.txt 2>&1 && node -e \"for (const name of ['install-laoban-worker.ps1','install-laoban.ps1','access.ps1']) require('node:fs').copyFileSync('../../../docs/worker/'+name,'dist/'+name)\"",
     "test": "node --conditions=development --require ts-node/register/transpile-only --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../../.laoban/reporters/node-test-json.mjs --test-reporter-destination=test-results.json"
   },
   "files": [
@@ -30,7 +30,8 @@
     "dist/**/*.d.ts",
     "dist/**/*.d.ts.map",
     "dist/install-laoban-worker.ps1",
-    "dist/install-laoban.ps1"
+    "dist/install-laoban.ps1",
+    "dist/access.ps1"
   ],
   "publishConfig": {
     "access": "public",

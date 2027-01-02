@@ -10,9 +10,12 @@ const entrypoints=[['install','Install'],['host','Host'],['worker','Worker']] as
 
 test('quick start offers exactly three copyable HTTPS commands, each backed by a published entry point',async()=>{
     const guide=await source('worker-installation.md');
-    assert.deepEqual([...guide.matchAll(/\x60\x60\x60powershell\n([^\n]+)\n\x60\x60\x60/g)].map(m=>m[1]),
+    assert.deepEqual([...guide.matchAll(/\x60\x60\x60powershell\n(irm https:[^\n]+)\n\x60\x60\x60/g)].map(m=>m[1]),
         entrypoints.map(([name])=>'irm https://laoban.dev/'+name+'.ps1 | iex'));
     assert.match(guide,/worker-troubleshooting.html/);
+    assert.match(guide,/laoban admin worker access add worker01/);
+    assert.match(guide,/laoban admin worker setup --access worker01/);
+    assert.ok(guide.indexOf('laoban admin worker access add worker01')<guide.indexOf('irm https://laoban.dev/worker.ps1 | iex'));
     assert.match(guide,/worker-copy.js/);
     for(const [name,mode] of entrypoints){
         const wrapper=await source(name+'.ps1');
@@ -32,6 +35,7 @@ test('shared installer reuses existing toolchain and CLI without passwords or po
     assert.match(bootstrap,/-Verb RunAs.*-Wait -PassThru/);
     assert.match(bootstrap,/\$result.ExitCode -ne 0/);
     assert.match(bootstrap,/Windows services/);
+    assert.ok(bootstrap.includes('--access\\s+<name>'));
     assert.ok(bootstrap.includes('Windows\\s+access\\s+managed\\s+separately'));
     assert.doesNotMatch(bootstrap,/Set-ExecutionPolicy|ExecutionPolicy Bypass|enrolment|--smb-user|WinSW|worker-manager|\$env:TEMP/i);
 });
@@ -83,7 +87,7 @@ function Invoke-BootstrapElevated($Action) {
 function Update-BootstrapPath { $script:events.Add('refresh') }
 function Invoke-BootstrapLaoban([string[]]$Arguments) {
     $script:events.Add(($Arguments -join ' '))
-    if ($Arguments -contains '--help' -and -not $script:oldRelease) { if ($Arguments -contains 'init') { ('Windows access managed'+[Environment]::NewLine+'separately') } else { 'Windows access managed separately; Windows services' } }
+    if ($Arguments -contains '--help' -and -not $script:oldRelease) { if ($Arguments -contains 'init') { ('Windows access managed'+[Environment]::NewLine+'separately') } else { 'Windows access managed separately; Windows services --access <name>' } }
 }
 Invoke-LaobanBootstrap Install
 Assert-Sequence $script:events @('elevate:Install','refresh')

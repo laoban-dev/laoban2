@@ -10,6 +10,8 @@ param(
     [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$ManagerVersion,
     [Parameter(Mandatory,ParameterSetName="Manual")][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$WinSwSha256,
     [string]$WinSwPath,
+    [Parameter(ParameterSetName="Direct")][switch]$InteractiveAccess,
+    [Parameter(ParameterSetName="Direct")][string]$AccessName,
     [switch]$RequirePrerequisites,
     [Parameter(ParameterSetName="Direct")][switch]$ManagedPool,
     [string]$InstallerDirectory = $PSScriptRoot,
@@ -199,6 +201,10 @@ Write-JsonOnce $config $configuration -AllowManagerVersionChange:$recoverManager
 Invoke-Checked $node @($managerEntry,'install-machine','--config',$config,'--version',$LaobanVersion)
 $logs = Join-Path $Root "services\service-laoban-worker-$Name\logs"
 Invoke-Checked icacls.exe @($logs,'/grant:r',"${workerSid}:(OI)(CI)M")
+if ($ManagedPool -and ($InteractiveAccess -or $AccessName)) {
+    . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $InstallerDirectory 'access.ps1'))))
+    Set-WorkerAccess $Root $Name $AccessName -InteractiveAccess:$InteractiveAccess
+}
 function Start-AndVerifyMachine {
     Invoke-Checked $node @($managerEntry,'start-machine','--config',$config)
     if ($direct) {

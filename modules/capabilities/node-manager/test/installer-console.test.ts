@@ -22,6 +22,7 @@ test('the shared installer suppresses progress, keeps command shims and updates 
     assert.match(script,/-RedirectStandardOutput \$stdout -RedirectStandardError \$stderr/);
     assert.match(script,/\$result.ExitCode -ne 0/);
     assert.match(script,/--no-progress','--color=false/);
+    assert.match(script,/--prefer-online/);
     assert.match(script,/Enable-LaobanCommandShims \(Join-Path \$Prefix/);
     assert.match(script,/\$env:Path = Prepend-LaobanPath \$bin \$env:Path/);
     assert.match(launcher,/Get-Command \$name -ErrorAction Stop/);

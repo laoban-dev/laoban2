@@ -60,7 +60,7 @@ export async function connectMachineShares(m:Machine,manager:boolean,verify=prob
         await record(true,'Share access verified');
     }catch(e){
         const detail=role+' service ('+identity+') filesystem check failed: '+message(e)+
-            '. Check Windows network access, share and folder permissions for the service logon identity (Services > Log On), not the interactive user. Run laoban admin worker setup again after fixing access.';
+            '. Check Windows network access, share and folder permissions for the service logon identity (Services > Log On), not the interactive user. For standalone PCs authorise an access name with laoban admin worker access add on the development PC, then rerun laoban admin worker setup --access <name> on this PC.';
         await record(false,detail).catch(()=>{});
         throw Error(detail);
     }

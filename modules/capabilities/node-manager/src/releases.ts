@@ -32,7 +32,7 @@ export async function stageRelease(m:Machine,version:string,rename:RenameFile):P
         // Package name and registry are fixed, version strictly validated.
         // No shell, package lifecycle scripts, arbitrary registry or remote executable.
         await exec(m.node,[m.npmCli,'install','--prefix',temp,'--registry=https://registry.npmjs.org/','--ignore-scripts',
-            '--no-audit','--no-fund','--save-exact','laoban@'+version],{timeout:600_000,windowsHide:true,maxBuffer:4*1024*1024});
+            '--no-audit','--no-fund','--prefer-online','--save-exact','laoban@'+version],{timeout:600_000,windowsHide:true,maxBuffer:4*1024*1024});
         await packageEntry(temp,version);
         await rename(temp,target);
     }finally{await rm(temp,{recursive:true,force:true});}

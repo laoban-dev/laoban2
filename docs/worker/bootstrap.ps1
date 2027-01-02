@@ -76,6 +76,9 @@ function Invoke-LaobanBootstrap([string]$Action,[bool]$IsElevatedPhase = $false)
             if ($helpText -notmatch 'Windows\s+access\s+managed\s+separately') {
                 throw 'Publish the Laoban release supporting filesystem-only Windows services on your development PC, then retry the same worker installer command.'
             }
+            if ($helpText -notmatch '--access\s+<name>') {
+                throw 'The installed Laoban version cannot configure Windows workgroup service accounts. Run laoban version to inspect it. Publish the release containing worker access setup, wait for npm packages to become available, then rerun irm https://laoban.dev/worker.ps1 | iex.'
+            }
             Invoke-BootstrapLaoban @('admin','worker','setup')
         }
         return

@@ -40,3 +40,17 @@ test('SMB and worker setup are separate CLI commands with safe default inputs',a
     assert.deepEqual(calls,[undefined,'DEVPC']);
 
 });
+
+test('explicit host access commands and worker identity repair are discoverable',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'access-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
+    const help=await runCli(root,['admin','worker','access','--help']);
+    assert.equal(help.status,0,help.stderr);
+    for(const command of ['setup','add','remove','status'])assert.match(help.stdout,new RegExp('^ +'+command,'m'));
+    const remove=await runCli(root,['admin','worker','access','remove','worker01']);
+    assert.notEqual(remove.status,0);assert.match(remove.stderr,/--confirm/);
+    const names:(string|undefined)[]=[];
+    const result=await runCli(root,['admin','worker','setup','--access','worker01'],{
+        setupManagedWorker:async(_directory,_report,_error,name)=>{names.push(name);}
+    });
+    assert.equal(result.status,0,result.stderr);assert.deepEqual(names,['worker01']);
+});
